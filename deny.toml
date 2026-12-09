@@ -9,13 +9,12 @@
 yanked = "deny"
 
 [licenses]
-# The template's own licenses, and the one criterion's tree needs besides: `unicode-ident` is
-# "(MIT OR Apache-2.0) AND Unicode-3.0". The list is derived from `cargo metadata`: each package's
-# `license` field, read as an SPDX expression. Every other package in the tree is MIT, Apache-2.0,
-# or an OR that includes one of the two. A crate adds the licenses its own dependencies need.
+# vitrina's own licenses, and the one the proc-macro stack needs besides: `unicode-ident` is
+# "(MIT OR Apache-2.0) AND Unicode-3.0". Every other package in the tree (syn, quote, proc-macro2,
+# prettyplease, trybuild) is MIT, Apache-2.0, or an OR that includes one of the two.
 allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
-# criterion is a dev-dependency, which the tool skips by default because no consumer receives it.
-# Contributors and CI build it, so its tree is checked as well.
+# Dev-dependencies are skipped by default because no consumer receives them. Contributors and CI
+# build them (trybuild, once the test phase adds it), so its tree is checked as well.
 include-dev = true
 
 [bans]

@@ -23,8 +23,14 @@ impl<T: Viewable> Viewable for Option<T> {
   where
     Self: 'a;
 
+  // A `match`, not `Option::map(T::view)`: a function item for a GAT method needs `T: 'x` for every
+  // `'x`, which Rust 1.87 cannot prove.
+  #[allow(clippy::manual_map)]
   fn view(&self) -> <Self as Viewable>::View<'_> {
-    self.as_ref().map(T::view)
+    match self {
+      Some(inner) => Some(<T as Viewable>::view(inner)),
+      None => None,
+    }
   }
 
   fn view_ref(&self) -> <Self as Viewable>::Ref<'_> {
@@ -42,8 +48,12 @@ impl<T: ViewableMut> ViewableMut for Option<T> {
   where
     Self: 'a;
 
+  #[allow(clippy::manual_map)]
   fn view_mut(&mut self) -> <Self as ViewableMut>::ViewMut<'_> {
-    self.as_mut().map(T::view_mut)
+    match self {
+      Some(inner) => Some(<T as ViewableMut>::view_mut(inner)),
+      None => None,
+    }
   }
 
   fn view_ref_mut(&mut self) -> <Self as ViewableMut>::RefMut<'_> {

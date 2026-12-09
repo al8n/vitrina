@@ -12,3 +12,8 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 - The workspace scaffold: the `vitrina`, `vitrina-derive`, `vitrina-grammar` and `vitrina-codegen`
   crates, each empty for now, on edition 2024 with a minimum Rust of 1.87, and the CI, coverage,
   dependency and release workflows adapted to the workspace.
+- The `vitrina` runtime: the view traits `Viewable` and `ViewableMut` and their const counterparts
+  `ConstViewable` and `ConstViewableMut`, `Optional`, and the inner-type traits
+  `ConstOptionViewable` and `ConstOptionViewableMut` that give `Option<UserType>` a const view. The
+  generic viewers `RefViewer`, `RefMutViewer` and `CopyViewer`, the `viewable!` helper macro, and
+  the impls for the types of `core`, `alloc` and `std`.

@@ -21,6 +21,7 @@ extern crate alloc as std;
 #[cfg(feature = "std")]
 extern crate std;
 
+mod impls;
 mod macros;
 mod traits;
 mod viewer;

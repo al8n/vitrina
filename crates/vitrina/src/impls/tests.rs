@@ -915,3 +915,5 @@ mod std_types {
     assert_eq!(os, "AB");
   }
 }
+
+mod ecosystem;

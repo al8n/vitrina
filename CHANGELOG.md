@@ -17,3 +17,7 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   `ConstOptionViewable` and `ConstOptionViewableMut` that give `Option<UserType>` a const view. The
   generic viewers `RefViewer`, `RefMutViewer` and `CopyViewer`, the `viewable!` helper macro, and
   the impls for the types of `core`, `alloc` and `std`.
+- The ecosystem features `bytes_1`, `smol_str_0_3`, `hipstr_0_8`, `smallvec_1`, `arrayvec_0_7`,
+  `compact_str_0_10` and `uuid_1`, which implement the view traits for the types of those crates.
+  `smol_str_0_3` and `uuid_1` need Rust 1.89. The cargo-hack powerset in CI is bounded with
+  `--depth 2`.

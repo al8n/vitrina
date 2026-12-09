@@ -13,16 +13,48 @@ categories = ["no-std", "no-std::no-alloc", "rust-patterns"]
 # The tiers. With no feature the crate is `no_std` and allocates nothing; `alloc` adds the heap
 # types and `std` the standard library, and the two are independent: `std` does not imply `alloc`.
 # All four combinations are valid builds, with and without `derive`, and `ci.yml` builds and tests
-# each of them. A feature for an optional dependency turns that dependency on and nothing else.
-# `vitrina-derive` has no tiers of its own, so neither tier forwards to it.
+# each of them. `vitrina-derive` has no tiers of its own, so neither tier forwards to it.
+#
+# The ecosystem features, one per crate, are named after the dependency key and the major version
+# of the crate they implement the views for (`bytes_1`, `smol_str_0_3`), so that a new major of a
+# crate adds a feature and breaks nobody. Each turns that dependency on and nothing else: none
+# implies a tier. `std` forwards to the dependency's own `std` weakly, with `?/`, so that it passes
+# the tier on only to a dependency that is already on. `smallvec` 1 has no `std` feature, and no
+# crate here has an `alloc` feature, so `alloc` forwards to none of them. Every one of the crates
+# links `alloc` itself where it needs the heap, and vitrina's own `alloc` is not needed for them.
+# `smol_str_0_3` and `uuid_1` need a Rust newer than the floor; `ci.yml` leaves them out of the
+# `msrv` job, and the README table gives each feature's crate, version and minimum Rust.
 [features]
 default = ["std", "derive"]
-std = []
+std = [
+  "bytes_1?/std",
+  "smol_str_0_3?/std",
+  "hipstr_0_8?/std",
+  "arrayvec_0_7?/std",
+  "compact_str_0_10?/std",
+  "uuid_1?/std",
+]
 alloc = []
 derive = ["dep:vitrina-derive"]
 
+bytes_1 = ["dep:bytes_1"]
+smol_str_0_3 = ["dep:smol_str_0_3"]
+hipstr_0_8 = ["dep:hipstr_0_8"]
+smallvec_1 = ["dep:smallvec_1"]
+arrayvec_0_7 = ["dep:arrayvec_0_7"]
+compact_str_0_10 = ["dep:compact_str_0_10"]
+uuid_1 = ["dep:uuid_1"]
+
 [dependencies]
 vitrina-derive = { workspace = true, optional = true }
+
+bytes_1 = { package = "bytes", version = "1.12.2", default-features = false, optional = true }
+smol_str_0_3 = { package = "smol_str", version = "0.3.7", default-features = false, optional = true }
+hipstr_0_8 = { package = "hipstr", version = "0.8.2", default-features = false, optional = true }
+smallvec_1 = { package = "smallvec", version = "1.16.6", default-features = false, optional = true }
+arrayvec_0_7 = { package = "arrayvec", version = "0.7.9", default-features = false, optional = true }
+compact_str_0_10 = { package = "compact_str", version = "0.10.0", default-features = false, optional = true }
+uuid_1 = { package = "uuid", version = "1.29.3", default-features = false, optional = true }
 
 [lints]
 workspace = true

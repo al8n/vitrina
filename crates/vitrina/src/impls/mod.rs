@@ -150,6 +150,7 @@ macro_rules! copy_types {
 }
 
 mod core_types;
+mod ecosystem;
 mod option;
 
 #[cfg(any(feature = "std", feature = "alloc"))]

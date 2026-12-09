@@ -44,11 +44,35 @@ With neither `std` nor `alloc` the crate is `no_std` and allocates nothing. The 
 `std` does not imply `alloc`, and all four combinations are valid builds, with and without `derive`.
 `vitrina-codegen` has one feature, `debug`, which adds `prettyplease`.
 
+### Ecosystem features
+
+Each feature implements the view traits for the types of one crate, and is named after the crate
+and its major version (`bytes_1`), so that a new major adds a feature and breaks nobody. A feature
+turns on its dependency and nothing else: none implies `std` or `alloc`, and `std` passes itself on
+to the dependencies that have a `std` feature, but only to those already on. The storage views are
+`&Self` and `&mut Self` for every type. A role is `const` when the crate's own accessor is a
+`const fn` at the version below, and runtime otherwise.
+
+| Feature | Crate | Version | Minimum Rust | Types: view, and mutable view | `const` roles |
+| --- | --- | --- | --- | --- | --- |
+| `bytes_1` | `bytes` | 1.12.2 | 1.57 | `Bytes`: `&[u8]`, `&mut Bytes`. `BytesMut`: `&[u8]`, `&mut [u8]` | `Bytes`: the mutable views. `BytesMut`: none |
+| `smol_str_0_3` | `smol_str` | 0.3.7 | 1.89 | `SmolStr`: `&str`, `&mut SmolStr` | the mutable views |
+| `hipstr_0_8` | `hipstr` | 0.8.2 | 1.84 | `HipStr` and `LocalHipStr`, any backend: `&str`, `&mut HipStr` | all |
+| `smallvec_1` | `smallvec` | 1.16.6 | none declared | `SmallVec<A>`: `&[A::Item]`, `&mut [A::Item]` | none |
+| `arrayvec_0_7` | `arrayvec` | 0.7.9 | 1.51 | `ArrayVec<T, N>`: `&[T]`, `&mut [T]`. `ArrayString<N>`: `&str`, `&mut str` | none |
+| `compact_str_0_10` | `compact_str` | 0.10.0 | 1.71 | `CompactString`: `&str`, `&mut str` | none |
+| `uuid_1` | `uuid` | 1.29.3 | 1.89 | `Uuid`: by value, `&mut Uuid` | all |
+
+`Option` of each type has the same views, and a `const` one for each role the type has in a
+`const fn`. `smol_str_0_3` and `uuid_1` need a newer Rust than the rest of the crate, so `ci.yml`
+leaves them out of the `msrv` job.
+
 ## Minimum supported Rust version
 
 Rust 1.87, on edition 2024. It is the first release in which `String::as_str` and `Vec::as_slice`
 are `const`. `ci.yml` builds every tier at the declared floor, which is read from
-`rust-version` in the workspace `Cargo.toml`.
+`rust-version` in the workspace `Cargo.toml`. The two ecosystem features marked above with a newer
+Rust (`smol_str_0_3` and `uuid_1`, 1.89) are the exception.
 
 ## Development
 

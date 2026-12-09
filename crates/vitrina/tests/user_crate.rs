@@ -151,10 +151,17 @@ vitrina::viewable! {
   }
 }
 
-impl<T> ConstOptionViewable for Grid<T> {
-  type OptionViewer = OptionRefViewer<Grid<T>>;
+// `viewable!` also writes `ConstOptionViewable` and `ConstOptionViewableMut`, so `Option<Grid<T>>`
+// has a const view with no impl of this crate's own. The view of `Label` is not a reference to it.
+struct Label(&'static str);
 
-  const OPTION_VIEWER: OptionRefViewer<Grid<T>> = OptionRefViewer::new();
+vitrina::viewable! {
+  impl [] Label {
+    view(label) -> &'static str { label.0 }
+    view_ref(label) -> &'a Label { label }
+    view_mut(label) -> &'a mut &'static str { &mut label.0 }
+    view_ref_mut(label) -> &'a mut Label { label }
+  }
 }
 
 // The getters, written as generated code writes them: by path, with no method syntax and no bound
@@ -165,6 +172,7 @@ struct Post<T> {
   reach: Option<Meters>,
   grid: Grid<T>,
   maybe_grid: Option<Grid<T>>,
+  label: Option<Label>,
 }
 
 impl<T> Post<T> {
@@ -197,6 +205,20 @@ impl<T> Post<T> {
     <<Grid<T> as ConstViewable>::Viewer>::view(&<Grid<T> as ConstViewable>::VIEWER, &self.grid)
   }
 
+  const fn label(&self) -> View<'_, Option<Label>> {
+    <<Option<Label> as ConstViewable>::Viewer>::view(
+      &<Option<Label> as ConstViewable>::VIEWER,
+      &self.label,
+    )
+  }
+
+  const fn label_mut(&mut self) -> ViewMut<'_, Option<Label>> {
+    <<Option<Label> as ConstViewableMut>::ViewerMut>::view_mut(
+      &<Option<Label> as ConstViewableMut>::VIEWER_MUT,
+      &mut self.label,
+    )
+  }
+
   const fn maybe_grid(&self) -> View<'_, Option<Grid<T>>> {
     <<Option<Grid<T>> as ConstViewable>::Viewer>::view(
       &<Option<Grid<T>> as ConstViewable>::VIEWER,
@@ -212,6 +234,7 @@ fn post() -> Post<u8> {
     reach: Some(Meters(4)),
     grid: Grid { cells: [1, 2] },
     maybe_grid: None,
+    label: Some(Label("first")),
   }
 }
 
@@ -234,9 +257,23 @@ fn a_copy_type_is_viewed_by_value() {
 
 #[test]
 fn generic_getters_need_no_bound_on_the_field_type() {
-  let post = post();
+  let mut post = post();
   assert_eq!(post.grid().cells, [1, 2]);
   assert!(post.maybe_grid().is_none());
+  post.maybe_grid = Some(Grid { cells: [3, 4] });
+  assert_eq!(post.maybe_grid().map(|grid| grid.cells), Some([3, 4]));
+}
+
+#[test]
+fn a_viewable_type_inside_an_option_is_read_in_a_const_fn() {
+  let mut post = post();
+  assert_eq!(post.label(), Some("first"));
+  if let Some(label) = post.label_mut() {
+    *label = "second";
+  }
+  assert_eq!(post.label(), Some("second"));
+  post.label = None;
+  assert_eq!(post.label(), None);
 }
 
 // The viewers' constructors are `const`, so that an associated constant can be written in a crate

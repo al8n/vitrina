@@ -41,6 +41,10 @@ pub trait Viewable {
 ///   `Option<ViewMut<T>>` for `Option<T>`, and `&mut T` for a `Copy` scalar.
 /// - `RefMut` is the storage, written: `&'a mut Self` for almost every type, and
 ///   `Option<&'a mut T>` for `Option<T>`, never `&mut Option<T>`.
+#[diagnostic::on_unimplemented(
+  message = "`{Self}` has no `vitrina::ViewableMut` impl",
+  note = "pin the mutable view with `mut(type = ..., fn = ...)`, or write the getter by hand; a type parameter takes `bound = ...`"
+)]
 pub trait ViewableMut: Viewable {
   /// The mutable view: `x_mut()`.
   type ViewMut<'a>
@@ -111,6 +115,10 @@ pub trait ConstViewable: Viewable {
 ///
 /// `Vec::as_mut_slice` and `String::as_mut_str` are `const` since Rust 1.87, and `Option::as_mut`
 /// since 1.83.
+#[diagnostic::on_unimplemented(
+  message = "`{Self}` has no const mutable view",
+  note = "write `mut(const = false)` on this field for the non-const mutable getter, or pin a const function with `mut(type = ..., fn = ..., const)`; a type parameter takes `bound = ...`"
+)]
 pub trait ConstViewableMut: ViewableMut {
   /// The mutable viewer type, with the inherent methods described on the trait.
   type ViewerMut;
@@ -169,7 +177,7 @@ pub trait ConstOptionViewable: Viewable {
 /// that viewer.
 #[diagnostic::on_unimplemented(
   message = "`Option<{Self}>` has no const mutable view",
-  note = "implement `vitrina::ConstOptionViewableMut` for `{Self}`, or ask for a non-const mutable getter on this field"
+  note = "implement `vitrina::ConstOptionViewableMut` for `{Self}`, or write `mut(const = false)` on this field"
 )]
 pub trait ConstOptionViewableMut: ViewableMut {
   /// The mutable viewer type of `Option<Self>`.

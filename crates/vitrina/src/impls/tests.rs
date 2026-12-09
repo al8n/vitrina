@@ -1,8 +1,7 @@
 use core::{cell::Cell, marker::PhantomData};
 
 use crate::{
-  ConstOptionViewable, ConstOptionViewableMut, ConstViewable, ConstViewableMut, Inner,
-  OptionRefMutViewer, OptionRefViewer, Optional, View, ViewMut, Viewable, ViewableMut,
+  ConstViewable, ConstViewableMut, Inner, Optional, View, ViewMut, Viewable, ViewableMut,
 };
 
 // The path form generated code uses: no method syntax, so a trait in the user's scope cannot take
@@ -299,8 +298,9 @@ fn a_mutable_borrow_is_viewed_as_a_shared_and_as_a_mutable_one() {
   assert_eq!(n, 7);
 }
 
-// `Option<UserType>` has a const view through `ConstOptionViewable`, which the user's crate can
-// implement for its own type. The test crate does the same from outside, in `tests/`.
+// `Option<UserType>` has a const view. `viewable!` writes it for a type of this crate, from the
+// same projections as the others; a type with hand-written impls writes `ConstOptionViewable`
+// itself, as `tests/user_crate.rs` does from outside.
 struct User {
   id: u32,
 }
@@ -312,18 +312,6 @@ crate::viewable! {
     view_mut(user) -> &'a mut User { user }
     view_ref_mut(user) -> &'a mut User { user }
   }
-}
-
-impl ConstOptionViewable for User {
-  type OptionViewer = OptionRefViewer<User>;
-
-  const OPTION_VIEWER: OptionRefViewer<User> = OptionRefViewer::new();
-}
-
-impl ConstOptionViewableMut for User {
-  type OptionViewerMut = OptionRefMutViewer<User>;
-
-  const OPTION_VIEWER_MUT: OptionRefMutViewer<User> = OptionRefMutViewer::new();
 }
 
 struct Post {
@@ -494,6 +482,48 @@ fn viewable_runtime_writes_the_runtime_impls() {
   *name.view_mut() = "b";
   assert_eq!(name.view_ref().0, "b");
   runtime_view_mut::<Name>();
+}
+
+const SOME_PAIR: Option<(u8, u8)> = cview!(Option<Pair<u8>>, &Some(Pair(1, 2)));
+
+const _: () = assert!(SOME_PAIR.is_some());
+
+const fn maybe_wrapper(wrapper: &Option<Wrapper<u8>>) -> View<'_, Option<Wrapper<u8>>> {
+  cview!(Option<Wrapper<u8>>, wrapper)
+}
+
+#[test]
+fn viewable_writes_the_option_views() {
+  let mut wrapper = Some(Wrapper { items: [1u8, 2] });
+  assert_eq!(maybe_wrapper(&wrapper), Some(&[1, 2][..]));
+  assert!(maybe_wrapper(&None).is_none());
+  if let Some(items) = cview_mut!(Option<Wrapper<u8>>, &mut wrapper) {
+    items[0] = 7;
+  }
+  assert_eq!(cview!(Option<Wrapper<u8>>, &wrapper), Some(&[7, 2][..]));
+  assert_eq!(
+    cview_ref!(Option<Wrapper<u8>>, &wrapper).map(|w| w.items),
+    Some([7, 2])
+  );
+  assert_eq!(
+    cview_ref_mut!(Option<Wrapper<u8>>, &mut wrapper).map(|w| w.items),
+    Some([7, 2])
+  );
+  // The view expression is applied to the value inside, so a copying view stays a copy.
+  assert_eq!(SOME_PAIR, Some((1, 2)));
+  // The same view at runtime.
+  assert_eq!(wrapper.view(), Some(&[7, 2][..]));
+}
+
+#[test]
+fn viewable_const_mut_writes_the_mutable_option_view_only() {
+  let mut counter = Some(Counter(1));
+  if let Some(count) = cview_mut!(Option<Counter>, &mut counter) {
+    *count += 1;
+  }
+  assert_eq!(counter.view(), Some(2));
+  const_view_mut::<Option<Counter>>();
+  runtime_only!(Option<Name>);
 }
 
 #[cfg(any(feature = "std", feature = "alloc"))]

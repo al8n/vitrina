@@ -1,12 +1,16 @@
 //! The `viewable!` helper macro.
 
 /// Writes the view impls of a type from one input: [`Viewable`](crate::Viewable),
-/// [`ViewableMut`](crate::ViewableMut), a viewer type, and the const impls
-/// [`ConstViewable`](crate::ConstViewable) and [`ConstViewableMut`](crate::ConstViewableMut).
+/// [`ViewableMut`](crate::ViewableMut), the viewer types, and the const impls
+/// [`ConstViewable`](crate::ConstViewable), [`ConstViewableMut`](crate::ConstViewableMut),
+/// [`ConstOptionViewable`](crate::ConstOptionViewable) and
+/// [`ConstOptionViewableMut`](crate::ConstOptionViewableMut).
 ///
-/// A crate that implements views for its own types, or for a type it does not own, should use it,
-/// so that the runtime path and the const path cannot disagree: each projection is written once
-/// and the macro uses it in both.
+/// A crate that implements views for its own types should use it, a newtype around a foreign type
+/// included, so that the runtime path and the const path cannot disagree: each projection is
+/// written once and the macro uses it in both. The two `Option` traits give `Option<Type>` a const
+/// view built from the same projections, so a field of that type needs nothing more. They are
+/// written for `Type` and so cannot be written again by hand.
 ///
 /// # Input
 ///
@@ -32,11 +36,16 @@
 ///
 /// The first word selects what is written, and may be left out:
 ///
-/// - none: all four traits, and the viewers. Every role is available in a `const fn`.
-/// - `const_mut`: `Viewable`, `ViewableMut` and `ConstViewableMut`. Only the mutable roles are
-///   available in a `const fn`, and the read roles may use code that is not `const`, such as a
-///   `Deref` impl.
+/// - none: all four traits, the viewers, and the `Option` traits. Every role is available in a
+///   `const fn`.
+/// - `const_mut`: `Viewable`, `ViewableMut`, `ConstViewableMut` and `ConstOptionViewableMut`. Only
+///   the mutable roles are available in a `const fn`, and the read roles may use code that is not
+///   `const`, such as a `Deref` impl.
 /// - `runtime`: `Viewable` and `ViewableMut` only, and every expression may use any code.
+///
+/// `Type` must be `Sized` unless the first word is `runtime`, since the `Option` impls name
+/// `Option<Type>`. The `Option` views apply the expression of each role to the value inside, and
+/// the two storage roles are `Option<&Type>` and `Option<&mut Type>`, as for every `Option`.
 ///
 /// The viewer types sit inside an anonymous constant, so the caller names nothing. A generated
 /// `const` getter reaches them through `<T as ConstViewable>::Viewer`.
@@ -68,7 +77,7 @@
 #[macro_export]
 macro_rules! viewable {
   (impl $($input:tt)*) => {
-    #[allow(dead_code, unreachable_pub, single_use_lifetimes)]
+    #[allow(dead_code, unreachable_pub, single_use_lifetimes, clippy::manual_map)]
     const _: () = {
       $crate::viewable!(@runtime impl $($input)*);
       $crate::viewable!(@viewer impl $($input)*);
@@ -76,14 +85,14 @@ macro_rules! viewable {
     };
   };
   (const_mut impl $($input:tt)*) => {
-    #[allow(dead_code, unreachable_pub, single_use_lifetimes)]
+    #[allow(dead_code, unreachable_pub, single_use_lifetimes, clippy::manual_map)]
     const _: () = {
       $crate::viewable!(@runtime impl $($input)*);
       $crate::viewable!(@viewer_mut impl $($input)*);
     };
   };
   (runtime impl $($input:tt)*) => {
-    #[allow(dead_code, unreachable_pub, single_use_lifetimes)]
+    #[allow(dead_code, unreachable_pub, single_use_lifetimes, clippy::manual_map)]
     const _: () = {
       $crate::viewable!(@runtime impl $($input)*);
     };
@@ -151,6 +160,33 @@ macro_rules! viewable {
 
       const VIEWER: __Viewer<$ty> = __Viewer($crate::__PhantomData);
     }
+
+    pub struct __OptionViewer<__T>($crate::__PhantomData<fn(&__T)>);
+
+    impl<$($g)*> __OptionViewer<$ty> $(where $($w)*)? {
+      pub const fn view<'a>(
+        &self,
+        value: &'a ::core::option::Option<$ty>,
+      ) -> <::core::option::Option<$ty> as $crate::Viewable>::View<'a> {
+        match value {
+          ::core::option::Option::Some($v) => ::core::option::Option::Some($view_body),
+          ::core::option::Option::None => ::core::option::Option::None,
+        }
+      }
+
+      pub const fn view_ref<'a>(
+        &self,
+        value: &'a ::core::option::Option<$ty>,
+      ) -> <::core::option::Option<$ty> as $crate::Viewable>::Ref<'a> {
+        ::core::option::Option::as_ref(value)
+      }
+    }
+
+    impl<$($g)*> $crate::ConstOptionViewable for $ty $(where $($w)*)? {
+      type OptionViewer = __OptionViewer<$ty>;
+
+      const OPTION_VIEWER: __OptionViewer<$ty> = __OptionViewer($crate::__PhantomData);
+    }
   };
   (
     @viewer_mut impl [$($g:tt)*] $ty:ty $(where [$($w:tt)*])? {
@@ -182,6 +218,33 @@ macro_rules! viewable {
       type ViewerMut = __ViewerMut<$ty>;
 
       const VIEWER_MUT: __ViewerMut<$ty> = __ViewerMut($crate::__PhantomData);
+    }
+
+    pub struct __OptionViewerMut<__T>($crate::__PhantomData<fn(&__T)>);
+
+    impl<$($g)*> __OptionViewerMut<$ty> $(where $($w)*)? {
+      pub const fn view_mut<'a>(
+        &self,
+        value: &'a mut ::core::option::Option<$ty>,
+      ) -> <::core::option::Option<$ty> as $crate::ViewableMut>::ViewMut<'a> {
+        match value {
+          ::core::option::Option::Some($m) => ::core::option::Option::Some($mut_body),
+          ::core::option::Option::None => ::core::option::Option::None,
+        }
+      }
+
+      pub const fn view_ref_mut<'a>(
+        &self,
+        value: &'a mut ::core::option::Option<$ty>,
+      ) -> <::core::option::Option<$ty> as $crate::ViewableMut>::RefMut<'a> {
+        ::core::option::Option::as_mut(value)
+      }
+    }
+
+    impl<$($g)*> $crate::ConstOptionViewableMut for $ty $(where $($w)*)? {
+      type OptionViewerMut = __OptionViewerMut<$ty>;
+
+      const OPTION_VIEWER_MUT: __OptionViewerMut<$ty> = __OptionViewerMut($crate::__PhantomData);
     }
   };
   ($($input:tt)*) => {

@@ -21,6 +21,12 @@ extern crate alloc as std;
 #[cfg(feature = "std")]
 extern crate std;
 
+// The heap types arrive with the first impls. Until then this is the one use of the alias, which
+// keeps `unused_extern_crates` quiet in an `alloc` build.
+#[cfg(any(feature = "std", feature = "alloc"))]
+#[allow(unused_imports)]
+use std::boxed::Box as _;
+
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
 pub use vitrina_derive::Vitrina;

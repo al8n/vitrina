@@ -8,12 +8,10 @@ edition = "2024"
 rust-version = "1.87"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/al8n/vitrina"
-homepage = "https://github.com/al8n/vitrina"
 
 [workspace.dependencies]
-# The four crates. Each is a path dependency in the workspace and a versioned one once published, so
-# the release publishes them in dependency order (`release.yml`).
-vitrina = { path = "crates/vitrina", version = "0.0.0" }
+# The crates that depend on each other: a path dependency in the workspace and a versioned one once
+# published, so the release publishes them in dependency order (`release.yml`).
 vitrina-codegen = { path = "crates/vitrina-codegen", version = "0.0.0" }
 vitrina-derive = { path = "crates/vitrina-derive", version = "0.0.0" }
 vitrina-grammar = { path = "crates/vitrina-grammar", version = "0.0.0" }

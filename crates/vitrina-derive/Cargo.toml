@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 documentation = "https://docs.rs/vitrina-derive"
 description = "The `#[derive(Vitrina)]` proc-macro entry point; use it through the `vitrina` crate."
 keywords = ["accessor", "getter", "derive", "proc-macro"]
@@ -19,6 +18,9 @@ vitrina-codegen.workspace = true
 vitrina-grammar.workspace = true
 syn.workspace = true
 proc-macro2.workspace = true
+
+[dev-dependencies]
+trybuild.workspace = true
 
 [lints]
 workspace = true

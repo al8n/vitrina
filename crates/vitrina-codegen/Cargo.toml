@@ -5,7 +5,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 documentation = "https://docs.rs/vitrina-codegen"
 description = "The vitrina model and its emitters: a model goes in, tokens come out."
 keywords = ["accessor", "codegen", "derive", "tokens"]

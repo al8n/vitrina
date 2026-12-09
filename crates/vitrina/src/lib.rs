@@ -21,11 +21,30 @@ extern crate alloc as std;
 #[cfg(feature = "std")]
 extern crate std;
 
-// The heap types arrive with the first impls. Until then this is the one use of the alias, which
-// keeps `unused_extern_crates` quiet in an `alloc` build.
+mod macros;
+mod traits;
+mod viewer;
+
+pub use traits::{
+  ConstOptionViewable, ConstOptionViewableMut, ConstViewable, ConstViewableMut, Inner, Optional,
+  Ref, RefMut, View, ViewMut, Viewable, ViewableMut,
+};
+pub use viewer::{
+  BorrowViewer, CopyViewer, OptionBorrowViewer, OptionCopyViewer, OptionRefMutViewer,
+  OptionRefViewer, ReborrowMutViewer, ReborrowViewer, RefMutViewer, RefViewer,
+};
+
 #[cfg(any(feature = "std", feature = "alloc"))]
-#[allow(unused_imports)]
-use std::boxed::Box as _;
+#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+pub use viewer::{
+  BoxMutViewer, BoxViewer, OptionBoxMutViewer, OptionBoxViewer, OptionSliceMutViewer,
+  OptionSliceViewer, OptionStrMutViewer, OptionStrViewer, SliceMutViewer, SliceViewer,
+  StrMutViewer, StrViewer,
+};
+
+/// Not public API: `viewable!` reaches `PhantomData` through this path.
+#[doc(hidden)]
+pub use core::marker::PhantomData as __PhantomData;
 
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]

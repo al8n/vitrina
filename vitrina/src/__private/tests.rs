@@ -2,7 +2,7 @@ use super::{__assert_optional, Cow, cow_as_str, eq_ignore_ascii_case, into_owned
 
 // The helpers are `const fn`s that a generated body calls in a `const fn` too. A constant that
 // fails to hold is a compile error.
-const BORROWED: Cow<'static, str> = Cow::<'static, str>::from_ref("bad");
+static BORROWED: Cow<'static, str> = Cow::<'static, str>::from_ref("bad");
 
 const _: () = {
   assert!(eq_ignore_ascii_case(b"Member", b"MEMBER"));

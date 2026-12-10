@@ -759,7 +759,7 @@ fn emit_from_str(
 fn variant_stem(variant: &VariantModel) -> String {
   match variant.rename() {
     Some(rename) => unraw(rename),
-    None => heck::ToSnakeCase::to_snake_case(&unraw(variant.ident())),
+    None => heck::ToSnakeCase::to_snake_case(unraw(variant.ident()).as_str()),
   }
 }
 

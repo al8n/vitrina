@@ -35,3 +35,12 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   per method family with the common options, the shape words `option` and `vec` with the `vec`
   table, the conversions and views, constructors, `Default` and the enum string forms; the merge of
   type-level entries; and `ModelError`, which names the rule and the site. It depends on heck.
+- The `vitrina-codegen` emitters for the getter families, in the two emit modes. `emit_impls` writes
+  the impls and nothing else, as a derive must; `emit_item` writes the item first, with its docs,
+  derives and attributes and each field private. The views `get`, `mut`, `ref`, `ref_mut` and
+  `into` go through the traits, a reference, a copy, `Option::as_ref`, a stated return type or a
+  pinned function, in a `const fn` through the viewer where asked; under `option` the two storage
+  roles are `const` for every inner type. The impls of the view traits for the item itself, for
+  structs and enums, are written from `ViewImpl`. Generated code has no method-call syntax on the
+  runtime and no relative path. The goldens are files that the tests compare and that two test
+  targets, one in edition 2021, compile against the real runtime.

@@ -686,9 +686,17 @@ mod the_view_impls_carry_the_generics_and_a_fresh_lifetime {
 mod an_enum_gets_the_same_view_impls {
   include!("an_enum_gets_the_same_view_impls.rs");
 
+  const fn check_predicates() -> bool {
+    Shape::Dot.is_dot() && !Shape::Dot.is_line() && Shape::Line(3).is_line()
+  }
+
+  const _: () = assert!(check_predicates());
+
   #[test]
   fn an_enum_is_viewed_as_a_reference_to_itself() {
     let shape = Shape::Line(3);
+    assert!(shape.is_line());
+    assert!(!shape.is_dot());
     let viewed: &Shape = ::vitrina::Viewable::view(&shape);
     assert!(matches!(viewed, Shape::Line(3)));
     const fn option(shape: &Option<Shape>) -> Option<&Shape> {
@@ -698,5 +706,743 @@ mod an_enum_gets_the_same_view_impls {
       )
     }
     assert!(option(&Some(Shape::Dot)).is_some());
+  }
+}
+
+mod set_with_plain {
+  include!("set_with_plain.rs");
+
+  const fn set_port_const(s: &mut S, port: u16) -> u16 {
+    s.set_port(port);
+    s.port
+  }
+
+  const fn with_port_const(s: S, port: u16) -> S {
+    s.with_port(port)
+  }
+
+  #[test]
+  fn plain_setters_and_builders_chain() {
+    let mut s = S {
+      port: 80,
+      name: String::from("a"),
+    };
+    assert_eq!(set_port_const(&mut s, 8080), 8080);
+    s.set_port_plus(9000).set_name(String::from("b"));
+    assert_eq!((s.port(), s.name()), (9000, "b"));
+    let s = with_port_const(s, 443).named(String::from("c"));
+    assert_eq!((s.port(), s.name()), (443, "c"));
+  }
+}
+
+mod option_set_takes_inner {
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct NickError;
+
+  fn parse_nick(s: &str) -> Result<String, NickError> {
+    if s.is_empty() {
+      Err(NickError)
+    } else {
+      Ok(s.to_owned())
+    }
+  }
+
+  include!("option_set_takes_inner.rs");
+
+  const fn set_port_const<T>(s: &mut S<T>, port: u16) {
+    s.set_port(port);
+  }
+
+  #[test]
+  fn option_set_and_with_wrap_inner_values() {
+    let mut s = S {
+      item: None,
+      nick: None,
+      port: None,
+    };
+    s.set_item(7u32).set_nick("alice");
+    set_port_const(&mut s, 80);
+    assert_eq!(s.item, Some(7));
+    assert_eq!(s.nick.as_deref(), Some("alice"));
+    assert_eq!(s.port, Some(80));
+
+    let s = s.with_item(9).with_nick("bob").unwrap();
+    assert_eq!(s.item, Some(9));
+    assert_eq!(s.nick.as_deref(), Some("bob"));
+    assert_eq!(s.with_nick("").err(), Some(NickError));
+  }
+}
+
+mod maybe_set_with_take_without {
+  include!("maybe_set_with_take_without.rs");
+
+  const fn edit_timeout<T>(s: &mut S<T>) {
+    s.maybe_set_timeout(Some(42)).clear_timeout();
+  }
+
+  const fn build_timeout<T>(s: S<T>) -> S<T> {
+    s.maybe_with_timeout(Some(9)).without_timeout()
+  }
+
+  #[test]
+  fn option_and_generic_mutators_work() {
+    let mut s = S {
+      timeout: None,
+      value: String::from("hi"),
+    };
+    edit_timeout(&mut s);
+    assert_eq!(s.timeout, None);
+    s.maybe_set_timeout(Some(5))
+      .update_timeout(|t| *t = Some(6));
+    assert_eq!(s.take_timeout(), Some(6));
+    assert_eq!(s.timeout, None);
+
+    s.update_value(|v| v.push('!'));
+    assert_eq!(s.take_value(), "hi!");
+    assert_eq!(s.value, "");
+    s.value = String::from("x");
+    s.clear_value();
+    assert_eq!(s.value, "");
+
+    let s = build_timeout(s).without_value();
+    assert_eq!(s.timeout, None);
+    assert_eq!(s.value, "");
+  }
+}
+
+mod bool_toggle_set_if_with_if_clear {
+  include!("bool_toggle_set_if_with_if_clear.rs");
+
+  const fn flip_const() -> bool {
+    let mut s = S { tls: false };
+    s.toggle_tls().set_tls_if(false);
+    let s = s.with_tls_if(true);
+    s.tls
+  }
+
+  const _: () = assert!(flip_const());
+
+  #[test]
+  fn bool_mutators_toggle_and_set_conditionally() {
+    let mut s = S { tls: false };
+    s.set_tls_if(false);
+    assert!(!s.tls);
+    s.set_tls_if(true);
+    assert!(s.tls);
+    s.toggle_tls();
+    assert!(!s.tls);
+    let mut s = s.with_tls_if(true);
+    assert!(s.tls);
+    s.clear_tls();
+    assert!(!s.tls);
+    let s = s.with_tls_if(true).without_tls();
+    assert!(!s.tls);
+  }
+}
+
+mod into_try_into_fn_try {
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct PortError;
+
+  impl From<core::num::TryFromIntError> for PortError {
+    fn from(_: core::num::TryFromIntError) -> Self {
+      Self
+    }
+  }
+
+  fn parse_port(s: &str) -> Result<u16, PortError> {
+    s.parse::<u16>().map_err(|_| PortError)
+  }
+
+  const fn check_port(port: u16) -> Result<u16, PortError> {
+    match port {
+      0 => Err(PortError),
+      _ => Ok(port),
+    }
+  }
+
+  const fn double_port(port: u16) -> u16 {
+    port.saturating_mul(2)
+  }
+
+  include!("into_try_into_fn_try.rs");
+
+  const fn set_const(s: &mut S, port: u16) -> Result<u16, PortError> {
+    match s.set_port_const(port) {
+      Ok(s) => Ok(s.port),
+      Err(err) => Err(err),
+    }
+  }
+
+  const fn doubled_const(s: S, port: u16) -> S {
+    s.with_port_doubled(port)
+  }
+
+  #[test]
+  fn conversions_convert_and_report_errors() {
+    let mut s = S {
+      port: 1,
+      name: String::new(),
+    };
+    assert!(s.set_port(80u32).is_ok());
+    assert_eq!(s.port, 80);
+    assert!(s.set_port(u32::MAX).is_err());
+
+    assert!(s.set_port_mapped(443u32).is_ok());
+    assert_eq!(s.set_port_mapped(u32::MAX).err(), Some(PortError));
+
+    assert!(s.set_port_str("8080").is_ok());
+    assert_eq!(s.port, 8080);
+    assert_eq!(s.set_port_str("nope").err(), Some(PortError));
+
+    assert_eq!(set_const(&mut s, 90), Ok(90));
+    assert_eq!(set_const(&mut s, 0), Err(PortError));
+
+    s.set_name("alpha");
+    assert_eq!(s.name, "alpha");
+
+    let s = s.with_port(22u32).unwrap().with_port_str("23").unwrap();
+    let s = doubled_const(s, 50).with_name("beta");
+    assert_eq!((s.port, s.name.as_str()), (100, "beta"));
+  }
+}
+
+mod vec_table_and_singular {
+  pub struct Opaque(pub u8);
+
+  include!("vec_table_and_singular.rs");
+
+  #[test]
+  fn vec_table_rows_and_non_partial_eq_elements_work() {
+    let mut s = S {
+      items: Vec::new(),
+      tags: Vec::new(),
+      nodes: Vec::new(),
+    };
+    s.items_push(1).items_extend([2, 3]).items_insert(1, 9);
+    assert_eq!(s.items_remove(1), 9);
+    assert_eq!(s.items_pop(), Some(3));
+    s.items_retain(|x| *x > 1).items_truncate(1);
+    assert_eq!(s.take_items(), vec![2]);
+    let mut s = s.with_items(vec![4, 5]);
+    s.clear_items();
+    assert!(s.items.is_empty());
+
+    assert!(s.tags_is_empty());
+    s.add_tag(String::from("a"))
+      .tags_extend([String::from("b")])
+      .insert_tag(1, String::from("m"));
+    assert_eq!(s.tags_len(), 3);
+    assert_eq!(s.tag_at(1).map(String::as_str), Some("m"));
+    if let Some(tag) = s.tag_at_mut(1) {
+      tag.push('!');
+    }
+    assert!(s.contains_tag(&String::from("m!")));
+    assert_eq!(s.tags_iter().count(), 3);
+    for tag in s.tags_iter_mut() {
+      tag.make_ascii_uppercase();
+    }
+    assert_eq!(s.remove_tag(1), "M!");
+    assert_eq!(s.pop_tag().as_deref(), Some("B"));
+    s.tags_retain(|t| t == "A").tags_truncate(1);
+    assert_eq!(s.take_tags(), vec![String::from("A")]);
+
+    let mut s = s.with_tag(String::from("z")).with_node(Opaque(1));
+    s.push_node(Opaque(2))
+      .nodes_extend([Opaque(3)])
+      .insert_node(0, Opaque(0));
+    assert_eq!(s.remove_node(0).0, 0);
+    assert_eq!(s.pop_node().map(|n| n.0), Some(3));
+    s.nodes_retain(|n| n.0 >= 1).nodes_truncate(2);
+    assert_eq!(s.take_nodes().len(), 2);
+  }
+}
+
+mod mutators_hostile_scope {
+  mod scope {
+    #![allow(non_camel_case_types, non_snake_case)]
+
+    pub trait Lens: Sized {
+      fn into(self) -> u8 {
+        0
+      }
+      fn try_into(self) -> u8 {
+        0
+      }
+      fn take(self) -> u8 {
+        0
+      }
+      fn default() -> u8 {
+        0
+      }
+      fn push<A>(self, _: A) -> u8 {
+        0
+      }
+      fn extend_from<A>(self, _: A) -> u8 {
+        0
+      }
+      fn insert<A>(self, _: usize, _: A) -> u8 {
+        0
+      }
+      fn remove(self, _: usize) -> u8 {
+        0
+      }
+      fn pop(self) -> u8 {
+        0
+      }
+      fn retain<A>(self, _: A) -> u8 {
+        0
+      }
+      fn truncate(self, _: usize) -> u8 {
+        0
+      }
+      fn contains<A>(self, _: &A) -> u8 {
+        0
+      }
+      fn iter(self) -> u8 {
+        0
+      }
+      fn len(self) -> u8 {
+        0
+      }
+      fn get(self, _: usize) -> u8 {
+        0
+      }
+      #[allow(clippy::wrong_self_convention)]
+      fn as_slice(self) -> u8 {
+        0
+      }
+      #[allow(clippy::wrong_self_convention)]
+      fn as_mut_slice(self) -> u8 {
+        0
+      }
+    }
+
+    impl<T> Lens for T {}
+
+    pub type Option = ();
+    pub type Result = ();
+    pub type String = ();
+    pub type Vec = ();
+    pub struct Some;
+    pub struct None;
+    pub struct Ok;
+    pub struct Err;
+    pub trait Default {}
+    pub trait Into {}
+    pub trait TryInto {}
+    pub trait IntoIterator {}
+    pub trait FnOnce {}
+    pub trait FnMut {}
+    pub trait PartialEq {}
+
+    include!("mutators_hostile_scope.rs");
+
+    pub fn exercise() {
+      let mut s = S {
+        name: ::std::string::String::new(),
+        port: 0,
+        nick: ::core::option::Option::None,
+        flag: false,
+        items: ::std::vec::Vec::new(),
+      };
+      s.set_name("hi").update_name(|n| n.push('!'));
+      ::std::assert_eq!(s.take_name(), "hi!");
+      s.set_name("x").clear_name();
+      ::std::assert!(s.set_port(80u32).is_ok());
+      s.set_nick(::std::string::String::from("n"))
+        .maybe_set_nick(::core::option::Option::None)
+        .clear_nick();
+      s.toggle_flag().set_flag_if(true);
+      ::std::assert!(s.flag);
+      s.push_item(1).items_extend([2, 3]).insert_item(0, 0);
+      ::std::assert_eq!(s.items_len(), 4);
+      ::std::assert_eq!(s.item_at(2), ::core::option::Option::Some(&2));
+      ::std::assert!(s.contains_item(&2));
+      ::std::assert_eq!(s.items_iter().count(), 4);
+      ::std::assert_eq!(s.remove_item(0), 0);
+      ::std::assert_eq!(s.pop_item(), ::core::option::Option::Some(3));
+      s.items_retain(|x| *x == 2).items_truncate(1);
+      ::std::assert_eq!(s.take_items(), ::std::vec![2]);
+      let s = s.with_name("end").with_item(9);
+      ::std::assert_eq!(s.name, "end");
+      ::std::assert_eq!(s.items, ::std::vec![9]);
+    }
+  }
+
+  #[test]
+  fn the_mutators_mean_what_they_say() {
+    scope::exercise();
+  }
+}
+
+mod pool_example_from_spec {
+  #[derive(Debug, Default, PartialEq, Eq)]
+  pub struct Name(pub String);
+
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct Item(pub u8);
+
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct ConfigError;
+
+  fn parse_name(s: &str) -> Result<Name, ConfigError> {
+    if s.is_empty() {
+      Err(ConfigError)
+    } else {
+      Ok(Name(s.to_owned()))
+    }
+  }
+
+  include!("pool_example_from_spec.rs");
+
+  const fn make_const_pool() -> Pool {
+    Pool::new(Name(String::new()), 5)
+  }
+
+  #[test]
+  fn spec_pool_constructors_and_default_match() {
+    let p = make_const_pool();
+    assert_eq!((p.size, p.retries, p.items.len()), (8, 5, 0));
+
+    let p = Pool::with_capacity(Name(String::from("main")), 2, 16);
+    assert_eq!((p.name.0.as_str(), p.size, p.retries), ("main", 8, 2));
+    assert!(p.items.capacity() >= 16);
+
+    let p = Pool::try_new("db", 4).unwrap();
+    assert_eq!((p.name.0.as_str(), p.size, p.retries), ("db", 8, 4));
+    assert_eq!(Pool::try_new("", 1).err(), Some(ConfigError));
+
+    let d = Pool::default();
+    assert_eq!((d.name.0.as_str(), d.size, d.retries), ("", 8, 3));
+  }
+}
+
+mod ctor_selector_overrides_general_role {
+  include!("ctor_selector_overrides_general_role.rs");
+
+  #[test]
+  fn specific_ctor_role_replaces_general_init() {
+    let a = S::new(Some(10));
+    assert_eq!((a.label.as_str(), a.timeout), ("default", Some(10)));
+    let b = S::from_parts("custom", None);
+    assert_eq!((b.label.as_str(), b.timeout), ("custom", None));
+  }
+}
+
+mod try_new_uses_question_mark_and_from {
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct PortErr;
+
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct HostErr;
+
+  #[derive(Debug, PartialEq, Eq)]
+  pub enum ConfigError {
+    Port,
+    Host,
+  }
+
+  impl From<PortErr> for ConfigError {
+    fn from(_: PortErr) -> Self {
+      Self::Port
+    }
+  }
+
+  impl From<HostErr> for ConfigError {
+    fn from(_: HostErr) -> Self {
+      Self::Host
+    }
+  }
+
+  fn parse_port(s: &str) -> Result<u16, PortErr> {
+    s.parse::<u16>().map_err(|_| PortErr)
+  }
+
+  fn check_host(s: &str) -> Result<String, HostErr> {
+    if s.is_empty() {
+      Err(HostErr)
+    } else {
+      Ok(s.to_owned())
+    }
+  }
+
+  include!("try_new_uses_question_mark_and_from.rs");
+
+  #[test]
+  fn try_new_converts_distinct_errors_via_from() {
+    let s = S::try_new("80", "example.com").unwrap();
+    assert_eq!((s.port, s.host.as_str()), (80, "example.com"));
+    assert_eq!(
+      S::try_new("bad", "example.com").err(),
+      Some(ConfigError::Port)
+    );
+    assert_eq!(S::try_new("80", "").err(), Some(ConfigError::Host));
+  }
+}
+
+mod const_try_new_uses_match {
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct PortError;
+
+  const fn validate_port(port: u16) -> Result<u16, PortError> {
+    match port {
+      0 => Err(PortError),
+      _ => Ok(port),
+    }
+  }
+
+  include!("const_try_new_uses_match.rs");
+
+  const fn check_const() -> bool {
+    let ok_sum = match S::try_new(80) {
+      Ok(s) => s.port as u32 + s.limit,
+      Err(_) => 0,
+    };
+    ok_sum == 96 && S::try_new(0).is_err()
+  }
+
+  const _: () = assert!(check_const());
+
+  #[test]
+  fn const_try_new_evaluates_in_const_and_runtime() {
+    let s = S::try_new(443).unwrap();
+    assert_eq!((s.port, s.limit), (443, 16));
+    assert_eq!(S::try_new(0).err(), Some(PortError));
+  }
+}
+
+mod default_delegates_to_zero_param_new {
+  include!("default_delegates_to_zero_param_new.rs");
+
+  const NEW_COUNT: usize = S::new().count;
+  const _: () = assert!(NEW_COUNT == 4);
+
+  #[test]
+  fn default_delegates_to_new() {
+    assert_eq!(S::default().count, 4);
+  }
+}
+
+mod default_fields_when_new_has_params {
+  include!("default_fields_when_new_has_params.rs");
+
+  #[test]
+  fn default_builds_field_by_field_with_bounds() {
+    let a = S::new(7u32);
+    assert_eq!((a.item, a.count), (7, 1));
+    let b = S::<u32>::default();
+    assert_eq!((b.item, b.count), (0, 1));
+  }
+}
+
+mod default_auto_builds_fields_when_new_init_contradicts_default {
+  include!("default_auto_builds_fields_when_new_init_contradicts_default.rs");
+
+  #[test]
+  fn new_and_default_stay_distinct() {
+    assert_eq!(S::new().size, 16);
+    assert_eq!(S::default().size, 8);
+  }
+}
+
+mod cfg_field_param_carries_cfg {
+  include!("cfg_field_param_carries_cfg.rs");
+
+  #[test]
+  fn cfg_propagates_to_ctor_and_default() {
+    let s = S::new(1, 2);
+    assert_eq!((s.plain, s.on), (1, 2));
+    let d = S::default();
+    assert_eq!((d.plain, d.on), (0, 0));
+  }
+}
+
+mod unit_variant_only_is {
+  include!("unit_variant_only_is.rs");
+
+  const _: () = {
+    assert!(State::Idle.is_idle());
+    assert!(State::HTTPReady.is_http_ready());
+    assert!(State::Done.is_finished());
+    assert!(!State::Done.is_idle());
+  };
+
+  #[test]
+  fn unit_predicates_work() {
+    assert!(State::Idle.is_idle());
+    assert!(State::HTTPReady.is_http_ready());
+    assert!(State::Done.is_finished());
+  }
+}
+
+mod newtype_variant_all_six {
+  include!("newtype_variant_all_six.rs");
+
+  const _: () = {
+    assert!(Value::Empty.is_empty());
+    assert!(Value::Int(7).unwrap_int() == 7);
+    assert!(*Value::Int(7).unwrap_int_ref() == 7);
+    assert!(matches!(Value::Int(7).try_unwrap_int(), Ok(7)));
+    assert!(Value::Empty.try_unwrap_int().is_err());
+    assert!(Value::Pair((1, 2)).unwrap_pair().1 == 2);
+  };
+
+  #[test]
+  fn unwrap_and_try_unwrap_families_work() {
+    let mut v = Value::Int(5);
+    *v.unwrap_int_mut() = 9;
+    assert_eq!(v.try_unwrap_int_ref().copied(), Ok(9));
+    *v.try_unwrap_int_mut().unwrap() = 11;
+    assert_eq!(v.unwrap_int(), 11);
+
+    let mut p = Value::Pair((3, 4));
+    assert_eq!(p.unwrap_pair_ref(), &(3, 4));
+    p.unwrap_pair_mut().0 = 8;
+    assert_eq!(p.try_unwrap_pair_ref(), Ok(&(8, 4)));
+    p.try_unwrap_pair_mut().unwrap().1 = 9;
+    assert_eq!(p.try_unwrap_pair().ok(), Some((8, 9)));
+  }
+
+  #[test]
+  #[should_panic(expected = "unexpected variant `Empty`")]
+  fn unwrap_panics_with_found_variant_name() {
+    let _ = Value::Empty.unwrap_int();
+  }
+}
+
+mod try_unwrap_ref_returns_result {
+  include!("try_unwrap_ref_returns_result.rs");
+
+  const fn has_payload_ref(m: &Msg) -> bool {
+    m.payload_ref().is_ok()
+  }
+
+  const fn has_payload_mut(m: &mut Msg) -> bool {
+    m.payload_mut().is_ok()
+  }
+
+  #[test]
+  fn try_unwrap_works_without_panic_helper() {
+    let mut msg = Msg::Text(String::from("hi"));
+    assert!(has_payload_ref(&msg));
+    assert!(has_payload_mut(&mut msg));
+    msg.payload_mut().unwrap().push('!');
+    assert_eq!(msg.payload().ok().as_deref(), Some("hi!"));
+    assert!(matches!(Msg::Ping.payload(), Err(Msg::Ping)));
+  }
+}
+
+mod enum_string_forms_strict {
+  include!("enum_string_forms_strict.rs");
+
+  const fn expect_ok(res: Result<Role, ParseRoleError<'_>>) -> Role {
+    match res {
+      Ok(role) => role,
+      Err(err) => {
+        core::mem::forget(err);
+        panic!("expected Ok")
+      }
+    }
+  }
+
+  const MEMBER: Role = expect_ok(Role::try_from_str("MEMBER"));
+  const ALIAS: Role = expect_ok(Role::try_from_str("user"));
+  const USER_POST: Role = expect_ok(Role::try_from_str("USER_POST"));
+  const ADMIN: Role = expect_ok(Role::try_from_str("SUPER"));
+
+  static BAD_ERR: ParseRoleError<'static> = match Role::try_from_str("nope") {
+    Ok(_) => panic!("expected Err"),
+    Err(err) => err,
+  };
+
+  const _: () = {
+    assert!(matches!(MEMBER, Role::Member));
+    assert!(matches!(ALIAS, Role::Member));
+    assert!(matches!(USER_POST, Role::UserPost));
+    assert!(matches!(ADMIN, Role::Admin));
+    assert!(BAD_ERR.input().len() == 4);
+  };
+
+  #[test]
+  fn strict_string_forms_and_error_traits_work() {
+    assert_eq!(Role::Member.as_str(), "MEMBER");
+    assert_eq!(Role::UserPost.as_str(), "USER_POST");
+    assert_eq!(Role::Admin.as_str(), "SUPER");
+    assert_eq!(format!("{}", Role::UserPost), "USER_POST");
+
+    assert_eq!("MEMBER".parse::<Role>(), Ok(Role::Member));
+    assert_eq!("user".parse::<Role>(), Ok(Role::Member));
+    assert_eq!(Role::try_from("SUPER"), Ok(Role::Admin));
+
+    let err = Role::try_from_str("nope").unwrap_err();
+    assert_eq!(err.input(), "nope");
+    let cloned = err.clone();
+    assert_eq!(cloned, err);
+    assert_eq!(format!("{err:?}"), "ParseRoleError(\"nope\")");
+    assert_eq!(
+      format!("{err}"),
+      "invalid Role \"nope\": expected one of MEMBER, USER_POST, SUPER"
+    );
+    let _: &dyn core::error::Error = &err;
+    let owned: ParseRoleError<'static> = err.into_owned();
+    assert_eq!(owned.input(), "nope");
+  }
+}
+
+mod enum_string_forms_ignore_case_trim_custom_error {
+  include!("enum_string_forms_ignore_case_trim_custom_error.rs");
+
+  const fn expect_ok(res: Result<Kind, BadKind<'_>>) -> Kind {
+    match res {
+      Ok(kind) => kind,
+      Err(err) => {
+        core::mem::forget(err);
+        panic!("expected Ok")
+      }
+    }
+  }
+
+  const FROM_ALIAS: Kind = expect_ok(Kind::try_from_str("  USR\t"));
+  const FROM_KEBAB: Kind = expect_ok(Kind::try_from_str("user-post"));
+  const FROM_SPACE: Kind = expect_ok(Kind::try_from_str("USER POST"));
+  const FROM_SNAKE: Kind = expect_ok(Kind::try_from_str("User_Post"));
+
+  const _: () = {
+    assert!(matches!(FROM_ALIAS, Kind::Member));
+    assert!(matches!(FROM_KEBAB, Kind::UserPost));
+    assert!(matches!(FROM_SPACE, Kind::UserPost));
+    assert!(matches!(FROM_SNAKE, Kind::UserPost));
+  };
+
+  #[test]
+  fn ignore_case_trim_and_custom_error_work() {
+    assert_eq!("  member ".parse::<Kind>(), Ok(Kind::Member));
+    assert_eq!("user-post".parse::<Kind>(), Ok(Kind::UserPost));
+    let err = "  bad  ".parse::<Kind>().unwrap_err();
+    assert_eq!(err.input(), "  bad  ");
+    assert_eq!(format!("{err:?}"), "BadKind(\"  bad  \")");
+    assert_eq!(
+      format!("{err}"),
+      "invalid Kind \"  bad  \": expected one of Member, UserPost"
+    );
+  }
+}
+
+mod default_fn_and_const_generated {
+  include!("default_fn_and_const_generated.rs");
+
+  const fn check_defaults() -> bool {
+    S::DEFAULT_SIZE == 8 && S::initial_retries() == 3 && S::DEFAULT_ENABLED
+  }
+
+  const _: () = assert!(check_defaults());
+
+  #[test]
+  fn default_helpers_feed_new_and_default() {
+    let a = S::new();
+    let b = S::default();
+    assert_eq!((a.size, a.retries, a.items.len(), a.flag), (8, 3, 0, true));
+    assert_eq!((b.size, b.retries, b.items.len(), b.flag), (8, 3, 0, true));
   }
 }

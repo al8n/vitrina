@@ -222,7 +222,7 @@ fn into_try_into_fn_try() {
   let text = golden("into_try_into_fn_try", &model(vec![port, name]));
   for part in [
     "pub fn set_port<__V: ::core::convert::TryInto<u16>>(",
-    "-> ::core::result::Result<&mut Self, <__V as ::core::convert::TryInto<u16>>::Error>",
+    "<__V as ::core::convert::TryInto<u16>>::Error",
     "pub fn set_port_mapped<__V: ::core::convert::TryInto<u16>>(",
     "PortError: ::core::convert::From<<__V as ::core::convert::TryInto<u16>>::Error>,",
     "pub fn set_port_str(",

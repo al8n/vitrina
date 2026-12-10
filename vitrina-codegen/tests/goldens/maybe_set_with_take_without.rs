@@ -1,0 +1,77 @@
+pub struct S<T> {
+    timeout: Option<u64>,
+    value: T,
+}
+impl<T> S<T> {
+    /// Clears `timeout`.
+    pub const fn clear_timeout(&mut self) -> &mut Self {
+        ::vitrina::__private::__assert_optional::<Option<u64>>();
+        self.timeout = ::core::option::Option::None;
+        self
+    }
+    /// Updates `timeout` in place with `f`.
+    pub fn update_timeout(
+        &mut self,
+        f: impl ::core::ops::FnOnce(&mut Option<u64>),
+    ) -> &mut Self {
+        f(&mut self.timeout);
+        self
+    }
+    /// Sets `timeout` to `value` (or `None` to clear it).
+    pub const fn maybe_set_timeout(
+        &mut self,
+        value: ::core::option::Option<::vitrina::Inner<Option<u64>>>,
+    ) -> &mut Self {
+        self.timeout = value;
+        self
+    }
+    /// Sets `timeout` to `value` (or `None` to clear it) and returns `self`.
+    #[must_use]
+    pub const fn maybe_with_timeout(
+        mut self,
+        value: ::core::option::Option<::vitrina::Inner<Option<u64>>>,
+    ) -> Self {
+        self.timeout = value;
+        self
+    }
+    /// Clears `timeout` and returns `self`.
+    #[must_use]
+    pub const fn without_timeout(mut self) -> Self {
+        ::vitrina::__private::__assert_optional::<Option<u64>>();
+        self.timeout = ::core::option::Option::None;
+        self
+    }
+    /// Takes `timeout` out, leaving its default value.
+    pub fn take_timeout(&mut self) -> Option<u64> {
+        ::core::mem::take(&mut self.timeout)
+    }
+    /// Clears `value`.
+    pub fn clear_value(&mut self) -> &mut Self
+    where
+        T: ::core::default::Default,
+    {
+        self.value = ::core::default::Default::default();
+        self
+    }
+    /// Updates `value` in place with `f`.
+    pub fn update_value(&mut self, f: impl ::core::ops::FnOnce(&mut T)) -> &mut Self {
+        f(&mut self.value);
+        self
+    }
+    /// Clears `value` and returns `self`.
+    #[must_use]
+    pub fn without_value(mut self) -> Self
+    where
+        T: ::core::default::Default,
+    {
+        self.value = ::core::default::Default::default();
+        self
+    }
+    /// Takes `value` out, leaving its default value.
+    pub fn take_value(&mut self) -> T
+    where
+        T: ::core::default::Default,
+    {
+        ::core::mem::take(&mut self.value)
+    }
+}

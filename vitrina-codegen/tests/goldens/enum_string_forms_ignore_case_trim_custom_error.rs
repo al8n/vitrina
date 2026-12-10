@@ -1,0 +1,101 @@
+#[derive(Debug, PartialEq, Eq)]
+pub enum Kind {
+    Member,
+    UserPost,
+}
+impl Kind {
+    /// Returns whether `self` is `Member`.
+    pub const fn is_member(&self) -> bool {
+        ::core::matches!(self, Self::Member)
+    }
+    /// Returns whether `self` is `UserPost`.
+    pub const fn is_user_post(&self) -> bool {
+        ::core::matches!(self, Self::UserPost)
+    }
+    /// Returns the string form of this variant.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Member => "Member",
+            Self::UserPost => "UserPost",
+        }
+    }
+    /// Parses a variant from its string form.
+    #[allow(clippy::needless_lifetimes)]
+    pub const fn try_from_str<'__vitrina>(
+        s: &'__vitrina str,
+    ) -> ::core::result::Result<Self, BadKind<'__vitrina>> {
+        let bytes = <::core::primitive::str>::as_bytes(
+            <::core::primitive::str>::trim_ascii(s),
+        );
+        if ::vitrina::__private::eq_ignore_ascii_case(bytes, b"member")
+            || ::vitrina::__private::eq_ignore_ascii_case(bytes, b"usr")
+        {
+            return ::core::result::Result::Ok(Self::Member);
+        }
+        if ::vitrina::__private::eq_ignore_ascii_case(bytes, b"userpost")
+            || ::vitrina::__private::eq_ignore_ascii_case(bytes, b"user_post")
+            || ::vitrina::__private::eq_ignore_ascii_case(bytes, b"user-post")
+            || ::vitrina::__private::eq_ignore_ascii_case(bytes, b"user post")
+        {
+            return ::core::result::Result::Ok(Self::UserPost);
+        }
+        ::core::result::Result::Err(
+            BadKind(::vitrina::__private::Cow::<'__vitrina, str>::from_ref(s)),
+        )
+    }
+}
+/// The error returned when parsing `Kind` from a string fails.
+pub struct BadKind<'a>(::vitrina::__private::Cow<'a, str>);
+impl BadKind<'_> {
+    /// Returns the input that was rejected.
+    pub const fn input(&self) -> &str {
+        ::vitrina::__private::cow_as_str(&self.0)
+    }
+    /// Converts this error into an owned `'static` error.
+    pub fn into_owned(self) -> BadKind<'static> {
+        BadKind(::vitrina::__private::into_owned_str(self.0))
+    }
+}
+impl ::core::fmt::Debug for BadKind<'_> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        let mut tuple = ::core::fmt::Formatter::debug_tuple(f, "BadKind");
+        ::core::fmt::DebugTuple::field(
+            &mut tuple,
+            &::vitrina::__private::cow_as_str(&self.0),
+        );
+        ::core::fmt::DebugTuple::finish(&mut tuple)
+    }
+}
+impl ::core::clone::Clone for BadKind<'_> {
+    fn clone(&self) -> Self {
+        Self(::core::clone::Clone::clone(&self.0))
+    }
+}
+impl ::core::cmp::PartialEq for BadKind<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        ::core::cmp::PartialEq::eq(
+            ::vitrina::__private::cow_as_str(&self.0),
+            ::vitrina::__private::cow_as_str(&other.0),
+        )
+    }
+}
+impl ::core::cmp::Eq for BadKind<'_> {}
+impl ::core::fmt::Display for BadKind<'_> {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        ::vitrina::__private::fmt_parse_error(
+            f,
+            "Kind",
+            ::vitrina::__private::cow_as_str(&self.0),
+            &["Member", "UserPost"],
+        )
+    }
+}
+impl ::core::error::Error for BadKind<'_> {}
+impl ::core::str::FromStr for Kind {
+    type Err = BadKind<'static>;
+    fn from_str(
+        s: &str,
+    ) -> ::core::result::Result<Self, <Self as ::core::str::FromStr>::Err> {
+        ::core::result::Result::map_err(Self::try_from_str(s), BadKind::into_owned)
+    }
+}

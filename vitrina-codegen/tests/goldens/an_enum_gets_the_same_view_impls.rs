@@ -5,6 +5,18 @@ pub enum Shape {
     Dot,
     Line(u32),
 }
+impl Shape {
+    /// No payload.
+    ///
+    /// Returns whether `self` is `Dot`.
+    pub const fn is_dot(&self) -> bool {
+        ::core::matches!(self, Self::Dot)
+    }
+    /// Returns whether `self` is `Line`.
+    pub const fn is_line(&self) -> bool {
+        ::core::matches!(self, Self::Line(_))
+    }
+}
 impl ::vitrina::Viewable for Shape {
     type View<'a> = &'a Self where Self: 'a;
     type Ref<'a> = &'a Self where Self: 'a;

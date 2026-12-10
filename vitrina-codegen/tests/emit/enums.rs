@@ -84,16 +84,16 @@ fn try_unwrap_ref_returns_result_without_panic_helper() {
   // When only `try_unwrap` is requested (no `unwrap`), `__vitrina_variant_name` is not emitted.
   let mut payload = VariantModel::new(ident("Text")).with_payload(ty("String"));
   payload.families_mut().push_try_unwrap(
-    TryUnwrapSpec::new().with_common(CommonOptions::new().with_rename(ident("as_text"))),
+    TryUnwrapSpec::new().with_common(CommonOptions::new().with_rename(ident("payload"))),
   );
   let model = enum_model("Msg", vec![VariantModel::new(ident("Ping")), payload]);
 
   let text = golden_enum("try_unwrap_ref_returns_result", &model);
   for part in [
-    "pub fn as_text(self) -> ::core::result::Result<String, Self>",
-    "pub const fn as_text_ref(",
+    "pub fn payload(self) -> ::core::result::Result<String, Self>",
+    "pub const fn payload_ref(",
     "::core::result::Result<&String, &Self>",
-    "pub const fn as_text_mut(",
+    "pub const fn payload_mut(",
     "::core::result::Result<&mut String, &mut Self>",
   ] {
     assert!(text.contains(part), "{part}");

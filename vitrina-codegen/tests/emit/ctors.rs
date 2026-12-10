@@ -61,12 +61,10 @@ fn pool_example_from_spec() {
     "pub const fn new(__vitrina_name: Name, __vitrina_retries: u32) -> Self",
     "pub fn with_capacity(",
     "__vitrina_arg_cap: usize",
-    "fn cap() {}",
-    "let cap = __vitrina_arg_cap;",
     "pub fn try_new(",
     "-> ::core::result::Result<Self, ConfigError>",
     "name: parse_name(__vitrina_name)?,",
-    "items: Vec::with_capacity(cap),",
+    "items: Vec::with_capacity(__vitrina_arg_cap),",
     "impl ::core::default::Default for Pool",
   ] {
     assert!(text.contains(part), "{part}");
@@ -374,11 +372,10 @@ fn ctor_arg_does_not_shadow_fn() {
   );
 
   let text = golden("ctor_arg_does_not_shadow_fn", &s);
-  assert!(text.contains("fn __vitrina_ctor_0_0(__vitrina_arg: u8) -> u8"));
-  assert!(text.contains("x: Self::__vitrina_ctor_0_0(__vitrina_x),"));
-  assert!(text.contains("fn convert() {}"));
-  assert!(text.contains("let convert = __vitrina_arg_convert;"));
-  assert!(text.contains("y: convert(1),"));
+  assert!(text.contains("x: convert(__vitrina_x),"));
+  assert!(text.contains("y: __vitrina_arg_convert(1),"));
+  assert!(!text.contains("fn convert() {}"));
+  assert!(!text.contains("let convert ="));
 }
 
 #[test]
@@ -449,27 +446,25 @@ fn ctor_arg_does_not_shadow_default_value() {
   assert!(text.contains("fn __vitrina_ctor_1_0() -> u8"));
   assert!(text.contains("x: Self::__vitrina_ctor_0_0(),"));
   assert!(text.contains("x: Self::__vitrina_ctor_1_0(),"));
-  assert!(text.contains("y: seed(),"));
+  assert!(text.contains("y: __vitrina_arg_seed(),"));
 }
 
 #[test]
 fn ctor_isolated_helper_carries_sibling_default_bounds() {
-  // An isolated conversion helper carries the constructor's inferred `Default` bounds from
-  // sibling fields so `make<T: Default>(u8) -> T` compiles when `args(make: ...)` forces isolation.
+  // An isolated default helper carries the constructor's inferred `Default` bounds from sibling
+  // fields so `make::<T>()` compiles alongside `a: T` (`Default`).
   let a = named("a", "T").with_default(FieldDefault::new(DefaultSource::Default));
-  let b = named("b", "T").with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
-    FnConversion::new(path("make")).with_ty(ty("u8")),
-  )));
+  let b = named("b", "T").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(
+    make()
+  ))));
   let generics: Generics = parse_quote!(<T>);
   let s = model(vec![a, b])
     .with_generics(generics)
     .with_defaults(no_getters())
-    .with_ctor(
-      CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("make"), ty("fn(u8) -> T"))),
-    );
+    .with_ctor(CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("make"), ty("fn() -> T"))));
 
   let text = golden("ctor_isolated_helper_carries_sibling_default_bounds", &s);
-  assert!(text.contains("fn __vitrina_ctor_0_1(__vitrina_arg: u8) -> T"));
+  assert!(text.contains("fn __vitrina_ctor_0_1() -> T"));
   assert_eq!(
     text.matches("T: ::core::default::Default").count(),
     2,
@@ -596,4 +591,106 @@ fn delegate_default_mutually_exclusive_cfg_param() {
   assert!(text.contains("#[cfg(not(any()))]"));
   assert!(text.contains("Self::make()"));
   assert!(text.contains("::core::compile_error!"));
+}
+
+#[test]
+fn ctor_arg_rewrites_expr_and_macro_without_shadow_fn() {
+  // Constructor arguments rewrite references in `init(value = ...)` (including macro arguments and
+  // struct shorthand) while respecting lexical shadowing, const contexts, and qualified paths, and
+  // without introducing local `fn` items that could hijack module functions called inside macros.
+  let a = named("a", "u8")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(run_audit!()))));
+  let b = named("b", "u8")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(check_and_audit!(audit)))));
+  let c = named("c", "Wrap")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(Wrap { audit }))));
+  let d =
+    named("d", "bool").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!({
+      let audit = !audit;
+      audit
+    }))));
+  let e = named("e", "[bool; audit]")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!([audit; audit]))));
+  let s = model(vec![a, b, c, d, e])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("audit"), ty("bool"))));
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(!text.contains("fn audit()"));
+  assert!(!text.contains("let audit = __vitrina_arg_audit"));
+  assert!(text.contains("a: run_audit!(),"));
+  assert!(text.contains("b: check_and_audit!(__vitrina_arg_audit),"));
+  assert!(text.contains("audit: __vitrina_arg_audit"));
+  assert!(text.contains("let audit = !__vitrina_arg_audit;"));
+  assert!(text.contains("e: [__vitrina_arg_audit; audit],"));
+}
+
+#[test]
+fn ctor_cfg_disjoint_arg_and_field_param_allowed() {
+  // A `#[cfg(all())]` constructor with `args(value: u8)` and a `#[cfg(not(all()))]` field named
+  // `value` can never coexist; validation allows emission and emits a cfg-gated `compile_error!`.
+  let value = named("value", "u8").with_cfgs(vec![attr(quote!(#[cfg(not(all()))]))]);
+  let data =
+    named("data", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(value))));
+  let s = model(vec![value, data])
+    .with_defaults(no_getters())
+    .with_ctor(
+      CtorModel::new(ident("new"))
+        .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(all())]))]))
+        .with_arg(CtorArg::new(ident("value"), ty("u8"))),
+    );
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(text.contains("data: __vitrina_arg_value,"));
+  assert!(text.contains("::core::compile_error!"));
+}
+
+#[test]
+fn const_generic_impl_targets_brace_const_param() {
+  // Both direct branches and >4 cfg-gated generic macro chains brace const-generic target args
+  // (`{ N }`) so an in-scope `type N = u8;` cannot trigger E0747.
+  let direct_generics: Generics = parse_quote!(<const N: usize>);
+  let direct = StructModel::new(ident("Model"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_generics(direct_generics)
+    .with_fields(vec![named("buf", "[u8; N]")])
+    .with_ctor(CtorModel::new(ident("new")));
+  let direct_text = super::common::pretty(direct.emit_item().unwrap());
+  assert!(direct_text.contains("impl<const N: usize> Model<{ N }>"));
+  assert!(direct_text.contains("impl<const N: usize> ::vitrina::Viewable for Model<{ N }>"));
+
+  let chain_generics: Generics = parse_quote!(<
+    #[cfg(g1)] T1,
+    #[cfg(g2)] T2,
+    #[cfg(g3)] T3,
+    #[cfg(g4)] T4,
+    #[cfg(g5)] T5,
+    const N: usize
+  >);
+  let chain = StructModel::new(ident("ChainModel"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_generics(chain_generics)
+    .with_fields(vec![named("buf", "[u8; N]")])
+    .with_ctor(CtorModel::new(ident("new")));
+  let chain_text = super::common::pretty(chain.emit_item().unwrap());
+  assert!(chain_text.contains("{ N }"));
+}
+
+#[test]
+fn cfg_trailing_comma_normalized_before_composition() {
+  // Trailing commas in `#[cfg(first,)]` and nested `#[cfg_attr(cond, cfg(second,))]` must be
+  // stripped so combined predicates never contain double commas (`,,`).
+  let generics: Generics = parse_quote!(<#[cfg(first,)] A, #[cfg_attr(cond, cfg(second,))] B>);
+  let s = StructModel::new(ident("Model"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_generics(generics)
+    .with_fields(vec![
+      named("a", "A").with_cfgs(vec![attr(quote!(#[cfg(first,)]))]),
+      named("b", "B").with_cfgs(vec![attr(quote!(#[cfg_attr(cond, cfg(second,))]))]),
+    ])
+    .with_ctor(CtorModel::new(ident("new")));
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(
+    !text.contains(",,"),
+    "double comma in emitted output:\n{text}"
+  );
+  assert!(text.contains("all(first, any(not(cond), second))"));
 }

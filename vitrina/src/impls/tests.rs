@@ -716,6 +716,61 @@ mod viewable_caller_helpers {
   }
 }
 
+#[no_implicit_prelude]
+mod viewable_no_implicit_prelude {
+  pub(super) struct ConstOnly(pub(super) u8);
+
+  crate::viewable! {
+    impl [] ConstOnly {
+      view(w) -> u8 { w.0 }
+      view_ref(w) -> &'a ConstOnly { w }
+      view_mut(w) -> &'a mut u8 { &mut w.0 }
+      view_ref_mut(w) -> &'a mut ConstOnly { w }
+    }
+  }
+
+  pub(super) struct ConstMutOnly(pub(super) u8);
+
+  crate::viewable! {
+    const_mut impl [] ConstMutOnly {
+      view(w) -> u8 { w.0 }
+      view_ref(w) -> &'a ConstMutOnly { w }
+      view_mut(w) -> &'a mut u8 { &mut w.0 }
+      view_ref_mut(w) -> &'a mut ConstMutOnly { w }
+    }
+  }
+
+  pub(super) struct RuntimeOnly(pub(super) u8);
+
+  crate::viewable! {
+    runtime impl [] RuntimeOnly {
+      view(w) -> u8 { w.0 }
+      view_ref(w) -> &'a RuntimeOnly { w }
+      view_mut(w) -> &'a mut u8 { &mut w.0 }
+      view_ref_mut(w) -> &'a mut RuntimeOnly { w }
+    }
+  }
+}
+
+#[test]
+fn viewable_modes_compile_without_implicit_prelude() {
+  use viewable_no_implicit_prelude::{ConstMutOnly, ConstOnly, RuntimeOnly};
+  let mut c = ConstOnly(1);
+  assert_eq!(c.view(), 1);
+  *c.view_mut() = 2;
+  assert_eq!(c.view_ref().0, 2);
+
+  let mut cm = ConstMutOnly(3);
+  assert_eq!(cm.view(), 3);
+  *cm.view_mut() = 4;
+  assert_eq!(cm.view_ref().0, 4);
+
+  let mut r = RuntimeOnly(5);
+  assert_eq!(r.view(), 5);
+  *r.view_mut() = 6;
+  assert_eq!(r.view_ref().0, 6);
+}
+
 // Viewers are `Copy` markers, so generic `const fn`s can copy or borrow `T::VIEWER` without
 // tripping const drop checks (Ruling 1), and `OptionRefViewer<T: ?Sized>` accepts unsized types.
 const fn copy_viewers<T: ConstViewable + ConstViewableMut + ?Sized>() -> (T::Viewer, T::ViewerMut) {

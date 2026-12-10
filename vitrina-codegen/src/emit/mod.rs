@@ -994,6 +994,21 @@ pub(crate) fn combined_cfgs(base_cfgs: &[TokenStream], attrs: &[Attribute]) -> V
   all
 }
 
+/// Normalizes a single `cfg` predicate by removing an optional trailing top-level comma.
+///
+/// Rust accepts `#[cfg(first,)]`; stripping the trailing comma prevents `all(first,,second)`
+/// when predicates are composed.
+fn normalize_cfg_predicate(tokens: &TokenStream) -> Option<TokenStream> {
+  let mut tts: Vec<TokenTree> = tokens.clone().into_iter().collect();
+  if matches!(tts.last(), Some(TokenTree::Punct(p)) if p.as_char() == ',') {
+    tts.pop();
+  }
+  if tts.is_empty() {
+    return None;
+  }
+  Some(tts.into_iter().collect())
+}
+
 /// Extracts the raw `cfg` predicates governing whether an item, field or variant exists.
 pub(crate) fn existence_predicates(slices: &[&[Attribute]]) -> Vec<TokenStream> {
   let mut out = Vec::new();
@@ -1001,7 +1016,9 @@ pub(crate) fn existence_predicates(slices: &[&[Attribute]]) -> Vec<TokenStream> 
     for attr in *attrs {
       if let Meta::List(list) = &attr.meta {
         if list.path.is_ident("cfg") {
-          out.push(list.tokens.clone());
+          if let Some(pred) = normalize_cfg_predicate(&list.tokens) {
+            out.push(pred);
+          }
         } else if list.path.is_ident("cfg_attr") {
           out.extend(cfg_attr_existence_preds(&list.tokens));
         }
@@ -1033,8 +1050,9 @@ fn cfg_attr_existence_preds(tokens: &TokenStream) -> Vec<TokenStream> {
       continue;
     };
     if list.path.is_ident("cfg") {
-      let inner = &list.tokens;
-      preds.push(quote!(any(not(#cond), #inner)));
+      if let Some(inner) = normalize_cfg_predicate(&list.tokens) {
+        preds.push(quote!(any(not(#cond), #inner)));
+      }
     } else if list.path.is_ident("cfg_attr") {
       for inner in cfg_attr_existence_preds(&list.tokens) {
         preds.push(quote!(any(not(#cond), #inner)));
@@ -1359,7 +1377,8 @@ impl ConditionalBounds {
             outer.push(cfg);
           }
           let allow = lifetime_allows(&active_gen);
-          let (impl_generics, ty_generics, _) = active_gen.split_for_impl();
+          let (impl_generics, _, _) = active_gen.split_for_impl();
+          let ty_generics = ty_generics_tokens(&active_gen);
           let impl_head = quote! {
             #item_attrs
             #allow
@@ -1436,7 +1455,8 @@ impl ConditionalBounds {
             outer.push(cfg);
           }
           let allow = lifetime_allows(&active_gen);
-          let (impl_generics, ty_generics, where_clause) = active_gen.split_for_impl();
+          let (impl_generics, _, where_clause) = active_gen.split_for_impl();
+          let ty_generics = ty_generics_tokens(&active_gen);
           let impl_head = quote! {
             #impl_attrs
             #allow
@@ -1705,7 +1725,8 @@ pub(crate) fn emit_impl_item(spec: ImplItem<'_>) -> TokenStream {
       .into_iter()
       .map(|(branch_cfg, active_gen)| {
         let allow = lifetime_allows(&active_gen);
-        let (_, ty_generics, where_clause) = active_gen.split_for_impl();
+        let (_, _, where_clause) = active_gen.split_for_impl();
+        let ty_generics = ty_generics_tokens(&active_gen);
         let impl_block = if let Some(lt) = &extra_impl_lt {
           let mut with_lt = active_gen.clone();
           with_lt.params.insert(
@@ -1900,31 +1921,68 @@ fn strip_plain_cfg_attrs(param: &mut syn::GenericParam) {
   attrs.retain(|attr| !attr.path().is_ident("cfg"));
 }
 
-fn generic_param_tokens(param: &syn::GenericParam) -> (TokenStream, TokenStream) {
+/// Renders the target generic arguments (`<...>`) for `generics`, bracing every const-generic
+/// argument (`{ N }`) so an in-scope type alias with the same name cannot hijack it (E0747).
+pub(crate) fn ty_generics_tokens(generics: &Generics) -> TokenStream {
+  if generics.params.is_empty() {
+    return TokenStream::new();
+  }
+  let args = ordered_generic_params(generics).map(generic_target_arg);
+  quote!(<#(#args),*>)
+}
+
+fn ordered_generic_params(generics: &Generics) -> impl Iterator<Item = &syn::GenericParam> {
+  generics
+    .params
+    .iter()
+    .filter(|p| matches!(p, syn::GenericParam::Lifetime(_)))
+    .chain(
+      generics
+        .params
+        .iter()
+        .filter(|p| !matches!(p, syn::GenericParam::Lifetime(_))),
+    )
+}
+
+fn generic_target_arg(param: &syn::GenericParam) -> TokenStream {
   match param {
+    syn::GenericParam::Lifetime(lt) => {
+      let arg = &lt.lifetime;
+      quote!(#arg)
+    }
+    syn::GenericParam::Type(tp) => {
+      let arg = &tp.ident;
+      quote!(#arg)
+    }
+    syn::GenericParam::Const(cp) => {
+      let arg = &cp.ident;
+      quote!({ #arg })
+    }
+  }
+}
+
+fn generic_param_tokens(param: &syn::GenericParam) -> (TokenStream, TokenStream) {
+  let target = generic_target_arg(param);
+  let decl = match param {
     syn::GenericParam::Lifetime(lt) => {
       let mut decl = lt.clone();
       decl.attrs.retain(|attr| !attr.path().is_ident("cfg"));
-      let arg = &lt.lifetime;
-      (quote!(#decl,), quote!(#arg,))
+      quote!(#decl,)
     }
     syn::GenericParam::Type(tp) => {
       let mut decl = tp.clone();
       decl.attrs.retain(|attr| !attr.path().is_ident("cfg"));
-      decl.eq_token = None;
       decl.default = None;
-      let arg = &tp.ident;
-      (quote!(#decl,), quote!(#arg,))
+      quote!(#decl,)
     }
     syn::GenericParam::Const(cp) => {
       let mut decl = cp.clone();
       decl.attrs.retain(|attr| !attr.path().is_ident("cfg"));
-      decl.eq_token = None;
       decl.default = None;
-      let arg = &cp.ident;
-      (quote!(#decl,), quote!(#arg,))
+      quote!(#decl,)
     }
-  }
+  };
+  (decl, quote!(#target,))
 }
 
 type GenericStep = (
@@ -1945,7 +2003,7 @@ fn partition_generic_steps(
     init_gp.extend(quote!(#lt,));
   }
   let mut steps: Vec<GenericStep> = Vec::new();
-  for param in &generics.params {
+  for param in ordered_generic_params(generics) {
     let raw = generic_param_preds(param);
     let (gp, ta) = generic_param_tokens(param);
     if raw.is_empty() {

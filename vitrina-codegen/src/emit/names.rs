@@ -21,9 +21,14 @@ pub(crate) fn unraw(ident: &Ident) -> String {
   ident.unraw().to_string()
 }
 
+/// Returns whether `name` is a Rust keyword (including `gen` in edition 2024).
+pub(crate) fn is_keyword(name: &str) -> bool {
+  KEYWORDS.contains(&name)
+}
+
 /// Returns the identifier `name`, with `_` appended if `name` is a keyword.
 pub(crate) fn method_ident(name: &str, span: Span) -> Ident {
-  if KEYWORDS.contains(&name) {
+  if is_keyword(name) {
     Ident::new(&format!("{name}_"), span)
   } else {
     Ident::new(name, span)
@@ -160,23 +165,24 @@ impl Registry {
     site: Site,
     cfgs: &[TokenStream],
   ) -> Result<(), ModelError> {
-    let name = unraw(name);
+    let raw_name = unraw(name);
     let mut cfg_parts: Vec<String> = cfgs.iter().map(ToString::to_string).collect();
     cfg_parts.sort();
     cfg_parts.dedup();
     let cfgs = cfg_parts.join(" ");
     if let Some(first) = self.taken.iter().find(|taken| {
-      taken.name == name && (taken.cfgs.is_empty() || cfgs.is_empty() || taken.cfgs == cfgs)
+      taken.name == raw_name && (taken.cfgs.is_empty() || cfgs.is_empty() || taken.cfgs == cfgs)
     }) {
       return Err(ModelError::new(
         site,
-        Rule::NameCollision(NameCollision::new(
-          Ident::new(&name, Span::call_site()),
-          first.site.clone(),
-        )),
+        Rule::NameCollision(NameCollision::new(name.clone(), first.site.clone())),
       ));
     }
-    self.taken.push(Taken { name, site, cfgs });
+    self.taken.push(Taken {
+      name: raw_name,
+      site,
+      cfgs,
+    });
     Ok(())
   }
 

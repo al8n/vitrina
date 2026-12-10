@@ -165,77 +165,77 @@ macro_rules! viewable {
       );
 
       pub mod __vitrina_viewers {
-        pub struct Viewer<__T: ?Sized> {
+        pub struct Viewer<__T: ?::core::marker::Sized> {
           _marker: $crate::__PhantomData<fn(&__T)>,
         }
 
-        impl<__T: ?Sized> Viewer<__T> {
+        impl<__T: ?::core::marker::Sized> Viewer<__T> {
           pub const NEW: Self = Self {
             _marker: $crate::__PhantomData,
           };
         }
 
-        impl<__T: ?Sized> ::core::clone::Clone for Viewer<__T> {
+        impl<__T: ?::core::marker::Sized> ::core::clone::Clone for Viewer<__T> {
           fn clone(&self) -> Self {
             *self
           }
         }
 
-        impl<__T: ?Sized> ::core::marker::Copy for Viewer<__T> {}
+        impl<__T: ?::core::marker::Sized> ::core::marker::Copy for Viewer<__T> {}
 
-        pub struct OptionViewer<__T: ?Sized> {
+        pub struct OptionViewer<__T: ?::core::marker::Sized> {
           _marker: $crate::__PhantomData<fn(&__T)>,
         }
 
-        impl<__T: ?Sized> OptionViewer<__T> {
+        impl<__T: ?::core::marker::Sized> OptionViewer<__T> {
           pub const NEW: Self = Self {
             _marker: $crate::__PhantomData,
           };
         }
 
-        impl<__T: ?Sized> ::core::clone::Clone for OptionViewer<__T> {
+        impl<__T: ?::core::marker::Sized> ::core::clone::Clone for OptionViewer<__T> {
           fn clone(&self) -> Self {
             *self
           }
         }
 
-        impl<__T: ?Sized> ::core::marker::Copy for OptionViewer<__T> {}
+        impl<__T: ?::core::marker::Sized> ::core::marker::Copy for OptionViewer<__T> {}
 
-        pub struct ViewerMut<__T: ?Sized> {
+        pub struct ViewerMut<__T: ?::core::marker::Sized> {
           _marker: $crate::__PhantomData<fn(&__T)>,
         }
 
-        impl<__T: ?Sized> ViewerMut<__T> {
+        impl<__T: ?::core::marker::Sized> ViewerMut<__T> {
           pub const NEW: Self = Self {
             _marker: $crate::__PhantomData,
           };
         }
 
-        impl<__T: ?Sized> ::core::clone::Clone for ViewerMut<__T> {
+        impl<__T: ?::core::marker::Sized> ::core::clone::Clone for ViewerMut<__T> {
           fn clone(&self) -> Self {
             *self
           }
         }
 
-        impl<__T: ?Sized> ::core::marker::Copy for ViewerMut<__T> {}
+        impl<__T: ?::core::marker::Sized> ::core::marker::Copy for ViewerMut<__T> {}
 
-        pub struct OptionViewerMut<__T: ?Sized> {
+        pub struct OptionViewerMut<__T: ?::core::marker::Sized> {
           _marker: $crate::__PhantomData<fn(&__T)>,
         }
 
-        impl<__T: ?Sized> OptionViewerMut<__T> {
+        impl<__T: ?::core::marker::Sized> OptionViewerMut<__T> {
           pub const NEW: Self = Self {
             _marker: $crate::__PhantomData,
           };
         }
 
-        impl<__T: ?Sized> ::core::clone::Clone for OptionViewerMut<__T> {
+        impl<__T: ?::core::marker::Sized> ::core::clone::Clone for OptionViewerMut<__T> {
           fn clone(&self) -> Self {
             *self
           }
         }
 
-        impl<__T: ?Sized> ::core::marker::Copy for OptionViewerMut<__T> {}
+        impl<__T: ?::core::marker::Sized> ::core::marker::Copy for OptionViewerMut<__T> {}
       }
 
       $crate::viewable!(@viewer [$($g)*] [$ty] [$($w)*] view <$v_lt>; view_ref <$r_lt>;);
@@ -288,41 +288,41 @@ macro_rules! viewable {
       );
 
       pub mod __vitrina_viewers {
-        pub struct ViewerMut<__T: ?Sized> {
+        pub struct ViewerMut<__T: ?::core::marker::Sized> {
           _marker: $crate::__PhantomData<fn(&__T)>,
         }
 
-        impl<__T: ?Sized> ViewerMut<__T> {
+        impl<__T: ?::core::marker::Sized> ViewerMut<__T> {
           pub const NEW: Self = Self {
             _marker: $crate::__PhantomData,
           };
         }
 
-        impl<__T: ?Sized> ::core::clone::Clone for ViewerMut<__T> {
+        impl<__T: ?::core::marker::Sized> ::core::clone::Clone for ViewerMut<__T> {
           fn clone(&self) -> Self {
             *self
           }
         }
 
-        impl<__T: ?Sized> ::core::marker::Copy for ViewerMut<__T> {}
+        impl<__T: ?::core::marker::Sized> ::core::marker::Copy for ViewerMut<__T> {}
 
-        pub struct OptionViewerMut<__T: ?Sized> {
+        pub struct OptionViewerMut<__T: ?::core::marker::Sized> {
           _marker: $crate::__PhantomData<fn(&__T)>,
         }
 
-        impl<__T: ?Sized> OptionViewerMut<__T> {
+        impl<__T: ?::core::marker::Sized> OptionViewerMut<__T> {
           pub const NEW: Self = Self {
             _marker: $crate::__PhantomData,
           };
         }
 
-        impl<__T: ?Sized> ::core::clone::Clone for OptionViewerMut<__T> {
+        impl<__T: ?::core::marker::Sized> ::core::clone::Clone for OptionViewerMut<__T> {
           fn clone(&self) -> Self {
             *self
           }
         }
 
-        impl<__T: ?Sized> ::core::marker::Copy for OptionViewerMut<__T> {}
+        impl<__T: ?::core::marker::Sized> ::core::marker::Copy for OptionViewerMut<__T> {}
       }
 
       $crate::viewable!(@viewer_mut [$($g)*] [$ty] [$($w)*] view_mut <$m_lt>; view_ref_mut <$rm_lt>;);
@@ -534,7 +534,7 @@ macro_rules! viewable {
     }
   };
   ($($input:tt)*) => {
-    compile_error!(
+    ::core::compile_error!(
       "`viewable!` expects `[const_mut | runtime] impl [<generics>] Type [where [<predicates>]] \
        { view[<'x>](v) -> View { expr } view_ref[<'x>](r) -> Ref { expr } \
        view_mut[<'x>](m) -> ViewMut { expr } view_ref_mut[<'x>](rm) -> RefMut { expr } }`"

@@ -12,6 +12,7 @@ use syn::{Generics, Path, ext::IdentExt, parse_quote};
 
 use super::{
   ImplItem, active_generics_branches, deprecated_allow, emit_impl_item, lifetime_allows,
+  ty_generics_tokens,
 };
 use crate::model::ViewImpl;
 
@@ -121,7 +122,8 @@ pub(super) fn emit(
     let blocks: Vec<TokenStream> = branches
       .into_iter()
       .map(|(branch_cfg, active_gen)| {
-        let (impl_generics, ty_generics, where_clause) = active_gen.split_for_impl();
+        let (impl_generics, _, where_clause) = active_gen.split_for_impl();
+        let ty_generics = ty_generics_tokens(&active_gen);
         let allow = lifetime_allows(&active_gen);
         let item = quote!(#ident #ty_generics);
         quote! {

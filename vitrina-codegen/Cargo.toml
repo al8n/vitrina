@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/vitrina-codegen"
 description = "The vitrina model and its emitters: a model goes in, tokens come out."
+readme = "README.md"
 keywords = ["accessor", "codegen", "derive", "tokens"]
 categories = ["development-tools::procedural-macro-helpers", "development-tools"]
 

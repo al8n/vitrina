@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/vitrina-grammar"
 description = "The `#[vitrina(...)]` attribute parser, shared by the derive and by other proc-macros."
+readme = "README.md"
 keywords = ["accessor", "derive", "attribute", "parser"]
 categories = ["development-tools::procedural-macro-helpers", "parser-implementations"]
 

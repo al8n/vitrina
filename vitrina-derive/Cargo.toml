@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/vitrina-derive"
 description = "The `#[derive(Vitrina)]` proc-macro entry point; use it through the `vitrina` crate."
+readme = "README.md"
 keywords = ["accessor", "getter", "derive", "proc-macro"]
 categories = ["development-tools::procedural-macro-helpers"]
 

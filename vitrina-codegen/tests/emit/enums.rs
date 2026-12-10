@@ -345,8 +345,9 @@ fn enum_cfg_gated_string_helpers() {
       .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(any())]))])),
   );
   let text = golden_enum("enum_cfg_gated_string_helpers", &model);
-  // as_str (1) + Display (1) + try_from_str (1) + error struct + 7 error impls (8) + FromStr (1) + TryFrom (1) = 13
-  assert_eq!(text.matches("#[cfg(any())]").count(), 13);
+  // __vitrina_as_str (1) + as_str (1) + Display (1) + try_from_str (1)
+  // + error struct + 7 error impls (8) + FromStr (1) + TryFrom (1) = 14
+  assert_eq!(text.matches("#[cfg(any())]").count(), 14);
 }
 
 #[test]
@@ -368,5 +369,52 @@ fn mutually_exclusive_cfg_variants_share_alias() {
   let text = super::common::pretty(model.emit_item().unwrap());
   assert!(text.contains("b\"native\" => ::core::result::Result::Ok(Self::Unix)"));
   assert!(text.contains("b\"native\" => ::core::result::Result::Ok(Self::Other)"));
+  assert!(text.contains("::core::compile_error!"));
+}
+
+#[test]
+fn enum_as_str_rename_matching_variant_routes_display_via_helper() {
+  // When `as_str(rename = Label)` matches a unit variant `Label`, `Display` and `Label(&self)`
+  // both call the reserved `__vitrina_as_str` helper instead of `Self::Label(self)` (E0618).
+  let model = enum_model("Role", vec![VariantModel::new(ident("Label"))])
+    .with_as_str(AsStrSpec::new().with_common(CommonOptions::new().with_rename(ident("Label"))))
+    .with_display(true);
+  let text = super::common::pretty(model.emit_item().unwrap());
+  assert!(text.contains("const fn __vitrina_as_str(&self)"));
+  assert!(text.contains("pub const fn Label(&self)"));
+  assert!(text.contains("Self::__vitrina_as_str(self)"));
+  assert!(!text.contains("Self::Label(self)"));
+}
+
+#[test]
+fn enum_from_str_matching_variant_is_diagnosed() {
+  // A unit variant sharing the public associated parser's name is refused at validation when
+  // always active, and guarded by a cfg-gated `compile_error!` when variant-cfg-gated.
+  let model = enum_model("Role", vec![VariantModel::new(ident("Label"))])
+    .with_parse(FromStrSpec::new().with_common(CommonOptions::new().with_rename(ident("Label"))));
+  let err = model.emit_impls().unwrap_err();
+  assert!(matches!(err.rule(), Rule::NameCollision(c) if c.name() == "Label"));
+
+  let default_name = enum_model("Bad", vec![VariantModel::new(ident("try_from_str"))])
+    .with_parse(FromStrSpec::new());
+  let err = default_name.emit_impls().unwrap_err();
+  assert!(matches!(err.rule(), Rule::NameCollision(c) if c.name() == "try_from_str"));
+
+  let disjoint = enum_model(
+    "Disjoint",
+    vec![
+      VariantModel::new(ident("Active")),
+      VariantModel::new(ident("Label")).with_cfgs(vec![attr(quote!(#[cfg(not(all()))]))]),
+    ],
+  )
+  .with_parse(
+    FromStrSpec::new().with_common(
+      CommonOptions::new()
+        .with_rename(ident("Label"))
+        .with_attrs(vec![attr(quote!(#[cfg(all())]))]),
+    ),
+  );
+  let text = super::common::pretty(disjoint.emit_item().unwrap());
+  assert!(text.contains("pub const fn Label<'__vitrina>("));
   assert!(text.contains("::core::compile_error!"));
 }

@@ -189,8 +189,20 @@ impl Registry {
   /// Reserves and returns a fresh hidden identifier starting with `base` that does not collide
   /// with any name already registered.
   pub(crate) fn fresh_hidden(&mut self, base: &str, site: Site, cfgs: &[TokenStream]) -> Ident {
+    self.fresh_hidden_avoiding(base, &[], site, cfgs)
+  }
+
+  /// Reserves and returns a fresh hidden identifier starting with `base` that does not collide
+  /// with any name already registered or any name in `avoid`.
+  pub(crate) fn fresh_hidden_avoiding(
+    &mut self,
+    base: &str,
+    avoid: &[String],
+    site: Site,
+    cfgs: &[TokenStream],
+  ) -> Ident {
     let mut name = base.to_owned();
-    while self.taken.iter().any(|taken| taken.name == name) {
+    while self.taken.iter().any(|taken| taken.name == name) || avoid.contains(&name) {
       name.push('_');
     }
     let ident = Ident::new(&name, Span::call_site());

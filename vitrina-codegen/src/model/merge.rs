@@ -13,7 +13,7 @@
 //! - a family that a shape word switches on merges like any other, so a type-level `skip(...)`
 //!   reaches it.
 
-use proc_macro2::Ident;
+use proc_macro2::{Ident, Span};
 use syn::{Generics, ext::IdentExt};
 
 use super::{
@@ -23,7 +23,7 @@ use super::{
   spec::{FamilySpec, ViewRole},
   strings,
 };
-use crate::{EntrySite, ModelError, Rule, Site, StringCollision};
+use crate::{EntrySite, ModelError, NameCollision, Rule, Site, StringCollision};
 
 impl StructModel {
   /// Merges the type-level entries into the field at `index`, and returns the field with the
@@ -231,12 +231,18 @@ impl StructModel {
                 Rule::OptionNotAllowed("error"),
               ));
             }
-            if conversion.fallible() && applies.any(|ctor| !ctor.is_fallible()) {
+            if conversion.fallible()
+              && applies
+                .any(|ctor| !ctor.is_fallible() && self.field_always_active_in_ctor(field, ctor))
+            {
               return Err(refuse(&site, at.with_option("try"), Rule::TryOutsideTryNew));
             }
           }
           Conversion::Into => {
-            if applies.any(|ctor| ctor.common().constness() == Some(true)) {
+            if applies.any(|ctor| {
+              ctor.common().constness() == Some(true)
+                && self.field_always_active_in_ctor(field, ctor)
+            }) {
               return Err(refuse(&site, at.with_option("into"), Rule::ConstWithInto));
             }
           }
@@ -270,11 +276,10 @@ impl StructModel {
     Ok(())
   }
 
-  /// Whether `ctor` takes at least one parameter in every configuration where `ctor` exists
-  /// (either an `args(...)` parameter, an unconditional parameter field, or a parameter field
-  /// whose `cfg` predicates are already implied by `ctor`'s own `cfg`s).
-  pub(crate) fn ctor_always_takes_params(&self, ctor: &CtorModel) -> bool {
-    if !ctor.args().is_empty() {
+  /// Whether `field` is guaranteed active in every configuration where `ctor` exists.
+  pub(crate) fn field_always_active_in_ctor(&self, field: &FieldModel, ctor: &CtorModel) -> bool {
+    let field_preds = crate::emit::existence_predicates(&[field.cfgs(), field.attrs()]);
+    if field_preds.is_empty() {
       return true;
     }
     let ctor_preds: Vec<String> =
@@ -282,15 +287,21 @@ impl StructModel {
         .into_iter()
         .map(|p| p.to_string())
         .collect();
+    field_preds
+      .iter()
+      .all(|pred| ctor_preds.contains(&pred.to_string()))
+  }
+
+  /// Whether `ctor` takes at least one parameter in every configuration where `ctor` exists
+  /// (either an `args(...)` parameter, an unconditional parameter field, or a parameter field
+  /// whose `cfg` predicates are already implied by `ctor`'s own `cfg`s).
+  pub(crate) fn ctor_always_takes_params(&self, ctor: &CtorModel) -> bool {
+    if !ctor.args().is_empty() {
+      return true;
+    }
     self.fields().iter().any(|field| {
-      if !is_parameter(field, role_for(field, ctor.name())) {
-        return false;
-      }
-      let field_preds = crate::emit::existence_predicates(&[field.cfgs(), field.attrs()]);
-      field_preds.is_empty()
-        || field_preds
-          .iter()
-          .all(|pred| ctor_preds.contains(&pred.to_string()))
+      is_parameter(field, role_for(field, ctor.name()))
+        && self.field_always_active_in_ctor(field, ctor)
     })
   }
 }
@@ -414,6 +425,23 @@ impl EnumModel {
           preds.is_empty() || preds.iter().all(|p| parse_preds.contains(&p.to_string()))
         })
         .collect();
+      // A unit variant occupies `Self::<Variant>` in the value namespace, hiding an inherent
+      // associated parser of the same name (`Self::<parse_fn>`). Refuse always-active collisions
+      // here; variant-cfg-dependent overlaps are checked by cfg-gated `compile_error!` guards.
+      let parse_fn = parse
+        .common()
+        .rename()
+        .cloned()
+        .unwrap_or_else(|| Ident::new("try_from_str", Span::call_site()));
+      let parse_fn_raw = parse_fn.unraw();
+      for (index, variant) in self.variants().iter().enumerate() {
+        if variant_always_active[index] && variant.ident().unraw() == parse_fn_raw {
+          return Err(ModelError::new(
+            Site::item().with_entry(EntrySite::new("from_str", 0)),
+            Rule::NameCollision(NameCollision::new(parse_fn, variant_site(index, variant))),
+          ));
+        }
+      }
       let mut seen: Vec<(String, usize)> = Vec::new();
       for (index, variant) in self.variants().iter().enumerate() {
         let own = self.variant_string(index);

@@ -60,11 +60,11 @@ fn pool_example_from_spec() {
   for part in [
     "pub const fn new(__vitrina_name: Name, __vitrina_retries: u32) -> Self",
     "pub fn with_capacity(",
-    "__vitrina_arg_cap: usize",
+    "cap: usize",
     "pub fn try_new(",
     "-> ::core::result::Result<Self, ConfigError>",
     "name: parse_name(__vitrina_name)?,",
-    "items: Vec::with_capacity(__vitrina_arg_cap),",
+    "items: Vec::with_capacity(cap),",
     "impl ::core::default::Default for Pool",
   ] {
     assert!(text.contains(part), "{part}");
@@ -372,8 +372,10 @@ fn ctor_arg_does_not_shadow_fn() {
   );
 
   let text = golden("ctor_arg_does_not_shadow_fn", &s);
-  assert!(text.contains("x: convert(__vitrina_x),"));
-  assert!(text.contains("y: __vitrina_arg_convert(1),"));
+  assert!(text.contains("fn __vitrina_ctor_0_0(__vitrina_arg: u8) -> u8"));
+  assert!(text.contains("x: Self::__vitrina_ctor_0_0(__vitrina_x),"));
+  assert!(text.contains("convert: fn(u8) -> u8"));
+  assert!(text.contains("y: convert(1),"));
   assert!(!text.contains("fn convert() {}"));
   assert!(!text.contains("let convert ="));
 }
@@ -446,7 +448,7 @@ fn ctor_arg_does_not_shadow_default_value() {
   assert!(text.contains("fn __vitrina_ctor_1_0() -> u8"));
   assert!(text.contains("x: Self::__vitrina_ctor_0_0(),"));
   assert!(text.contains("x: Self::__vitrina_ctor_1_0(),"));
-  assert!(text.contains("y: __vitrina_arg_seed(),"));
+  assert!(text.contains("y: seed(),"));
 }
 
 #[test]
@@ -594,34 +596,33 @@ fn delegate_default_mutually_exclusive_cfg_param() {
 }
 
 #[test]
-fn ctor_arg_rewrites_expr_and_macro_without_shadow_fn() {
-  // Constructor arguments rewrite references in `init(value = ...)` (including macro arguments and
-  // struct shorthand) while respecting lexical shadowing, const contexts, and qualified paths, and
-  // without introducing local `fn` items that could hijack module functions called inside macros.
+fn ctor_arg_binds_directly_with_standard_hygiene() {
+  // Explicit `args(record: bool)` bind directly as `record: bool` (no block-local `fn` item, no
+  // `let` wrapper, and no token rewriting) so implicit `format!("{record}")`, literal-token macro
+  // arms, `#[cfg]`-gated local bindings, and module functions inside macros all use standard Rust
+  // hygiene and lexical resolution.
   let a = named("a", "u8")
-    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(run_audit!()))));
-  let b = named("b", "u8")
-    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(check_and_audit!(audit)))));
-  let c = named("c", "Wrap")
-    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(Wrap { audit }))));
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(run_record!()))));
+  let b = named("b", "String")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(format!("{record}")))));
+  let c = named("c", "u8")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(mode!(record)))));
   let d =
     named("d", "bool").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!({
-      let audit = !audit;
-      audit
+      #[cfg(any())]
+      let record = false;
+      record
     }))));
-  let e = named("e", "[bool; audit]")
-    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!([audit; audit]))));
-  let s = model(vec![a, b, c, d, e])
+  let s = model(vec![a, b, c, d])
     .with_defaults(no_getters())
-    .with_ctor(CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("audit"), ty("bool"))));
+    .with_ctor(CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("record"), ty("bool"))));
   let text = super::common::pretty(s.emit_item().unwrap());
-  assert!(!text.contains("fn audit()"));
-  assert!(!text.contains("let audit = __vitrina_arg_audit"));
-  assert!(text.contains("a: run_audit!(),"));
-  assert!(text.contains("b: check_and_audit!(__vitrina_arg_audit),"));
-  assert!(text.contains("audit: __vitrina_arg_audit"));
-  assert!(text.contains("let audit = !__vitrina_arg_audit;"));
-  assert!(text.contains("e: [__vitrina_arg_audit; audit],"));
+  assert!(text.contains("pub fn new(record: bool) -> Self"));
+  assert!(!text.contains("fn record()"));
+  assert!(!text.contains("__vitrina_arg_record"));
+  assert!(text.contains("a: run_record!(),"));
+  assert!(text.contains("b: format!(\"{record}\"),"));
+  assert!(text.contains("c: mode!(record),"));
 }
 
 #[test]
@@ -639,8 +640,38 @@ fn ctor_cfg_disjoint_arg_and_field_param_allowed() {
         .with_arg(CtorArg::new(ident("value"), ty("u8"))),
     );
   let text = super::common::pretty(s.emit_item().unwrap());
-  assert!(text.contains("data: __vitrina_arg_value,"));
+  assert!(text.contains("value: u8"));
+  assert!(text.contains("data: value,"));
   assert!(text.contains("::core::compile_error!"));
+}
+
+#[test]
+fn ctor_cfg_disjoint_conversions_allowed() {
+  // A `#[cfg(all())]` field with general `new(into)` and another with `try, fn = parse` must not
+  // be rejected when a `#[cfg(not(all()))]` `const` / infallible constructor can never see them;
+  // conditional overlaps emit cfg-gated `compile_error!` guards.
+  let name = named("name", "String")
+    .with_cfgs(vec![attr(quote!(#[cfg(all())]))])
+    .with_ctor_role(CtorRole::new().with_conversion(Conversion::Into));
+  let port = named("port", "u16")
+    .with_cfgs(vec![attr(quote!(#[cfg(all())]))])
+    .with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(path("parse_port")).with_fallible(true),
+    )));
+  let s = model(vec![name, port])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("from_parts")).with_error(ty("ParseError")))
+    .with_ctor(
+      CtorModel::new(ident("empty")).with_common(
+        CommonOptions::new()
+          .with_constness(true)
+          .with_attrs(vec![attr(quote!(#[cfg(not(all()))]))]),
+      ),
+    );
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(text.contains("pub const fn empty("));
+  assert!(text.contains("pub fn from_parts("));
+  assert_eq!(text.matches("::core::compile_error!").count(), 2);
 }
 
 #[test]

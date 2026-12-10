@@ -19,6 +19,7 @@ use super::{
   existence_cfgs, has_deprecated_attr,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
+  push_unique_tokens,
 };
 use crate::{
   EntrySite, ModelError, Site,
@@ -33,6 +34,12 @@ pub(super) fn emit(
   item_deprecated: bool,
 ) -> Result<TokenStream, ModelError> {
   let variants = model.merge_variants()?;
+  let variant_names: Vec<String> = variants.iter().map(|v| unraw(v.ident())).collect();
+  let mut variant_name_str = String::from("__vitrina_variant_name");
+  while variant_names.contains(&variant_name_str) {
+    variant_name_str.push('_');
+  }
+  let variant_name_helper = Ident::new(&variant_name_str, Span::call_site());
   let variant_cfgs: Vec<Vec<TokenStream>> = variants
     .iter()
     .map(|v| existence_cfgs(&[v.cfgs(), v.attrs()]))
@@ -159,19 +166,19 @@ pub(super) fn emit(
               match self {
                 #[allow(unused_mut)]
                 Self::#vident(mut __vitrina_value) => __vitrina_value,
-                ref __vitrina_other => ::core::panic!("{}", Self::__vitrina_variant_name(__vitrina_other)),
+                ref __vitrina_other => ::core::panic!("{}", Self::#variant_name_helper(__vitrina_other)),
               }
             },
             quote! {
               match *self {
                 Self::#vident(ref __vitrina_value) => __vitrina_value,
-                _ => ::core::panic!("{}", Self::__vitrina_variant_name(self)),
+                _ => ::core::panic!("{}", Self::#variant_name_helper(self)),
               }
             },
             quote! {
               match *self {
                 Self::#vident(ref mut __vitrina_value) => __vitrina_value,
-                _ => ::core::panic!("{}", Self::__vitrina_variant_name(self)),
+                _ => ::core::panic!("{}", Self::#variant_name_helper(self)),
               }
             },
           )
@@ -390,13 +397,14 @@ pub(super) fn emit(
   let enum_cx = EnumCx {
     model,
     variants: &variants,
+    variant_names: &variant_names,
     variant_cfgs: &variant_cfgs,
     item_deprecated,
     has_deprecated,
   };
 
-  let as_str_ident = if let Some(spec) = model.as_str() {
-    Some(emit_as_str(&enum_cx, spec, &mut registry, &mut methods)?)
+  let as_str_helper = if let Some(spec) = model.as_str() {
+    emit_as_str(&enum_cx, spec, &mut registry, &mut methods)?
   } else {
     None
   };
@@ -408,8 +416,7 @@ pub(super) fn emit(
   };
 
   if needs_variant_name {
-    let helper = Ident::new("__vitrina_variant_name", Span::call_site());
-    registry.take(&helper, Site::item(), &[])?;
+    registry.take(&variant_name_helper, Site::item(), &[])?;
     let arms = variants.iter().enumerate().map(|(index, variant)| {
       let cfgs = &variant_cfgs[index];
       let vident = variant.ident();
@@ -428,7 +435,7 @@ pub(super) fn emit(
     methods.push(quote! {
       #[allow(dead_code)]
       #allow
-      const fn #helper(&self) -> &'static ::core::primitive::str {
+      const fn #variant_name_helper(&self) -> &'static ::core::primitive::str {
         match *self {
           #(#arms)*
         }
@@ -456,7 +463,7 @@ pub(super) fn emit(
     let as_str_spec = model
       .as_str()
       .expect("`check` ensures `display` has `as_str`");
-    let as_str_name = as_str_ident.expect("`check` ensures `display` has `as_str`");
+    let as_str_helper = as_str_helper.expect("`check` ensures `display` has `as_str`");
     let mut display_generics = model.generics().clone();
     if !as_str_spec.common().bounds().is_empty() {
       display_generics
@@ -478,7 +485,7 @@ pub(super) fn emit(
       body: quote! {
         {
           fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-            ::core::fmt::Formatter::write_str(__vitrina_f, Self::#as_str_name(self))
+            ::core::fmt::Formatter::write_str(__vitrina_f, Self::#as_str_helper(self))
           }
         }
       },
@@ -498,21 +505,24 @@ pub(super) fn emit(
 struct EnumCx<'a> {
   model: &'a EnumModel,
   variants: &'a [VariantModel],
+  variant_names: &'a [String],
   variant_cfgs: &'a [Vec<TokenStream>],
   item_deprecated: bool,
   has_deprecated: bool,
 }
 
-/// Emits `as_str` into `methods` and returns its identifier.
+/// Emits `as_str` into `methods` and, when `display` is enabled, routes both `as_str` and
+/// `Display` through a shared reserved helper so a variant sharing `as_str`'s name cannot hide it.
 fn emit_as_str(
   cx: &EnumCx<'_>,
   spec: &AsStrSpec,
   registry: &mut Registry,
   methods: &mut Vec<TokenStream>,
-) -> Result<Ident, ModelError> {
+) -> Result<Option<Ident>, ModelError> {
   let EnumCx {
     model,
     variants,
+    variant_names,
     variant_cfgs,
     has_deprecated,
     ..
@@ -523,11 +533,8 @@ fn emit_as_str(
     .cloned()
     .unwrap_or_else(|| Ident::new("as_str", Span::call_site()));
   let reg_cfgs = existence_cfgs(&[common.attrs()]);
-  registry.take(
-    &name,
-    Site::item().with_entry(EntrySite::new("as_str", 0)),
-    &reg_cfgs,
-  )?;
+  let site = Site::item().with_entry(EntrySite::new("as_str", 0));
+  registry.take(&name, site.clone(), &reg_cfgs)?;
 
   let arms = variants.iter().enumerate().map(|(index, variant)| {
     let cfgs = &variant_cfgs[index];
@@ -538,10 +545,34 @@ fn emit_as_str(
       Self::#vident => #lit,
     }
   });
-  let body = quote! {
+  let match_body = quote! {
     match *self {
       #(#arms)*
     }
+  };
+  let predicates: Vec<TokenStream> = common
+    .bounds()
+    .iter()
+    .map(ToTokens::to_token_stream)
+    .collect();
+
+  let (helper, body) = if model.display() {
+    let helper = registry.fresh_hidden_avoiding("__vitrina_as_str", variant_names, site, &reg_cfgs);
+    let dep_allow = deprecated_allow(has_deprecated);
+    let where_clause = (!predicates.is_empty()).then(|| quote!(where #(#predicates),*));
+    methods.push(quote! {
+      #(#reg_cfgs)*
+      #[inline(always)]
+      #[allow(dead_code)]
+      #dep_allow
+      const fn #helper(&self) -> &'static ::core::primitive::str #where_clause {
+        #match_body
+      }
+    });
+    let call = quote!(Self::#helper(self));
+    (Some(helper), call)
+  } else {
+    (None, match_body)
   };
 
   let mut attrs = Vec::new();
@@ -556,20 +587,16 @@ fn emit_as_str(
     attrs,
     vis: common.vis().unwrap_or(model.vis()),
     constness: common.constness().unwrap_or(true),
-    name: name.clone(),
+    name,
     generics: TokenStream::new(),
     receiver: Receiver::Ref,
     params: TokenStream::new(),
     ret: quote!(-> &'static ::core::primitive::str),
-    predicates: common
-      .bounds()
-      .iter()
-      .map(ToTokens::to_token_stream)
-      .collect(),
+    predicates,
     body,
   };
   methods.push(method.into_token_stream());
-  Ok(name)
+  Ok(helper)
 }
 
 /// Emits `try_from_str` into `methods`, plus the `Parse<Enum>Error<'a>` type, `FromStr` and
@@ -586,6 +613,7 @@ fn emit_from_str(
     variant_cfgs,
     item_deprecated,
     has_deprecated,
+    ..
   } = *cx;
   let c = model.crate_path();
   let enum_ident = model.ident();
@@ -846,10 +874,27 @@ fn emit_from_str(
     TokenStream::new()
   };
 
-  // Emit `#[cfg]`-gated `compile_error!` guards for any pair of variants that share a parse
-  // spelling under `#[cfg]` predicates (mutually-exclusive variants compile cleanly, while any
-  // configuration where both variants are active is rejected at compile time).
+  // Emit `#[cfg]`-gated `compile_error!` guards for any cfg-gated variant whose name collides
+  // with the public associated parser, and for any pair of variants that share a parse spelling
+  // under `#[cfg]` predicates (mutually-exclusive variants compile cleanly, while any
+  // configuration where a collision is active is rejected at compile time).
   let mut collision_errors = Vec::new();
+  let fn_raw = unraw(&fn_name);
+  for (index, variant) in variants.iter().enumerate() {
+    if unraw(variant.ident()) == fn_raw {
+      let mut guard_cfgs = Vec::new();
+      for cfg in parse_cfgs.iter().chain(variant_cfgs[index].iter()) {
+        push_unique_tokens(&mut guard_cfgs, cfg.clone());
+      }
+      let msg = format!("parser method `{fn_raw}` collides with enum variant `{fn_raw}`");
+      collision_errors.push(quote! {
+        #(#guard_cfgs)*
+        const _: () = {
+          ::core::compile_error!(#msg);
+        };
+      });
+    }
+  }
   let mut seen_forms: Vec<(String, usize)> = Vec::new();
   let mut reported_pairs: Vec<(usize, usize)> = Vec::new();
   for (index, variant) in variants.iter().enumerate() {

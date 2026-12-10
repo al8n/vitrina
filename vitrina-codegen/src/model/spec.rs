@@ -100,15 +100,6 @@ impl From<FnConversion> for Conversion {
 }
 
 impl Conversion {
-  /// Returns whether the conversion can fail, so the method returns a `Result`.
-  pub(crate) fn is_fallible(&self) -> bool {
-    match self {
-      Self::TryInto(_) => true,
-      Self::Fn(conversion) => conversion.fallible,
-      Self::None | Self::Into => false,
-    }
-  }
-
   /// Returns whether the conversion is a trait call, which a `const fn` cannot make.
   pub(crate) fn is_trait_call(&self) -> bool {
     matches!(self, Self::Into | Self::TryInto(_))

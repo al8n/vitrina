@@ -93,7 +93,7 @@ mod compact_str {
 }
 
 #[cfg(feature = "hipstr_0_8")]
-mod hipstr {
+mod hipstr_0_8 {
   use hipstr_0_8::{HipStr, LocalHipStr};
 
   use super::super::{const_view, const_view_mut, runtime_view, runtime_view_mut};
@@ -134,6 +134,52 @@ mod hipstr {
     assert_eq!(string.view_ref().len(), 2);
     assert_eq!(string_mut(&mut string).as_str(), "ab");
     assert_eq!(string.view_ref_mut().as_str(), "ab");
+
+    let local = LocalHipStr::from("cd");
+    assert_eq!(local.view(), "cd");
+  }
+}
+
+#[cfg(feature = "hipstr_0_9")]
+mod hipstr_0_9 {
+  use hipstr_0_9::{HipStr, LocalHipStr};
+
+  use super::super::{const_view, runtime_view, runtime_view_mut};
+  use crate::{Viewable, ViewableMut};
+
+  // `HipStr::as_str` is a `const fn`, so the read view is `const`; the mutable view is runtime.
+  const STATIC: &HipStr<'static> = &HipStr::from_static("hi");
+  const STATIC_LOCAL: &LocalHipStr<'static> = &LocalHipStr::from_static("hey");
+  const SOME_STATIC: &Option<HipStr<'static>> = &Some(HipStr::from_static("hi"));
+  const AS_STR: &str = cview!(HipStr<'static>, STATIC);
+  const AS_LOCAL_STR: &str = cview!(LocalHipStr<'static>, STATIC_LOCAL);
+  const MAYBE_STR: Option<&str> = cview!(Option<HipStr<'static>>, SOME_STATIC);
+
+  const _: () = {
+    assert!(AS_STR.len() == 2);
+    assert!(AS_LOCAL_STR.len() == 3);
+    assert!(MAYBE_STR.is_some());
+  };
+
+  #[test]
+  fn hipstr_0_9_views() {
+    const_view::<HipStr<'static>>();
+    const_view::<LocalHipStr<'static>>();
+    const_view::<Option<HipStr<'static>>>();
+    runtime_view_mut::<HipStr<'static>>();
+    runtime_view::<Option<HipStr<'static>>>();
+
+    assert_eq!(AS_STR, "hi");
+    assert_eq!(AS_LOCAL_STR, "hey");
+    assert_eq!(MAYBE_STR, Some("hi"));
+
+    let mut string = HipStr::from("ab");
+    assert_eq!(string.view(), "ab");
+    assert_eq!(string.view_ref().len(), 2);
+    string.view_mut().make_ascii_uppercase();
+    assert_eq!(string.as_str(), "AB");
+    assert_eq!(string.view_ref_mut().as_str(), "AB");
+    assert_eq!(Some(string).view(), Some("AB"));
 
     let local = LocalHipStr::from("cd");
     assert_eq!(local.view(), "cd");

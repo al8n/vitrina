@@ -10,7 +10,9 @@ mod bytes;
 #[cfg(feature = "compact_str_0_10")]
 mod compact_str;
 #[cfg(feature = "hipstr_0_8")]
-mod hipstr;
+mod hipstr_0_8;
+#[cfg(feature = "hipstr_0_9")]
+mod hipstr_0_9;
 #[cfg(feature = "smallvec_1")]
 mod smallvec;
 #[cfg(feature = "smol_str_0_3")]

@@ -262,11 +262,12 @@ jobs:
           esac
       # `--lib` because the floor is a promise to consumers, who never build dev-dependencies.
       #
-      # The ecosystem features are listed, and not selected with `--all-features`, because two of
-      # them need a Rust newer than the floor: `smol_str_0_3` (smol_str 0.3.7 needs 1.89) and
-      # `uuid_1` (uuid 1.29.3 needs 1.89). They are built by every other job, on stable. A feature
-      # whose crate needs more than the floor stays out of ECOSYSTEM, and a new one is added to
-      # it. The README feature table gives each crate's minimum Rust.
+      # The ecosystem features are listed, and not selected with `--all-features`, because three of
+      # them need a Rust newer than the floor: `smol_str_0_3` (smol_str 0.3.7 needs 1.89),
+      # `uuid_1` (uuid 1.29.3 needs 1.89) and `hipstr_0_9` (hipstr 0.9.0 needs 1.100). An optional
+      # dependency does not move the crate's own floor. They are built by every other job, on
+      # stable. A feature whose crate needs more than the floor stays out of ECOSYSTEM, and a new
+      # one is added to it. The README feature table gives each crate's minimum Rust.
       - name: cargo +${{ steps.msrv.outputs.version }} check --lib, each tier
         run: |
           ECOSYSTEM="bytes_1 hipstr_0_8 smallvec_1 arrayvec_0_7 compact_str_0_10"

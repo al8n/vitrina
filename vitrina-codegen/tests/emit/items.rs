@@ -1,0 +1,166 @@
+//! The two emit modes: the item, the view impls of the item itself, and enums.
+
+use quote::quote;
+use syn::{Generics, parse_quote};
+use vitrina_codegen::{
+  EnumModel, Families, FieldIdent, FieldModel, OptionsSpec, StructModel, StructShape, VariantModel,
+  ViewImpl,
+};
+
+use super::common::{
+  attr, constant, getter, golden, golden_enum, ident, model, named, pretty, pub_vis, ty,
+};
+
+#[test]
+fn emit_item_keeps_fields_private_and_attrs() {
+  let field = named("name", "String")
+    .with_docs(vec!["The name.".to_owned()])
+    .with_attrs(vec![attr(quote!(#[allow(dead_code)]))]);
+  let text = golden(
+    "emit_item_keeps_fields_private_and_attrs",
+    &model(vec![field, named("id", "u64")])
+      .with_docs(vec!["A client.".to_owned(), "With two lines.".to_owned()])
+      .with_derives(vec![parse_quote!(Debug), parse_quote!(Clone)])
+      .with_item_attrs(vec![attr(quote!(#[allow(dead_code)]))]),
+  );
+  // Docs, then the derive, then the attributes; fields have no visibility.
+  assert!(text.contains(
+    "/// A client.\n/// With two lines.\n#[derive(Debug, Clone)]\n#[allow(dead_code)]\npub struct S {\n    /// The name.\n    #[allow(dead_code)]\n    name: String,\n    id: u64,\n}"
+  ));
+}
+
+#[test]
+fn emit_item_writes_serde_and_clap_attrs_after_the_fields_own() {
+  let options = OptionsSpec::new()
+    .with_serde_attrs(vec![attr(quote!(#[serde(default = "S::default_port")]))])
+    .with_clap_attrs(vec![attr(quote!(#[arg(long)]))]);
+  let field = named("port", "u16")
+    .with_attrs(vec![attr(quote!(#[allow(dead_code)]))])
+    .with_options(options);
+  let text = pretty(model(vec![field]).emit_item().unwrap());
+  assert!(text.contains(
+    "    #[allow(dead_code)]\n    #[serde(default = \"S::default_port\")]\n    #[arg(long)]\n    port: u16,"
+  ));
+  // `emit_impls` never writes the item.
+  let impls = pretty(model(vec![named("port", "u16")]).emit_impls().unwrap());
+  assert!(!impls.contains("struct"));
+}
+
+#[test]
+fn derived_type_views_as_ref_self() {
+  // `ViewImpl::ByRef`: the four view traits through `RefViewer<Self>` and `RefMutViewer<Self>`,
+  // and `ConstOptionViewable` and its mutable twin, so `Option<S>` has a const view.
+  let text = golden(
+    "derived_type_views_as_ref_self",
+    &StructModel::new(ident("S"), StructShape::Named)
+      .with_vis(pub_vis())
+      .with_fields(vec![named("id", "u32")]),
+  );
+  for part in [
+    "impl ::vitrina::Viewable for S {\n    type View<'a> = &'a Self\n    where\n        Self: 'a;",
+    "impl ::vitrina::ViewableMut for S {",
+    "type Viewer = ::vitrina::RefViewer<Self>;",
+    "const VIEWER: ::vitrina::RefViewer<Self> = ::vitrina::RefViewer::new();",
+    "type ViewerMut = ::vitrina::RefMutViewer<Self>;",
+    "impl ::vitrina::ConstOptionViewable for S {",
+    "type OptionViewer = ::vitrina::OptionRefViewer<Self>;",
+    "type OptionViewerMut = ::vitrina::OptionRefMutViewer<Self>;",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+  // The item itself is viewed in a field of another type.
+  let holder = model(vec![named("one", "Option<S>"), named("many", "Vec<S>")])
+    .with_ident(ident("Holder"))
+    .with_defaults(Families::new().with_getters(vec![getter(constant())]));
+  golden("derived_type_views_as_ref_self_in_a_field", &holder);
+}
+
+#[test]
+fn view_copy_is_a_copy_through_copy_viewer() {
+  // `view = copy`: the read side is by value, the mutable side `&mut Self`, and every impl is
+  // `where Self: Copy`.
+  let text = golden(
+    "view_copy_is_a_copy_through_copy_viewer",
+    &StructModel::new(ident("Meters"), StructShape::Tuple)
+      .with_vis(pub_vis())
+      .with_derives(vec![parse_quote!(Clone), parse_quote!(Copy)])
+      .with_view_impl(ViewImpl::ByCopy)
+      .with_fields(vec![FieldModel::new(FieldIdent::Index(0), ty("u32"))]),
+  );
+  for part in [
+    "impl ::vitrina::Viewable for Meters\nwhere\n    Self: ::core::marker::Copy,\n{\n    type View<'a> = Self\n    where\n        Self: 'a;",
+    "type Viewer = ::vitrina::CopyViewer<Self>;",
+    "type OptionViewer = ::vitrina::OptionCopyViewer<Self>;",
+    "type ViewerMut = ::vitrina::RefMutViewer<Self>;",
+    "        *self\n",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+  let holder = model(vec![
+    named("length", "Meters"),
+    named("reach", "Option<Meters>"),
+  ])
+  .with_ident(ident("Trip"))
+  .with_defaults(Families::new().with_getters(vec![getter(constant())]));
+  golden(
+    "view_copy_is_a_copy_through_copy_viewer_in_a_field",
+    &holder,
+  );
+}
+
+#[test]
+fn view_none_writes_no_view_impl() {
+  let text = golden(
+    "view_none_writes_no_view_impl",
+    &StructModel::new(ident("S"), StructShape::Named)
+      .with_vis(pub_vis())
+      .with_view_impl(ViewImpl::None)
+      .with_fields(vec![named("id", "u32")]),
+  );
+  assert!(!text.contains("Viewable"));
+}
+
+#[test]
+fn the_view_impls_carry_the_generics_and_a_fresh_lifetime() {
+  // The item declares `'a`, which the impls' associated types must not shadow.
+  let generics: Generics = parse_quote!(<'a, T: Clone>);
+  let generics = Generics {
+    where_clause: Some(parse_quote!(where T: ::core::fmt::Debug)),
+    ..generics
+  };
+  let text = golden(
+    "the_view_impls_carry_the_generics_and_a_fresh_lifetime",
+    &StructModel::new(ident("S"), StructShape::Named)
+      .with_vis(pub_vis())
+      .with_generics(generics)
+      .with_fields(vec![named("r", "&'a T")])
+      .with_defaults(Families::new().with_skip_all(true)),
+  );
+  assert!(text.contains("impl<'a, T: Clone> ::vitrina::Viewable for S<'a, T>\nwhere\n    T: ::core::fmt::Debug,\n{\n    type View<'a_> = &'a_ Self"));
+}
+
+#[test]
+fn an_enum_gets_the_same_view_impls() {
+  let mut model = EnumModel::new(ident("Shape"))
+    .with_vis(pub_vis())
+    .with_docs(vec!["A shape.".to_owned()])
+    .with_derives(vec![parse_quote!(Debug)]);
+  model.push_variant(VariantModel::new(ident("Dot")).with_docs(vec!["No payload.".to_owned()]));
+  model.push_variant(VariantModel::new(ident("Line")).with_payload(ty("u32")));
+  let text = golden_enum("an_enum_gets_the_same_view_impls", &model);
+  assert!(text.contains("/// A shape.\n#[derive(Debug)]\npub enum Shape {\n    /// No payload.\n    Dot,\n    Line(u32),\n}"));
+  assert!(text.contains("impl ::vitrina::ConstOptionViewableMut for Shape {"));
+}
+
+#[test]
+fn an_enum_with_view_none_is_only_the_item() {
+  let model = EnumModel::new(ident("Shape")).with_view_impl(ViewImpl::None);
+  assert!(model.emit_impls().unwrap().is_empty());
+}
+
+#[test]
+fn a_struct_without_methods_has_no_empty_impl() {
+  let defaults = Families::new().with_skip_all(true);
+  let model = model(vec![named("id", "u32")]).with_defaults(defaults);
+  assert!(model.emit_impls().unwrap().is_empty());
+}

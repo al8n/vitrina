@@ -24,6 +24,19 @@ proc-macro2.workspace = true
 heck.workspace = true
 prettyplease = { workspace = true, optional = true }
 
+[dev-dependencies]
+# The goldens print through `prettyplease` whether or not `debug` is on.
+prettyplease.workspace = true
+# Path-only, so that publishing strips it: the goldens' emitted code is compiled against the real
+# runtime (`tests/compiled.rs`). No default features: `derive` would link this crate back in.
+vitrina = { path = "../vitrina", default-features = false, features = ["std"] }
+
+# The same goldens, compiled in the edition of a user who has not moved to 2024: generated code is
+# compiled in the user's edition.
+[[test]]
+name = "compiled_2021"
+edition = "2021"
+
 [lints]
 workspace = true
 

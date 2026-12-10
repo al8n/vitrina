@@ -1,0 +1,143 @@
+//! What the emitters refuse: the model's rules, which `emit_impls` and `emit_item` check first, and
+//! the two methods with one name that the emitters themselves see.
+
+use quote::quote;
+use syn::{Generics, parse_quote};
+use vitrina_codegen::{
+  CommonOptions, Conversion, FieldIdent, FieldShape, GeneratedParam, MutSpec, OptionShape,
+  PinnedView, RefSpec, Rule, SetterSpec, Site, StructShape, Target, TryIntoConversion, ViewSpec,
+};
+
+use super::common::{attr, constant, getter, ident, model, named, ty, with_families};
+
+fn rule_of(model: &vitrina_codegen::StructModel) -> (Site, Rule) {
+  let item = model.emit_item().unwrap_err();
+  assert_eq!(
+    model.emit_impls().unwrap_err(),
+    item,
+    "both modes refuse the same way"
+  );
+  item.into_parts()
+}
+
+fn field_name(site: &Site) -> String {
+  match site.target() {
+    Target::Field(field) => field.name().map(ToString::to_string).unwrap_or_default(),
+    other => panic!("not a field: {other:?}"),
+  }
+}
+
+#[test]
+fn a_generated_parameter_the_item_declares_is_refused() {
+  // The `try_into` conversion of a setter declares `__V`, which the item must not declare too.
+  let setter = SetterSpec::new().with_conversion(Conversion::from(TryIntoConversion::new()));
+  let field = with_families(named("port", "u16"), |f| f.with_setters(vec![setter]));
+  let generics: Generics = parse_quote!(<__V>);
+  let (site, rule) = rule_of(&model(vec![field]).with_generics(generics));
+  assert_eq!(rule, Rule::GeneratedParamTaken(GeneratedParam::Value));
+  assert_eq!(field_name(&site), "port");
+}
+
+#[test]
+fn a_const_view_through_the_traits_on_a_bare_generic_is_refused() {
+  let value = with_families(named("value", "T"), |f| {
+    f.with_getters(vec![getter(constant())])
+  });
+  let generics: Generics = parse_quote!(<T>);
+  let (site, rule) = rule_of(&model(vec![value]).with_generics(generics));
+  assert_eq!(rule, Rule::ConstOnBareGeneric);
+  assert_eq!(field_name(&site), "value");
+}
+
+#[test]
+fn a_bare_generic_takes_the_runtime_path_with_a_clause() {
+  let generics: Generics = parse_quote!(<T>);
+  let text = super::common::pretty(
+    model(vec![named("value", "T")])
+      .with_generics(generics)
+      .emit_impls()
+      .unwrap(),
+  );
+  assert!(text.contains(
+    "pub fn value(&self) -> ::vitrina::View<'_, T>\n    where\n        T: ::vitrina::Viewable,"
+  ));
+}
+
+#[test]
+fn a_pinned_view_inside_the_option_needs_the_option_word() {
+  let pinned =
+    PinnedView::new(ty("&str"), syn::parse_quote!(String::as_str)).with_inside_option(true);
+  let field = with_families(named("label", "Option<String>"), |f| {
+    f.with_getters(vec![
+      getter(CommonOptions::new()).with_view(ViewSpec::Pinned(pinned)),
+    ])
+  });
+  let (_, rule) = rule_of(&model(vec![field]));
+  assert_eq!(rule, Rule::InsideOptionWithoutOption);
+}
+
+#[test]
+fn two_methods_with_one_name_are_refused_naming_both_fields() {
+  // Fields `x` and `x_ref` with `ref` on `x` would both produce `x_ref()`.
+  let x = with_families(named("x", "u32"), |f| f.with_refs(vec![RefSpec::new()]));
+  let (site, rule) = rule_of(&model(vec![x, named("x_ref", "u32")]));
+  let Rule::NameCollision(collision) = rule else {
+    panic!("a name collision");
+  };
+  assert_eq!(collision.name().to_string(), "x_ref");
+  assert_eq!(field_name(&site), "x_ref");
+  assert_eq!(field_name(collision.other()), "x");
+}
+
+#[test]
+fn two_methods_with_one_name_under_one_field_are_refused() {
+  // A `get(name = …)` that repeats the default getter's name.
+  let field = with_families(named("x", "u32"), |f| {
+    f.with_getters(vec![getter(CommonOptions::new().with_name(ident("x")))])
+  });
+  let (_, rule) = rule_of(&model(vec![field]));
+  assert!(matches!(rule, Rule::NameCollision(_)));
+}
+
+#[test]
+fn a_collision_between_fields_under_different_cfgs_is_left_to_the_compiler() {
+  // `x_ref` under one cfg and `x`'s `ref` under another can exist together only if both hold.
+  let x = with_families(named("x", "u32"), |f| f.with_refs(vec![RefSpec::new()]))
+    .with_cfgs(vec![attr(quote!(#[cfg(unix)]))]);
+  let other = named("x_ref", "u32").with_cfgs(vec![attr(quote!(#[cfg(windows)]))]);
+  model(vec![x, other]).emit_impls().unwrap();
+}
+
+#[test]
+fn a_tuple_field_without_a_rename_is_refused() {
+  let first = vitrina_codegen::FieldModel::new(FieldIdent::Index(0), ty("u32"));
+  let second = vitrina_codegen::FieldModel::new(FieldIdent::Index(1), ty("u32"));
+  let (_, rule) = rule_of(&model(vec![first, second]).with_shape(StructShape::Tuple));
+  assert_eq!(rule, Rule::TupleFieldNeedsRename);
+}
+
+#[test]
+fn a_family_the_field_skips_has_no_method() {
+  let field = with_families(named("x", "u32"), |f| {
+    f.with_skips(vec![vitrina_codegen::Family::Get])
+  });
+  let text = super::common::pretty(model(vec![field]).emit_impls().unwrap());
+  assert!(text.trim().is_empty());
+}
+
+#[test]
+fn a_mut_entry_on_an_option_field_is_the_trait_path() {
+  // Without the word's storage default, an explicit `mut` is just the mutable view.
+  let field = with_families(
+    named("nick", "Option<String>").with_shape(FieldShape::Option(OptionShape::new())),
+    |f| {
+      f.with_muts(vec![MutSpec::new()]).with_skips(vec![
+        vitrina_codegen::Family::Ref,
+        vitrina_codegen::Family::RefMut,
+      ])
+    },
+  );
+  let text = super::common::pretty(model(vec![field]).emit_impls().unwrap());
+  assert!(text.contains("pub fn nick_mut(&mut self) -> ::vitrina::ViewMut<'_, Option<String>>"));
+  assert!(!text.contains("nick_ref"));
+}

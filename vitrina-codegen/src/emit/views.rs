@@ -1,0 +1,123 @@
+//! The impls of the view traits for the item itself, so that a field of this type has a view.
+//!
+//! `ViewImpl::ByRef` views the item as `&Self`, through `RefViewer<Self>`, and `ByCopy` as a copy
+//! of itself, through `CopyViewer<Self>`; the mutable side is `&mut Self` for both. Besides the
+//! four view traits the impls give `ConstOptionViewable` and `ConstOptionViewableMut`, so that
+//! `Option<Item>` has a const view too, which neither the item's crate nor vitrina could write
+//! for `Option` directly. `ViewImpl::None` writes nothing.
+
+use proc_macro2::{Ident, Span, TokenStream};
+use quote::quote;
+use syn::{Generics, Path, parse_quote};
+
+use crate::model::ViewImpl;
+
+/// Writes the view impls of the item `ident`.
+pub(super) fn emit(
+  ident: &Ident,
+  generics: &Generics,
+  crate_path: &Path,
+  view_impl: ViewImpl,
+) -> TokenStream {
+  let by_copy = match view_impl {
+    ViewImpl::None => return TokenStream::new(),
+    ViewImpl::ByRef => false,
+    // `ViewImpl` is `non_exhaustive`: a later way to view the item is written here.
+    _ => true,
+  };
+
+  // Under `view = copy` every impl needs the item to be `Copy`: `Viewable` is a supertrait of the
+  // others. The compiler checks it, for a type that is not.
+  let mut generics = generics.clone();
+  if by_copy {
+    generics
+      .make_where_clause()
+      .predicates
+      .push(parse_quote!(Self: ::core::marker::Copy));
+  }
+  let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
+  let c = crate_path;
+  let lifetime = fresh_lifetime(&generics);
+  let item = quote!(#ident #ty_generics);
+
+  let (view, view_body, viewer, option_viewer) = if by_copy {
+    (
+      quote!(Self),
+      quote!(*self),
+      quote!(#c::CopyViewer),
+      quote!(#c::OptionCopyViewer),
+    )
+  } else {
+    (
+      quote!(&#lifetime Self),
+      quote!(self),
+      quote!(#c::RefViewer),
+      quote!(#c::OptionRefViewer),
+    )
+  };
+
+  quote! {
+    impl #impl_generics #c::Viewable for #item #where_clause {
+      type View<#lifetime> = #view where Self: #lifetime;
+      type Ref<#lifetime> = &#lifetime Self where Self: #lifetime;
+
+      fn view(&self) -> <Self as #c::Viewable>::View<'_> {
+        #view_body
+      }
+
+      fn view_ref(&self) -> <Self as #c::Viewable>::Ref<'_> {
+        self
+      }
+    }
+
+    impl #impl_generics #c::ViewableMut for #item #where_clause {
+      type ViewMut<#lifetime> = &#lifetime mut Self where Self: #lifetime;
+      type RefMut<#lifetime> = &#lifetime mut Self where Self: #lifetime;
+
+      fn view_mut(&mut self) -> <Self as #c::ViewableMut>::ViewMut<'_> {
+        self
+      }
+
+      fn view_ref_mut(&mut self) -> <Self as #c::ViewableMut>::RefMut<'_> {
+        self
+      }
+    }
+
+    impl #impl_generics #c::ConstViewable for #item #where_clause {
+      type Viewer = #viewer<Self>;
+
+      const VIEWER: #viewer<Self> = #viewer::new();
+    }
+
+    impl #impl_generics #c::ConstViewableMut for #item #where_clause {
+      type ViewerMut = #c::RefMutViewer<Self>;
+
+      const VIEWER_MUT: #c::RefMutViewer<Self> = #c::RefMutViewer::new();
+    }
+
+    impl #impl_generics #c::ConstOptionViewable for #item #where_clause {
+      type OptionViewer = #option_viewer<Self>;
+
+      const OPTION_VIEWER: #option_viewer<Self> = #option_viewer::new();
+    }
+
+    impl #impl_generics #c::ConstOptionViewableMut for #item #where_clause {
+      type OptionViewerMut = #c::OptionRefMutViewer<Self>;
+
+      const OPTION_VIEWER_MUT: #c::OptionRefMutViewer<Self> = #c::OptionRefMutViewer::new();
+    }
+  }
+}
+
+/// Returns a lifetime that the item does not declare: `'a`, or the first of `'a_`, `'a__`, … that
+/// is free. The associated types of the impls declare it, and it must not shadow the item's own.
+fn fresh_lifetime(generics: &Generics) -> syn::Lifetime {
+  let mut name = String::from("a");
+  while generics
+    .lifetimes()
+    .any(|param| param.lifetime.ident == name)
+  {
+    name.push('_');
+  }
+  syn::Lifetime::new(&format!("'{name}"), Span::call_site())
+}

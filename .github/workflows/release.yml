@@ -7,7 +7,11 @@ name: Release
 # (`rust-lang/crates-io-auth-action`), and crates.io honours that only for the repository, workflow
 # and environment configured for the crate.
 #
-# ONE-TIME SETUP, per crate (the README has the same list):
+# FOUR CRATES, ONE VERSION. The workspace publishes `vitrina-codegen`, `vitrina-grammar`,
+# `vitrina-derive` and `vitrina`, in that order, which is the order of their dependencies. They
+# share `[workspace.package] version`, so the tag `vX.Y.Z` names all four.
+#
+# ONE-TIME SETUP, per crate (the README has the same list; repeat it for each of the four):
 #
 #   1. crates.io can configure a trusted publisher only for a crate that already exists. Publish
 #      version 0.0.0 by hand (`cargo login`, then `cargo publish`). It reserves the name, and this
@@ -24,14 +28,14 @@ name: Release
 #
 #   * the tagged commit is on `main`;
 #   * every workflow in REQUIRED_WORKFLOWS has a green run on `main` for that exact commit. That is
-#     `ci.yml`, the two Miri workflows, `macos.yml` and `windows.yml`. A paused workflow has no such
+#     `ci.yml`, `macos.yml` and `windows.yml`. A paused workflow has no such
 #     run: enable it, and run it on `main` (`gh workflow run macos.yml --ref main`) before tagging.
 #     Drop a lane the crate does not have from the list;
-#   * the version in Cargo.toml is the tag without its `v`, is not the placeholder `0.0.0`, and is
-#     not on crates.io yet;
+#   * the version of the four crates is the tag without its `v`, is not the placeholder `0.0.0`, and
+#     is not on crates.io yet for any of them;
 #   * CHANGELOG.md has a dated section for the version (`ci/changelog.sh release`), which becomes
 #     the GitHub Release notes;
-#   * `cargo publish --dry-run` passes.
+#   * `cargo publish --workspace --dry-run` passes.
 #
 # `workflow_dispatch` runs `verify` alone, on `main`, before the tag exists: `gh workflow run
 # release.yml`. It never publishes, and it is the way to find out whether `main` is releasable.
@@ -59,7 +63,9 @@ env:
   # The branch a release comes from, and the workflows (file names, space separated) that must be
   # green on the released commit. Each is a one-line change.
   MAIN_BRANCH: main
-  REQUIRED_WORKFLOWS: ci.yml miri-tb.yml miri-sb.yml macos.yml windows.yml
+  REQUIRED_WORKFLOWS: ci.yml macos.yml windows.yml
+  # The crates to publish, in dependency order: a crate is published after every crate it depends on.
+  PUBLISH_ORDER: vitrina-codegen vitrina-grammar vitrina-derive vitrina
 
 jobs:
   verify:
@@ -69,7 +75,6 @@ jobs:
       actions: read
       contents: read
     outputs:
-      name: ${{ steps.release.outputs.name }}
       version: ${{ steps.release.outputs.version }}
       tag: ${{ steps.release.outputs.tag }}
     steps:
@@ -94,26 +99,27 @@ jobs:
             exit 1
           }
 
-          # What is being released.
+          # What is being released: the four crates, at one version.
           metadata=$(cargo metadata --no-deps --format-version 1)
           packages=$(jq -c '[.packages[] | select(.publish == null or (.publish | index("crates-io")))]' <<<"$metadata")
-          [[ $(jq length <<<"$packages") == 1 ]] \
-            || fail "expected exactly one package that can be published to crates.io, found: $(jq -r 'map(.name) | join(", ")' <<<"$packages")"
-          name=$(jq -r '.[0].name' <<<"$packages")
+          expected=$(tr ' ' '\n' <<<"$PUBLISH_ORDER" | sort | paste -sd, -)
+          found=$(jq -r 'map(.name) | sort | join(",")' <<<"$packages")
+          [[ "$found" == "$expected" ]] \
+            || fail "expected the packages $expected to be publishable, found: $found. Update PUBLISH_ORDER in release.yml."
+          [[ $(jq -r 'map(.version) | unique | length' <<<"$packages") == 1 ]] \
+            || fail "the four crates must share one version, found: $(jq -r 'map(.name + " " + .version) | join(", ")' <<<"$packages")"
           version=$(jq -r '.[0].version' <<<"$packages")
           tag="v$version"
 
-          [[ "$name" != template-rs ]] \
-            || fail "the package is still named template-rs. Rename it in Cargo.toml before releasing; the README lists what else carries the name."
           [[ "$version" != 0.0.0 ]] \
-            || fail "0.0.0 is the placeholder version. It is published by hand to reserve the name (see the header of release.yml); release 0.1.0 or later through this workflow."
+            || fail "0.0.0 is the placeholder version. It is published by hand to reserve the names (see the header of release.yml); release 0.1.0 or later through this workflow."
 
           # What triggered this run.
           case "$GITHUB_EVENT_NAME" in
             push)
               [[ "$GITHUB_REF_TYPE" == tag ]] || fail "a release is triggered by a tag push"
               [[ "$GITHUB_REF_NAME" == "$tag" ]] \
-                || fail "the tag is $GITHUB_REF_NAME, but Cargo.toml says version $version, so the tag must be $tag"
+                || fail "the tag is $GITHUB_REF_NAME, but the crates are at version $version, so the tag must be $tag"
               ;;
             workflow_dispatch)
               [[ "$GITHUB_REF" == "refs/heads/$MAIN_BRANCH" ]] || fail "dispatch this workflow on $MAIN_BRANCH, not on $GITHUB_REF"
@@ -155,44 +161,45 @@ jobs:
             echo "ok: $workflow is green on ${GITHUB_SHA:0:12}"
           done
 
-          # crates.io: the crate must exist, because trusted publishing cannot be configured for one
+          # crates.io: each crate must exist, because trusted publishing cannot be configured for one
           # that does not, and this version must not.
-          crate_json="$RUNNER_TEMP/crate.json"
-          status=$(curl --silent --show-error --output "$crate_json" --write-out '%{http_code}' \
-            --user-agent "release-workflow ($GITHUB_REPOSITORY)" \
-            "https://crates.io/api/v1/crates/$name") || fail "could not reach crates.io"
-          case "$status" in
-            200) ;;
-            404)
-              echo "::error title=$name is not on crates.io yet::Trusted publishing can only be configured for a crate that exists, so the first version is published by hand."
-              cat <<EOF
+          for name in $PUBLISH_ORDER; do
+            crate_json="$RUNNER_TEMP/$name.json"
+            status=$(curl --silent --show-error --output "$crate_json" --write-out '%{http_code}' \
+              --user-agent "release-workflow ($GITHUB_REPOSITORY)" \
+              "https://crates.io/api/v1/crates/$name") || fail "could not reach crates.io"
+            case "$status" in
+              200) ;;
+              404)
+                echo "::error title=$name is not on crates.io yet::Trusted publishing can only be configured for a crate that exists, so the first version is published by hand."
+                cat <<EOF
 
           To release $name through this workflow:
-            1. From a checkout whose Cargo.toml says version = "0.0.0": run cargo login, then cargo publish.
-               Version 0.0.0 reserves the name; this workflow refuses to release it.
-            2. On crates.io, open the crate's Settings > Trusted Publishing and add a GitHub configuration:
+            1. From a checkout whose Cargo.toml says version = "0.0.0": run cargo login, then cargo publish -p $name.
+               Version 0.0.0 reserves the name; this workflow refuses to release it. Repeat for every crate in: $PUBLISH_ORDER.
+            2. On crates.io, open each crate's Settings > Trusted Publishing and add a GitHub configuration:
                  repository   $GITHUB_REPOSITORY
                  workflow     release.yml
                  environment  crates-io
             3. Set the version to release in Cargo.toml and CHANGELOG.md, merge to $MAIN_BRANCH, and tag again.
           EOF
-              exit 1
-              ;;
-            *) fail "crates.io answered HTTP $status for $name; try again" ;;
-          esac
-          if jq -e --arg v "$version" 'any(.versions[]; .num == $v)' "$crate_json" >/dev/null; then
-            fail "$name $version is on crates.io already, and a version cannot be published twice. Bump the version."
-          fi
+                exit 1
+                ;;
+              *) fail "crates.io answered HTTP $status for $name; try again" ;;
+            esac
+            if jq -e --arg v "$version" 'any(.versions[]; .num == $v)' "$crate_json" >/dev/null; then
+              fail "$name $version is on crates.io already, and a version cannot be published twice. Bump the version."
+            fi
+          done
 
-          # The package builds from its own tarball.
-          cargo publish --dry-run
+          # The packages build from their own tarballs, in dependency order.
+          cargo publish --workspace --dry-run
 
           {
-            echo "name=$name"
             echo "version=$version"
             echo "tag=$tag"
           } >>"$GITHUB_OUTPUT"
-          echo "Verified $name $version for $tag at ${GITHUB_SHA:0:12}" >>"$GITHUB_STEP_SUMMARY"
+          echo "Verified vitrina $version for $tag at ${GITHUB_SHA:0:12}" >>"$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Publish to crates.io
@@ -219,10 +226,8 @@ jobs:
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
       - name: Trusted publishing is not set up, so nothing was published
         if: steps.auth.outcome != 'success'
-        env:
-          NAME: ${{ needs.verify.outputs.name }}
         run: |
-          echo "::error title=crates.io refused this workflow's identity::No token was issued and nothing was published. Trusted publishing is not set up for $NAME, or its configuration does not match this run."
+          echo "::error title=crates.io refused this workflow's identity::No token was issued and nothing was published. Trusted publishing is not set up for one of the four crates, or its configuration does not match this run."
           cat <<EOF
 
           On crates.io, the crate's Settings > Trusted Publishing needs a GitHub configuration with
@@ -233,7 +238,8 @@ jobs:
 
           A crate with no such configuration yet has to publish its first version by hand, because
           crates.io cannot configure a trusted publisher before the crate exists: run cargo publish
-          with version 0.0.0, then add the configuration above. Then re-run this job.
+          with version 0.0.0, then add the configuration above. Do this for each of the four crates.
+          Then re-run this job.
           EOF
           exit 1
       - name: cargo publish
@@ -244,7 +250,11 @@ jobs:
             echo "::error::the token exchange succeeded but returned no token, so there is nothing to publish with"
             exit 1
           fi
-          cargo publish
+          # One crate at a time, each after the crates it depends on. `cargo publish` returns once
+          # the crate is in the index, so the next one resolves it.
+          for name in $PUBLISH_ORDER; do
+            cargo publish -p "$name"
+          done
 
   github-release:
     name: Create the GitHub Release

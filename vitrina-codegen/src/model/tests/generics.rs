@@ -107,3 +107,27 @@ fn raw_identifier_generics_match_unraw_spellings() {
   assert!(field("x", parse_quote!(Vec<r#T>)).mentions_param(&plain_decl));
   assert!(field("x", parse_quote!([u8; r#N])).mentions_param(&plain_decl));
 }
+
+#[test]
+fn type_macro_and_self_projection_mention_param_when_generic() {
+  for ty in [
+    parse_quote!(field_ty!()),
+    parse_quote!(Option<field_ty!()>),
+    parse_quote!(<Self as Project>::Payload),
+    parse_quote!(Self::Payload),
+    parse_quote!([u8; const_len!()]),
+  ] {
+    let ty: Type = ty;
+    assert!(mentions(ty.clone()), "{}", quote::quote!(#ty));
+    assert!(
+      !bare(ty.clone()),
+      "not a bare type param: {}",
+      quote::quote!(#ty)
+    );
+    assert!(
+      !field("x", ty.clone()).mentions_param(&Generics::default()),
+      "concrete item stays unguarded: {}",
+      quote::quote!(#ty)
+    );
+  }
+}

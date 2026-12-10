@@ -10,6 +10,9 @@ use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
 use syn::{Generics, Path, ext::IdentExt, parse_quote};
 
+use super::{
+  ImplItem, active_generics_branches, deprecated_allow, emit_impl_item, lifetime_allows,
+};
 use crate::model::ViewImpl;
 
 /// Writes the view impls of the item `ident`.
@@ -37,12 +40,9 @@ pub(super) fn emit(
       .predicates
       .push(parse_quote!(Self: ::core::marker::Copy));
   }
-  let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
   let c = crate_path;
   let lifetime = fresh_lifetime(&generics);
-  let allow = super::lifetime_allows(&generics);
-  let dep_allow = super::deprecated_allow(item_deprecated);
-  let item = quote!(#ident #ty_generics);
+  let dep_allow = deprecated_allow(item_deprecated);
 
   let (view, view_body, viewer, option_viewer) = if by_copy {
     (
@@ -60,11 +60,8 @@ pub(super) fn emit(
     )
   };
 
-  quote! {
-    #(#item_cfgs)*
-    #dep_allow
-    #allow
-    impl #impl_generics #c::Viewable for #item #where_clause {
+  let viewable_body = quote! {
+    {
       type View<#lifetime> = #view where Self: #lifetime;
       type Ref<#lifetime> = &#lifetime Self where Self: #lifetime;
 
@@ -76,11 +73,9 @@ pub(super) fn emit(
         self
       }
     }
-
-    #(#item_cfgs)*
-    #dep_allow
-    #allow
-    impl #impl_generics #c::ViewableMut for #item #where_clause {
+  };
+  let viewable_mut_body = quote! {
+    {
       type ViewMut<#lifetime> = &#lifetime mut Self where Self: #lifetime;
       type RefMut<#lifetime> = &#lifetime mut Self where Self: #lifetime;
 
@@ -92,42 +87,110 @@ pub(super) fn emit(
         self
       }
     }
-
-    #(#item_cfgs)*
-    #dep_allow
-    #allow
-    impl #impl_generics #c::ConstViewable for #item #where_clause {
+  };
+  let const_viewable_body = quote! {
+    {
       type Viewer = #viewer<Self>;
 
       const VIEWER: #viewer<Self> = #viewer::new();
     }
-
-    #(#item_cfgs)*
-    #dep_allow
-    #allow
-    impl #impl_generics #c::ConstViewableMut for #item #where_clause {
+  };
+  let const_viewable_mut_body = quote! {
+    {
       type ViewerMut = #c::RefMutViewer<Self>;
 
       const VIEWER_MUT: #c::RefMutViewer<Self> = #c::RefMutViewer::new();
     }
-
-    #(#item_cfgs)*
-    #dep_allow
-    #allow
-    impl #impl_generics #c::ConstOptionViewable for #item #where_clause {
+  };
+  let const_opt_body = quote! {
+    {
       type OptionViewer = #option_viewer<Self>;
 
       const OPTION_VIEWER: #option_viewer<Self> = #option_viewer::new();
     }
-
-    #(#item_cfgs)*
-    #dep_allow
-    #allow
-    impl #impl_generics #c::ConstOptionViewableMut for #item #where_clause {
+  };
+  let const_opt_mut_body = quote! {
+    {
       type OptionViewerMut = #c::OptionRefMutViewer<Self>;
 
       const OPTION_VIEWER_MUT: #c::OptionRefMutViewer<Self> = #c::OptionRefMutViewer::new();
     }
+  };
+
+  if let Some(branches) = active_generics_branches(&generics) {
+    let blocks: Vec<TokenStream> = branches
+      .into_iter()
+      .map(|(branch_cfg, active_gen)| {
+        let (impl_generics, ty_generics, where_clause) = active_gen.split_for_impl();
+        let allow = lifetime_allows(&active_gen);
+        let item = quote!(#ident #ty_generics);
+        quote! {
+          #(#item_cfgs)*
+          #branch_cfg
+          #dep_allow
+          #allow
+          impl #impl_generics #c::Viewable for #item #where_clause #viewable_body
+
+          #(#item_cfgs)*
+          #branch_cfg
+          #dep_allow
+          #allow
+          impl #impl_generics #c::ViewableMut for #item #where_clause #viewable_mut_body
+
+          #(#item_cfgs)*
+          #branch_cfg
+          #dep_allow
+          #allow
+          impl #impl_generics #c::ConstViewable for #item #where_clause #const_viewable_body
+
+          #(#item_cfgs)*
+          #branch_cfg
+          #dep_allow
+          #allow
+          impl #impl_generics #c::ConstViewableMut for #item #where_clause #const_viewable_mut_body
+
+          #(#item_cfgs)*
+          #branch_cfg
+          #dep_allow
+          #allow
+          impl #impl_generics #c::ConstOptionViewable for #item #where_clause #const_opt_body
+
+          #(#item_cfgs)*
+          #branch_cfg
+          #dep_allow
+          #allow
+          impl #impl_generics #c::ConstOptionViewableMut for #item #where_clause #const_opt_mut_body
+        }
+      })
+      .collect();
+    return quote!(#(#blocks)*);
+  }
+
+  let emit_one = |trait_prefix: TokenStream, body: TokenStream| {
+    emit_impl_item(ImplItem {
+      outer_cfgs: item_cfgs,
+      prefix_items: TokenStream::new(),
+      item_attrs: quote!(#dep_allow),
+      generics: &generics,
+      extra_impl_lt: None,
+      trait_prefix,
+      ident,
+      body,
+    })
+  };
+  let t1 = emit_one(quote!(#c::Viewable for), viewable_body);
+  let t2 = emit_one(quote!(#c::ViewableMut for), viewable_mut_body);
+  let t3 = emit_one(quote!(#c::ConstViewable for), const_viewable_body);
+  let t4 = emit_one(quote!(#c::ConstViewableMut for), const_viewable_mut_body);
+  let t5 = emit_one(quote!(#c::ConstOptionViewable for), const_opt_body);
+  let t6 = emit_one(quote!(#c::ConstOptionViewableMut for), const_opt_mut_body);
+  quote! {
+    #t1
+    #t2
+    #t3
+    #t4
+    #t5
+    #t6
   }
 }
 

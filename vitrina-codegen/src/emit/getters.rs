@@ -90,7 +90,7 @@ fn view_role(
     Some(ViewSpec::TraitAs(stated)) => (Resolved::Trait(Some(stated)), false),
     Some(ViewSpec::ByRef) => (Resolved::ByRef, false),
     Some(ViewSpec::ByCopy) => (Resolved::ByCopy, false),
-    Some(ViewSpec::AsRef) => (Resolved::AsRef, false),
+    Some(ViewSpec::AsRef) => (Resolved::AsRef, true),
     Some(ViewSpec::Pinned(pinned)) => (Resolved::Pinned(pinned), false),
   };
   let constness = common.constness().unwrap_or(default_const);

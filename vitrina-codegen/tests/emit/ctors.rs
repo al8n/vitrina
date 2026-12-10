@@ -58,12 +58,14 @@ fn pool_example_from_spec() {
 
   let text = golden("pool_example_from_spec", &pool);
   for part in [
-    "pub const fn new(\n        #[allow(unused_mut)]\n        mut name: Name,\n        #[allow(unused_mut)]\n        mut retries: u32,\n    ) -> Self",
+    "pub const fn new(__vitrina_name: Name, __vitrina_retries: u32) -> Self",
     "pub fn with_capacity(",
-    "mut cap: usize",
+    "__vitrina_arg_cap: usize",
+    "fn cap() {}",
+    "let cap = __vitrina_arg_cap;",
     "pub fn try_new(",
     "-> ::core::result::Result<Self, ConfigError>",
-    "name: parse_name(name)?,",
+    "name: parse_name(__vitrina_name)?,",
     "items: Vec::with_capacity(cap),",
     "impl ::core::default::Default for Pool",
   ] {
@@ -91,12 +93,12 @@ fn ctor_selector_overrides_general_role() {
 
   let text = golden("ctor_selector_overrides_general_role", &s);
   for part in [
-    "pub fn new(#[allow(unused_mut)] mut timeout: Option<u64>) -> Self",
+    "pub fn new(__vitrina_timeout: Option<u64>) -> Self",
     "label: String::from(\"default\"),",
     "pub fn from_parts(",
-    "mut label: impl ::core::convert::Into<String>,",
-    "mut timeout: Option<u64>,",
-    "label: ::core::convert::Into::<String>::into(label),",
+    "__vitrina_label: impl ::core::convert::Into<String>,",
+    "__vitrina_timeout: Option<u64>,",
+    "label: ::core::convert::Into::<String>::into(__vitrina_label),",
   ] {
     assert!(text.contains(part), "{part}");
   }
@@ -124,8 +126,8 @@ fn try_new_uses_question_mark_and_from() {
     .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("ConfigError")));
 
   let text = golden("try_new_uses_question_mark_and_from", &s);
-  assert!(text.contains("port: parse_port(port)?,"));
-  assert!(text.contains("host: check_host(host)?,"));
+  assert!(text.contains("port: parse_port(__vitrina_port)?,"));
+  assert!(text.contains("host: check_host(__vitrina_host)?,"));
 }
 
 #[test]
@@ -146,9 +148,9 @@ fn const_try_new_uses_match() {
 
   let text = golden("const_try_new_uses_match", &s);
   assert!(text.contains(
-    "pub const fn try_new(\n        #[allow(unused_mut)]\n        mut port: u16,\n    ) -> ::core::result::Result<Self, PortError>"
+    "pub const fn try_new(__vitrina_port: u16) -> ::core::result::Result<Self, PortError>"
   ));
-  assert!(text.contains("match validate_port(port) {"));
+  assert!(text.contains("match validate_port(__vitrina_port) {"));
   assert!(!text.contains('?'), "const try_new never uses `?`: {text}");
 }
 
@@ -373,7 +375,9 @@ fn ctor_arg_does_not_shadow_fn() {
 
   let text = golden("ctor_arg_does_not_shadow_fn", &s);
   assert!(text.contains("fn __vitrina_ctor_0_0(__vitrina_arg: u8) -> u8"));
-  assert!(text.contains("x: Self::__vitrina_ctor_0_0(x),"));
+  assert!(text.contains("x: Self::__vitrina_ctor_0_0(__vitrina_x),"));
+  assert!(text.contains("fn convert() {}"));
+  assert!(text.contains("let convert = __vitrina_arg_convert;"));
   assert!(text.contains("y: convert(1),"));
 }
 
@@ -411,7 +415,7 @@ fn auto_default_falls_back_when_new_cfg_off() {
   let text = golden("auto_default_falls_back_when_new_cfg_off", &s);
   assert!(text.contains("#[cfg(any())]"));
   assert!(text.contains("#[cfg(not(any()))]"));
-  assert!(text.contains("x: 7,"));
+  assert!(text.contains("x: 7"));
 }
 
 #[test]
@@ -526,7 +530,52 @@ fn ctor_macro_default_value_is_isolated() {
   );
   let text = super::common::pretty(s.emit_item().unwrap());
   assert!(text.contains("fn __vitrina_ctor_0_0() -> u8"));
-  assert!(text.contains("x: Self::__vitrina_ctor_0_0(),"));
+  assert!(text.contains("x: Self::__vitrina_ctor_0_0()"));
+}
+
+#[test]
+fn result_field_default_consistent_across_ctors_and_default() {
+  // A non-literal `default(value = return Err("bad"))` on a `Result` field is evaluated in a
+  // field-typed helper in zero-param `try_new`, parameterized `try_new`, and field-wise `Default`.
+  let field = named("res", "Result<u8, &'static str>").with_default(FieldDefault::new(
+    DefaultSource::Value(parse_quote!(return ::core::result::Result::Err("bad"))),
+  ));
+  let s = model(vec![field])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("&'static str")))
+    .with_ctor(
+      CtorModel::new(ident("try_with_arg"))
+        .with_error(ty("&'static str"))
+        .with_arg(CtorArg::new(ident("extra"), ty("u8"))),
+    )
+    .with_default(DefaultModel::new());
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(text.contains("fn __vitrina_ctor_0_0() -> Result<u8, &'static str>"));
+  assert!(text.contains("fn __vitrina_ctor_1_0() -> Result<u8, &'static str>"));
+  assert!(text.contains("fn __vitrina_default_0() -> Result<u8, &'static str>"));
+  assert!(text.contains("res: Self::__vitrina_ctor_0_0()"));
+  assert!(text.contains("res: Self::__vitrina_ctor_1_0()"));
+  assert!(text.contains("res: Self::__vitrina_default_0()"));
+}
+
+#[test]
+fn cfg_gated_generic_param_syncs_impl_and_ty_args() {
+  // A `#[cfg]`-gated generic parameter on a struct synchronizes `impl<...>` and `Target<...>`
+  // across inherent impls, `Default`, and view impls.
+  let extra = named("extra", "T").with_cfgs(vec![attr(quote!(#[cfg(all())]))]);
+  let generics: Generics = parse_quote!(<#[cfg(all())] T>);
+  let s = StructModel::new(ident("Model"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_generics(generics)
+    .with_fields(vec![named("id", "u8"), extra])
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new());
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(text.contains("impl<T> Model<T>"));
+  assert!(text.contains("impl Model {"));
+  assert!(text.contains("impl<T> ::vitrina::Viewable for Model<T>"));
+  assert!(text.contains("impl ::vitrina::Viewable for Model {"));
+  assert!(text.contains("impl ::core::default::Default for Model {"));
 }
 
 #[test]

@@ -103,6 +103,7 @@ impl Finder<'_> {
       Type::Group(group) => self.ty(&group.elem),
       Type::ImplTrait(impl_trait) => impl_trait.bounds.iter().any(|bound| self.bound(bound)),
       Type::Infer(_) | Type::Never(_) => false,
+      Type::Macro(_) => true,
       Type::Paren(paren) => self.ty(&paren.elem),
       Type::Path(path) => {
         path.qself.as_ref().is_some_and(|qself| self.ty(&qself.ty)) || self.path(&path.path)
@@ -119,10 +120,9 @@ impl Finder<'_> {
   }
 
   fn path(&self, path: &Path) -> bool {
-    let first = path
-      .segments
-      .first()
-      .is_some_and(|segment| path.leading_colon.is_none() && self.is_param(&segment.ident));
+    let first = path.segments.first().is_some_and(|segment| {
+      path.leading_colon.is_none() && (segment.ident == "Self" || self.is_param(&segment.ident))
+    });
     first
       || path
         .segments
@@ -168,10 +168,27 @@ impl Finder<'_> {
   }
 
   fn tokens(&self, tokens: TokenStream) -> bool {
-    tokens.into_iter().any(|token| match token {
-      TokenTree::Ident(ident) => self.is_param(&ident),
-      TokenTree::Group(group) => self.tokens(group.stream()),
-      TokenTree::Punct(_) | TokenTree::Literal(_) => false,
-    })
+    let mut iter = tokens.into_iter().peekable();
+    while let Some(token) = iter.next() {
+      match token {
+        TokenTree::Ident(ident) => {
+          if ident == "Self" || self.is_param(&ident) {
+            return true;
+          }
+        }
+        TokenTree::Punct(punct)
+          if punct.as_char() == '!' && matches!(iter.peek(), Some(TokenTree::Group(_))) =>
+        {
+          return true;
+        }
+        TokenTree::Group(group) => {
+          if self.tokens(group.stream()) {
+            return true;
+          }
+        }
+        TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+      }
+    }
+    false
   }
 }

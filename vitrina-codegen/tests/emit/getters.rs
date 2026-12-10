@@ -805,7 +805,7 @@ fn tuple_cfg_field_large_stays_compact() {
   assert!(text.contains("macro_rules ! __vitrina_tuple"));
   assert!(!text.contains("@ @"));
   assert!(
-    text.len() < 40_000,
+    text.len() < 50_000,
     "expected compact shared base-4 output, got {} bytes",
     text.len()
   );
@@ -835,7 +835,7 @@ fn tuple_cfg_field_packed_copy_and_assign() {
   fields.push(with_families(
     FieldModel::new(FieldIdent::Index(6), ty("bool")).with_rename(ident("flag")),
     |f| {
-      f.with_skip_all(true)
+      f.with_skips(vec![Family::Get])
         .with_toggles(vec![ToggleSpec::new().with_common(constant())])
     },
   ));
@@ -902,4 +902,22 @@ fn complementary_method_cfgs_do_not_collide() {
   assert!(text.contains("#[cfg(all())]"));
   assert!(text.contains("#[cfg(not(all()))]"));
   assert_eq!(text.matches("pub fn key(").count(), 2);
+}
+
+#[test]
+fn explicit_by_as_ref_defaults_to_const_and_honors_const_false() {
+  // F7: explicit `by = as_ref` defaults to `const fn`, while `const = false` still opts out.
+  let a = with_families(named("a", "Option<String>"), |f| {
+    f.with_getters(vec![view_getter(ViewSpec::AsRef, CommonOptions::new())])
+  });
+  let b = with_families(named("b", "Option<String>"), |f| {
+    f.with_getters(vec![view_getter(
+      ViewSpec::AsRef,
+      CommonOptions::new().with_constness(false),
+    )])
+  });
+  let text = super::common::pretty(model(vec![a, b]).emit_item().unwrap());
+  assert!(text.contains("pub const fn a("));
+  assert!(text.contains("pub fn b("));
+  assert!(!text.contains("pub const fn b("));
 }

@@ -397,7 +397,23 @@ impl EnumModel {
           Rule::GeneratedParamTaken(GeneratedParam::Lifetime),
         ));
       }
-      // Each accepted form, with the variant that accepts it.
+      // Each accepted form, with the variant that accepts it. Collisions where both variants are
+      // guaranteed active whenever `from_str` exists are refused here; collisions involving
+      // variant-level `#[cfg]` gates are checked at compile time by cfg-gated `compile_error!`
+      // assertions in `emit/enums.rs` so mutually-exclusive variants can share a spelling.
+      let parse_preds: Vec<String> =
+        crate::emit::existence_predicates(&[self.item_attrs(), parse.common().attrs()])
+          .into_iter()
+          .map(|p| p.to_string())
+          .collect();
+      let variant_always_active: Vec<bool> = self
+        .variants()
+        .iter()
+        .map(|variant| {
+          let preds = crate::emit::existence_predicates(&[variant.cfgs(), variant.attrs()]);
+          preds.is_empty() || preds.iter().all(|p| parse_preds.contains(&p.to_string()))
+        })
+        .collect();
       let mut seen: Vec<(String, usize)> = Vec::new();
       for (index, variant) in self.variants().iter().enumerate() {
         let own = self.variant_string(index);
@@ -405,18 +421,22 @@ impl EnumModel {
           core::iter::once(own.as_str()).chain(variant.aliases().iter().map(String::as_str))
         {
           for form in strings::accepted_forms(value, parse.mode()) {
-            match seen
-              .iter()
-              .find(|(other, owner)| *other == form && *owner != index)
-            {
-              Some((_, owner)) => {
+            if variant_always_active[index] {
+              if let Some((_, owner)) = seen.iter().find(|(other, owner)| {
+                *other == form && *owner != index && variant_always_active[*owner]
+              }) {
                 let other = self.variants()[*owner].ident().clone();
                 return Err(ModelError::new(
                   variant_site(index, variant),
                   Rule::StringCollision(StringCollision::new(form, other)),
                 ));
               }
-              None => seen.push((form, index)),
+            }
+            if !seen
+              .iter()
+              .any(|(other, owner)| *other == form && *owner == index)
+            {
+              seen.push((form, index));
             }
           }
         }

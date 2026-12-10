@@ -90,7 +90,8 @@ fn option_set_takes_inner() {
   );
   assert!(!text.contains("Optional"), "no `Optional` clause: {text}");
   for part in [
-    "pub fn set_item(&mut self, __vitrina_value: ::vitrina::Inner<Option<T>>) -> &mut Self",
+    "pub fn set_item(",
+    "__vitrina_value: ::vitrina::Inner<Option<T>>",
     "self.item = ::core::option::Option::Some(__vitrina_value);",
     "impl ::core::convert::Into<::vitrina::Inner<Option<String>>>",
     "::vitrina::__private::__assert_optional::<Option<String>>();",
@@ -289,7 +290,8 @@ fn vec_table_and_singular() {
   for part in [
     "pub fn with_items(mut self, __vitrina_value: Vec<u32>) -> Self",
     "pub fn clear_items(&mut self) -> &mut Self {\n        <Vec<u32> as ::vitrina::Sequence>::truncate(&mut self.items, 0);",
-    "pub fn items_push(&mut self, __vitrina_value: ::vitrina::Item<Vec<u32>>) -> &mut Self",
+    "pub fn items_push(",
+    "__vitrina_value: ::vitrina::Item<Vec<u32>>",
     "pub fn items_extend(",
     "<Vec<u32> as ::vitrina::Sequence>::extend_from(&mut self.items, __vitrina_iter);",
     "pub fn take_items(&mut self) -> Vec<u32>",

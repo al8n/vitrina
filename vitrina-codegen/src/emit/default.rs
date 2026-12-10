@@ -12,8 +12,9 @@ use quote::{ToTokens, quote};
 use syn::{ext::IdentExt, parse_quote};
 
 use super::{
-  ConditionalBounds, FieldCx, ctors::ctor_default_bounds, deprecated_allow, existence_cfgs,
-  existence_predicates, has_deprecated_attr, lifetime_allows, options, push_unique_tokens,
+  ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, ctors::ctor_default_bounds,
+  deprecated_allow, emit_impl_item, existence_cfgs, existence_predicates, has_deprecated_attr,
+  names::Registry, options, push_unique_tokens,
 };
 use crate::{
   ModelError,
@@ -38,6 +39,7 @@ pub(super) fn emit(
   fields: &[FieldCx<'_>],
   item_cfgs: &[TokenStream],
   item_deprecated: bool,
+  names: &mut Registry,
 ) -> Result<TokenStream, ModelError> {
   let Some(default_model) = model.default() else {
     return Ok(TokenStream::new());
@@ -50,7 +52,7 @@ pub(super) fn emit(
   };
 
   match default_model.mode() {
-    DefaultMode::Fields => emit_fields_default(&cx, item_cfgs),
+    DefaultMode::Fields => emit_fields_default(&cx, item_cfgs, names),
     DefaultMode::Delegate(name) => {
       let raw_name = name.unraw();
       let ctor = model
@@ -94,7 +96,7 @@ pub(super) fn emit(
       })
     }
     DefaultMode::Auto => match auto_plan(model, fields) {
-      AutoPlan::FieldsOnly => emit_fields_default(&cx, item_cfgs),
+      AutoPlan::FieldsOnly => emit_fields_default(&cx, item_cfgs, names),
       AutoPlan::DelegateOnly(ctor) => emit_delegate_default(&cx, ctor, item_cfgs),
       AutoPlan::Conditional {
         ctor,
@@ -106,7 +108,7 @@ pub(super) fn emit(
         let mut fld_cfgs = item_cfgs.to_vec();
         fld_cfgs.push(quote!(#[cfg(#fields_pred)]));
         let delegate_impl = emit_delegate_default(&cx, ctor, &del_cfgs)?;
-        let fields_impl = emit_fields_default(&cx, &fld_cfgs)?;
+        let fields_impl = emit_fields_default(&cx, &fld_cfgs, names)?;
         Ok(quote! {
           #delegate_impl
           #fields_impl
@@ -148,10 +150,10 @@ fn emit_delegate_default(
 fn emit_fields_default(
   cx: &DefaultCx<'_>,
   outer_cfgs: &[TokenStream],
+  names: &mut Registry,
 ) -> Result<TokenStream, ModelError> {
   let mut cond_bounds = ConditionalBounds::default();
   let mut extra_uncond: Vec<TokenStream> = Vec::new();
-  let mut field_inits = Vec::new();
   let has_deprecated = cx.fields.iter().any(|field_cx| {
     has_deprecated_attr(field_cx.field.attrs())
       || field_cx.field.default().is_some_and(|default| {
@@ -165,15 +167,15 @@ fn emit_fields_default(
   });
   let body_allow = has_deprecated.then(|| quote!(#[allow(deprecated)]));
 
+  let mut planned = Vec::with_capacity(cx.fields.len());
   for field_cx in cx.fields {
     let field = field_cx.field;
-    let cfgs = field_cx.cfgs();
     let ty = field_cx.ty();
-    let expr = match field.default() {
+    match field.default() {
       Some(default) => {
         let init = options::default_init(field_cx, default, false)?;
         init.push_bounds_into(&mut cond_bounds, field_cx.raw_preds());
-        init.expr
+        planned.push((field_cx, init.expr, init.needs_param_isolation));
       }
       None => {
         if field.mentions_param(cx.model.generics()) {
@@ -182,8 +184,42 @@ fn emit_fields_default(
             [quote!(#ty: ::core::default::Default)],
           );
         }
-        quote!(::core::default::Default::default())
+        planned.push((field_cx, quote!(::core::default::Default::default()), false));
       }
+    }
+  }
+
+  for bound in cx.default_model.bounds() {
+    push_unique_tokens(&mut extra_uncond, bound.to_token_stream());
+  }
+
+  let mut helper_impls = Vec::new();
+  let mut field_inits = Vec::with_capacity(planned.len());
+  for (field_cx, raw_expr, needs_helper) in planned {
+    let field = field_cx.field;
+    let cfgs = field_cx.cfgs();
+    let expr = if needs_helper {
+      let mut h_cfgs = outer_cfgs.to_vec();
+      h_cfgs.extend(cfgs.iter().cloned());
+      let helper = names.fresh_hidden(
+        &format!("__vitrina_default_{}", field_cx.index),
+        field_cx.site(),
+        &h_cfgs,
+      );
+      let ty = field_cx.ty();
+      helper_impls.push(emit_default_helper(DefaultHelper {
+        cx,
+        outer_cfgs: &h_cfgs,
+        name: &helper,
+        ret_ty: quote!(#ty),
+        body_allow: &body_allow,
+        body: raw_expr,
+        cond_bounds: &cond_bounds,
+        extra_uncond: &extra_uncond,
+      }));
+      quote!(Self::#helper())
+    } else {
+      raw_expr
     };
 
     match cx.model.shape() {
@@ -206,11 +242,7 @@ fn emit_fields_default(
     StructShape::Unit => quote!(Self),
   };
 
-  for bound in cx.default_model.bounds() {
-    push_unique_tokens(&mut extra_uncond, bound.to_token_stream());
-  }
-
-  Ok(emit_impl(
+  let default_impl = emit_impl(
     cx,
     outer_cfgs,
     DefaultBody {
@@ -219,7 +251,100 @@ fn emit_fields_default(
       cond_bounds: &cond_bounds,
       extra_uncond: &extra_uncond,
     },
-  ))
+  );
+  Ok(quote! {
+    #(#helper_impls)*
+    #default_impl
+  })
+}
+
+/// Parameters for emitting a private field-typed default helper on `Self`.
+struct DefaultHelper<'a, 'b> {
+  cx: &'a DefaultCx<'b>,
+  outer_cfgs: &'a [TokenStream],
+  name: &'a proc_macro2::Ident,
+  ret_ty: TokenStream,
+  body_allow: &'a Option<TokenStream>,
+  body: TokenStream,
+  cond_bounds: &'a ConditionalBounds,
+  extra_uncond: &'a [TokenStream],
+}
+
+/// Emits a private field-typed associated helper for evaluating a non-literal field default
+/// consistently with constructors (so control flow such as `return` stays inside the field
+/// initializer rather than escaping `Default::default()`).
+fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
+  let DefaultHelper {
+    cx,
+    outer_cfgs,
+    name,
+    ret_ty,
+    body_allow,
+    body,
+    cond_bounds,
+    extra_uncond,
+  } = spec;
+  let model = cx.model;
+  let dep_allow = deprecated_allow(cx.item_deprecated);
+
+  let emit_with = |branch_cfg: Option<TokenStream>, preds: Vec<TokenStream>| -> TokenStream {
+    let mut all_preds = preds;
+    for bound in extra_uncond {
+      push_unique_tokens(&mut all_preds, bound.clone());
+    }
+    let where_clause = (!all_preds.is_empty()).then(|| quote!(where #(#all_preds),*));
+    let mut cfgs = outer_cfgs.to_vec();
+    if let Some(cfg) = branch_cfg {
+      cfgs.push(cfg);
+    }
+    emit_impl_item(ImplItem {
+      outer_cfgs: &cfgs,
+      prefix_items: TokenStream::new(),
+      item_attrs: quote!(#dep_allow),
+      generics: model.generics(),
+      extra_impl_lt: None,
+      trait_prefix: TokenStream::new(),
+      ident: model.ident(),
+      body: quote! {
+        {
+          #[inline(always)]
+          #[allow(dead_code)]
+          #body_allow
+          fn #name() -> #ret_ty #where_clause {
+            #body
+          }
+        }
+      },
+    })
+  };
+
+  if !cond_bounds.has_gated() {
+    emit_with(None, cond_bounds.unconditional().to_vec())
+  } else if cond_bounds.uses_direct_branches() {
+    let impls: Vec<TokenStream> = cond_bounds
+      .direct_branches()
+      .into_iter()
+      .map(|(branch_cfg, preds)| emit_with(Some(branch_cfg), preds))
+      .collect();
+    quote!(#(#impls)*)
+  } else {
+    let fn_head = quote! {
+      #[inline(always)]
+      #[allow(dead_code)]
+      #body_allow
+      fn #name() -> #ret_ty
+    };
+    let fn_body = quote!({ #body });
+    cond_bounds.macro_chain_method(ChainMethod {
+      item_cfgs: outer_cfgs,
+      generics: model.generics(),
+      ident: model.ident(),
+      impl_attrs: quote!(#dep_allow),
+      base_preds: extra_uncond,
+      fn_head,
+      fn_body,
+    })
+  }
 }
 
 struct DefaultBody<'a> {
@@ -252,21 +377,27 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
         clause.predicates.push(parse_quote!(#pred));
       }
     }
-    let allow = lifetime_allows(&generics);
-    let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
-    quote! {
-      #(#outer_cfgs)*
-      #branch_cfg
-      #[automatically_derived]
-      #dep_allow
-      #allow
-      impl #impl_generics ::core::default::Default for #ident #ty_generics #where_clause {
-        #body_allow
-        fn default() -> Self {
-          #body
-        }
-      }
+    let mut cfgs = outer_cfgs.to_vec();
+    if let Some(cfg) = branch_cfg {
+      cfgs.push(cfg);
     }
+    emit_impl_item(ImplItem {
+      outer_cfgs: &cfgs,
+      prefix_items: TokenStream::new(),
+      item_attrs: quote!(#[automatically_derived] #dep_allow),
+      generics: &generics,
+      extra_impl_lt: None,
+      trait_prefix: quote!(::core::default::Default for),
+      ident,
+      body: quote! {
+        {
+          #body_allow
+          fn default() -> Self {
+            #body
+          }
+        }
+      },
+    })
   };
 
   if !cond_bounds.has_gated() {
@@ -288,14 +419,6 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
     for bound in extra_uncond {
       push_unique_tokens(&mut base_preds, bound.clone());
     }
-    let allow = lifetime_allows(model.generics());
-    let (impl_generics, ty_generics, _) = model.generics().split_for_impl();
-    let impl_head = quote! {
-      #[automatically_derived]
-      #dep_allow
-      #allow
-      impl #impl_generics ::core::default::Default for #ident #ty_generics
-    };
     let impl_body = quote! {
       {
         #body_allow
@@ -304,7 +427,15 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
         }
       }
     };
-    cond_bounds.macro_chain_impl(outer_cfgs, &base_preds, impl_head, impl_body)
+    cond_bounds.macro_chain_impl(ChainImpl {
+      item_cfgs: outer_cfgs,
+      generics: model.generics(),
+      ident,
+      item_attrs: quote!(#[automatically_derived] #dep_allow),
+      trait_prefix: quote!(::core::default::Default for),
+      base_preds: &base_preds,
+      impl_body,
+    })
   }
 }
 

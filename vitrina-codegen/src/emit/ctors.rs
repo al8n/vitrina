@@ -10,8 +10,8 @@ use quote::{ToTokens, quote};
 use syn::ExprPath;
 
 use super::{
-  ConditionalBounds, FieldCx, deprecated_allow, existence_cfgs, fresh_param_ident,
-  has_deprecated_attr, lifetime_allows,
+  ChainMethod, ConditionalBounds, FieldCx, deprecated_allow, existence_cfgs, fresh_param_ident,
+  has_deprecated_attr,
   method::{Method, Receiver},
   names::{Registry, method_ident, unraw},
   options, push_unique_tokens, single_segment_ident,
@@ -124,17 +124,6 @@ fn emit_one(
   let default_bounds = ctor_default_bounds(model, fields, ctor, constness)?;
 
   let arg_names: Vec<String> = ctor.args().iter().map(|arg| unraw(arg.name())).collect();
-  let field_param_names: Vec<Option<String>> = fields
-    .iter()
-    .map(|cx| {
-      let role = role_for(cx.field, ctor.name());
-      if is_parameter(cx.field, role) {
-        Ok(Some(unraw(&method_ident(cx.stem()?, cx.span()))))
-      } else {
-        Ok(None)
-      }
-    })
-    .collect::<Result<_, ModelError>>()?;
 
   // Single-segment callee paths referenced directly in this constructor body must not be shadowed
   // by generated parameter identifiers.
@@ -155,11 +144,11 @@ fn emit_one(
     })
     .collect();
 
-  // Resolve final parameter identifiers up front so field-default isolation sees every parameter
-  // name in scope (both field parameters and `args(...)`), regardless of field declaration order.
-  let mut renamed_params: Vec<String> = Vec::new();
+  // Check logical parameter names against F18 collisions while binding every signature parameter
+  // to a reserved `__vitrina_*` identifier so module constants cannot trigger E0530/E0005.
+  let mut used_param_idents: Vec<String> = arg_names.clone();
   let mut resolved_params: Vec<Option<Ident>> = Vec::with_capacity(fields.len());
-  for (field_idx, cx) in fields.iter().enumerate() {
+  for cx in fields {
     let role = role_for(cx.field, ctor.name());
     if !is_parameter(cx.field, role) {
       resolved_params.push(None);
@@ -167,28 +156,24 @@ fn emit_one(
     }
     let base_param = method_ident(cx.stem()?, cx.span());
     param_names.take(&base_param, cx.site(), cx.cfgs())?;
-    let mut avoid_names = arg_names.clone();
-    for name in field_param_names
-      .iter()
-      .enumerate()
-      .filter_map(|(idx, name)| (idx != field_idx).then_some(name.as_deref()).flatten())
-    {
-      avoid_names.push(name.to_owned());
-    }
-    avoid_names.extend(renamed_params.iter().cloned());
-    let param = fresh_param_ident(&base_param, &avoid_paths, &avoid_names);
-    if param != base_param {
-      renamed_params.push(unraw(&param));
-    }
+    let reserved = Ident::new(&format!("__vitrina_{}", unraw(&base_param)), cx.span());
+    let param = fresh_param_ident(&reserved, &avoid_paths, &used_param_idents);
+    used_param_idents.push(unraw(&param));
     resolved_params.push(Some(param));
   }
-  let mut all_param_names: Vec<String> = arg_names.clone();
-  for param in resolved_params.iter().flatten() {
-    all_param_names.push(unraw(param));
+  let args_site = Site::item().with_entry(EntrySite::new("new", ctor_index).with_option("args"));
+  let mut resolved_args: Vec<(Ident, &Ident, &syn::Type)> = Vec::with_capacity(ctor.args().len());
+  for arg in ctor.args() {
+    param_names.take(arg.name(), args_site.clone(), &[])?;
+    let reserved = Ident::new(
+      &format!("__vitrina_arg_{}", unraw(arg.name())),
+      arg.name().span(),
+    );
+    let arg_param = fresh_param_ident(&reserved, &avoid_paths, &used_param_idents);
+    used_param_idents.push(unraw(&arg_param));
+    resolved_args.push((arg_param, arg.name(), arg.ty()));
   }
-  let has_params = !all_param_names.is_empty();
-
-  let shadowed_by_param = |path: &ExprPath| -> bool { path_captures_any(path, &all_param_names) };
+  let shadowed_by_param = |path: &ExprPath| -> bool { path_captures_any(path, &used_param_idents) };
 
   for (field_idx, cx) in fields.iter().enumerate() {
     let field = cx.field;
@@ -201,30 +186,28 @@ fn emit_one(
       all
     };
 
-    let (init_expr, shorthand_param) = if is_parameter(field, role) {
+    let init_expr = if is_parameter(field, role) {
       let param = resolved_params[field_idx]
         .clone()
         .expect("parameter field has a resolved ident");
       let conversion = role.map(CtorRole::conversion).unwrap_or(&Conversion::None);
       match conversion {
         Conversion::None => {
-          params.push(quote!(#(#cfgs)* #[allow(unused_mut)] mut #param: #ty));
-          (quote!(#param), Some(param))
+          params.push(quote!(#(#cfgs)* #param: #ty));
+          quote!(#param)
         }
         Conversion::Into => {
-          params.push(
-            quote!(#(#cfgs)* #[allow(unused_mut)] mut #param: impl ::core::convert::Into<#ty>),
-          );
-          (quote!(::core::convert::Into::<#ty>::into(#param)), None)
+          params.push(quote!(#(#cfgs)* #param: impl ::core::convert::Into<#ty>));
+          quote!(::core::convert::Into::<#ty>::into(#param))
         }
         Conversion::Fn(fn_conv) => {
           let param_ty = fn_conv
             .ty()
             .map(ToTokens::to_token_stream)
             .unwrap_or_else(|| quote!(#ty));
-          params.push(quote!(#(#cfgs)* #[allow(unused_mut)] mut #param: #param_ty));
+          params.push(quote!(#(#cfgs)* #param: #param_ty));
           let func = fn_conv.func();
-          let expr = if shadowed_by_param(func) {
+          if shadowed_by_param(func) {
             let h_cfgs = helper_cfgs();
             let helper = names.fresh_hidden(
               &format!("__vitrina_ctor_{ctor_index}_{field_idx}"),
@@ -306,15 +289,14 @@ fn emit_one(
             }
           } else {
             quote!(#func(#param))
-          };
-          (expr, None)
+          }
         }
         Conversion::TryInto(_) => {
           return Err(ModelError::new(cx.site(), Rule::TryIntoInCtorRole));
         }
       }
     } else if let Some(init) = role.and_then(CtorRole::init) {
-      let expr = match init {
+      match init {
         Init::Path(path) if shadowed_by_param(path) => {
           let h_cfgs = helper_cfgs();
           let helper = names.fresh_hidden(
@@ -341,11 +323,10 @@ fn emit_one(
         }
         Init::Path(path) => quote!(#path()),
         Init::Value(expr) => quote!(#expr),
-      };
-      (expr, None)
+      }
     } else if let Some(default) = field.default() {
       let init = options::default_init(cx, default, constness)?;
-      let expr = if has_params && init.needs_param_isolation {
+      if init.needs_param_isolation {
         let h_cfgs = helper_cfgs();
         let helper = names.fresh_hidden(
           &format!("__vitrina_ctor_{ctor_index}_{field_idx}"),
@@ -370,10 +351,9 @@ fn emit_one(
         quote!(Self::#helper())
       } else {
         init.expr
-      };
-      (expr, None)
+      }
     } else {
-      (quote!(::core::default::Default::default()), None)
+      quote!(::core::default::Default::default())
     };
 
     match model.shape() {
@@ -381,12 +361,7 @@ fn emit_one(
         let FieldIdent::Named(field_name) = field.ident() else {
           continue;
         };
-        let entry = if shorthand_param.as_ref() == Some(field_name) {
-          quote!(#(#cfgs)* #field_name)
-        } else {
-          quote!(#(#cfgs)* #field_name: #init_expr)
-        };
-        field_inits.push(entry);
+        field_inits.push(quote!(#(#cfgs)* #field_name: #init_expr));
       }
       StructShape::Tuple => {
         field_inits.push(quote!(#(#cfgs)* #init_expr));
@@ -395,12 +370,18 @@ fn emit_one(
     }
   }
 
-  let args_site = Site::item().with_entry(EntrySite::new("new", ctor_index).with_option("args"));
-  for arg in ctor.args() {
-    param_names.take(arg.name(), args_site.clone(), &[])?;
-    let name = arg.name();
-    let ty = arg.ty();
-    params.push(quote!(#[allow(unused_mut)] mut #name: #ty));
+  // Expose explicit `args(...)` under their declared names in a local binding scope whose
+  // block-local dummy `fn` items shadow any same-named module constant / unit struct (preventing
+  // E0530/E0005) before `let` binds the parameter values for `init(value = …)` expressions.
+  let mut arg_shadow_fns = Vec::with_capacity(resolved_args.len());
+  let mut arg_let_binds = Vec::with_capacity(resolved_args.len());
+  for (arg_param, name, ty) in resolved_args {
+    params.push(quote!(#arg_param: #ty));
+    arg_shadow_fns.push(quote! {
+      #[allow(dead_code, non_snake_case)]
+      fn #name() {}
+    });
+    arg_let_binds.push(quote!(let #name = #arg_param;));
   }
 
   let construct = match model.shape() {
@@ -409,12 +390,21 @@ fn emit_one(
     StructShape::Unit => quote!(Self),
   };
 
-  let (ret, body) = match ctor.error() {
+  let (ret, result_expr) = match ctor.error() {
     Some(err_ty) => (
       quote!(-> ::core::result::Result<Self, #err_ty>),
       quote!(::core::result::Result::Ok(#construct)),
     ),
     None => (quote!(-> Self), construct),
+  };
+  let body = if arg_let_binds.is_empty() {
+    result_expr
+  } else {
+    quote! {
+      #(#arg_shadow_fns)*
+      #(#arg_let_binds)*
+      #result_expr
+    }
   };
 
   let docs = match common.doc() {
@@ -477,31 +467,25 @@ fn emit_one(
       out.push(method.into_token_stream());
     }
   } else {
-    let ident = model.ident();
-    let lifetimes = lifetime_allows(model.generics());
     let dep_allow = deprecated_allow(item_deprecated);
-    let (impl_generics, ty_generics, where_clause) = model.generics().split_for_impl();
     let doc_attrs = super::method::doc_attrs(&docs);
     let const_kw = constness.then(|| quote!(const));
     let name = ctor.name();
-    let impl_head = quote! {
-      #dep_allow
-      #lifetimes
-      impl #impl_generics #ident #ty_generics #where_clause
-    };
     let fn_head = quote! {
       #doc_attrs
       #(#attrs)*
       #vis #const_kw fn #name(#params_tokens) #ret
     };
     let fn_body = quote!({ #body });
-    extra_impls.push(default_bounds.macro_chain_method(
+    extra_impls.push(default_bounds.macro_chain_method(ChainMethod {
       item_cfgs,
-      &ctor_bounds,
-      impl_head,
+      generics: model.generics(),
+      ident: model.ident(),
+      impl_attrs: quote!(#dep_allow),
+      base_preds: &ctor_bounds,
       fn_head,
       fn_body,
-    ));
+    }));
   }
   Ok(())
 }
@@ -620,15 +604,7 @@ fn emit_ctor_helper(
   } else {
     let mut outer_cfgs = ctor_cx.item_cfgs.to_vec();
     outer_cfgs.extend(cfgs.iter().cloned());
-    let ident = ctor_cx.model.ident();
-    let lifetimes = lifetime_allows(ctor_cx.model.generics());
     let item_dep_allow = deprecated_allow(ctor_cx.item_deprecated);
-    let (impl_generics, ty_generics, where_clause) = ctor_cx.model.generics().split_for_impl();
-    let impl_head = quote! {
-      #item_dep_allow
-      #lifetimes
-      impl #impl_generics #ident #ty_generics #where_clause
-    };
     let fn_head = quote! {
       #[inline(always)]
       #[allow(dead_code)]
@@ -636,12 +612,14 @@ fn emit_ctor_helper(
       #const_kw fn #name(#params) -> #ret_ty
     };
     let fn_body = quote!({ #body });
-    extra_impls.push(default_bounds.macro_chain_method(
-      &outer_cfgs,
-      ctor_bounds,
-      impl_head,
+    extra_impls.push(default_bounds.macro_chain_method(ChainMethod {
+      item_cfgs: &outer_cfgs,
+      generics: ctor_cx.model.generics(),
+      ident: ctor_cx.model.ident(),
+      impl_attrs: quote!(#item_dep_allow),
+      base_preds: ctor_bounds,
       fn_head,
       fn_body,
-    ));
+    }));
   }
 }

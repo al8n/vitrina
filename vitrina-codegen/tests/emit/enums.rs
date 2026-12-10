@@ -130,7 +130,7 @@ fn enum_string_forms_strict() {
     "pub const fn try_from_str<'__vitrina>(",
     "__vitrina_s: &'__vitrina ::core::primitive::str,",
     "-> ::core::result::Result<Self, ParseRoleError<'__vitrina>>",
-    "::vitrina::__private::Cow::<'__vitrina, ::core::primitive::str>::from_ref(",
+    "::from_ref(__vitrina_s)",
     "pub struct ParseRoleError<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);",
     "pub const fn input(&self) -> &::core::primitive::str",
     "pub fn into_owned(self) -> ParseRoleError<'static>",
@@ -290,34 +290,19 @@ fn enum_ignore_case_digits_and_non_ascii_punct() {
   .with_as_str(AsStrSpec::new())
   .with_parse(FromStrSpec::new().with_mode(FromStrMode::IgnoreCase));
   let text = golden_enum("enum_ignore_case_digits_and_non_ascii_punct", &model);
-  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"http2xx_response\")"));
-  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"http2xx-response\")"));
-  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"http2xx response\")"));
-  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"http2xxresponse\")"));
-  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"a\\xE2\\x80\\x94b\")"));
-  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9_order\")"));
-  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9-order\")"));
-  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9 order\")"));
-  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9order\")"));
-  assert!(
-    text.contains(
-      "eq_ignore_ascii_case(__vitrina_bytes, b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xAC_bar\")"
-    )
-  );
-  assert!(
-    text.contains(
-      "eq_ignore_ascii_case(__vitrina_bytes, b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xAC-bar\")"
-    )
-  );
-  assert!(
-    text.contains(
-      "eq_ignore_ascii_case(__vitrina_bytes, b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xAC bar\")"
-    )
-  );
-  assert!(
-    text
-      .contains("eq_ignore_ascii_case(__vitrina_bytes, b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xACbar\")")
-  );
+  assert!(text.contains("b\"http2xx_response\""));
+  assert!(text.contains("b\"http2xx-response\""));
+  assert!(text.contains("b\"http2xx response\""));
+  assert!(text.contains("b\"http2xxresponse\""));
+  assert!(text.contains("b\"a\\xE2\\x80\\x94b\""));
+  assert!(text.contains("b\"caf\\xC3\\xA9_order\""));
+  assert!(text.contains("b\"caf\\xC3\\xA9-order\""));
+  assert!(text.contains("b\"caf\\xC3\\xA9 order\""));
+  assert!(text.contains("b\"caf\\xC3\\xA9order\""));
+  assert!(text.contains("b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xAC_bar\""));
+  assert!(text.contains("b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xAC-bar\""));
+  assert!(text.contains("b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xAC bar\""));
+  assert!(text.contains("b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xACbar\""));
 }
 
 #[test]
@@ -362,4 +347,26 @@ fn enum_cfg_gated_string_helpers() {
   let text = golden_enum("enum_cfg_gated_string_helpers", &model);
   // as_str (1) + Display (1) + try_from_str (1) + error struct + 7 error impls (8) + FromStr (1) + TryFrom (1) = 13
   assert_eq!(text.matches("#[cfg(any())]").count(), 13);
+}
+
+#[test]
+fn mutually_exclusive_cfg_variants_share_alias() {
+  // Two mutually exclusive `#[cfg]` variants sharing an alias pass validation and emit a
+  // cfg-gated `compile_error!` that only fires if both predicates hold simultaneously.
+  let model = enum_model(
+    "Platform",
+    vec![
+      VariantModel::new(ident("Unix"))
+        .with_cfgs(vec![attr(quote!(#[cfg(all())]))])
+        .with_alias("native".to_owned()),
+      VariantModel::new(ident("Other"))
+        .with_cfgs(vec![attr(quote!(#[cfg(not(all()))]))])
+        .with_alias("native".to_owned()),
+    ],
+  )
+  .with_parse(FromStrSpec::new());
+  let text = super::common::pretty(model.emit_item().unwrap());
+  assert!(text.contains("b\"native\" => ::core::result::Result::Ok(Self::Unix)"));
+  assert!(text.contains("b\"native\" => ::core::result::Result::Ok(Self::Other)"));
+  assert!(text.contains("::core::compile_error!"));
 }

@@ -117,13 +117,15 @@ impl StructModel {
         }
       })
       .collect();
+    let mut registry = Registry::default();
     let methods = self.emit_methods(
       &field_cxs,
       &item_cfgs,
       item_deprecated,
       tuple_dispatch.as_ref(),
+      &mut registry,
     )?;
-    let default = default::emit(self, &field_cxs, &item_cfgs, item_deprecated)?;
+    let default = default::emit(self, &field_cxs, &item_cfgs, item_deprecated, &mut registry)?;
     let views = views::emit(
       self.ident(),
       self.generics(),
@@ -147,54 +149,40 @@ impl StructModel {
     item_cfgs: &[TokenStream],
     item_deprecated: bool,
     tuple_dispatch: Option<&TupleDispatch>,
+    registry: &mut Registry,
   ) -> Result<TokenStream, ModelError> {
-    let mut registry = Registry::default();
     let mut methods = Vec::new();
     let mut extra_impls = Vec::new();
     for cx in fields {
-      options::emit(cx, &mut registry, &mut methods)?;
+      options::emit(cx, registry, &mut methods)?;
     }
     ctors::emit(
       self,
       fields,
       item_cfgs,
       item_deprecated,
-      &mut registry,
+      registry,
       &mut methods,
       &mut extra_impls,
     )?;
     for cx in fields {
-      getters::emit(cx, &mut registry, &mut methods)?;
-      setters::emit(cx, &mut registry, &mut methods)?;
+      getters::emit(cx, registry, &mut methods)?;
+      setters::emit(cx, registry, &mut methods)?;
     }
-    let ident = self.ident();
-    let lifetimes = lifetime_allows(self.generics());
     let dep_allow = deprecated_allow(item_deprecated);
-    let (impl_generics, ty_generics, where_clause) = self.generics().split_for_impl();
     let inherent = (!methods.is_empty()).then(|| {
-      let impl_block = quote! {
-        #dep_allow
-        #lifetimes
-        impl #impl_generics #ident #ty_generics #where_clause {
-          #(#methods)*
-        }
-      };
-      match tuple_dispatch {
-        Some(dispatch) => {
-          let macros = dispatch.emit_macros();
-          quote! {
-            #(#item_cfgs)*
-            const _: () = {
-              #macros
-              #impl_block
-            };
-          }
-        }
-        None => quote! {
-          #(#item_cfgs)*
-          #impl_block
-        },
-      }
+      emit_impl_item(ImplItem {
+        outer_cfgs: item_cfgs,
+        prefix_items: tuple_dispatch
+          .map(TupleDispatch::emit_macros)
+          .unwrap_or_default(),
+        item_attrs: quote!(#dep_allow),
+        generics: self.generics(),
+        extra_impl_lt: None,
+        trait_prefix: TokenStream::new(),
+        ident: self.ident(),
+        body: quote!({ #(#methods)* }),
+      })
     });
     Ok(quote! {
       #inherent
@@ -1350,61 +1338,168 @@ impl ConditionalBounds {
 
   /// Emits an O(k) `const _: () = { macro_rules! … }` chain for a trait `impl` (`impl ... for T`),
   /// keeping every user token (lifetimes, type/const parameters, and body) at the single call site
-  /// so macro hygiene cannot separate `where` predicates from generic parameters.
-  pub(crate) fn macro_chain_impl(
-    &self,
-    item_cfgs: &[TokenStream],
-    base_preds: &[TokenStream],
-    impl_head: TokenStream,
-    impl_body: TokenStream,
-  ) -> TokenStream {
+  /// so macro hygiene cannot separate `where` predicates from generic parameters, and matching
+  /// active `cfg`-gated generic parameters between `impl<...>` and `Target<...>`.
+  pub(crate) fn macro_chain_impl(&self, spec: ChainImpl<'_>) -> TokenStream {
+    let ChainImpl {
+      item_cfgs,
+      generics,
+      ident,
+      item_attrs,
+      trait_prefix,
+      base_preds,
+      impl_body,
+    } = spec;
+    if let Some(branches) = active_generics_branches(generics) {
+      let out: Vec<TokenStream> = branches
+        .into_iter()
+        .map(|(branch_cfg, active_gen)| {
+          let mut outer = item_cfgs.to_vec();
+          if let Some(cfg) = branch_cfg {
+            outer.push(cfg);
+          }
+          let allow = lifetime_allows(&active_gen);
+          let (impl_generics, ty_generics, _) = active_gen.split_for_impl();
+          let impl_head = quote! {
+            #item_attrs
+            #allow
+            impl #impl_generics #trait_prefix #ident #ty_generics
+          };
+          let emit_def = quote! {
+            macro_rules! __vitrina_emit {
+              ([] [$($__vitrina_head:tt)*] [$($__vitrina_body:tt)*]) => {
+                $($__vitrina_head)* $($__vitrina_body)*
+              };
+              ([$($__vitrina_p:tt)+] [$($__vitrina_head:tt)*] [$($__vitrina_body:tt)*]) => {
+                $($__vitrina_head)* where $($__vitrina_p)+ $($__vitrina_body)*
+              };
+            }
+          };
+          self.emit_macro_chain(
+            &outer,
+            base_preds,
+            emit_def,
+            quote!([#impl_head] [#impl_body]),
+          )
+        })
+        .collect();
+      return quote!(#(#out)*);
+    }
+
+    let allow = lifetime_allows(generics);
+    let pre = quote!(#item_attrs #allow);
+    let mid = quote!(#trait_prefix #ident);
     let emit_def = quote! {
       macro_rules! __vitrina_emit {
-        ([] [$($__vitrina_head:tt)*] [$($__vitrina_body:tt)*]) => {
-          $($__vitrina_head)* $($__vitrina_body)*
+        ([] [] [] [$($__vitrina_pre:tt)*] [$($__vitrina_mid:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_pre)* impl $($__vitrina_mid)* $($__vitrina_body)*
         };
-        ([$($__vitrina_p:tt)+] [$($__vitrina_head:tt)*] [$($__vitrina_body:tt)*]) => {
-          $($__vitrina_head)* where $($__vitrina_p)+ $($__vitrina_body)*
+        ([] [] [$($__vitrina_p:tt)+] [$($__vitrina_pre:tt)*] [$($__vitrina_mid:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_pre)* impl $($__vitrina_mid)* where $($__vitrina_p)+ $($__vitrina_body)*
+        };
+        ([$($__vitrina_gp:tt)+] [$($__vitrina_ta:tt)+] [] [$($__vitrina_pre:tt)*] [$($__vitrina_mid:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_pre)* impl<$($__vitrina_gp)+> $($__vitrina_mid)* <$($__vitrina_ta)+> $($__vitrina_body)*
+        };
+        ([$($__vitrina_gp:tt)+] [$($__vitrina_ta:tt)+] [$($__vitrina_p:tt)+] [$($__vitrina_pre:tt)*] [$($__vitrina_mid:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_pre)* impl<$($__vitrina_gp)+> $($__vitrina_mid)* <$($__vitrina_ta)+> where $($__vitrina_p)+ $($__vitrina_body)*
         };
       }
     };
-    self.emit_macro_chain(
+    self.emit_macro_chain_with_generics(
       item_cfgs,
+      generics,
       base_preds,
       emit_def,
-      quote!([#impl_head] [#impl_body]),
+      quote!([#pre] [#mid] [#impl_body]),
     )
   }
 
   /// Emits an O(k) `const _: () = { macro_rules! … }` chain for an inherent method inside an
-  /// `impl` block, keeping every user token at the single call site for full hygiene.
-  pub(crate) fn macro_chain_method(
-    &self,
-    item_cfgs: &[TokenStream],
-    base_preds: &[TokenStream],
-    impl_head: TokenStream,
-    fn_head: TokenStream,
-    fn_body: TokenStream,
-  ) -> TokenStream {
+  /// `impl` block, keeping every user token at the single call site for full hygiene and matching
+  /// active `cfg`-gated generic parameters between `impl<...>` and `Target<...>`.
+  pub(crate) fn macro_chain_method(&self, spec: ChainMethod<'_>) -> TokenStream {
+    let ChainMethod {
+      item_cfgs,
+      generics,
+      ident,
+      impl_attrs,
+      base_preds,
+      fn_head,
+      fn_body,
+    } = spec;
+    if let Some(branches) = active_generics_branches(generics) {
+      let out: Vec<TokenStream> = branches
+        .into_iter()
+        .map(|(branch_cfg, active_gen)| {
+          let mut outer = item_cfgs.to_vec();
+          if let Some(cfg) = branch_cfg {
+            outer.push(cfg);
+          }
+          let allow = lifetime_allows(&active_gen);
+          let (impl_generics, ty_generics, where_clause) = active_gen.split_for_impl();
+          let impl_head = quote! {
+            #impl_attrs
+            #allow
+            impl #impl_generics #ident #ty_generics #where_clause
+          };
+          let emit_def = quote! {
+            macro_rules! __vitrina_emit {
+              ([] [$($__vitrina_impl:tt)*] [$($__vitrina_fn:tt)*] [$($__vitrina_body:tt)*]) => {
+                $($__vitrina_impl)* {
+                  $($__vitrina_fn)* $($__vitrina_body)*
+                }
+              };
+              ([$($__vitrina_p:tt)+] [$($__vitrina_impl:tt)*] [$($__vitrina_fn:tt)*] [$($__vitrina_body:tt)*]) => {
+                $($__vitrina_impl)* {
+                  $($__vitrina_fn)* where $($__vitrina_p)+ $($__vitrina_body)*
+                }
+              };
+            }
+          };
+          self.emit_macro_chain(
+            &outer,
+            base_preds,
+            emit_def,
+            quote!([#impl_head] [#fn_head] [#fn_body]),
+          )
+        })
+        .collect();
+      return quote!(#(#out)*);
+    }
+
+    let allow = lifetime_allows(generics);
+    let pre = quote!(#impl_attrs #allow);
+    let wc = &generics.where_clause;
     let emit_def = quote! {
       macro_rules! __vitrina_emit {
-        ([] [$($__vitrina_impl:tt)*] [$($__vitrina_fn:tt)*] [$($__vitrina_body:tt)*]) => {
-          $($__vitrina_impl)* {
+        ([] [] [] [$($__vitrina_pre:tt)*] [$($__vitrina_id:tt)*] [$($__vitrina_wc:tt)*] [$($__vitrina_fn:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_pre)* impl $($__vitrina_id)* $($__vitrina_wc)* {
             $($__vitrina_fn)* $($__vitrina_body)*
           }
         };
-        ([$($__vitrina_p:tt)+] [$($__vitrina_impl:tt)*] [$($__vitrina_fn:tt)*] [$($__vitrina_body:tt)*]) => {
-          $($__vitrina_impl)* {
+        ([] [] [$($__vitrina_p:tt)+] [$($__vitrina_pre:tt)*] [$($__vitrina_id:tt)*] [$($__vitrina_wc:tt)*] [$($__vitrina_fn:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_pre)* impl $($__vitrina_id)* $($__vitrina_wc)* {
+            $($__vitrina_fn)* where $($__vitrina_p)+ $($__vitrina_body)*
+          }
+        };
+        ([$($__vitrina_gp:tt)+] [$($__vitrina_ta:tt)+] [] [$($__vitrina_pre:tt)*] [$($__vitrina_id:tt)*] [$($__vitrina_wc:tt)*] [$($__vitrina_fn:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_pre)* impl<$($__vitrina_gp)+> $($__vitrina_id)* <$($__vitrina_ta)+> $($__vitrina_wc)* {
+            $($__vitrina_fn)* $($__vitrina_body)*
+          }
+        };
+        ([$($__vitrina_gp:tt)+] [$($__vitrina_ta:tt)+] [$($__vitrina_p:tt)+] [$($__vitrina_pre:tt)*] [$($__vitrina_id:tt)*] [$($__vitrina_wc:tt)*] [$($__vitrina_fn:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_pre)* impl<$($__vitrina_gp)+> $($__vitrina_id)* <$($__vitrina_ta)+> $($__vitrina_wc)* {
             $($__vitrina_fn)* where $($__vitrina_p)+ $($__vitrina_body)*
           }
         };
       }
     };
-    self.emit_macro_chain(
+    self.emit_macro_chain_with_generics(
       item_cfgs,
+      generics,
       base_preds,
       emit_def,
-      quote!([#impl_head] [#fn_head] [#fn_body]),
+      quote!([#pre] [#ident] [#wc] [#fn_head] [#fn_body]),
     )
   }
 
@@ -1457,6 +1552,420 @@ impl ConditionalBounds {
       };
     }
   }
+
+  fn emit_macro_chain_with_generics(
+    &self,
+    item_cfgs: &[TokenStream],
+    generics: &Generics,
+    base_preds: &[TokenStream],
+    emit_def: TokenStream,
+    tail_args: TokenStream,
+  ) -> TokenStream {
+    let k = self.gated.len();
+    let mut b_defs = Vec::with_capacity(k);
+    let mut gated_groups = Vec::with_capacity(k);
+    for (_, bounds) in &self.gated {
+      gated_groups.push(quote!([#(#bounds,)*]));
+    }
+    for j in (0..k).rev() {
+      let step_ident = Ident::new(&format!("__vitrina_b{j}"), Span::call_site());
+      let (pred, _) = &self.gated[j];
+      if j + 1 == k {
+        b_defs.push(quote! {
+          #[cfg(#pred)]
+          macro_rules! #step_ident {
+            ([$($__vitrina_acc:tt)*] [$($__vitrina_cur:tt)*] [$($__vitrina_igp:tt)*] [$($__vitrina_ita:tt)*] $($__vitrina_rest:tt)*) => {
+              __vitrina_gp0!([$($__vitrina_igp)*] [$($__vitrina_ita)*] [$($__vitrina_acc)* $($__vitrina_cur)*] $($__vitrina_rest)*);
+            };
+          }
+          #[cfg(not(#pred))]
+          macro_rules! #step_ident {
+            ([$($__vitrina_acc:tt)*] [$($__vitrina_cur:tt)*] [$($__vitrina_igp:tt)*] [$($__vitrina_ita:tt)*] $($__vitrina_rest:tt)*) => {
+              __vitrina_gp0!([$($__vitrina_igp)*] [$($__vitrina_ita)*] [$($__vitrina_acc)*] $($__vitrina_rest)*);
+            };
+          }
+        });
+      } else {
+        let next_ident = Ident::new(&format!("__vitrina_b{}", j + 1), Span::call_site());
+        b_defs.push(quote! {
+          #[cfg(#pred)]
+          macro_rules! #step_ident {
+            ([$($__vitrina_acc:tt)*] [$($__vitrina_cur:tt)*] $($__vitrina_rest:tt)*) => {
+              #next_ident!([$($__vitrina_acc)* $($__vitrina_cur)*] $($__vitrina_rest)*);
+            };
+          }
+          #[cfg(not(#pred))]
+          macro_rules! #step_ident {
+            ([$($__vitrina_acc:tt)*] [$($__vitrina_cur:tt)*] $($__vitrina_rest:tt)*) => {
+              #next_ident!([$($__vitrina_acc)*] $($__vitrina_rest)*);
+            };
+          }
+        });
+      }
+    }
+
+    let (init_gp, init_ta, gp_steps) = partition_generic_steps(generics, None);
+    let m = gp_steps.len();
+    let mut gp_defs = Vec::with_capacity(m);
+    let mut gp_groups = Vec::with_capacity(m);
+    for (_, cur_gp, cur_ta, aft_gp, aft_ta) in &gp_steps {
+      gp_groups.push(quote!([#cur_gp] [#cur_ta] [#aft_gp] [#aft_ta]));
+    }
+    for j in (0..m).rev() {
+      let step_ident = Ident::new(&format!("__vitrina_gp{j}"), Span::call_site());
+      let next_ident = if j + 1 == m {
+        Ident::new("__vitrina_emit", Span::call_site())
+      } else {
+        Ident::new(&format!("__vitrina_gp{}", j + 1), Span::call_site())
+      };
+      let pred = &gp_steps[j].0;
+      gp_defs.push(quote! {
+        #[cfg(#pred)]
+        macro_rules! #step_ident {
+          ([$($__vitrina_gp:tt)*] [$($__vitrina_ta:tt)*] [$($__vitrina_p:tt)*] [$($__vitrina_cgp:tt)*] [$($__vitrina_cta:tt)*] [$($__vitrina_agp:tt)*] [$($__vitrina_ata:tt)*] $($__vitrina_rest:tt)*) => {
+            #next_ident!([$($__vitrina_gp)* $($__vitrina_cgp)* $($__vitrina_agp)*] [$($__vitrina_ta)* $($__vitrina_cta)* $($__vitrina_ata)*] [$($__vitrina_p)*] $($__vitrina_rest)*);
+          };
+        }
+        #[cfg(not(#pred))]
+        macro_rules! #step_ident {
+          ([$($__vitrina_gp:tt)*] [$($__vitrina_ta:tt)*] [$($__vitrina_p:tt)*] [$($__vitrina_cgp:tt)*] [$($__vitrina_cta:tt)*] [$($__vitrina_agp:tt)*] [$($__vitrina_ata:tt)*] $($__vitrina_rest:tt)*) => {
+            #next_ident!([$($__vitrina_gp)* $($__vitrina_agp)*] [$($__vitrina_ta)* $($__vitrina_ata)*] [$($__vitrina_p)*] $($__vitrina_rest)*);
+          };
+        }
+      });
+    }
+
+    let mut init_preds: Vec<TokenStream> = base_preds.to_vec();
+    for bound in &self.unconditional {
+      push_unique_tokens(&mut init_preds, bound.clone());
+    }
+    quote! {
+      #(#item_cfgs)*
+      const _: () = {
+        #emit_def
+        #(#gp_defs)*
+        #(#b_defs)*
+        __vitrina_b0!([#(#init_preds,)*] #(#gated_groups)* [#init_gp] [#init_ta] #(#gp_groups)* #tail_args);
+      };
+    }
+  }
+}
+
+/// Parameters for [`ConditionalBounds::macro_chain_impl`].
+pub(crate) struct ChainImpl<'a> {
+  pub item_cfgs: &'a [TokenStream],
+  pub generics: &'a Generics,
+  pub ident: &'a Ident,
+  pub item_attrs: TokenStream,
+  pub trait_prefix: TokenStream,
+  pub base_preds: &'a [TokenStream],
+  pub impl_body: TokenStream,
+}
+
+/// Parameters for [`ConditionalBounds::macro_chain_method`].
+pub(crate) struct ChainMethod<'a> {
+  pub item_cfgs: &'a [TokenStream],
+  pub generics: &'a Generics,
+  pub ident: &'a Ident,
+  pub impl_attrs: TokenStream,
+  pub base_preds: &'a [TokenStream],
+  pub fn_head: TokenStream,
+  pub fn_body: TokenStream,
+}
+
+/// Parameters for emitting an `impl` block whose generic parameter list and target type arguments
+/// stay synchronized even when individual generic parameters carry `#[cfg(...)]` attributes.
+pub(crate) struct ImplItem<'a> {
+  pub outer_cfgs: &'a [TokenStream],
+  pub prefix_items: TokenStream,
+  pub item_attrs: TokenStream,
+  pub generics: &'a Generics,
+  pub extra_impl_lt: Option<syn::Lifetime>,
+  pub trait_prefix: TokenStream,
+  pub ident: &'a Ident,
+  pub body: TokenStream,
+}
+
+/// Emits an `impl` block matching `spec`, keeping `impl<...>` and `Target<...>` synchronized
+/// across every `#[cfg]`-gated generic parameter combination.
+pub(crate) fn emit_impl_item(spec: ImplItem<'_>) -> TokenStream {
+  let ImplItem {
+    outer_cfgs,
+    prefix_items,
+    item_attrs,
+    generics,
+    extra_impl_lt,
+    trait_prefix,
+    ident,
+    body,
+  } = spec;
+
+  if let Some(branches) = active_generics_branches(generics) {
+    let impls: Vec<TokenStream> = branches
+      .into_iter()
+      .map(|(branch_cfg, active_gen)| {
+        let allow = lifetime_allows(&active_gen);
+        let (_, ty_generics, where_clause) = active_gen.split_for_impl();
+        let impl_block = if let Some(lt) = &extra_impl_lt {
+          let mut with_lt = active_gen.clone();
+          with_lt.params.insert(
+            0,
+            syn::GenericParam::Lifetime(syn::LifetimeParam::new(lt.clone())),
+          );
+          let (impl_generics, _, _) = with_lt.split_for_impl();
+          quote! {
+            #item_attrs
+            #allow
+            impl #impl_generics #trait_prefix #ident #ty_generics #where_clause #body
+          }
+        } else {
+          let (impl_generics, _, _) = active_gen.split_for_impl();
+          quote! {
+            #item_attrs
+            #allow
+            impl #impl_generics #trait_prefix #ident #ty_generics #where_clause #body
+          }
+        };
+        if prefix_items.is_empty() {
+          quote! {
+            #(#outer_cfgs)*
+            #branch_cfg
+            #impl_block
+          }
+        } else {
+          quote! {
+            #branch_cfg
+            #impl_block
+          }
+        }
+      })
+      .collect();
+    if prefix_items.is_empty() {
+      return quote!(#(#impls)*);
+    }
+    return quote! {
+      #(#outer_cfgs)*
+      const _: () = {
+        #prefix_items
+        #(#impls)*
+      };
+    };
+  }
+
+  let allow = lifetime_allows(generics);
+  let pre = quote!(#item_attrs #allow);
+  let mid = quote!(#trait_prefix #ident);
+  let wc = &generics.where_clause;
+  let post = quote!(#wc #body);
+  let (init_gp, init_ta, gp_steps) = partition_generic_steps(generics, extra_impl_lt.as_ref());
+  let m = gp_steps.len();
+  let mut gp_defs = Vec::with_capacity(m);
+  let mut gp_groups = Vec::with_capacity(m);
+  for (_, cur_gp, cur_ta, aft_gp, aft_ta) in &gp_steps {
+    gp_groups.push(quote!([#cur_gp] [#cur_ta] [#aft_gp] [#aft_ta]));
+  }
+  for j in (0..m).rev() {
+    let step_ident = Ident::new(&format!("__vitrina_gp{j}"), Span::call_site());
+    let next_ident = if j + 1 == m {
+      Ident::new("__vitrina_gen_emit", Span::call_site())
+    } else {
+      Ident::new(&format!("__vitrina_gp{}", j + 1), Span::call_site())
+    };
+    let pred = &gp_steps[j].0;
+    gp_defs.push(quote! {
+      #[cfg(#pred)]
+      macro_rules! #step_ident {
+        ([$($__vitrina_gp:tt)*] [$($__vitrina_ta:tt)*] [$($__vitrina_cgp:tt)*] [$($__vitrina_cta:tt)*] [$($__vitrina_agp:tt)*] [$($__vitrina_ata:tt)*] $($__vitrina_rest:tt)*) => {
+          #next_ident!([$($__vitrina_gp)* $($__vitrina_cgp)* $($__vitrina_agp)*] [$($__vitrina_ta)* $($__vitrina_cta)* $($__vitrina_ata)*] $($__vitrina_rest)*);
+        };
+      }
+      #[cfg(not(#pred))]
+      macro_rules! #step_ident {
+        ([$($__vitrina_gp:tt)*] [$($__vitrina_ta:tt)*] [$($__vitrina_cgp:tt)*] [$($__vitrina_cta:tt)*] [$($__vitrina_agp:tt)*] [$($__vitrina_ata:tt)*] $($__vitrina_rest:tt)*) => {
+          #next_ident!([$($__vitrina_gp)* $($__vitrina_agp)*] [$($__vitrina_ta)* $($__vitrina_ata)*] $($__vitrina_rest)*);
+        };
+      }
+    });
+  }
+  quote! {
+    #(#outer_cfgs)*
+    const _: () = {
+      #prefix_items
+      macro_rules! __vitrina_gen_emit {
+        ([] [] [$($__vitrina_pre:tt)*] [$($__vitrina_mid:tt)*] [$($__vitrina_post:tt)*]) => {
+          $($__vitrina_pre)* impl $($__vitrina_mid)* $($__vitrina_post)*
+        };
+        ([$($__vitrina_gp:tt)+] [] [$($__vitrina_pre:tt)*] [$($__vitrina_mid:tt)*] [$($__vitrina_post:tt)*]) => {
+          $($__vitrina_pre)* impl<$($__vitrina_gp)+> $($__vitrina_mid)* $($__vitrina_post)*
+        };
+        ([$($__vitrina_gp:tt)+] [$($__vitrina_ta:tt)+] [$($__vitrina_pre:tt)*] [$($__vitrina_mid:tt)*] [$($__vitrina_post:tt)*]) => {
+          $($__vitrina_pre)* impl<$($__vitrina_gp)+> $($__vitrina_mid)* <$($__vitrina_ta)+> $($__vitrina_post)*
+        };
+      }
+      #(#gp_defs)*
+      __vitrina_gp0!([#init_gp] [#init_ta] #(#gp_groups)* [#pre] [#mid] [#post]);
+    };
+  }
+}
+
+/// Returns the `(branch_cfg, active_generics)` pairs for `generics` when it has at most 4 distinct
+/// `#[cfg]` predicates across its parameter declarations, or `None` when a macro chain is needed.
+pub(crate) fn active_generics_branches(
+  generics: &Generics,
+) -> Option<Vec<(Option<TokenStream>, Generics)>> {
+  const DIRECT_LIMIT: usize = 4;
+
+  let mut pred_keys: Vec<String> = Vec::new();
+  let mut preds: Vec<TokenStream> = Vec::new();
+  let mut param_pred_idx: Vec<Option<usize>> = Vec::with_capacity(generics.params.len());
+  for param in &generics.params {
+    let raw = generic_param_preds(param);
+    if raw.is_empty() {
+      param_pred_idx.push(None);
+      continue;
+    }
+    let combined = if raw.len() == 1 {
+      raw[0].clone()
+    } else {
+      quote!(all(#(#raw),*))
+    };
+    let key = combined.to_string();
+    let idx = match pred_keys.iter().position(|existing| *existing == key) {
+      Some(idx) => idx,
+      None => {
+        pred_keys.push(key);
+        preds.push(combined);
+        preds.len() - 1
+      }
+    };
+    param_pred_idx.push(Some(idx));
+  }
+
+  if preds.is_empty() {
+    return Some(vec![(None, generics.clone())]);
+  }
+  if preds.len() > DIRECT_LIMIT {
+    return None;
+  }
+
+  let k = preds.len();
+  let mut out = Vec::with_capacity(1usize << k);
+  for mask in 0usize..(1usize << k) {
+    let mut lits = Vec::with_capacity(k);
+    for (bit, pred) in preds.iter().enumerate() {
+      if (mask & (1usize << bit)) != 0 {
+        lits.push(pred.clone());
+      } else {
+        lits.push(quote!(not(#pred)));
+      }
+    }
+    let branch_cfg = if lits.len() == 1 {
+      let single = &lits[0];
+      quote!(#[cfg(#single)])
+    } else {
+      quote!(#[cfg(all(#(#lits),*))])
+    };
+    let mut active = generics.clone();
+    active.params.clear();
+    for (param, pred_idx) in generics.params.iter().zip(&param_pred_idx) {
+      let include = match pred_idx {
+        None => true,
+        Some(idx) => (mask & (1usize << *idx)) != 0,
+      };
+      if include {
+        let mut kept = param.clone();
+        strip_plain_cfg_attrs(&mut kept);
+        active.params.push(kept);
+      }
+    }
+    out.push((Some(branch_cfg), active));
+  }
+  Some(out)
+}
+
+fn generic_param_preds(param: &syn::GenericParam) -> Vec<TokenStream> {
+  match param {
+    syn::GenericParam::Lifetime(p) => existence_predicates(&[&p.attrs]),
+    syn::GenericParam::Type(p) => existence_predicates(&[&p.attrs]),
+    syn::GenericParam::Const(p) => existence_predicates(&[&p.attrs]),
+  }
+}
+
+fn strip_plain_cfg_attrs(param: &mut syn::GenericParam) {
+  let attrs = match param {
+    syn::GenericParam::Lifetime(p) => &mut p.attrs,
+    syn::GenericParam::Type(p) => &mut p.attrs,
+    syn::GenericParam::Const(p) => &mut p.attrs,
+  };
+  attrs.retain(|attr| !attr.path().is_ident("cfg"));
+}
+
+fn generic_param_tokens(param: &syn::GenericParam) -> (TokenStream, TokenStream) {
+  match param {
+    syn::GenericParam::Lifetime(lt) => {
+      let mut decl = lt.clone();
+      decl.attrs.retain(|attr| !attr.path().is_ident("cfg"));
+      let arg = &lt.lifetime;
+      (quote!(#decl,), quote!(#arg,))
+    }
+    syn::GenericParam::Type(tp) => {
+      let mut decl = tp.clone();
+      decl.attrs.retain(|attr| !attr.path().is_ident("cfg"));
+      decl.eq_token = None;
+      decl.default = None;
+      let arg = &tp.ident;
+      (quote!(#decl,), quote!(#arg,))
+    }
+    syn::GenericParam::Const(cp) => {
+      let mut decl = cp.clone();
+      decl.attrs.retain(|attr| !attr.path().is_ident("cfg"));
+      decl.eq_token = None;
+      decl.default = None;
+      let arg = &cp.ident;
+      (quote!(#decl,), quote!(#arg,))
+    }
+  }
+}
+
+type GenericStep = (
+  TokenStream,
+  TokenStream,
+  TokenStream,
+  TokenStream,
+  TokenStream,
+);
+
+fn partition_generic_steps(
+  generics: &Generics,
+  extra_impl_lt: Option<&syn::Lifetime>,
+) -> (TokenStream, TokenStream, Vec<GenericStep>) {
+  let mut init_gp = TokenStream::new();
+  let mut init_ta = TokenStream::new();
+  if let Some(lt) = extra_impl_lt {
+    init_gp.extend(quote!(#lt,));
+  }
+  let mut steps: Vec<GenericStep> = Vec::new();
+  for param in &generics.params {
+    let raw = generic_param_preds(param);
+    let (gp, ta) = generic_param_tokens(param);
+    if raw.is_empty() {
+      if let Some(last) = steps.last_mut() {
+        last.3.extend(gp);
+        last.4.extend(ta);
+      } else {
+        init_gp.extend(gp);
+        init_ta.extend(ta);
+      }
+    } else {
+      let pred = if raw.len() == 1 {
+        raw[0].clone()
+      } else {
+        quote!(all(#(#raw),*))
+      };
+      steps.push((pred, gp, ta, TokenStream::new(), TokenStream::new()));
+    }
+  }
+  (init_gp, init_ta, steps)
 }
 
 /// Pushes `tokens` into `list` if no existing item formats identically.

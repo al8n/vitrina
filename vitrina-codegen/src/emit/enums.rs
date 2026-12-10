@@ -12,11 +12,11 @@
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
-use syn::{Lifetime, LifetimeParam, LitByteStr};
+use syn::{Lifetime, LitByteStr};
 
 use super::{
-  borrow_target, combined_cfgs, deprecated_allow, deprecation_attrs, existence_cfgs,
-  has_deprecated_attr, lifetime_allows,
+  ImplItem, borrow_target, combined_cfgs, deprecated_allow, deprecation_attrs, emit_impl_item,
+  existence_cfgs, has_deprecated_attr,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
 };
@@ -437,19 +437,19 @@ pub(super) fn emit(
   }
 
   let ident = model.ident();
-  let allow = lifetime_allows(model.generics());
   let dep_allow = deprecated_allow(item_deprecated);
-  let (impl_generics, ty_generics, where_clause) = model.generics().split_for_impl();
 
   let inherent = (!methods.is_empty()).then(|| {
-    quote! {
-      #(#item_cfgs)*
-      #dep_allow
-      #allow
-      impl #impl_generics #ident #ty_generics #where_clause {
-        #(#methods)*
-      }
-    }
+    emit_impl_item(ImplItem {
+      outer_cfgs: item_cfgs,
+      prefix_items: TokenStream::new(),
+      item_attrs: quote!(#dep_allow),
+      generics: model.generics(),
+      extra_impl_lt: None,
+      trait_prefix: TokenStream::new(),
+      ident,
+      body: quote!({ #(#methods)* }),
+    })
   });
 
   let display_impl = if model.display() {
@@ -464,21 +464,25 @@ pub(super) fn emit(
         .predicates
         .extend(as_str_spec.common().bounds().iter().cloned());
     }
-    let (d_impl_generics, d_ty_generics, d_where_clause) = display_generics.split_for_impl();
-    let d_allow = lifetime_allows(&display_generics);
     let d_dep_allow =
       deprecated_allow(item_deprecated || has_deprecated_attr(as_str_spec.common().attrs()));
     let display_cfgs = existence_cfgs(&[model.item_attrs(), as_str_spec.common().attrs()]);
-    quote! {
-      #(#display_cfgs)*
-      #d_dep_allow
-      #d_allow
-      impl #d_impl_generics ::core::fmt::Display for #ident #d_ty_generics #d_where_clause {
-        fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-          ::core::fmt::Formatter::write_str(__vitrina_f, Self::#as_str_name(self))
+    emit_impl_item(ImplItem {
+      outer_cfgs: &display_cfgs,
+      prefix_items: TokenStream::new(),
+      item_attrs: quote!(#d_dep_allow),
+      generics: &display_generics,
+      extra_impl_lt: None,
+      trait_prefix: quote!(::core::fmt::Display for),
+      ident,
+      body: quote! {
+        {
+          fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            ::core::fmt::Formatter::write_str(__vitrina_f, Self::#as_str_name(self))
+          }
         }
-      }
-    }
+      },
+    })
   } else {
     TokenStream::new()
   };
@@ -791,57 +795,100 @@ fn emit_from_str(
       .predicates
       .extend(common.bounds().iter().cloned());
   }
-  let allow = lifetime_allows(&parse_generics);
   let dep_allow = deprecated_allow(item_deprecated || has_deprecated_attr(common.attrs()));
-  let (impl_generics, ty_generics, where_clause) = parse_generics.split_for_impl();
 
-  let from_str_impl = quote! {
-    #(#parse_cfgs)*
-    #dep_allow
-    #allow
-    impl #impl_generics ::core::str::FromStr for #enum_ident #ty_generics #where_clause {
-      type Err = #err_ident<'static>;
+  let from_str_impl = emit_impl_item(ImplItem {
+    outer_cfgs: &parse_cfgs,
+    prefix_items: TokenStream::new(),
+    item_attrs: quote!(#dep_allow),
+    generics: &parse_generics,
+    extra_impl_lt: None,
+    trait_prefix: quote!(::core::str::FromStr for),
+    ident: enum_ident,
+    body: quote! {
+      {
+        type Err = #err_ident<'static>;
 
-      fn from_str(
-        __vitrina_s: &::core::primitive::str,
-      ) -> ::core::result::Result<Self, <Self as ::core::str::FromStr>::Err> {
-        ::core::result::Result::map_err(Self::#fn_name(__vitrina_s), #err_ident::into_owned)
-      }
-    }
-  };
-
-  let try_from_impl = if spec.try_from() {
-    let mut try_generics = parse_generics.clone();
-    try_generics.params.insert(
-      0,
-      syn::GenericParam::Lifetime(LifetimeParam::new(Lifetime::new(
-        "'__vitrina",
-        Span::call_site(),
-      ))),
-    );
-    let (try_impl_generics, _, _) = try_generics.split_for_impl();
-    quote! {
-      #(#parse_cfgs)*
-      #dep_allow
-      #allow
-      impl #try_impl_generics ::core::convert::TryFrom<&'__vitrina ::core::primitive::str> for #enum_ident #ty_generics #where_clause {
-        type Error = #err_ident<'__vitrina>;
-
-        fn try_from(
-          __vitrina_s: &'__vitrina ::core::primitive::str,
-        ) -> ::core::result::Result<
-          Self,
-          <Self as ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>>::Error,
-        > {
-          Self::#fn_name(__vitrina_s)
+        fn from_str(
+          __vitrina_s: &::core::primitive::str,
+        ) -> ::core::result::Result<Self, <Self as ::core::str::FromStr>::Err> {
+          ::core::result::Result::map_err(Self::#fn_name(__vitrina_s), #err_ident::into_owned)
         }
       }
-    }
+    },
+  });
+
+  let try_from_impl = if spec.try_from() {
+    emit_impl_item(ImplItem {
+      outer_cfgs: &parse_cfgs,
+      prefix_items: TokenStream::new(),
+      item_attrs: quote!(#dep_allow),
+      generics: &parse_generics,
+      extra_impl_lt: Some(Lifetime::new("'__vitrina", Span::call_site())),
+      trait_prefix: quote!(::core::convert::TryFrom<&'__vitrina ::core::primitive::str> for),
+      ident: enum_ident,
+      body: quote! {
+        {
+          type Error = #err_ident<'__vitrina>;
+
+          fn try_from(
+            __vitrina_s: &'__vitrina ::core::primitive::str,
+          ) -> ::core::result::Result<
+            Self,
+            <Self as ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>>::Error,
+          > {
+            Self::#fn_name(__vitrina_s)
+          }
+        }
+      },
+    })
   } else {
     TokenStream::new()
   };
 
+  // Emit `#[cfg]`-gated `compile_error!` guards for any pair of variants that share a parse
+  // spelling under `#[cfg]` predicates (mutually-exclusive variants compile cleanly, while any
+  // configuration where both variants are active is rejected at compile time).
+  let mut collision_errors = Vec::new();
+  let mut seen_forms: Vec<(String, usize)> = Vec::new();
+  let mut reported_pairs: Vec<(usize, usize)> = Vec::new();
+  for (index, variant) in variants.iter().enumerate() {
+    let own = model.variant_string(index);
+    for value in core::iter::once(own.as_str()).chain(variant.aliases().iter().map(String::as_str))
+    {
+      for form in strings::accepted_forms(value, spec.mode()) {
+        for (other_form, owner) in &seen_forms {
+          if *other_form == form && *owner != index && !reported_pairs.contains(&(*owner, index)) {
+            reported_pairs.push((*owner, index));
+            let owner_cfgs = &variant_cfgs[*owner];
+            let cur_cfgs = &variant_cfgs[index];
+            let msg = format!(
+              "\"{form}\" is accepted by both variant `{}` and variant `{}`",
+              unraw(variants[*owner].ident()),
+              unraw(variant.ident()),
+            );
+            collision_errors.push(quote! {
+              #(#parse_cfgs)*
+              #(#owner_cfgs)*
+              #(#cur_cfgs)*
+              const _: () = {
+                ::core::compile_error!(#msg);
+              };
+            });
+          }
+        }
+        if !seen_forms
+          .iter()
+          .any(|(other_form, owner)| *other_form == form && *owner == index)
+        {
+          seen_forms.push((form, index));
+        }
+      }
+    }
+  }
+
   Ok(quote! {
+    #(#collision_errors)*
     #error_type
     #from_str_impl
     #try_from_impl

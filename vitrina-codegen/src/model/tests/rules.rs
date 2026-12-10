@@ -139,7 +139,7 @@ fn duplicate_entry() {
   model.fields_mut()[0]
     .families_mut()
     .push_setter(SetterSpec::new())
-    .push_setter(SetterSpec::new().with_chain(true));
+    .push_setter(SetterSpec::new().with_common(constness()));
   let (site, rule) = refusal(model.check());
   assert_eq!(rule, Rule::DuplicateEntry("set"));
   assert_eq!(site.entry(), Some(&EntrySite::new("set", 1)));
@@ -338,26 +338,6 @@ fn const_with_into() {
 }
 
 #[test]
-fn chain_with_try() {
-  let mut model = model(vec![field("a", parse_quote!(u16))]);
-  model
-    .defaults_mut()
-    .push_setter(SetterSpec::new().with_chain(true));
-  model.fields_mut()[0]
-    .families_mut()
-    .push_setter(SetterSpec::new().with_conversion(fallible(true)));
-  assert_eq!(rule_of(model.check()), Rule::ChainWithTry);
-
-  let mut model = super::model(vec![field("a", parse_quote!(u16))]);
-  model.fields_mut()[0].families_mut().push_setter(
-    SetterSpec::new()
-      .with_chain(true)
-      .with_conversion(TryIntoConversion::new().into()),
-  );
-  assert_eq!(rule_of(model.check()), Rule::ChainWithTry);
-}
-
-#[test]
 fn try_without_error() {
   let mut model = model(vec![field("a", parse_quote!(u16))]);
   model.fields_mut()[0]
@@ -473,10 +453,6 @@ fn needs_vec() {
 #[test]
 fn vec_option_at_type_level() {
   let mut model = model(vec![vec_field("items")]);
-  model.defaults_mut().vec_mut().set_chain(true);
-  assert_eq!(rule_of(model.check()), Rule::VecOptionAtTypeLevel("chain"));
-
-  let mut model = super::model(vec![vec_field("items")]);
   model.defaults_mut().vec_mut().set_row(
     VecKey::Pop,
     VecMethodSpec::new().with_common(CommonOptions::new().with_doc("d".into())),

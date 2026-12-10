@@ -12,18 +12,19 @@ fn constness(value: bool) -> CommonOptions {
 }
 
 #[test]
-fn merge_type_level_chain_and_field_const_give_both() {
+fn merge_type_level_vis_and_field_const_give_both() {
+  let crate_vis: Visibility = parse_quote!(pub(crate));
   let mut model = model(vec![field("port", parse_quote!(u16))]);
   model
     .defaults_mut()
-    .push_setter(SetterSpec::new().with_chain(true));
+    .push_setter(SetterSpec::new().with_common(CommonOptions::new().with_vis(crate_vis.clone())));
   model.fields_mut()[0]
     .families_mut()
     .push_setter(SetterSpec::new().with_common(constness(true)));
 
   let merged = model.merge_field(0).unwrap();
   let set = &merged.families().setters()[0];
-  assert_eq!(set.chain(), Some(true));
+  assert_eq!(set.common().vis(), Some(&crate_vis));
   assert_eq!(set.common().constness(), Some(true));
 }
 
@@ -139,7 +140,7 @@ fn merge_extra_method_inherits_only_vis() {
   let crate_vis: Visibility = parse_quote!(pub(crate));
   let mut model = model(vec![field("port", parse_quote!(u16))]);
   model.defaults_mut().push_setter(
-    SetterSpec::new().with_chain(true).with_common(
+    SetterSpec::new().with_common(
       CommonOptions::new()
         .with_constness(true)
         .with_vis(crate_vis.clone())
@@ -159,13 +160,11 @@ fn merge_extra_method_inherits_only_vis() {
 
   let default = &setters[0];
   assert_eq!(default.common().name(), None);
-  assert_eq!(default.chain(), Some(true));
   assert_eq!(default.common().constness(), Some(true));
 
   let extra = &setters[1];
   assert_eq!(extra.common().name(), Some(&ident("set_port_str")));
   assert_eq!(extra.common().vis(), Some(&crate_vis));
-  assert_eq!(extra.chain(), None);
   assert_eq!(extra.common().constness(), None);
   assert!(extra.common().attrs().is_empty());
 }
@@ -450,42 +449,6 @@ fn merge_a_family_the_word_switched_on_inherits_like_any_other() {
   let take = &merged.families().takes()[0];
   assert_eq!(take.common().rename(), Some(&ident("drain")));
   assert_eq!(take.common().attrs(), [inline]);
-}
-
-#[test]
-fn merge_vec_mutators_follow_chain() {
-  let mut items = field("items", parse_quote!(Vec<u32>));
-  items.set_shape(FieldShape::Vec(VecShape::new()));
-  let mut model = model(vec![items]);
-  assert_eq!(
-    model.merge_field(0).unwrap().families().vec().chain(),
-    Some(false)
-  );
-
-  model
-    .defaults_mut()
-    .push_setter(SetterSpec::new().with_chain(true));
-  assert_eq!(
-    model.merge_field(0).unwrap().families().vec().chain(),
-    Some(true)
-  );
-
-  model.fields_mut()[0]
-    .families_mut()
-    .push_setter(SetterSpec::new().with_chain(false));
-  assert_eq!(
-    model.merge_field(0).unwrap().families().vec().chain(),
-    Some(false)
-  );
-
-  model.fields_mut()[0]
-    .families_mut()
-    .vec_mut()
-    .set_chain(true);
-  assert_eq!(
-    model.merge_field(0).unwrap().families().vec().chain(),
-    Some(true)
-  );
 }
 
 #[test]

@@ -254,9 +254,9 @@ impl VecKey {
     )
   }
 
-  /// Returns whether the row's method returns `()`, or `&mut Self` under `chain`, as `set_x`
-  /// does: `push`, `extend`, `insert`, `retain` and `truncate`.
-  pub const fn follows_chain(self) -> bool {
+  /// Returns whether the row's method returns `&mut Self`: `push`, `extend`, `insert`, `retain`
+  /// and `truncate`.
+  pub const fn returns_mut_self(self) -> bool {
     matches!(
       self,
       Self::Push | Self::Extend | Self::Insert | Self::Retain | Self::Truncate

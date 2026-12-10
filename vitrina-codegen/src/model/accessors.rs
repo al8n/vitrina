@@ -12,10 +12,10 @@
 //   table that are on by default, under its singular: `push_`, the append builder `with_`,
 //   `_extend`, `insert_`, `remove_`, `pop_`, `_retain`, `_truncate` and `take_`.
 //
-// As under vitrina's `chain`, `set_` and the `vec` rows that return nothing otherwise (`push_`,
-// `_extend`, `insert_`, `_retain` and `_truncate`) return `&mut Self`, and `maybe_set_` and `clear_`
-// return `()`. The getters are `const fn`. Every method name is spelled out at the call, so that a
-// text search finds it.
+// Every `&mut self` mutator that yields no value (`set_`, `maybe_set_`, `clear_`, and the `vec`
+// rows `push_`, `_extend`, `insert_`, `_retain` and `_truncate`) returns `&mut Self`, and every
+// consuming builder returns `Self` with `#[must_use]`. The getters are `const fn`. Every method
+// name is spelled out at the call, so that a text search finds it.
 macro_rules! accessors {
   () => {};
 
@@ -285,8 +285,9 @@ macro_rules! accessors {
     }
 
     #[doc = concat!("Sets ", $what, " to `value`, which may be `None`.")]
-    pub fn $maybe_set_x(&mut self, value: Option<$ty>) {
+    pub fn $maybe_set_x(&mut self, value: Option<$ty>) -> &mut Self {
       self.$field = value;
+      self
     }
 
     #[doc = concat!("Sets ", $what, " to `value`, which may be `None`, and returns `self`.")]
@@ -297,8 +298,9 @@ macro_rules! accessors {
     }
 
     #[doc = concat!("Sets ", $what, " to `None`.")]
-    pub fn $clear_x(&mut self) {
+    pub fn $clear_x(&mut self) -> &mut Self {
       self.$field = None;
+      self
     }
 
     #[doc = concat!("Sets ", $what, " to `None`, and returns `self`.")]

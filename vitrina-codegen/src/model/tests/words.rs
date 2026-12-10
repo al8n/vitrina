@@ -118,12 +118,12 @@ fn the_vec_defaults() {
     .filter(|key| key.needs_singular())
     .collect();
   assert_eq!(needs_singular, [VecKey::With]);
-  let chained: Vec<VecKey> = VecKey::ALL
+  let mut_self: Vec<VecKey> = VecKey::ALL
     .into_iter()
-    .filter(|key| key.follows_chain())
+    .filter(|key| key.returns_mut_self())
     .collect();
   assert_eq!(
-    chained,
+    mut_self,
     [
       VecKey::Push,
       VecKey::Extend,

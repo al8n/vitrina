@@ -371,16 +371,14 @@ common_spec! {
   IntoSpec, Family::Into.word()
 }
 
-/// An entry of `set`: `fn set_x(&mut self, v)`.
+/// An entry of `set`: `fn set_x(&mut self, v) -> &mut Self`.
 ///
-/// It returns `()`, or `&mut Self` under `chain`; with a fallible conversion it returns a
-/// `Result` and refuses `chain`.
+/// With a fallible conversion it returns `Result<&mut Self, E>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetterSpec {
   common: CommonOptions,
   conversion: Option<Conversion>,
   wrap_some: Option<bool>,
-  chain: Option<bool>,
 }
 
 impl SetterSpec {
@@ -390,7 +388,6 @@ impl SetterSpec {
       common: CommonOptions::new(),
       conversion: None,
       wrap_some: None,
-      chain: None,
     }
   }
 
@@ -410,11 +407,6 @@ impl SetterSpec {
       wrap_some_mut, set_wrap_some, with_wrap_some,
       maybe_set_wrap_some, maybe_with_wrap_some, clear_wrap_some, without_wrap_some,
       take_wrap_some;
-
-    /// The rows of the `vec` table follow it too.
-    option_copy chain: bool, "whether the setter returns `&mut Self`" =>
-      chain_mut, set_chain, with_chain,
-      maybe_set_chain, maybe_with_chain, clear_chain, without_chain, take_chain;
   }
 }
 
@@ -445,9 +437,6 @@ impl FamilySpec for SetterSpec {
     }
     if self.wrap_some.is_none() {
       self.wrap_some = type_level.wrap_some;
-    }
-    if self.chain.is_none() {
-      self.chain = type_level.chain;
     }
   }
 
@@ -541,7 +530,7 @@ fn conversion_type_level_refusal(conversion: Option<&Conversion>) -> Option<&'st
 }
 
 common_spec! {
-  /// An entry of `clear`: `fn clear_x(&mut self)`.
+  /// An entry of `clear`: `fn clear_x(&mut self) -> &mut Self`.
   ///
   /// Under the `option` word it assigns `None`, `const` where the old value has no drop glue;
   /// under `vec` it truncates the list to length 0; otherwise it assigns `Default::default()`,
@@ -550,13 +539,13 @@ common_spec! {
 }
 
 common_spec! {
-  /// An entry of `update`: `fn update_x(&mut self, f: impl FnOnce(&mut T))`. Never `const`.
+  /// An entry of `update`: `fn update_x(&mut self, f: impl FnOnce(&mut T)) -> &mut Self`. Never `const`.
   UpdateSpec, Family::Update.word()
 }
 
 common_spec! {
-  /// An entry of `maybe_set`: `fn maybe_set_x(&mut self, v: Option<Inner<F>>)`, which assigns
-  /// exactly, `None` included. It needs the `option` word.
+  /// An entry of `maybe_set`: `fn maybe_set_x(&mut self, v: Option<Inner<F>>) -> &mut Self`, which
+  /// assigns exactly, `None` included. It needs the `option` word.
   MaybeSetSpec, Family::MaybeSet.word()
 }
 
@@ -579,13 +568,13 @@ common_spec! {
 }
 
 common_spec! {
-  /// An entry of `toggle`: `fn toggle_x(&mut self)`, which flips a `bool`.
+  /// An entry of `toggle`: `fn toggle_x(&mut self) -> &mut Self`, which flips a `bool`.
   ToggleSpec, Family::Toggle.word()
 }
 
 common_spec! {
-  /// An entry of `set_if`: `fn set_x_if(&mut self, cond: bool)`, which sets a `bool` to `true`
-  /// when `cond` holds and leaves it otherwise.
+  /// An entry of `set_if`: `fn set_x_if(&mut self, cond: bool) -> &mut Self`, which sets a `bool`
+  /// to `true` when `cond` holds and leaves it otherwise.
   SetIfSpec, Family::SetIf.word()
 }
 

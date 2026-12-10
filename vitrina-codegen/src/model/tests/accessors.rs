@@ -20,6 +20,8 @@ fn an_optional_part() {
   assert_eq!(options.take_name(), Some(ident("m")));
   assert_eq!(options.name(), None);
 
+  options.maybe_set_rename(Some(ident("r"))).clear_rename();
+  assert_eq!(options.rename(), None);
   options.maybe_set_rename(Some(ident("r")));
   assert_eq!(options.rename(), Some(&ident("r")));
   options.clear_rename();

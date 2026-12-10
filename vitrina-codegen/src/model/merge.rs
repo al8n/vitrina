@@ -30,8 +30,8 @@ impl StructModel {
   /// methods to generate.
   ///
   /// In the result each family's list holds exactly the methods to generate, the default one
-  /// first, and `skip` is spent. Each row of the `vec` table is switched on or off, and its
-  /// `chain` is set. Each `set` and `with` states whether it wraps the value in `Some`.
+  /// first, and `skip` is spent. Each row of the `vec` table is switched on or off. Each `set`
+  /// and `with` states whether it wraps the value in `Some`.
   ///
   /// # Errors
   ///
@@ -429,9 +429,6 @@ fn merge_field(
       &cx,
       at,
     )?;
-    if spec.chain() == Some(true) && spec.conversion().is_some_and(Conversion::is_fallible) {
-      return Err(refuse_at(site, at, "chain", Rule::ChainWithTry));
-    }
   }
   let mut withs = family!(Family::With, withs, false);
   for merged in &mut withs {
@@ -635,7 +632,7 @@ fn needs_option<S: FamilySpec>(merged: &mut Vec<Merged<S>>, site: &Site) -> Resu
   Ok(())
 }
 
-/// Merges the `vec` table: each row's switch, and the mutators' `chain`.
+/// Merges the `vec` table: each row's switch.
 fn merge_vec(
   defaults: &Families,
   field: &FieldModel,
@@ -698,21 +695,6 @@ fn merge_vec(
     merged.set_enabled(enabled);
     table.set_row(key, merged);
   }
-
-  // The mutators follow `chain`: the table's own, then the field's `set` entry, then the type's.
-  let set_chain = |setters: &[super::SetterSpec]| {
-    setters
-      .iter()
-      .find(|spec| spec.common().name().is_none())
-      .and_then(super::SetterSpec::chain)
-  };
-  let chain = own
-    .vec()
-    .chain()
-    .or_else(|| set_chain(own.setters()))
-    .or_else(|| set_chain(defaults.setters()))
-    .unwrap_or(false);
-  table.set_chain(chain);
   Ok(table)
 }
 
@@ -823,12 +805,6 @@ fn check_type_level(defaults: &Families) -> Result<(), ModelError> {
         Rule::SkipWithEntry(key.key()),
       ));
     }
-  }
-  if defaults.vec().chain().is_some() {
-    return Err(ModelError::new(
-      Site::item().with_entry(EntrySite::new("vec", 0).with_option("chain")),
-      Rule::VecOptionAtTypeLevel("chain"),
-    ));
   }
   Ok(())
 }

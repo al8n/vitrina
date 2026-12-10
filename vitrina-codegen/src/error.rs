@@ -275,8 +275,6 @@ pub enum Rule {
   // ---- setters and the other mutators ----
   /// `const` with `into` or `try_into`.
   ConstWithInto,
-  /// `chain` with a fallible conversion.
-  ChainWithTry,
   /// `try` on `set` or `with` without `error = E`.
   TryWithoutError,
   /// `error = E` without `try` or `try_into`.
@@ -405,10 +403,6 @@ impl fmt::Display for Rule {
       Self::ConstWithInto => f.write_str(
         "`into` and `try_into` call a trait method, which a `const fn` cannot: write \
          `const = false`",
-      ),
-      Self::ChainWithTry => f.write_str(
-        "`chain` returns `&mut Self`, and a fallible conversion returns a `Result`: remove one \
-         of the two",
       ),
       Self::TryWithoutError => {
         f.write_str("`try` on `set` or `with` needs `error = E`, the error type the method returns")

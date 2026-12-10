@@ -12,11 +12,11 @@
 //! that names `Inner<F>` or `Item<F>` carries the check itself, and a method whose signature names
 //! neither asserts in its body through `__private::__assert_optional` or calls `Sequence` by path.
 
-use proc_macro2::{Ident, TokenStream};
+use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
 
 use super::{
-  FieldCx,
+  FieldCx, borrow_target, fresh_param_ident,
   getters::{assert_optional, deprecated},
   method::{Method, Receiver, method_docs},
   names::{
@@ -198,14 +198,15 @@ fn assign(
         .map(ToTokens::to_token_stream)
         .unwrap_or_else(|| target_ty.clone());
       let func = fn_conv.func();
+      let param = fresh_param_ident(&Ident::new("value", Span::call_site()), &[func]);
       if fn_conv.fallible() {
         let err_ty = fn_conv
           .error()
           .ok_or_else(|| ModelError::new(cx.site(), Rule::TryWithoutError))?;
-        let assign = store(quote!(value));
+        let assign = store(quote!(#param));
         let converted = if constness {
           quote! {
-            let value = match #func(value) {
+            let #param = match #func(#param) {
               #[allow(unused_mut)]
               ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
               #[allow(unused_mut)]
@@ -215,10 +216,10 @@ fn assign(
             };
           }
         } else {
-          quote!(let value = #func(value)?;)
+          quote!(let #param = #func(#param)?;)
         };
         (
-          quote!(value: #param_ty),
+          quote!(#param: #param_ty),
           quote!(-> ::core::result::Result<#ok_ty, #err_ty>),
           quote! {
             #assertion
@@ -228,9 +229,9 @@ fn assign(
           },
         )
       } else {
-        let assign = store(quote!(#func(value)));
+        let assign = store(quote!(#func(#param)));
         (
-          quote!(value: #param_ty),
+          quote!(#param: #param_ty),
           quote!(-> #ok_ty),
           quote! {
             #assertion
@@ -364,6 +365,7 @@ fn update(
   common: &CommonOptions,
 ) -> Result<(), ModelError> {
   let ty = cx.ty();
+  let ty_ref = borrow_target(ty);
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = entry_name(cx, common, update_name)?;
   let call = cx.mutate_stmt(|place| quote!(f(#place);));
@@ -379,7 +381,7 @@ fn update(
       constness: false,
       generics: TokenStream::new(),
       receiver: Receiver::Mut,
-      params: quote!(f: impl ::core::ops::FnOnce(&mut #ty)),
+      params: quote!(f: impl ::core::ops::FnOnce(&mut #ty_ref)),
       ret: quote!(-> &mut Self),
       predicates: Vec::new(),
       attrs: Vec::new(),
@@ -571,7 +573,7 @@ fn flag_if(
       } else {
         Receiver::Mut
       },
-      params: quote!(cond: bool),
+      params: quote!(cond: ::core::primitive::bool),
       ret: if consuming {
         quote!(-> Self)
       } else {
@@ -597,12 +599,16 @@ fn vec_rows(
 ) -> Result<(), ModelError> {
   let c = cx.item.crate_path;
   let ty = cx.ty();
-  let (singular, elem_ty) = match cx.field.shape() {
+  let (singular, elem_ty, elem_ref) = match cx.field.shape() {
     FieldShape::Vec(shape) => (
       shape.singular().map(unraw),
       shape
         .element()
         .map(ToTokens::to_token_stream)
+        .unwrap_or_else(|| quote!(#c::Item<#ty>)),
+      shape
+        .element()
+        .map(borrow_target)
         .unwrap_or_else(|| quote!(#c::Item<#ty>)),
     ),
     _ => return Ok(()),
@@ -633,7 +639,7 @@ fn vec_rows(
       VecKey::Len => (
         Receiver::Ref,
         TokenStream::new(),
-        quote!(-> usize),
+        quote!(-> ::core::primitive::usize),
         cx.ref_body(
           false,
           |place| quote!(<[#elem_ty]>::len(<#ty as #c::Sequence>::as_slice(#place))),
@@ -643,7 +649,7 @@ fn vec_rows(
       VecKey::IsEmpty => (
         Receiver::Ref,
         TokenStream::new(),
-        quote!(-> bool),
+        quote!(-> ::core::primitive::bool),
         cx.ref_body(
           false,
           |place| quote!(<[#elem_ty]>::is_empty(<#ty as #c::Sequence>::as_slice(#place))),
@@ -652,8 +658,8 @@ fn vec_rows(
       ),
       VecKey::At => (
         Receiver::Ref,
-        quote!(index: usize),
-        quote!(-> ::core::option::Option<&#elem_ty>),
+        quote!(index: ::core::primitive::usize),
+        quote!(-> ::core::option::Option<&#elem_ref>),
         cx.ref_body(
           false,
           |place| quote!(<[#elem_ty]>::get(<#ty as #c::Sequence>::as_slice(#place), index)),
@@ -662,8 +668,8 @@ fn vec_rows(
       ),
       VecKey::AtMut => (
         Receiver::Mut,
-        quote!(index: usize),
-        quote!(-> ::core::option::Option<&mut #elem_ty>),
+        quote!(index: ::core::primitive::usize),
+        quote!(-> ::core::option::Option<&mut #elem_ref>),
         cx.ref_body(
           true,
           |place| quote!(<[#elem_ty]>::get_mut(<#ty as #c::Sequence>::as_mut_slice(#place), index)),
@@ -679,7 +685,7 @@ fn vec_rows(
         (
           Receiver::Ref,
           quote!(value: &__I),
-          quote!(-> bool),
+          quote!(-> ::core::primitive::bool),
           cx.ref_body(
             false,
             |place| quote!(<[__I]>::contains(<#ty as #c::Sequence>::as_slice(#place), value)),
@@ -753,7 +759,7 @@ fn vec_rows(
           cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::insert(#place, index, value);));
         (
           Receiver::Mut,
-          quote!(index: usize, value: #elem_ty),
+          quote!(index: ::core::primitive::usize, value: #elem_ty),
           quote!(-> &mut Self),
           quote! {
             #call
@@ -764,7 +770,7 @@ fn vec_rows(
       }
       VecKey::Remove => (
         Receiver::Mut,
-        quote!(index: usize),
+        quote!(index: ::core::primitive::usize),
         quote!(-> #elem_ty),
         cx.ref_body(
           true,
@@ -783,7 +789,7 @@ fn vec_rows(
         let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::retain(#place, f);));
         (
           Receiver::Mut,
-          quote!(f: impl ::core::ops::FnMut(&#elem_ty) -> bool),
+          quote!(f: impl ::core::ops::FnMut(&#elem_ref) -> ::core::primitive::bool),
           quote!(-> &mut Self),
           quote! {
             #call
@@ -796,7 +802,7 @@ fn vec_rows(
         let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::truncate(#place, len);));
         (
           Receiver::Mut,
-          quote!(len: usize),
+          quote!(len: ::core::primitive::usize),
           quote!(-> &mut Self),
           quote! {
             #call

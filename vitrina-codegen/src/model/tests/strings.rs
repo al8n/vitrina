@@ -83,6 +83,19 @@ fn accepted_forms_are_the_four_joinings_of_the_words() {
     accepted_forms("V2Api", FromStrMode::IgnoreCase),
     ["v2api", "v2_api", "v2-api", "v2 api"]
   );
+  assert_eq!(
+    accepted_forms("HTTP2XXResponse", FromStrMode::IgnoreCase),
+    [
+      "http2xxresponse",
+      "http2xx_response",
+      "http2xx-response",
+      "http2xx response",
+    ]
+  );
+  assert_eq!(
+    accepted_forms("foo2Bar", FromStrMode::IgnoreCase),
+    ["foo2bar", "foo2_bar", "foo2-bar", "foo2 bar"]
+  );
 }
 
 #[test]
@@ -101,6 +114,7 @@ fn accepted_forms_preserves_non_ascii_bytes_and_folds_ascii_only() {
     accepted_forms("É_Post", FromStrMode::IgnoreCase),
     ["Épost", "É_post", "É-post", "É post"]
   );
+  assert_eq!(accepted_forms("A—B", FromStrMode::IgnoreCase), ["a—b"]);
   assert_eq!(accepted_forms("", FromStrMode::IgnoreCase), [""]);
 }
 

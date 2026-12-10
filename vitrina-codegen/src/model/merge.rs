@@ -546,18 +546,6 @@ fn merge_family<S: FamilySpec>(
   site: &Site,
 ) -> Result<Vec<Merged<S>>, ModelError> {
   let word = S::WORD;
-  let mut unnamed = entries
-    .iter()
-    .enumerate()
-    .filter(|(_, entry)| entry.spec_common().name().is_none());
-  let default_entry = unnamed.next();
-  if let Some((index, _)) = unnamed.next() {
-    return Err(refuse(
-      site,
-      EntrySite::new(word, index),
-      Rule::DuplicateEntry(word),
-    ));
-  }
   if field_skips {
     if !entries.is_empty() {
       return Err(refuse(
@@ -569,12 +557,42 @@ fn merge_family<S: FamilySpec>(
     return Ok(Vec::new());
   }
 
+  // F12 rule 6: unnamed entries of one family fold in declaration order; lists append and a
+  // repeated single-value option is refused at the second entry.
+  let mut default_entry: Option<(usize, S)> = None;
+  for (index, entry) in entries.iter().enumerate() {
+    if entry.spec_common().name().is_some() {
+      continue;
+    }
+    match &mut default_entry {
+      None => default_entry = Some((index, entry.clone())),
+      Some((_, acc)) => {
+        if let Err(option) = acc.spec_common_mut().merge_unnamed(entry.spec_common()) {
+          return Err(refuse_at(
+            site,
+            EntrySite::new(word, index),
+            option,
+            Rule::DuplicateOption(option),
+          ));
+        }
+        if let Err(option) = acc.merge_unnamed_family(entry) {
+          return Err(refuse_at(
+            site,
+            EntrySite::new(word, index),
+            option,
+            Rule::DuplicateOption(option),
+          ));
+        }
+      }
+    }
+  }
+
   let inherited = type_entries.first();
   let on = default_entry.is_some() || (!type_skips && (inherited.is_some() || on_by_default));
   let mut merged = Vec::with_capacity(entries.len() + 1);
   if on {
     let (origin, mut spec) = match default_entry {
-      Some((index, entry)) => (Some(index), entry.clone()),
+      Some((index, entry)) => (Some(index), entry),
       None => (None, S::fresh()),
     };
     if let Some(type_level) = inherited {

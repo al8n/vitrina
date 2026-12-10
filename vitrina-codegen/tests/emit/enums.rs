@@ -30,9 +30,9 @@ fn unit_variant_only_is() {
   );
   let text = golden_enum("unit_variant_only_is", &model);
   for part in [
-    "pub const fn is_idle(&self) -> bool",
-    "pub const fn is_http_ready(&self) -> bool",
-    "pub const fn is_finished(&self) -> bool",
+    "pub const fn is_idle(&self) -> ::core::primitive::bool",
+    "pub const fn is_http_ready(&self) -> ::core::primitive::bool",
+    "pub const fn is_finished(&self) -> ::core::primitive::bool",
   ] {
     assert!(text.contains(part), "{part}");
   }
@@ -61,7 +61,7 @@ fn newtype_variant_all_six() {
 
   let text = golden_enum("newtype_variant_all_six", &model);
   for part in [
-    "pub const fn is_empty(&self) -> bool",
+    "pub const fn is_empty(&self) -> ::core::primitive::bool",
     "pub const fn unwrap_int(self) -> i64",
     "pub const fn unwrap_int_ref(&self) -> &i64",
     "pub const fn unwrap_int_mut(&mut self) -> &mut i64",
@@ -70,7 +70,7 @@ fn newtype_variant_all_six() {
     "::core::result::Result<&i64, &Self>",
     "pub const fn try_unwrap_int_mut(",
     "::core::result::Result<&mut i64, &mut Self>",
-    "const fn __vitrina_variant_name(&self) -> &'static str",
+    "const fn __vitrina_variant_name(&self) -> &'static ::core::primitive::str",
     "Self::__vitrina_variant_name(self)",
     "\"unexpected variant `Empty`\"",
   ] {
@@ -122,20 +122,21 @@ fn enum_string_forms_strict() {
 
   let text = golden_enum("enum_string_forms_strict", &model);
   for part in [
-    "pub const fn as_str(&self) -> &'static str",
+    "pub const fn as_str(&self) -> &'static ::core::primitive::str",
+    "match *self {",
     "Self::Member => \"MEMBER\",",
     "Self::UserPost => \"USER_POST\",",
     "Self::Admin => \"SUPER\",",
     "pub const fn try_from_str<'__vitrina>(",
-    "s: &'__vitrina str,",
+    "s: &'__vitrina ::core::primitive::str,",
     "-> ::core::result::Result<Self, ParseRoleError<'__vitrina>>",
-    "::vitrina::__private::Cow::<'__vitrina, str>::from_ref(s)",
-    "pub struct ParseRoleError<'a>(::vitrina::__private::Cow<'a, str>);",
-    "pub const fn input(&self) -> &str",
+    "::vitrina::__private::Cow::<'__vitrina, ::core::primitive::str>::from_ref(",
+    "pub struct ParseRoleError<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);",
+    "pub const fn input(&self) -> &::core::primitive::str",
     "pub fn into_owned(self) -> ParseRoleError<'static>",
     "impl ::core::fmt::Display for Role",
     "impl ::core::str::FromStr for Role",
-    "impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina str> for Role",
+    "::core::convert::TryFrom<&'__vitrina ::core::primitive::str>",
     "impl ::core::error::Error for ParseRoleError<'_>",
   ] {
     assert!(text.contains(part), "{part}");
@@ -163,12 +164,12 @@ fn enum_string_forms_ignore_case_trim_custom_error() {
 
   let text = golden_enum("enum_string_forms_ignore_case_trim_custom_error", &model);
   for part in [
-    "pub struct BadKind<'a>(::vitrina::__private::Cow<'a, str>);",
+    "pub struct BadKind<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);",
     "<::core::primitive::str>::trim_ascii(s)",
-    "::vitrina::__private::eq_ignore_ascii_case(bytes, b\"user_post\")",
-    "::vitrina::__private::eq_ignore_ascii_case(bytes, b\"user-post\")",
-    "::vitrina::__private::eq_ignore_ascii_case(bytes, b\"user post\")",
-    "::vitrina::__private::eq_ignore_ascii_case(bytes, b\"userpost\")",
+    "::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b\"user_post\")",
+    "::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b\"user-post\")",
+    "::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b\"user post\")",
+    "::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b\"userpost\")",
     "impl ::core::str::FromStr for Kind",
   ] {
     assert!(text.contains(part), "{part}");
@@ -241,8 +242,74 @@ fn enum_ignore_case_non_ascii_exact() {
   .with_as_str(AsStrSpec::new())
   .with_parse(FromStrSpec::new().with_mode(FromStrMode::IgnoreCase));
   let text = golden_enum("enum_ignore_case_non_ascii_exact", &model);
-  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"\\xC3\\x89\")"));
-  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"\\xC3\\xA9\")"));
-  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"caf\\xC3\\x89\")"));
-  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"caf\\xC3\\xA9\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"\\xC3\\x89\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"\\xC3\\xA9\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\x89\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9\")"));
+}
+
+#[test]
+fn enum_all_variants_cfg_off() {
+  // An enum whose every variant is disabled by `#[cfg(any())]` still produces exhaustive
+  // `match *self` bodies in `as_str` and `__vitrina_variant_name`.
+  let unit = enum_model(
+    "EmptyAfterCfg",
+    vec![
+      VariantModel::new(ident("Alpha")).with_cfgs(vec![attr(quote!(#[cfg(any())]))]),
+      VariantModel::new(ident("Beta")).with_cfgs(vec![attr(quote!(#[cfg(any())]))]),
+    ],
+  )
+  .with_as_str(AsStrSpec::new())
+  .with_display(true)
+  .with_parse(FromStrSpec::new());
+  let text = golden_enum("enum_all_variants_cfg_off", &unit);
+  assert!(text.contains("match *self {"));
+  assert!(!text.contains("match self {"));
+}
+
+#[test]
+fn enum_ignore_case_digits_and_non_ascii_punct() {
+  // Digits follow `heck` word boundaries (`HTTP2XXResponse` -> `http2xx_response`), and
+  // non-ASCII punctuation such as an em dash stays intact so canonical values round-trip.
+  let model = enum_model(
+    "StatusCode",
+    vec![
+      VariantModel::new(ident("HTTP2XXResponse")),
+      VariantModel::new(ident("Range")).with_str("A—B".to_owned()),
+    ],
+  )
+  .with_derives(vec![
+    parse_quote!(Debug),
+    parse_quote!(Clone),
+    parse_quote!(Copy),
+    parse_quote!(PartialEq),
+    parse_quote!(Eq),
+  ])
+  .with_as_str(AsStrSpec::new())
+  .with_parse(FromStrSpec::new().with_mode(FromStrMode::IgnoreCase));
+  let text = golden_enum("enum_ignore_case_digits_and_non_ascii_punct", &model);
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"http2xx_response\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"http2xx-response\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"http2xx response\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"http2xxresponse\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"a\\xE2\\x80\\x94b\")"));
+}
+
+#[test]
+fn deprecated_enum_allows_deny_deprecated() {
+  // An enum marked `#[cfg_attr(all(), deprecated)]` adds `#[allow(deprecated)]` to every
+  // generated impl (inherent, `Display`, `FromStr`, `TryFrom`, and all 6 view trait impls).
+  let model = EnumModel::new(ident("LegacyMode"))
+    .with_vis(pub_vis())
+    .with_item_attrs(vec![attr(quote!(#[cfg_attr(all(), deprecated = "old")]))])
+    .with_variants(vec![
+      VariantModel::new(ident("Fast")),
+      VariantModel::new(ident("Slow")),
+    ])
+    .with_as_str(AsStrSpec::new())
+    .with_display(true)
+    .with_parse(FromStrSpec::new());
+  let text = golden_enum("deprecated_enum_allows_deny_deprecated", &model);
+  // Inherent + Display + FromStr + TryFrom + 6 view trait impls = 10 `#[allow(deprecated)]`.
+  assert_eq!(text.matches("#[allow(deprecated)]").count(), 10);
 }

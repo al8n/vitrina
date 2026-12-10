@@ -96,6 +96,39 @@ impl CommonOptions {
     prepend(&mut self.bounds, &type_level.bounds);
   }
 
+  /// Folds a later unnamed entry of the same family into `self` (F12 rule 6): list options
+  /// (`attrs`, `bounds`) append in declaration order; setting any single-value option twice
+  /// returns that option's name.
+  pub(crate) fn merge_unnamed(&mut self, later: &Self) -> Result<(), &'static str> {
+    if later.rename.is_some() {
+      if self.rename.is_some() {
+        return Err("rename");
+      }
+      self.rename.clone_from(&later.rename);
+    }
+    if later.constness.is_some() {
+      if self.constness.is_some() {
+        return Err("const");
+      }
+      self.constness = later.constness;
+    }
+    if later.vis.is_some() {
+      if self.vis.is_some() {
+        return Err("vis");
+      }
+      self.vis.clone_from(&later.vis);
+    }
+    if later.doc.is_some() {
+      if self.doc.is_some() {
+        return Err("doc");
+      }
+      self.doc.clone_from(&later.doc);
+    }
+    self.attrs.extend(later.attrs.iter().cloned());
+    self.bounds.extend(later.bounds.iter().cloned());
+    Ok(())
+  }
+
   /// Gives an extra method the visibility of the family's type-level entry, if it has none: the
   /// one option an extra method inherits.
   pub(crate) fn inherit_vis(&mut self, type_level: &Self) {

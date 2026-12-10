@@ -81,6 +81,7 @@ impl StructModel {
     self.check()?;
     let fields = self.merge_fields()?;
     let item_cfgs = existence_cfgs(&[self.item_attrs()]);
+    let item_deprecated = has_deprecated_attr(self.item_attrs());
     let item = ItemCx {
       crate_path: self.crate_path(),
       generics: self.generics(),
@@ -94,7 +95,8 @@ impl StructModel {
       .iter()
       .enumerate()
       .map(|(index, field)| {
-        let cfgs = preds_to_cfgs(&all_field_preds[index]);
+        let raw_preds = all_field_preds[index].clone();
+        let cfgs = preds_to_cfgs(&raw_preds);
         let tuple_shift = (self.shape() == StructShape::Tuple)
           .then(|| TupleShift::from_preceding(&all_field_preds[..index]))
           .flatten();
@@ -104,18 +106,20 @@ impl StructModel {
           field,
           stem: stem(field, self.shape(), fields.len()),
           cfgs,
+          raw_preds,
           tuple_shift,
         }
       })
       .collect();
-    let methods = self.emit_methods(&field_cxs, &item_cfgs)?;
-    let default = default::emit(self, &field_cxs, &item_cfgs)?;
+    let methods = self.emit_methods(&field_cxs, &item_cfgs, item_deprecated)?;
+    let default = default::emit(self, &field_cxs, &item_cfgs, item_deprecated)?;
     let views = views::emit(
       self.ident(),
       self.generics(),
       self.crate_path(),
       self.view_impl(),
       &item_cfgs,
+      item_deprecated,
     );
     Ok(quote! {
       #methods
@@ -130,29 +134,44 @@ impl StructModel {
     &self,
     fields: &[FieldCx<'_>],
     item_cfgs: &[TokenStream],
+    item_deprecated: bool,
   ) -> Result<TokenStream, ModelError> {
     let mut registry = Registry::default();
     let mut methods = Vec::new();
+    let mut extra_impls = Vec::new();
     for cx in fields {
       options::emit(cx, &mut registry, &mut methods)?;
     }
-    ctors::emit(self, fields, &mut registry, &mut methods)?;
+    ctors::emit(
+      self,
+      fields,
+      item_cfgs,
+      item_deprecated,
+      &mut registry,
+      &mut methods,
+      &mut extra_impls,
+    )?;
     for cx in fields {
       getters::emit(cx, &mut registry, &mut methods)?;
       setters::emit(cx, &mut registry, &mut methods)?;
     }
-    if methods.is_empty() {
-      return Ok(TokenStream::new());
-    }
     let ident = self.ident();
     let lifetimes = lifetime_allows(self.generics());
+    let dep_allow = deprecated_allow(item_deprecated);
     let (impl_generics, ty_generics, where_clause) = self.generics().split_for_impl();
-    Ok(quote! {
-      #(#item_cfgs)*
-      #lifetimes
-      impl #impl_generics #ident #ty_generics #where_clause {
-        #(#methods)*
+    let inherent = (!methods.is_empty()).then(|| {
+      quote! {
+        #(#item_cfgs)*
+        #dep_allow
+        #lifetimes
+        impl #impl_generics #ident #ty_generics #where_clause {
+          #(#methods)*
+        }
       }
+    });
+    Ok(quote! {
+      #inherent
+      #(#extra_impls)*
     })
   }
 }
@@ -194,13 +213,15 @@ impl EnumModel {
   fn emit_impls_tokens(&self) -> Result<TokenStream, ModelError> {
     self.check()?;
     let item_cfgs = existence_cfgs(&[self.item_attrs()]);
-    let helpers = enums::emit(self, &item_cfgs)?;
+    let item_deprecated = has_deprecated_attr(self.item_attrs());
+    let helpers = enums::emit(self, &item_cfgs, item_deprecated)?;
     let views = views::emit(
       self.ident(),
       self.generics(),
       self.crate_path(),
       self.view_impl(),
       &item_cfgs,
+      item_deprecated,
     );
     Ok(quote! {
       #helpers
@@ -400,6 +421,8 @@ pub(crate) struct FieldCx<'a> {
   /// Existence `#[cfg(...)]` attributes from `field.cfgs()` and `field.attrs()`, including
   /// `cfg(...)` nested inside `cfg_attr(...)`.
   pub cfgs: Vec<TokenStream>,
+  /// Raw existence predicates matching [`cfgs`](Self::cfgs), without the outer `#[cfg(...)]`.
+  pub raw_preds: Vec<TokenStream>,
   /// Active-index shift metadata for a tuple-struct field preceded by at least one `cfg`-gated
   /// field. `None` when direct `self.x` / `self.N` access is unconditionally valid.
   pub tuple_shift: Option<TupleShift>,
@@ -462,6 +485,11 @@ impl FieldCx<'_> {
   /// carries.
   pub(crate) fn cfgs(&self) -> &[TokenStream] {
     &self.cfgs
+  }
+
+  /// Returns the raw `cfg` predicates governing whether this field exists.
+  pub(crate) fn raw_preds(&self) -> &[TokenStream] {
+    &self.raw_preds
   }
 
   /// Emits a method body that reads or mutably borrows this field as a reference (`&F` or `&mut F`)
@@ -753,4 +781,309 @@ pub(crate) fn lifetime_allows(generics: &Generics) -> Option<TokenStream> {
     .lifetimes()
     .next()
     .map(|_| quote!(#[allow(single_use_lifetimes, clippy::needless_lifetimes)]))
+}
+
+/// Returns whether `attrs` contains a `#[deprecated]` attribute, directly or nested inside
+/// `#[cfg_attr(...)]` (recursively).
+pub(crate) fn has_deprecated_attr(attrs: &[Attribute]) -> bool {
+  attrs.iter().any(|attr| meta_is_deprecated(&attr.meta))
+}
+
+fn meta_is_deprecated(meta: &Meta) -> bool {
+  if meta.path().is_ident("deprecated") {
+    return true;
+  }
+  let Meta::List(list) = meta else {
+    return false;
+  };
+  if !list.path.is_ident("cfg_attr") {
+    return false;
+  }
+  let mut segments = split_top_level_commas(&list.tokens);
+  if segments.len() < 2 {
+    return false;
+  }
+  segments.remove(0);
+  segments.into_iter().any(|segment| {
+    !segment.is_empty()
+      && syn::parse2::<Meta>(segment)
+        .map(|inner| meta_is_deprecated(&inner))
+        .unwrap_or(false)
+  })
+}
+
+/// Returns `#[allow(deprecated)]` when `deprecated` holds.
+pub(crate) fn deprecated_allow(deprecated: bool) -> Option<TokenStream> {
+  deprecated.then(|| quote!(#[allow(deprecated)]))
+}
+
+/// Formats `ty` for placement directly behind `&` or `&mut`, parenthesising multi-bound trait
+/// objects (`dyn Trait + Send`) and `impl Trait + …` so Rust parses the reference target
+/// unambiguously.
+pub(crate) fn borrow_target(ty: &Type) -> TokenStream {
+  if needs_borrow_parens(ty) {
+    quote!((#ty))
+  } else {
+    quote!(#ty)
+  }
+}
+
+fn needs_borrow_parens(ty: &Type) -> bool {
+  match ty {
+    Type::Group(group) => needs_borrow_parens(&group.elem),
+    Type::TraitObject(obj) => obj.bounds.len() > 1 || obj.bounds.trailing_punct(),
+    Type::ImplTrait(imp) => imp.bounds.len() > 1 || imp.bounds.trailing_punct(),
+    _ => false,
+  }
+}
+
+/// Returns an identifier based on `base` that does not shadow any single-segment path in `avoid`.
+///
+/// Preserves raw identifiers (such as `r#type`) when there is no collision.
+pub(crate) fn fresh_param_ident(base: &Ident, avoid: &[&ExprPath]) -> Ident {
+  let raw = unraw(base);
+  let conflicts = |candidate: &str| {
+    avoid.iter().any(|expr_path| {
+      expr_path.qself.is_none()
+        && expr_path.path.leading_colon.is_none()
+        && expr_path.path.segments.len() == 1
+        && unraw(&expr_path.path.segments[0].ident) == candidate
+    })
+  };
+  if !conflicts(&raw) {
+    return base.clone();
+  }
+  let mut name = format!("__vitrina_{raw}");
+  while conflicts(&name) {
+    name.push('_');
+  }
+  Ident::new(&name, base.span())
+}
+
+/// Collects `where`-clause predicates that are either unconditional or gated by field existence
+/// `cfg` predicates.
+#[derive(Default)]
+pub(crate) struct ConditionalBounds {
+  unconditional: Vec<TokenStream>,
+  gated: Vec<(TokenStream, Vec<TokenStream>)>,
+}
+
+impl ConditionalBounds {
+  /// Maximum number of distinct gated predicates emitted as direct mutually-exclusive `#[cfg]`
+  /// branches; larger counts use an O(k) `const _: () = { macro_rules! … }` chain.
+  const DIRECT_LIMIT: usize = 4;
+
+  /// Records `bounds`, gated by `field_preds` when non-empty.
+  pub(crate) fn push(
+    &mut self,
+    field_preds: &[TokenStream],
+    bounds: impl IntoIterator<Item = TokenStream>,
+  ) {
+    let bounds: Vec<TokenStream> = bounds.into_iter().collect();
+    if bounds.is_empty() {
+      return;
+    }
+    if field_preds.is_empty() {
+      for bound in bounds {
+        let key = bound.to_string();
+        push_unique_tokens(&mut self.unconditional, bound);
+        for (_, gated_bounds) in &mut self.gated {
+          gated_bounds.retain(|existing| existing.to_string() != key);
+        }
+      }
+      self
+        .gated
+        .retain(|(_, gated_bounds)| !gated_bounds.is_empty());
+      return;
+    }
+    let bounds: Vec<TokenStream> = bounds
+      .into_iter()
+      .filter(|bound| {
+        let key = bound.to_string();
+        !self.unconditional.iter().any(|u| u.to_string() == key)
+      })
+      .collect();
+    if bounds.is_empty() {
+      return;
+    }
+    let pred = if field_preds.len() == 1 {
+      field_preds[0].clone()
+    } else {
+      quote!(all(#(#field_preds),*))
+    };
+    let key = pred.to_string();
+    if let Some((_, existing)) = self.gated.iter_mut().find(|(p, _)| p.to_string() == key) {
+      for bound in bounds {
+        push_unique_tokens(existing, bound);
+      }
+    } else {
+      let mut unique = Vec::new();
+      for bound in bounds {
+        push_unique_tokens(&mut unique, bound);
+      }
+      self.gated.push((pred, unique));
+    }
+  }
+
+  /// Returns whether any predicate is gated by a field `cfg`.
+  pub(crate) fn has_gated(&self) -> bool {
+    !self.gated.is_empty()
+  }
+
+  /// Returns whether the gated predicates fit within the direct `#[cfg]` branch threshold.
+  pub(crate) fn uses_direct_branches(&self) -> bool {
+    self.gated.len() <= Self::DIRECT_LIMIT
+  }
+
+  /// Returns the unconditional predicates.
+  pub(crate) fn unconditional(&self) -> &[TokenStream] {
+    &self.unconditional
+  }
+
+  /// Expands `<= 4` distinct gated predicates into mutually-exclusive `(branch_cfg, predicates)`
+  /// pairs covering every truth assignment.
+  pub(crate) fn direct_branches(&self) -> Vec<(TokenStream, Vec<TokenStream>)> {
+    let k = self.gated.len();
+    let mut out = Vec::with_capacity(1usize << k);
+    for mask in 0usize..(1usize << k) {
+      let mut lits = Vec::with_capacity(k);
+      let mut preds = self.unconditional.clone();
+      for (i, (pred, bounds)) in self.gated.iter().enumerate() {
+        if (mask & (1usize << i)) != 0 {
+          lits.push(pred.clone());
+          for bound in bounds {
+            push_unique_tokens(&mut preds, bound.clone());
+          }
+        } else {
+          lits.push(quote!(not(#pred)));
+        }
+      }
+      let branch_cfg = if lits.len() == 1 {
+        let single = &lits[0];
+        quote!(#[cfg(#single)])
+      } else {
+        quote!(#[cfg(all(#(#lits),*))])
+      };
+      out.push((branch_cfg, preds));
+    }
+    out
+  }
+
+  /// Emits an O(k) `const _: () = { macro_rules! … }` chain for a trait `impl` (`impl ... for T`),
+  /// keeping every user token (lifetimes, type/const parameters, and body) at the single call site
+  /// so macro hygiene cannot separate `where` predicates from generic parameters.
+  pub(crate) fn macro_chain_impl(
+    &self,
+    item_cfgs: &[TokenStream],
+    base_preds: &[TokenStream],
+    impl_head: TokenStream,
+    impl_body: TokenStream,
+  ) -> TokenStream {
+    let emit_def = quote! {
+      macro_rules! __vitrina_emit {
+        ([] [$($__vitrina_head:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_head)* $($__vitrina_body)*
+        };
+        ([$($__vitrina_p:tt)+] [$($__vitrina_head:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_head)* where $($__vitrina_p)+ $($__vitrina_body)*
+        };
+      }
+    };
+    self.emit_macro_chain(
+      item_cfgs,
+      base_preds,
+      emit_def,
+      quote!([#impl_head] [#impl_body]),
+    )
+  }
+
+  /// Emits an O(k) `const _: () = { macro_rules! … }` chain for an inherent method inside an
+  /// `impl` block, keeping every user token at the single call site for full hygiene.
+  pub(crate) fn macro_chain_method(
+    &self,
+    item_cfgs: &[TokenStream],
+    base_preds: &[TokenStream],
+    impl_head: TokenStream,
+    fn_head: TokenStream,
+    fn_body: TokenStream,
+  ) -> TokenStream {
+    let emit_def = quote! {
+      macro_rules! __vitrina_emit {
+        ([] [$($__vitrina_impl:tt)*] [$($__vitrina_fn:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_impl)* {
+            $($__vitrina_fn)* $($__vitrina_body)*
+          }
+        };
+        ([$($__vitrina_p:tt)+] [$($__vitrina_impl:tt)*] [$($__vitrina_fn:tt)*] [$($__vitrina_body:tt)*]) => {
+          $($__vitrina_impl)* {
+            $($__vitrina_fn)* where $($__vitrina_p)+ $($__vitrina_body)*
+          }
+        };
+      }
+    };
+    self.emit_macro_chain(
+      item_cfgs,
+      base_preds,
+      emit_def,
+      quote!([#impl_head] [#fn_head] [#fn_body]),
+    )
+  }
+
+  fn emit_macro_chain(
+    &self,
+    item_cfgs: &[TokenStream],
+    base_preds: &[TokenStream],
+    emit_def: TokenStream,
+    tail_args: TokenStream,
+  ) -> TokenStream {
+    let k = self.gated.len();
+    let mut step_defs = Vec::with_capacity(k);
+    let mut gated_groups = Vec::with_capacity(k);
+    for (_, bounds) in &self.gated {
+      gated_groups.push(quote!([#(#bounds,)*]));
+    }
+    for j in (0..k).rev() {
+      let step_ident = Ident::new(&format!("__vitrina_b{j}"), Span::call_site());
+      let next_ident = if j + 1 == k {
+        Ident::new("__vitrina_emit", Span::call_site())
+      } else {
+        Ident::new(&format!("__vitrina_b{}", j + 1), Span::call_site())
+      };
+      let (pred, _) = &self.gated[j];
+      step_defs.push(quote! {
+        #[cfg(#pred)]
+        macro_rules! #step_ident {
+          ([$($__vitrina_acc:tt)*] [$($__vitrina_cur:tt)*] $($__vitrina_rest:tt)*) => {
+            #next_ident!([$($__vitrina_acc)* $($__vitrina_cur)*] $($__vitrina_rest)*);
+          };
+        }
+        #[cfg(not(#pred))]
+        macro_rules! #step_ident {
+          ([$($__vitrina_acc:tt)*] [$($__vitrina_cur:tt)*] $($__vitrina_rest:tt)*) => {
+            #next_ident!([$($__vitrina_acc)*] $($__vitrina_rest)*);
+          };
+        }
+      });
+    }
+    let mut init_preds: Vec<TokenStream> = base_preds.to_vec();
+    for bound in &self.unconditional {
+      push_unique_tokens(&mut init_preds, bound.clone());
+    }
+    quote! {
+      #(#item_cfgs)*
+      const _: () = {
+        #emit_def
+        #(#step_defs)*
+        __vitrina_b0!([#(#init_preds,)*] #(#gated_groups)* #tail_args);
+      };
+    }
+  }
+}
+
+/// Pushes `tokens` into `list` if no existing item formats identically.
+pub(crate) fn push_unique_tokens(list: &mut Vec<TokenStream>, tokens: TokenStream) {
+  let key = tokens.to_string();
+  if !list.iter().any(|existing| existing.to_string() == key) {
+    list.push(tokens);
+  }
 }

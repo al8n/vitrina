@@ -2,54 +2,112 @@
 //!
 //! Parameters keep the fields' declaration order, followed by the constructor's `args(...)`.
 //! An `option`-shaped field parameter takes the whole `Option<T>` (§21.1). A `#[cfg]`-gated field
-//! carries its `#[cfg]` onto both its parameter and its struct-literal initialiser (F23).
+//! carries its `#[cfg]` onto both its parameter and its struct-literal initialiser (F23), and any
+//! `where` predicate it implies is gated by the same condition.
 
 use proc_macro2::TokenStream;
 use quote::{ToTokens, quote};
+use syn::ExprPath;
 
 use super::{
-  FieldCx,
+  ConditionalBounds, FieldCx, deprecated_allow, fresh_param_ident, has_deprecated_attr,
+  lifetime_allows,
   method::{Method, Receiver},
   names::{Registry, method_ident},
-  options,
+  options, push_unique_tokens,
 };
 use crate::{
   EntrySite, ModelError, Rule, Site,
   model::{
-    Conversion, CtorModel, CtorRole, FieldIdent, Init, StructModel, StructShape,
+    Conversion, CtorModel, CtorRole, DefaultSource, FieldIdent, Init, StructModel, StructShape,
     merge::{is_parameter, role_for},
   },
 };
+
+/// Shared context for emitting constructors on `model`.
+struct CtorCx<'a> {
+  model: &'a StructModel,
+  fields: &'a [FieldCx<'a>],
+  item_cfgs: &'a [TokenStream],
+  item_deprecated: bool,
+  has_deprecated: bool,
+}
 
 /// Emits every constructor declared on `model`.
 pub(super) fn emit(
   model: &StructModel,
   fields: &[FieldCx<'_>],
+  item_cfgs: &[TokenStream],
+  item_deprecated: bool,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
+  extra_impls: &mut Vec<TokenStream>,
 ) -> Result<(), ModelError> {
-  let has_deprecated = fields.iter().any(|cx| {
-    cx.field
-      .attrs()
-      .iter()
-      .any(|attr| attr.path().is_ident("deprecated"))
-  });
+  let cx = CtorCx {
+    model,
+    fields,
+    item_cfgs,
+    item_deprecated,
+    has_deprecated: fields.iter().any(|cx| {
+      has_deprecated_attr(cx.field.attrs())
+        || cx.field.default().is_some_and(|default| {
+          default
+            .constant()
+            .is_some_and(|c| has_deprecated_attr(c.common().attrs()))
+            || default
+              .func()
+              .is_some_and(|f| has_deprecated_attr(f.common().attrs()))
+        })
+    }),
+  };
 
   for (ctor_index, ctor) in model.ctors().iter().enumerate() {
-    emit_one(model, fields, ctor_index, ctor, has_deprecated, names, out)?;
+    emit_one(&cx, ctor_index, ctor, names, out, extra_impls)?;
   }
   Ok(())
 }
 
-fn emit_one(
+/// Collects the unconditional and `cfg`-gated `where` predicates that calling `ctor` requires
+/// from its non-parameter fields (inferred `Default` bounds and explicit `default_x()` bounds).
+pub(super) fn ctor_default_bounds(
   model: &StructModel,
   fields: &[FieldCx<'_>],
+  ctor: &CtorModel,
+  in_const: bool,
+) -> Result<ConditionalBounds, ModelError> {
+  let mut bounds = ConditionalBounds::default();
+  for cx in fields {
+    let field = cx.field;
+    let role = role_for(field, ctor.name());
+    if is_parameter(field, role) || role.and_then(CtorRole::init).is_some() {
+      continue;
+    }
+    if let Some(default) = field.default() {
+      let init = options::default_init(cx, default, in_const)?;
+      bounds.push(cx.raw_preds(), init.bounds);
+    } else if field.mentions_param(model.generics()) {
+      let ty = cx.ty();
+      bounds.push(cx.raw_preds(), [quote!(#ty: ::core::default::Default)]);
+    }
+  }
+  Ok(bounds)
+}
+
+fn emit_one(
+  ctor_cx: &CtorCx<'_>,
   ctor_index: usize,
   ctor: &CtorModel,
-  has_deprecated: bool,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
+  extra_impls: &mut Vec<TokenStream>,
 ) -> Result<(), ModelError> {
+  let CtorCx {
+    model,
+    fields,
+    item_cfgs,
+    item_deprecated,
+    has_deprecated,
+  } = *ctor_cx;
   let ctor_site = Site::item().with_entry(EntrySite::new("new", ctor_index));
   names.take(ctor.name(), ctor_site, &[])?;
 
@@ -58,7 +116,36 @@ fn emit_one(
   let mut param_names = Registry::default();
   let mut params = Vec::new();
   let mut field_inits = Vec::new();
-  let mut default_bound_tys = Vec::new();
+  let mut default_bounds = ConditionalBounds::default();
+
+  // Single-segment callee paths referenced anywhere in this constructor body must not be shadowed
+  // by generated parameter identifiers.
+  let avoid_paths: Vec<&ExprPath> = fields
+    .iter()
+    .filter_map(|cx| {
+      let role = role_for(cx.field, ctor.name());
+      if is_parameter(cx.field, role) {
+        match role?.conversion() {
+          Conversion::Fn(fn_conv) => Some(fn_conv.func()),
+          _ => None,
+        }
+      } else if let Some(Init::Path(path)) = role.and_then(CtorRole::init) {
+        Some(path)
+      } else if role.and_then(CtorRole::init).is_none() {
+        let default = cx.field.default()?;
+        if default.constant().is_none() && default.func().is_none() {
+          match default.source() {
+            DefaultSource::Path(path) => Some(path),
+            _ => None,
+          }
+        } else {
+          None
+        }
+      } else {
+        None
+      }
+    })
+    .collect();
 
   for cx in fields {
     let field = cx.field;
@@ -67,7 +154,8 @@ fn emit_one(
     let role = role_for(field, ctor.name());
 
     let (init_expr, shorthand_param) = if is_parameter(field, role) {
-      let param = method_ident(cx.stem()?, cx.span());
+      let base_param = method_ident(cx.stem()?, cx.span());
+      let param = fresh_param_ident(&base_param, &avoid_paths);
       param_names.take(&param, cx.site(), cfgs)?;
       let conversion = role.map(CtorRole::conversion).unwrap_or(&Conversion::None);
       match conversion {
@@ -117,13 +205,12 @@ fn emit_one(
       };
       (expr, None)
     } else if let Some(default) = field.default() {
-      if options::default_needs_trait_bound(default) && field.mentions_param(model.generics()) {
-        push_unique_ty(&mut default_bound_tys, ty);
-      }
-      (options::default_expr(cx, default, constness)?, None)
+      let init = options::default_init(cx, default, constness)?;
+      default_bounds.push(cx.raw_preds(), init.bounds);
+      (init.expr, None)
     } else {
       if field.mentions_param(model.generics()) {
-        push_unique_ty(&mut default_bound_tys, ty);
+        default_bounds.push(cx.raw_preds(), [quote!(#ty: ::core::default::Default)]);
       }
       (quote!(::core::default::Default::default()), None)
     };
@@ -183,33 +270,82 @@ fn emit_one(
   }
   attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
-  let mut predicates: Vec<TokenStream> = default_bound_tys
-    .into_iter()
-    .map(|ty| quote!(#ty: ::core::default::Default))
+  let explicit_bounds: Vec<TokenStream> = common
+    .bounds()
+    .iter()
+    .map(ToTokens::to_token_stream)
     .collect();
-  predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));
+  let vis = common.vis().unwrap_or(model.vis());
+  let params_tokens = quote!(#(#params),*);
 
-  let method = Method {
-    cfgs: &[],
-    docs,
-    attrs,
-    vis: common.vis().unwrap_or(model.vis()),
-    constness,
-    name: ctor.name().clone(),
-    generics: TokenStream::new(),
-    receiver: Receiver::None,
-    params: quote!(#(#params),*),
-    ret,
-    predicates,
-    body,
-  };
-  out.push(method.into_token_stream());
-  Ok(())
-}
-
-/// Pushes `ty` to `list` if no equal type is already present.
-pub(super) fn push_unique_ty<'a>(list: &mut Vec<&'a syn::Type>, ty: &'a syn::Type) {
-  if !list.contains(&ty) {
-    list.push(ty);
+  if !default_bounds.has_gated() {
+    let mut predicates = default_bounds.unconditional().to_vec();
+    for bound in explicit_bounds {
+      push_unique_tokens(&mut predicates, bound);
+    }
+    let method = Method {
+      cfgs: &[],
+      docs,
+      attrs,
+      vis,
+      constness,
+      name: ctor.name().clone(),
+      generics: TokenStream::new(),
+      receiver: Receiver::None,
+      params: params_tokens,
+      ret,
+      predicates,
+      body,
+    };
+    out.push(method.into_token_stream());
+  } else if default_bounds.uses_direct_branches() {
+    for (branch_cfg, mut predicates) in default_bounds.direct_branches() {
+      for bound in &explicit_bounds {
+        push_unique_tokens(&mut predicates, bound.clone());
+      }
+      let cfgs = [branch_cfg];
+      let method = Method {
+        cfgs: &cfgs,
+        docs: docs.clone(),
+        attrs: attrs.clone(),
+        vis,
+        constness,
+        name: ctor.name().clone(),
+        generics: TokenStream::new(),
+        receiver: Receiver::None,
+        params: params_tokens.clone(),
+        ret: ret.clone(),
+        predicates,
+        body: body.clone(),
+      };
+      out.push(method.into_token_stream());
+    }
+  } else {
+    let ident = model.ident();
+    let lifetimes = lifetime_allows(model.generics());
+    let dep_allow = deprecated_allow(item_deprecated);
+    let (impl_generics, ty_generics, where_clause) = model.generics().split_for_impl();
+    let doc_attrs = super::method::doc_attrs(&docs);
+    let const_kw = constness.then(|| quote!(const));
+    let name = ctor.name();
+    let impl_head = quote! {
+      #dep_allow
+      #lifetimes
+      impl #impl_generics #ident #ty_generics #where_clause
+    };
+    let fn_head = quote! {
+      #doc_attrs
+      #(#attrs)*
+      #vis #const_kw fn #name(#params_tokens) #ret
+    };
+    let fn_body = quote!({ #body });
+    extra_impls.push(default_bounds.macro_chain_method(
+      item_cfgs,
+      &explicit_bounds,
+      impl_head,
+      fn_head,
+      fn_body,
+    ));
   }
+  Ok(())
 }

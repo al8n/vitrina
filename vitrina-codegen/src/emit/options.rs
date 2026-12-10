@@ -9,7 +9,7 @@ use quote::{ToTokens, quote};
 use syn::Visibility;
 
 use super::{
-  FieldCx,
+  FieldCx, has_deprecated_attr,
   method::{Method, Receiver, doc_attrs, method_docs},
   names::{Registry, default_const_name, default_fn_name, method_ident},
 };
@@ -71,8 +71,11 @@ pub(super) fn emit(
     // F13: the default function is private by default; `vis = …` overrides it.
     let private = Visibility::Inherited;
     let vis = common.vis().unwrap_or(&private);
+    let const_deprecated = default
+      .constant()
+      .is_some_and(|c| has_deprecated_attr(c.common().attrs()));
     let mut attrs = field_deprecated;
-    if !attrs.is_empty() && const_ident.is_some() {
+    if (has_deprecated_attr(cx.field.attrs()) || const_deprecated) && const_ident.is_some() {
       attrs.push(quote!(#[allow(deprecated)]));
     }
     attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
@@ -115,34 +118,73 @@ pub(super) fn emit(
   Ok(())
 }
 
-/// Returns the expression that initialises a field from `default` inside a constructor or
-/// `Default::default()`: references the field's generated constant or function when present (F13),
-/// otherwise evaluates the source directly.
-pub(super) fn default_expr(
+/// The expression and required `where`-clause bounds for initialising a field from `FieldDefault`.
+pub(super) struct DefaultInit {
+  /// The initialiser expression (`Self::DEFAULT_X`, `Self::default_x()`, or the raw source).
+  pub expr: TokenStream,
+  /// Predicates required by the selected expression (inferred `Default` bound and any explicit
+  /// `bound = …` on a called `default_x()` helper).
+  pub bounds: Vec<TokenStream>,
+}
+
+/// Returns the expression and required `where` predicates for initialising a field from `default`
+/// inside a constructor or `Default::default()` (F13).
+pub(super) fn default_init(
   cx: &FieldCx<'_>,
   default: &FieldDefault,
   in_const: bool,
-) -> Result<TokenStream, ModelError> {
+) -> Result<DefaultInit, ModelError> {
+  let ty = cx.ty();
+  let mentions_param = cx.field.mentions_param(cx.item.generics);
+  let trait_bound = (matches!(default.source(), DefaultSource::Default)
+    && default.constant().is_none()
+    && mentions_param)
+    .then(|| quote!(#ty: ::core::default::Default));
+
   if in_const {
     if let Some(spec) = default.constant() {
       let name = const_name(cx, spec)?;
-      return Ok(quote!(Self::#name));
+      return Ok(DefaultInit {
+        expr: quote!(Self::#name),
+        bounds: Vec::new(),
+      });
     }
     if let Some(spec) = default.func() {
       let name = fn_name(cx, spec)?;
-      return Ok(quote!(Self::#name()));
+      let mut bounds: Vec<TokenStream> = trait_bound.into_iter().collect();
+      bounds.extend(spec.common().bounds().iter().map(ToTokens::to_token_stream));
+      return Ok(DefaultInit {
+        expr: quote!(Self::#name()),
+        bounds,
+      });
     }
   } else {
     if let Some(spec) = default.func() {
       let name = fn_name(cx, spec)?;
-      return Ok(quote!(Self::#name()));
+      let mut bounds: Vec<TokenStream> = trait_bound.into_iter().collect();
+      bounds.extend(spec.common().bounds().iter().map(ToTokens::to_token_stream));
+      return Ok(DefaultInit {
+        expr: quote!(Self::#name()),
+        bounds,
+      });
     }
     if let Some(spec) = default.constant() {
       let name = const_name(cx, spec)?;
-      return Ok(quote!(Self::#name));
+      return Ok(DefaultInit {
+        expr: quote!(Self::#name),
+        bounds: Vec::new(),
+      });
     }
   }
-  Ok(source_expr(default.source()))
+
+  let bounds = (matches!(default.source(), DefaultSource::Default) && mentions_param)
+    .then(|| quote!(#ty: ::core::default::Default))
+    .into_iter()
+    .collect();
+  Ok(DefaultInit {
+    expr: source_expr(default.source()),
+    bounds,
+  })
 }
 
 /// Evaluates `source` directly as an expression.
@@ -152,11 +194,6 @@ pub(super) fn source_expr(source: &DefaultSource) -> TokenStream {
     DefaultSource::Path(path) => quote!(#path()),
     DefaultSource::Value(expr) => quote!(#expr),
   }
-}
-
-/// Whether initialising a field from `default` needs `FieldTy: Default` in scope.
-pub(super) fn default_needs_trait_bound(default: &FieldDefault) -> bool {
-  matches!(default.source(), DefaultSource::Default) && default.constant().is_none()
 }
 
 fn fn_name(cx: &FieldCx<'_>, spec: &DefaultFnSpec) -> Result<Ident, ModelError> {

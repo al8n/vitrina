@@ -164,8 +164,9 @@ fn bool_toggle_set_if_with_if_clear() {
     "pub const fn toggle_tls(&mut self) -> &mut Self",
     "let _: &::core::primitive::bool = &self.tls;",
     "self.tls = !self.tls;",
-    "pub const fn set_tls_if(&mut self, cond: bool) -> &mut Self",
-    "#[must_use]\n    pub const fn with_tls_if(mut self, cond: bool) -> Self",
+    "pub const fn set_tls_if(",
+    "cond: ::core::primitive::bool",
+    "pub const fn with_tls_if(",
     "pub fn clear_tls(&mut self) -> &mut Self",
     "self.tls = ::core::default::Default::default();",
     "#[must_use]\n    pub fn without_tls(mut self) -> Self",
@@ -292,10 +293,10 @@ fn vec_table_and_singular() {
     "pub fn items_extend(",
     "<Vec<u32> as ::vitrina::Sequence>::extend_from(&mut self.items, iter);",
     "pub fn take_items(&mut self) -> Vec<u32>",
-    "pub fn tags_len(&self) -> usize",
+    "pub fn tags_len(&self) -> ::core::primitive::usize",
     "pub fn tag_at(",
     "::core::option::Option<&::vitrina::Item<Vec<String>>>",
-    "pub fn contains_tag<__I>(&self, value: &__I) -> bool",
+    "pub fn contains_tag<__I>(&self, value: &__I) -> ::core::primitive::bool",
     "Vec<String>: ::vitrina::Sequence<Item = __I>,",
     "__I: ::core::cmp::PartialEq,",
     "pub fn add_tag(",
@@ -303,7 +304,7 @@ fn vec_table_and_singular() {
     "pub fn pop_tag(",
     "::core::option::Option<::vitrina::Item<Vec<String>>>",
     "pub fn push_node(&mut self, value: Opaque) -> &mut Self",
-    "pub fn contains_node<__I>(&self, value: &__I) -> bool",
+    "pub fn contains_node<__I>(&self, value: &__I) -> ::core::primitive::bool",
   ] {
     assert!(text.contains(part), "{part}");
   }
@@ -360,4 +361,51 @@ fn mutators_hostile_scope() {
   assert!(!text.contains(".try_into("), "no method syntax: {text}");
   assert!(!text.contains(".push("), "no method syntax: {text}");
   assert!(!text.contains(".contains("), "no method syntax: {text}");
+}
+
+#[test]
+fn setter_fn_named_value() {
+  // A conversion function literally named `value` must not be shadowed by the setter's parameter.
+  let name = with_families(named("name", "String"), |f| {
+    f.with_setters(vec![
+      SetterSpec::new().with_conversion(Conversion::from(
+        FnConversion::new(path("value")).with_ty(ty("&str")),
+      )),
+      SetterSpec::new()
+        .with_common(CommonOptions::new().with_name(ident("try_set_name")))
+        .with_conversion(Conversion::from(
+          FnConversion::new(path("value"))
+            .with_ty(ty("&str"))
+            .with_fallible(true)
+            .with_error(ty("NameError")),
+        )),
+    ])
+    .with_withs(vec![WithSpec::new().with_conversion(Conversion::from(
+      FnConversion::new(path("value")).with_ty(ty("&str")),
+    ))])
+    .with_skips(vec![Family::Get])
+  });
+  let port = with_families(named("port", "u16"), |f| {
+    f.with_setters(vec![
+      SetterSpec::new()
+        .with_common(constant())
+        .with_conversion(Conversion::from(
+          FnConversion::new(path("value"))
+            .with_fallible(true)
+            .with_error(ty("NameError")),
+        )),
+    ])
+    .with_skips(vec![Family::Get])
+  });
+  let text = golden("setter_fn_named_value", &model(vec![name, port]));
+  for part in [
+    "pub fn set_name(&mut self, __vitrina_value: &str) -> &mut Self",
+    "self.name = value(__vitrina_value);",
+    "let __vitrina_value = value(__vitrina_value)?;",
+    "pub fn with_name(mut self, __vitrina_value: &str) -> Self",
+    "pub const fn set_port(",
+    "match value(__vitrina_value) {",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
 }

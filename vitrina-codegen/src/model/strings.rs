@@ -214,46 +214,55 @@ pub(crate) fn accepted_forms(value: &str, mode: FromStrMode) -> Vec<String> {
   }
 }
 
-/// Splits `value` into words on non-alphanumeric separators and ASCII case transitions,
-/// ASCII-lowercasing each word while preserving non-ASCII bytes verbatim.
+/// Splits `value` into words on ASCII non-alphanumeric separators and `heck`-compatible ASCII case
+/// transitions, ASCII-lowercasing each word while preserving all non-ASCII bytes verbatim.
 fn split_words_ascii(value: &str) -> Vec<String> {
   #[derive(Clone, Copy, PartialEq, Eq)]
-  enum Mode {
+  enum WordMode {
     Boundary,
-    Lower,
-    Upper,
+    Lowercase,
+    Uppercase,
   }
 
   let mut words = Vec::new();
-  for chunk in value.split(|ch: char| !ch.is_alphanumeric()) {
+  for chunk in value.split(|ch: char| ch.is_ascii() && !ch.is_ascii_alphanumeric()) {
     if chunk.is_empty() {
       continue;
     }
-    let mut mode = Mode::Boundary;
-    let mut word_start = 0;
-    let mut prev_index = 0;
-    for (index, ch) in chunk.char_indices() {
-      if ch.is_ascii_lowercase() {
-        if mode == Mode::Upper && prev_index > word_start {
-          words.push(chunk[word_start..prev_index].to_ascii_lowercase());
-          word_start = prev_index;
+    let mut char_indices = chunk.char_indices().peekable();
+    let mut init = 0;
+    let mut mode = WordMode::Boundary;
+
+    while let Some((index, ch)) = char_indices.next() {
+      if let Some(&(next_index, next)) = char_indices.peek() {
+        let next_mode = if ch.is_ascii_lowercase() {
+          WordMode::Lowercase
+        } else if ch.is_ascii_uppercase() {
+          WordMode::Uppercase
+        } else if ch.is_ascii_digit() {
+          mode
+        } else {
+          WordMode::Boundary
+        };
+
+        if next_mode == WordMode::Lowercase && next.is_ascii_uppercase() {
+          words.push(chunk[init..next_index].to_ascii_lowercase());
+          init = next_index;
+          mode = WordMode::Boundary;
+        } else if mode == WordMode::Uppercase
+          && ch.is_ascii_uppercase()
+          && next.is_ascii_lowercase()
+        {
+          words.push(chunk[init..index].to_ascii_lowercase());
+          init = index;
+          mode = WordMode::Boundary;
+        } else {
+          mode = next_mode;
         }
-        mode = Mode::Lower;
-      } else if ch.is_ascii_uppercase() {
-        if mode == Mode::Lower {
-          words.push(chunk[word_start..index].to_ascii_lowercase());
-          word_start = index;
-        }
-        mode = Mode::Upper;
-      } else if ch.is_ascii_digit() {
-        mode = Mode::Lower;
       } else {
-        mode = Mode::Boundary;
+        words.push(chunk[init..].to_ascii_lowercase());
+        break;
       }
-      prev_index = index;
-    }
-    if word_start < chunk.len() {
-      words.push(chunk[word_start..].to_ascii_lowercase());
     }
   }
   words

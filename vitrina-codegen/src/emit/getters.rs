@@ -20,7 +20,7 @@ use quote::{ToTokens, quote};
 use syn::{Path, Type};
 
 use super::{
-  FieldCx,
+  FieldCx, borrow_target, has_deprecated_attr,
   method::{Method, Receiver, method_docs},
   names::{Registry, Role, into_name, method_ident},
 };
@@ -127,16 +127,18 @@ fn view_role(
       }
     }
     Resolved::ByRef => {
+      let target = borrow_target(ty);
       let ret = if write {
-        quote!(&mut #ty)
+        quote!(&mut #target)
       } else {
-        quote!(&#ty)
+        quote!(&#target)
       };
       (ret, cx.ref_body(write, |place| place))
     }
     Resolved::ByCopy => {
       if write {
-        (quote!(&mut #ty), cx.ref_body(true, |place| place))
+        let target = borrow_target(ty);
+        (quote!(&mut #target), cx.ref_body(true, |place| place))
       } else {
         (quote!(#ty), cx.copy_body())
       }
@@ -146,7 +148,7 @@ fn view_role(
       // the field is an `Option`, so the body asserts it.
       let (inner, assertion) = match cx.field.shape() {
         FieldShape::Option(shape) => match shape.inner() {
-          Some(inner) => (quote!(#inner), assert_optional(c, ty)),
+          Some(inner) => (borrow_target(inner), assert_optional(c, ty)),
           None => (quote!(#c::Inner<#ty>), TokenStream::new()),
         },
         _ => (quote!(#c::Inner<#ty>), TokenStream::new()),
@@ -317,7 +319,7 @@ pub(super) fn deprecated(cx: &FieldCx<'_>) -> Vec<TokenStream> {
     .filter(|attr| attr.path().is_ident("deprecated"))
     .map(ToTokens::to_token_stream)
     .collect();
-  if !attrs.is_empty() {
+  if has_deprecated_attr(cx.field.attrs()) {
     attrs.push(quote!(#[allow(deprecated)]));
   }
   attrs

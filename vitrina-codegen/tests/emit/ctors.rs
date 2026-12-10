@@ -4,9 +4,9 @@
 use quote::quote;
 use syn::{ExprPath, Generics, parse_quote};
 use vitrina_codegen::{
-  Conversion, CtorArg, CtorModel, CtorRole, DefaultMode, DefaultModel, DefaultSource, Families,
-  FieldDefault, FieldShape, FnConversion, Init, OptionShape, Rule, StructModel, StructShape,
-  ViewImpl,
+  CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultFnSpec, DefaultMode,
+  DefaultModel, DefaultSource, Families, FieldDefault, FieldShape, FnConversion, Init, OptionShape,
+  Rule, StructModel, StructShape, ViewImpl,
 };
 
 use super::common::{attr, constant, golden, ident, model, named, pub_vis, ty};
@@ -258,4 +258,102 @@ fn ctor_extra_arg_colliding_with_field_param_is_refused() {
     .with_ctor(CtorModel::new(ident("with_cap")).with_arg(CtorArg::new(ident("cap"), ty("usize"))));
   let err = s.emit_impls().unwrap_err();
   assert!(matches!(err.rule(), Rule::NameCollision(c) if c.name() == "cap"));
+}
+
+#[test]
+fn cfg_generic_field_default_and_ctor() {
+  // A disabled `#[cfg(any())]` generic field must not impose `Missing<T>: Default` when inactive.
+  let base = named("base", "u8");
+  let extra = named("extra", "Missing<T>")
+    .with_cfgs(vec![attr(quote!(#[cfg(any())]))])
+    .with_default(FieldDefault::new(DefaultSource::Default));
+  let generics: Generics = parse_quote!(<T>);
+  let s = model(vec![base, extra])
+    .with_generics(generics)
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new());
+
+  let text = golden("cfg_generic_field_default_and_ctor", &s);
+  assert!(text.contains("#[cfg(not(any()))]"));
+  assert!(text.contains("#[cfg(any())]"));
+  assert!(text.contains("Missing<T>: ::core::default::Default,"));
+}
+
+#[test]
+fn cfg_generic_field_many_gates() {
+  // More than 4 distinct gated generic fields switch to the O(k) call-site hygienic macro chain,
+  // preserving lifetime `'a` and type parameter `T` across both `new` and `Default`.
+  let mut fields = vec![named("marker", "::core::marker::PhantomData<&'a T>")];
+  let gates = [
+    (quote!(#[cfg(all(all(), not(any())))]), "Active<'a, T>"),
+    (
+      quote!(#[cfg(all(any(), debug_assertions))]),
+      "Missing1<'a, T>",
+    ),
+    (quote!(#[cfg(all(any(), unix))]), "Missing2<'a, T>"),
+    (quote!(#[cfg(all(any(), windows))]), "Missing3<'a, T>"),
+    (quote!(#[cfg(all(any(), doctest))]), "Missing4<'a, T>"),
+  ];
+  for (i, (gate, field_ty)) in gates.into_iter().enumerate() {
+    let field_name = format!("g{i}");
+    fields.push(
+      named(&field_name, field_ty)
+        .with_cfgs(vec![attr(gate)])
+        .with_default(FieldDefault::new(DefaultSource::Default)),
+    );
+  }
+  let generics: Generics = parse_quote!(<'a, T>);
+  let s = model(fields)
+    .with_generics(generics)
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new());
+
+  let text = golden("cfg_generic_field_many_gates", &s);
+  assert!(text.contains("macro_rules! __vitrina_emit"));
+  assert!(text.contains("macro_rules! __vitrina_b0"));
+  assert!(text.contains("macro_rules! __vitrina_b4"));
+}
+
+#[test]
+fn default_fn_bound_propagates() {
+  // Explicit `bound = T: Factory` on a field's `default_x()` helper propagates to `new` and
+  // `Default` whenever they call `Self::default_x()`.
+  let x = named("x", "T").with_default(
+    FieldDefault::new(DefaultSource::Path(path("T::make"))).with_func(
+      DefaultFnSpec::new().with_common(CommonOptions::new().with_bound(parse_quote!(T: Factory))),
+    ),
+  );
+  let generics: Generics = parse_quote!(<T>);
+  let s = model(vec![x])
+    .with_generics(generics)
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new());
+
+  let text = golden("default_fn_bound_propagates", &s);
+  assert_eq!(
+    text.matches("T: Factory,").count(),
+    3,
+    "default_x, new, and impl Default all carry T: Factory"
+  );
+}
+
+#[test]
+fn deprecated_item_allows_deny_deprecated() {
+  // A deprecated unit struct with `new`, `Default`, and `ViewImpl::ByCopy` adds
+  // `#[allow(deprecated)]` to its inherent impl, `Default` impl, and all 6 view trait impls.
+  let s = StructModel::new(ident("OldUnit"), StructShape::Unit)
+    .with_vis(pub_vis())
+    .with_item_attrs(vec![attr(quote!(#[deprecated = "use NewUnit"]))])
+    .with_view_impl(ViewImpl::ByCopy)
+    .with_derives(vec![parse_quote!(Clone), parse_quote!(Copy)])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_common(constant()))
+    .with_default(DefaultModel::new());
+
+  let text = golden("deprecated_item_allows_deny_deprecated", &s);
+  // Inherent + Default + 6 view trait impls = 8 `#[allow(deprecated)]`.
+  assert_eq!(text.matches("#[allow(deprecated)]").count(), 8);
 }

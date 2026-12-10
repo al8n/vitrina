@@ -135,15 +135,76 @@ fn skip_with_entry() {
 
 #[test]
 fn duplicate_entry() {
-  let mut model = model(vec![field("a", parse_quote!(u8))]);
-  model.fields_mut()[0]
+  // F12 rule 6: disjoint unnamed entries of one family on a field merge in declaration order,
+  // appending list options (`attrs`, `bounds`), while repeating a single-value option is refused.
+  let mut merged_model = model(vec![field("a", parse_quote!(u8))]);
+  merged_model.fields_mut()[0]
     .families_mut()
+    .push_getter(
+      GetterSpec::new().with_common(
+        CommonOptions::new()
+          .with_constness(true)
+          .with_attr(parse_quote!(#[inline])),
+      ),
+    )
+    .push_getter(
+      GetterSpec::new().with_common(
+        CommonOptions::new()
+          .with_vis(parse_quote!(pub))
+          .with_attr(parse_quote!(#[must_use])),
+      ),
+    )
     .push_setter(SetterSpec::new())
     .push_setter(SetterSpec::new().with_common(constness()));
-  let (site, rule) = refusal(model.check());
-  assert_eq!(rule, Rule::DuplicateEntry("set"));
-  assert_eq!(site.entry(), Some(&EntrySite::new("set", 1)));
+  let merged = merged_model.merge_field(0).unwrap();
+  assert_eq!(merged.families().getters().len(), 1);
+  let g = &merged.families().getters()[0];
+  assert_eq!(g.common().constness(), Some(true));
+  assert_eq!(g.common().vis(), Some(&parse_quote!(pub)));
+  assert_eq!(g.common().attrs().len(), 2);
+  assert_eq!(merged.families().setters().len(), 1);
+  assert_eq!(
+    merged.families().setters()[0].common().constness(),
+    Some(true)
+  );
 
+  let mut dup_opt = model(vec![field("a", parse_quote!(u8))]);
+  dup_opt.fields_mut()[0]
+    .families_mut()
+    .push_setter(SetterSpec::new().with_common(constness()))
+    .push_setter(SetterSpec::new().with_common(constness()));
+  let (site, rule) = refusal(dup_opt.check());
+  assert_eq!(rule, Rule::DuplicateOption("const"));
+  assert_eq!(
+    site.entry(),
+    Some(&EntrySite::new("set", 1).with_option("const"))
+  );
+
+  let mut dup_view = model(vec![field("a", parse_quote!(u8))]);
+  dup_view.fields_mut()[0]
+    .families_mut()
+    .push_getter(GetterSpec::new().with_view(ViewSpec::ByCopy))
+    .push_getter(GetterSpec::new().with_view(ViewSpec::ByRef));
+  let (site, rule) = refusal(dup_view.check());
+  assert_eq!(rule, Rule::DuplicateOption("by"));
+  assert_eq!(
+    site.entry(),
+    Some(&EntrySite::new("get", 1).with_option("by"))
+  );
+
+  let mut dup_conv = model(vec![field("a", parse_quote!(u8))]);
+  dup_conv.fields_mut()[0]
+    .families_mut()
+    .push_setter(SetterSpec::new().with_conversion(Conversion::Into))
+    .push_setter(SetterSpec::new().with_conversion(Conversion::Into));
+  let (site, rule) = refusal(dup_conv.check());
+  assert_eq!(rule, Rule::DuplicateOption("into"));
+  assert_eq!(
+    site.entry(),
+    Some(&EntrySite::new("set", 1).with_option("into"))
+  );
+
+  // Two entries of the same family at type level remain `DuplicateEntry`.
   let mut model = super::model(vec![field("a", parse_quote!(u8))]);
   model
     .defaults_mut()

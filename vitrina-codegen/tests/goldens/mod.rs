@@ -880,7 +880,7 @@ mod into_try_into_fn_try {
   const fn set_const(s: &mut S, port: u16) -> Result<u16, PortError> {
     match s.set_port_const(port) {
       Ok(s) => Ok(s.port),
-      Err(err) => Err(err),
+      Err(e) => Err(e),
     }
   }
 

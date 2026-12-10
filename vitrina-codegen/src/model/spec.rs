@@ -199,6 +199,13 @@ pub(crate) trait FamilySpec: Clone {
     let _ = type_level;
   }
 
+  /// Folds a later unnamed entry's family-specific options into `self` (F12 rule 6), returning
+  /// the name of the first single-value option set in both entries.
+  fn merge_unnamed_family(&mut self, later: &Self) -> Result<(), &'static str> {
+    let _ = later;
+    Ok(())
+  }
+
   /// Returns the first of the family's own options set here that is refused at type level.
   fn family_type_level_refusal(&self) -> Option<&'static str> {
     None
@@ -313,6 +320,19 @@ macro_rules! role_spec {
         if self.view.is_none() {
           self.view.clone_from(&type_level.view);
         }
+      }
+
+      fn merge_unnamed_family(&mut self, later: &Self) -> Result<(), &'static str> {
+        if later.view.is_some() {
+          if self.view.is_some() {
+            return Err(match later.view {
+              Some(ViewSpec::TraitAs(_) | ViewSpec::Pinned(_)) => "type",
+              _ => "by",
+            });
+          }
+          self.view.clone_from(&later.view);
+        }
+        Ok(())
       }
 
       fn family_type_level_refusal(&self) -> Option<&'static str> {
@@ -431,6 +451,15 @@ impl FamilySpec for SetterSpec {
     }
   }
 
+  fn merge_unnamed_family(&mut self, later: &Self) -> Result<(), &'static str> {
+    merge_setter_unnamed(
+      &mut self.conversion,
+      &mut self.wrap_some,
+      later.conversion.as_ref(),
+      later.wrap_some,
+    )
+  }
+
   fn family_type_level_refusal(&self) -> Option<&'static str> {
     conversion_type_level_refusal(self.conversion.as_ref())
   }
@@ -505,6 +534,15 @@ impl FamilySpec for WithSpec {
     }
   }
 
+  fn merge_unnamed_family(&mut self, later: &Self) -> Result<(), &'static str> {
+    merge_setter_unnamed(
+      &mut self.conversion,
+      &mut self.wrap_some,
+      later.conversion.as_ref(),
+      later.wrap_some,
+    )
+  }
+
   fn family_type_level_refusal(&self) -> Option<&'static str> {
     conversion_type_level_refusal(self.conversion.as_ref())
   }
@@ -518,6 +556,33 @@ fn conversion_type_level_refusal(conversion: Option<&Conversion>) -> Option<&'st
     Some(Conversion::TryInto(conversion)) if conversion.error.is_some() => Some("error"),
     _ => None,
   }
+}
+
+/// Folds the family-specific options of a later unnamed `set` or `with` entry into an earlier one.
+fn merge_setter_unnamed(
+  conversion: &mut Option<Conversion>,
+  wrap_some: &mut Option<bool>,
+  later_conversion: Option<&Conversion>,
+  later_wrap_some: Option<bool>,
+) -> Result<(), &'static str> {
+  if let Some(later) = later_conversion {
+    if conversion.is_some() {
+      return Err(match later {
+        Conversion::Into => "into",
+        Conversion::TryInto(_) => "try_into",
+        Conversion::Fn(_) => "fn",
+        _ => "conversion",
+      });
+    }
+    *conversion = Some(later.clone());
+  }
+  if later_wrap_some.is_some() {
+    if wrap_some.is_some() {
+      return Err("option");
+    }
+    *wrap_some = later_wrap_some;
+  }
+  Ok(())
 }
 
 common_spec! {

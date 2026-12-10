@@ -739,3 +739,22 @@ fn a_borrowed_field_outlives_the_struct() {
     &model(vec![named("src", "&'a str")]).with_generics(generics),
   );
 }
+
+#[test]
+fn by_ref_trait_object_parens() {
+  // A multi-bound trait object tail in an unsized struct must be parenthesised behind `&`/`&mut`.
+  let head = with_families(named("head", "u8"), |f| {
+    f.with_getters(vec![view_getter(ViewSpec::ByCopy, constant())])
+  });
+  let tail = with_families(named("tail", "dyn Tag + Send"), |f| {
+    f.with_getters(vec![view_getter(ViewSpec::ByRef, constant())])
+      .with_muts(vec![
+        MutSpec::new()
+          .with_view(ViewSpec::ByRef)
+          .with_common(constant()),
+      ])
+  });
+  let text = golden("by_ref_trait_object_parens", &model(vec![head, tail]));
+  assert!(text.contains("pub const fn tail(&self) -> &(dyn Tag + Send)"));
+  assert!(text.contains("pub const fn tail_mut(&mut self) -> &mut (dyn Tag + Send)"));
+}

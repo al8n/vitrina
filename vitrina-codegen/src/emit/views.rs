@@ -19,6 +19,7 @@ pub(super) fn emit(
   crate_path: &Path,
   view_impl: ViewImpl,
   item_cfgs: &[TokenStream],
+  item_deprecated: bool,
 ) -> TokenStream {
   let by_copy = match view_impl {
     ViewImpl::None => return TokenStream::new(),
@@ -40,6 +41,7 @@ pub(super) fn emit(
   let c = crate_path;
   let lifetime = fresh_lifetime(&generics);
   let allow = super::lifetime_allows(&generics);
+  let dep_allow = super::deprecated_allow(item_deprecated);
   let item = quote!(#ident #ty_generics);
 
   let (view, view_body, viewer, option_viewer) = if by_copy {
@@ -60,6 +62,7 @@ pub(super) fn emit(
 
   quote! {
     #(#item_cfgs)*
+    #dep_allow
     #allow
     impl #impl_generics #c::Viewable for #item #where_clause {
       type View<#lifetime> = #view where Self: #lifetime;
@@ -75,6 +78,7 @@ pub(super) fn emit(
     }
 
     #(#item_cfgs)*
+    #dep_allow
     #allow
     impl #impl_generics #c::ViewableMut for #item #where_clause {
       type ViewMut<#lifetime> = &#lifetime mut Self where Self: #lifetime;
@@ -90,6 +94,7 @@ pub(super) fn emit(
     }
 
     #(#item_cfgs)*
+    #dep_allow
     #allow
     impl #impl_generics #c::ConstViewable for #item #where_clause {
       type Viewer = #viewer<Self>;
@@ -98,6 +103,7 @@ pub(super) fn emit(
     }
 
     #(#item_cfgs)*
+    #dep_allow
     #allow
     impl #impl_generics #c::ConstViewableMut for #item #where_clause {
       type ViewerMut = #c::RefMutViewer<Self>;
@@ -106,6 +112,7 @@ pub(super) fn emit(
     }
 
     #(#item_cfgs)*
+    #dep_allow
     #allow
     impl #impl_generics #c::ConstOptionViewable for #item #where_clause {
       type OptionViewer = #option_viewer<Self>;
@@ -114,6 +121,7 @@ pub(super) fn emit(
     }
 
     #(#item_cfgs)*
+    #dep_allow
     #allow
     impl #impl_generics #c::ConstOptionViewableMut for #item #where_clause {
       type OptionViewerMut = #c::OptionRefMutViewer<Self>;

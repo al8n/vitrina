@@ -15,7 +15,7 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, LifetimeParam, LitByteStr};
 
 use super::{
-  existence_cfgs, lifetime_allows,
+  borrow_target, deprecated_allow, existence_cfgs, has_deprecated_attr, lifetime_allows,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
 };
@@ -29,6 +29,7 @@ use crate::{
 pub(super) fn emit(
   model: &EnumModel,
   item_cfgs: &[TokenStream],
+  item_deprecated: bool,
 ) -> Result<TokenStream, ModelError> {
   let variants = model.merge_variants()?;
   let variant_cfgs: Vec<Vec<TokenStream>> = variants
@@ -39,9 +40,7 @@ pub(super) fn emit(
   let mut methods = Vec::new();
   let mut needs_variant_name = false;
   let has_cfgs = variant_cfgs.iter().any(|c| !c.is_empty());
-  let has_deprecated = variants
-    .iter()
-    .any(|v| v.attrs().iter().any(|a| a.path().is_ident("deprecated")));
+  let has_deprecated = variants.iter().any(|v| has_deprecated_attr(v.attrs()));
   let single_variant = variants.len() == 1 && !has_cfgs;
 
   for (index, variant) in variants.iter().enumerate() {
@@ -91,7 +90,7 @@ pub(super) fn emit(
         generics: TokenStream::new(),
         receiver: Receiver::Ref,
         params: TokenStream::new(),
-        ret: quote!(-> bool),
+        ret: quote!(-> ::core::primitive::bool),
         predicates: common
           .bounds()
           .iter()
@@ -103,6 +102,7 @@ pub(super) fn emit(
     }
 
     if let Some(payload) = variant.payload() {
+      let payload_ref = borrow_target(payload);
       for spec in variant.families().unwraps() {
         let common = spec.common();
         let owned_name = match (common.name(), common.rename()) {
@@ -212,7 +212,7 @@ pub(super) fn emit(
             generics: TokenStream::new(),
             receiver: Receiver::Ref,
             params: TokenStream::new(),
-            ret: quote!(-> &#payload),
+            ret: quote!(-> &#payload_ref),
             predicates: predicates.clone(),
             body: ref_body,
           }
@@ -235,7 +235,7 @@ pub(super) fn emit(
             generics: TokenStream::new(),
             receiver: Receiver::Mut,
             params: TokenStream::new(),
-            ret: quote!(-> &mut #payload),
+            ret: quote!(-> &mut #payload_ref),
             predicates,
             body: mut_body,
           }
@@ -350,7 +350,7 @@ pub(super) fn emit(
             generics: TokenStream::new(),
             receiver: Receiver::Ref,
             params: TokenStream::new(),
-            ret: quote!(-> ::core::result::Result<&#payload, &Self>),
+            ret: quote!(-> ::core::result::Result<&#payload_ref, &Self>),
             predicates: predicates.clone(),
             body: ref_body,
           }
@@ -373,7 +373,7 @@ pub(super) fn emit(
             generics: TokenStream::new(),
             receiver: Receiver::Mut,
             params: TokenStream::new(),
-            ret: quote!(-> ::core::result::Result<&mut #payload, &mut Self>),
+            ret: quote!(-> ::core::result::Result<&mut #payload_ref, &mut Self>),
             predicates,
             body: mut_body,
           }
@@ -383,36 +383,23 @@ pub(super) fn emit(
     }
   }
 
+  let enum_cx = EnumCx {
+    model,
+    variants: &variants,
+    variant_cfgs: &variant_cfgs,
+    item_cfgs,
+    item_deprecated,
+    has_deprecated,
+  };
+
   let as_str_ident = if let Some(spec) = model.as_str() {
-    Some(emit_as_str(
-      &EnumCx {
-        model,
-        variants: &variants,
-        variant_cfgs: &variant_cfgs,
-        item_cfgs,
-        has_deprecated,
-      },
-      spec,
-      &mut registry,
-      &mut methods,
-    )?)
+    Some(emit_as_str(&enum_cx, spec, &mut registry, &mut methods)?)
   } else {
     None
   };
 
   let parse_items = if let Some(spec) = model.parse() {
-    emit_from_str(
-      &EnumCx {
-        model,
-        variants: &variants,
-        variant_cfgs: &variant_cfgs,
-        item_cfgs,
-        has_deprecated,
-      },
-      spec,
-      &mut registry,
-      &mut methods,
-    )?
+    emit_from_str(&enum_cx, spec, &mut registry, &mut methods)?
   } else {
     TokenStream::new()
   };
@@ -437,8 +424,8 @@ pub(super) fn emit(
     let allow = has_deprecated.then(|| quote!(#[allow(deprecated)]));
     methods.push(quote! {
       #allow
-      const fn #helper(&self) -> &'static str {
-        match self {
+      const fn #helper(&self) -> &'static ::core::primitive::str {
+        match *self {
           #(#arms)*
         }
       }
@@ -447,11 +434,13 @@ pub(super) fn emit(
 
   let ident = model.ident();
   let allow = lifetime_allows(model.generics());
+  let dep_allow = deprecated_allow(item_deprecated);
   let (impl_generics, ty_generics, where_clause) = model.generics().split_for_impl();
 
   let inherent = (!methods.is_empty()).then(|| {
     quote! {
       #(#item_cfgs)*
+      #dep_allow
       #allow
       impl #impl_generics #ident #ty_generics #where_clause {
         #(#methods)*
@@ -473,8 +462,11 @@ pub(super) fn emit(
     }
     let (d_impl_generics, d_ty_generics, d_where_clause) = display_generics.split_for_impl();
     let d_allow = lifetime_allows(&display_generics);
+    let d_dep_allow =
+      deprecated_allow(item_deprecated || has_deprecated_attr(as_str_spec.common().attrs()));
     quote! {
       #(#item_cfgs)*
+      #d_dep_allow
       #d_allow
       impl #d_impl_generics ::core::fmt::Display for #ident #d_ty_generics #d_where_clause {
         fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
@@ -499,6 +491,7 @@ struct EnumCx<'a> {
   variants: &'a [VariantModel],
   variant_cfgs: &'a [Vec<TokenStream>],
   item_cfgs: &'a [TokenStream],
+  item_deprecated: bool,
   has_deprecated: bool,
 }
 
@@ -527,22 +520,18 @@ fn emit_as_str(
     &[],
   )?;
 
-  let body = if variants.is_empty() {
-    quote!(match *self {})
-  } else {
-    let arms = variants.iter().enumerate().map(|(index, variant)| {
-      let cfgs = &variant_cfgs[index];
-      let vident = variant.ident();
-      let lit = model.variant_string(index);
-      quote! {
-        #(#cfgs)*
-        Self::#vident => #lit,
-      }
-    });
+  let arms = variants.iter().enumerate().map(|(index, variant)| {
+    let cfgs = &variant_cfgs[index];
+    let vident = variant.ident();
+    let lit = model.variant_string(index);
     quote! {
-      match self {
-        #(#arms)*
-      }
+      #(#cfgs)*
+      Self::#vident => #lit,
+    }
+  });
+  let body = quote! {
+    match *self {
+      #(#arms)*
     }
   };
 
@@ -562,7 +551,7 @@ fn emit_as_str(
     generics: TokenStream::new(),
     receiver: Receiver::Ref,
     params: TokenStream::new(),
-    ret: quote!(-> &'static str),
+    ret: quote!(-> &'static ::core::primitive::str),
     predicates: common
       .bounds()
       .iter()
@@ -587,6 +576,7 @@ fn emit_from_str(
     variants,
     variant_cfgs,
     item_cfgs,
+    item_deprecated,
     has_deprecated,
   } = *cx;
   let c = model.crate_path();
@@ -611,7 +601,7 @@ fn emit_from_str(
 
   let err_expr = quote! {
     ::core::result::Result::Err(#err_ident(
-      #c::__private::Cow::<'__vitrina, str>::from_ref(s),
+      #c::__private::Cow::<'__vitrina, ::core::primitive::str>::from_ref(s),
     ))
   };
 
@@ -704,7 +694,7 @@ fn emit_from_str(
     name: fn_name.clone(),
     generics: quote!(<'__vitrina>),
     receiver: Receiver::None,
-    params: quote!(s: &'__vitrina str),
+    params: quote!(s: &'__vitrina ::core::primitive::str),
     ret: quote!(-> ::core::result::Result<Self, #err_ident<'__vitrina>>),
     predicates: common
       .bounds()
@@ -726,12 +716,12 @@ fn emit_from_str(
   let error_type = quote! {
     #(#item_cfgs)*
     #[doc = #err_doc]
-    #err_vis struct #err_ident<'a>(#c::__private::Cow<'a, str>);
+    #err_vis struct #err_ident<'a>(#c::__private::Cow<'a, ::core::primitive::str>);
 
     #(#item_cfgs)*
     impl #err_ident<'_> {
       #[doc = " Returns the input that was rejected."]
-      #err_vis const fn input(&self) -> &str {
+      #err_vis const fn input(&self) -> &::core::primitive::str {
         #c::__private::cow_as_str(&self.0)
       }
 
@@ -761,7 +751,7 @@ fn emit_from_str(
 
     #(#item_cfgs)*
     impl ::core::cmp::PartialEq for #err_ident<'_> {
-      fn eq(&self, other: &Self) -> bool {
+      fn eq(&self, other: &Self) -> ::core::primitive::bool {
         ::core::cmp::PartialEq::eq(
           #c::__private::cow_as_str(&self.0),
           #c::__private::cow_as_str(&other.0),
@@ -796,16 +786,18 @@ fn emit_from_str(
       .extend(common.bounds().iter().cloned());
   }
   let allow = lifetime_allows(&parse_generics);
+  let dep_allow = deprecated_allow(item_deprecated || has_deprecated_attr(common.attrs()));
   let (impl_generics, ty_generics, where_clause) = parse_generics.split_for_impl();
 
   let from_str_impl = quote! {
     #(#item_cfgs)*
+    #dep_allow
     #allow
     impl #impl_generics ::core::str::FromStr for #enum_ident #ty_generics #where_clause {
       type Err = #err_ident<'static>;
 
       fn from_str(
-        s: &str,
+        s: &::core::primitive::str,
       ) -> ::core::result::Result<Self, <Self as ::core::str::FromStr>::Err> {
         ::core::result::Result::map_err(Self::#fn_name(s), #err_ident::into_owned)
       }
@@ -824,15 +816,16 @@ fn emit_from_str(
     let (try_impl_generics, _, _) = try_generics.split_for_impl();
     quote! {
       #(#item_cfgs)*
+      #dep_allow
       #allow
-      impl #try_impl_generics ::core::convert::TryFrom<&'__vitrina str> for #enum_ident #ty_generics #where_clause {
+      impl #try_impl_generics ::core::convert::TryFrom<&'__vitrina ::core::primitive::str> for #enum_ident #ty_generics #where_clause {
         type Error = #err_ident<'__vitrina>;
 
         fn try_from(
-          s: &'__vitrina str,
+          s: &'__vitrina ::core::primitive::str,
         ) -> ::core::result::Result<
           Self,
-          <Self as ::core::convert::TryFrom<&'__vitrina str>>::Error,
+          <Self as ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>>::Error,
         > {
           Self::#fn_name(s)
         }
@@ -866,7 +859,7 @@ fn variant_deprecated(variant: &VariantModel) -> Vec<TokenStream> {
     .filter(|attr| attr.path().is_ident("deprecated"))
     .map(ToTokens::to_token_stream)
     .collect();
-  if !attrs.is_empty() {
+  if has_deprecated_attr(variant.attrs()) {
     attrs.push(quote!(#[allow(deprecated)]));
   }
   attrs

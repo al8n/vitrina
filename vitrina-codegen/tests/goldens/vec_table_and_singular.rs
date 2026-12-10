@@ -6,8 +6,8 @@ pub struct S {
 impl S {
     /// Sets `items` and returns `self`.
     #[must_use]
-    pub fn with_items(mut self, value: Vec<u32>) -> Self {
-        self.items = value;
+    pub fn with_items(mut self, __vitrina_value: Vec<u32>) -> Self {
+        self.items = __vitrina_value;
         self
     }
     /// Clears `items`.
@@ -20,30 +20,42 @@ impl S {
         ::core::mem::take(&mut self.items)
     }
     /// Appends `value` to `items`.
-    pub fn items_push(&mut self, value: ::vitrina::Item<Vec<u32>>) -> &mut Self {
-        <Vec<u32> as ::vitrina::Sequence>::push(&mut self.items, value);
+    pub fn items_push(
+        &mut self,
+        __vitrina_value: ::vitrina::Item<Vec<u32>>,
+    ) -> &mut Self {
+        <Vec<u32> as ::vitrina::Sequence>::push(&mut self.items, __vitrina_value);
         self
     }
     /// Appends every item of `iter` to `items`.
     pub fn items_extend(
         &mut self,
-        iter: impl ::core::iter::IntoIterator<Item = ::vitrina::Item<Vec<u32>>>,
+        __vitrina_iter: impl ::core::iter::IntoIterator<Item = ::vitrina::Item<Vec<u32>>>,
     ) -> &mut Self {
-        <Vec<u32> as ::vitrina::Sequence>::extend_from(&mut self.items, iter);
+        <Vec<u32> as ::vitrina::Sequence>::extend_from(&mut self.items, __vitrina_iter);
         self
     }
     /// Inserts `value` into `items` at `index`.
     pub fn items_insert(
         &mut self,
-        index: usize,
-        value: ::vitrina::Item<Vec<u32>>,
+        __vitrina_index: ::core::primitive::usize,
+        __vitrina_value: ::vitrina::Item<Vec<u32>>,
     ) -> &mut Self {
-        <Vec<u32> as ::vitrina::Sequence>::insert(&mut self.items, index, value);
+        <Vec<
+            u32,
+        > as ::vitrina::Sequence>::insert(
+            &mut self.items,
+            __vitrina_index,
+            __vitrina_value,
+        );
         self
     }
     /// Removes and returns the item of `items` at `index`.
-    pub fn items_remove(&mut self, index: usize) -> ::vitrina::Item<Vec<u32>> {
-        <Vec<u32> as ::vitrina::Sequence>::remove(&mut self.items, index)
+    pub fn items_remove(
+        &mut self,
+        __vitrina_index: ::core::primitive::usize,
+    ) -> ::vitrina::Item<Vec<u32>> {
+        <Vec<u32> as ::vitrina::Sequence>::remove(&mut self.items, __vitrina_index)
     }
     /// Removes and returns the last item of `items`, if any.
     pub fn items_pop(&mut self) -> ::core::option::Option<::vitrina::Item<Vec<u32>>> {
@@ -52,14 +64,19 @@ impl S {
     /// Keeps only the items of `items` for which `f` returns `true`.
     pub fn items_retain(
         &mut self,
-        f: impl ::core::ops::FnMut(&::vitrina::Item<Vec<u32>>) -> bool,
+        __vitrina_f: impl ::core::ops::FnMut(
+            &::vitrina::Item<Vec<u32>>,
+        ) -> ::core::primitive::bool,
     ) -> &mut Self {
-        <Vec<u32> as ::vitrina::Sequence>::retain(&mut self.items, f);
+        <Vec<u32> as ::vitrina::Sequence>::retain(&mut self.items, __vitrina_f);
         self
     }
     /// Shortens `items` to at most `len` items.
-    pub fn items_truncate(&mut self, len: usize) -> &mut Self {
-        <Vec<u32> as ::vitrina::Sequence>::truncate(&mut self.items, len);
+    pub fn items_truncate(
+        &mut self,
+        __vitrina_len: ::core::primitive::usize,
+    ) -> &mut Self {
+        <Vec<u32> as ::vitrina::Sequence>::truncate(&mut self.items, __vitrina_len);
         self
     }
     /// Takes `tags` out, leaving its default value.
@@ -67,13 +84,13 @@ impl S {
         ::core::mem::take(&mut self.tags)
     }
     /// Returns the number of items in `tags`.
-    pub fn tags_len(&self) -> usize {
+    pub fn tags_len(&self) -> ::core::primitive::usize {
         <[::vitrina::Item<
             Vec<String>,
         >]>::len(<Vec<String> as ::vitrina::Sequence>::as_slice(&self.tags))
     }
     /// Returns whether `tags` is empty.
-    pub fn tags_is_empty(&self) -> bool {
+    pub fn tags_is_empty(&self) -> ::core::primitive::bool {
         <[::vitrina::Item<
             Vec<String>,
         >]>::is_empty(<Vec<String> as ::vitrina::Sequence>::as_slice(&self.tags))
@@ -81,33 +98,36 @@ impl S {
     /// Returns the item of `tags` at `index`, if any.
     pub fn tag_at(
         &self,
-        index: usize,
+        __vitrina_index: ::core::primitive::usize,
     ) -> ::core::option::Option<&::vitrina::Item<Vec<String>>> {
         <[::vitrina::Item<
             Vec<String>,
-        >]>::get(<Vec<String> as ::vitrina::Sequence>::as_slice(&self.tags), index)
+        >]>::get(
+            <Vec<String> as ::vitrina::Sequence>::as_slice(&self.tags),
+            __vitrina_index,
+        )
     }
     /// Returns the item of `tags` at `index`, mutably, if any.
     pub fn tag_at_mut(
         &mut self,
-        index: usize,
+        __vitrina_index: ::core::primitive::usize,
     ) -> ::core::option::Option<&mut ::vitrina::Item<Vec<String>>> {
         <[::vitrina::Item<
             Vec<String>,
         >]>::get_mut(
             <Vec<String> as ::vitrina::Sequence>::as_mut_slice(&mut self.tags),
-            index,
+            __vitrina_index,
         )
     }
     /// Returns whether `tags` contains `value`.
-    pub fn contains_tag<__I>(&self, value: &__I) -> bool
+    pub fn contains_tag<__I>(&self, __vitrina_value: &__I) -> ::core::primitive::bool
     where
         Vec<String>: ::vitrina::Sequence<Item = __I>,
         __I: ::core::cmp::PartialEq,
     {
         <[__I]>::contains(
             <Vec<String> as ::vitrina::Sequence>::as_slice(&self.tags),
-            value,
+            __vitrina_value,
         )
     }
     /// Returns an iterator over the items of `tags`.
@@ -125,36 +145,52 @@ impl S {
         >]>::iter_mut(<Vec<String> as ::vitrina::Sequence>::as_mut_slice(&mut self.tags))
     }
     /// Appends `value` to `tags`.
-    pub fn add_tag(&mut self, value: ::vitrina::Item<Vec<String>>) -> &mut Self {
-        <Vec<String> as ::vitrina::Sequence>::push(&mut self.tags, value);
+    pub fn add_tag(
+        &mut self,
+        __vitrina_value: ::vitrina::Item<Vec<String>>,
+    ) -> &mut Self {
+        <Vec<String> as ::vitrina::Sequence>::push(&mut self.tags, __vitrina_value);
         self
     }
     /// Appends `value` to `tags` and returns `self`.
     #[must_use]
-    pub fn with_tag(mut self, value: ::vitrina::Item<Vec<String>>) -> Self {
-        <Vec<String> as ::vitrina::Sequence>::push(&mut self.tags, value);
+    pub fn with_tag(mut self, __vitrina_value: ::vitrina::Item<Vec<String>>) -> Self {
+        <Vec<String> as ::vitrina::Sequence>::push(&mut self.tags, __vitrina_value);
         self
     }
     /// Appends every item of `iter` to `tags`.
     pub fn tags_extend(
         &mut self,
-        iter: impl ::core::iter::IntoIterator<Item = ::vitrina::Item<Vec<String>>>,
+        __vitrina_iter: impl ::core::iter::IntoIterator<
+            Item = ::vitrina::Item<Vec<String>>,
+        >,
     ) -> &mut Self {
-        <Vec<String> as ::vitrina::Sequence>::extend_from(&mut self.tags, iter);
+        <Vec<
+            String,
+        > as ::vitrina::Sequence>::extend_from(&mut self.tags, __vitrina_iter);
         self
     }
     /// Inserts `value` into `tags` at `index`.
     pub fn insert_tag(
         &mut self,
-        index: usize,
-        value: ::vitrina::Item<Vec<String>>,
+        __vitrina_index: ::core::primitive::usize,
+        __vitrina_value: ::vitrina::Item<Vec<String>>,
     ) -> &mut Self {
-        <Vec<String> as ::vitrina::Sequence>::insert(&mut self.tags, index, value);
+        <Vec<
+            String,
+        > as ::vitrina::Sequence>::insert(
+            &mut self.tags,
+            __vitrina_index,
+            __vitrina_value,
+        );
         self
     }
     /// Removes and returns the item of `tags` at `index`.
-    pub fn remove_tag(&mut self, index: usize) -> ::vitrina::Item<Vec<String>> {
-        <Vec<String> as ::vitrina::Sequence>::remove(&mut self.tags, index)
+    pub fn remove_tag(
+        &mut self,
+        __vitrina_index: ::core::primitive::usize,
+    ) -> ::vitrina::Item<Vec<String>> {
+        <Vec<String> as ::vitrina::Sequence>::remove(&mut self.tags, __vitrina_index)
     }
     /// Removes and returns the last item of `tags`, if any.
     pub fn pop_tag(&mut self) -> ::core::option::Option<::vitrina::Item<Vec<String>>> {
@@ -163,14 +199,19 @@ impl S {
     /// Keeps only the items of `tags` for which `f` returns `true`.
     pub fn tags_retain(
         &mut self,
-        f: impl ::core::ops::FnMut(&::vitrina::Item<Vec<String>>) -> bool,
+        __vitrina_f: impl ::core::ops::FnMut(
+            &::vitrina::Item<Vec<String>>,
+        ) -> ::core::primitive::bool,
     ) -> &mut Self {
-        <Vec<String> as ::vitrina::Sequence>::retain(&mut self.tags, f);
+        <Vec<String> as ::vitrina::Sequence>::retain(&mut self.tags, __vitrina_f);
         self
     }
     /// Shortens `tags` to at most `len` items.
-    pub fn tags_truncate(&mut self, len: usize) -> &mut Self {
-        <Vec<String> as ::vitrina::Sequence>::truncate(&mut self.tags, len);
+    pub fn tags_truncate(
+        &mut self,
+        __vitrina_len: ::core::primitive::usize,
+    ) -> &mut Self {
+        <Vec<String> as ::vitrina::Sequence>::truncate(&mut self.tags, __vitrina_len);
         self
     }
     /// Takes `nodes` out, leaving its default value.
@@ -178,43 +219,55 @@ impl S {
         ::core::mem::take(&mut self.nodes)
     }
     /// Returns whether `nodes` contains `value`.
-    pub fn contains_node<__I>(&self, value: &__I) -> bool
+    pub fn contains_node<__I>(&self, __vitrina_value: &__I) -> ::core::primitive::bool
     where
         Vec<Opaque>: ::vitrina::Sequence<Item = __I>,
         __I: ::core::cmp::PartialEq,
     {
         <[__I]>::contains(
             <Vec<Opaque> as ::vitrina::Sequence>::as_slice(&self.nodes),
-            value,
+            __vitrina_value,
         )
     }
     /// Appends `value` to `nodes`.
-    pub fn push_node(&mut self, value: Opaque) -> &mut Self {
-        <Vec<Opaque> as ::vitrina::Sequence>::push(&mut self.nodes, value);
+    pub fn push_node(&mut self, __vitrina_value: Opaque) -> &mut Self {
+        <Vec<Opaque> as ::vitrina::Sequence>::push(&mut self.nodes, __vitrina_value);
         self
     }
     /// Appends `value` to `nodes` and returns `self`.
     #[must_use]
-    pub fn with_node(mut self, value: Opaque) -> Self {
-        <Vec<Opaque> as ::vitrina::Sequence>::push(&mut self.nodes, value);
+    pub fn with_node(mut self, __vitrina_value: Opaque) -> Self {
+        <Vec<Opaque> as ::vitrina::Sequence>::push(&mut self.nodes, __vitrina_value);
         self
     }
     /// Appends every item of `iter` to `nodes`.
     pub fn nodes_extend(
         &mut self,
-        iter: impl ::core::iter::IntoIterator<Item = Opaque>,
+        __vitrina_iter: impl ::core::iter::IntoIterator<Item = Opaque>,
     ) -> &mut Self {
-        <Vec<Opaque> as ::vitrina::Sequence>::extend_from(&mut self.nodes, iter);
+        <Vec<
+            Opaque,
+        > as ::vitrina::Sequence>::extend_from(&mut self.nodes, __vitrina_iter);
         self
     }
     /// Inserts `value` into `nodes` at `index`.
-    pub fn insert_node(&mut self, index: usize, value: Opaque) -> &mut Self {
-        <Vec<Opaque> as ::vitrina::Sequence>::insert(&mut self.nodes, index, value);
+    pub fn insert_node(
+        &mut self,
+        __vitrina_index: ::core::primitive::usize,
+        __vitrina_value: Opaque,
+    ) -> &mut Self {
+        <Vec<
+            Opaque,
+        > as ::vitrina::Sequence>::insert(
+            &mut self.nodes,
+            __vitrina_index,
+            __vitrina_value,
+        );
         self
     }
     /// Removes and returns the item of `nodes` at `index`.
-    pub fn remove_node(&mut self, index: usize) -> Opaque {
-        <Vec<Opaque> as ::vitrina::Sequence>::remove(&mut self.nodes, index)
+    pub fn remove_node(&mut self, __vitrina_index: ::core::primitive::usize) -> Opaque {
+        <Vec<Opaque> as ::vitrina::Sequence>::remove(&mut self.nodes, __vitrina_index)
     }
     /// Removes and returns the last item of `nodes`, if any.
     pub fn pop_node(&mut self) -> ::core::option::Option<Opaque> {
@@ -223,14 +276,17 @@ impl S {
     /// Keeps only the items of `nodes` for which `f` returns `true`.
     pub fn nodes_retain(
         &mut self,
-        f: impl ::core::ops::FnMut(&Opaque) -> bool,
+        __vitrina_f: impl ::core::ops::FnMut(&Opaque) -> ::core::primitive::bool,
     ) -> &mut Self {
-        <Vec<Opaque> as ::vitrina::Sequence>::retain(&mut self.nodes, f);
+        <Vec<Opaque> as ::vitrina::Sequence>::retain(&mut self.nodes, __vitrina_f);
         self
     }
     /// Shortens `nodes` to at most `len` items.
-    pub fn nodes_truncate(&mut self, len: usize) -> &mut Self {
-        <Vec<Opaque> as ::vitrina::Sequence>::truncate(&mut self.nodes, len);
+    pub fn nodes_truncate(
+        &mut self,
+        __vitrina_len: ::core::primitive::usize,
+    ) -> &mut Self {
+        <Vec<Opaque> as ::vitrina::Sequence>::truncate(&mut self.nodes, __vitrina_len);
         self
     }
 }

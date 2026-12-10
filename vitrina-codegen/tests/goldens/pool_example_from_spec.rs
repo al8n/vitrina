@@ -6,33 +6,37 @@ pub struct Pool {
 }
 impl Pool {
     /// Creates a new instance.
-    pub const fn new(name: Name, retries: u32) -> Self {
+    pub const fn new(__vitrina_name: Name, __vitrina_retries: u32) -> Self {
         Self {
-            name,
+            name: __vitrina_name,
             size: 8,
             items: Vec::new(),
-            retries,
+            retries: __vitrina_retries,
         }
     }
     /// Creates a new instance.
-    pub fn with_capacity(name: Name, retries: u32, cap: usize) -> Self {
+    pub fn with_capacity(
+        __vitrina_name: Name,
+        __vitrina_retries: u32,
+        cap: usize,
+    ) -> Self {
         Self {
-            name,
+            name: __vitrina_name,
             size: 8,
             items: Vec::with_capacity(cap),
-            retries,
+            retries: __vitrina_retries,
         }
     }
     /// Creates a new instance, returning an error if a conversion fails.
     pub fn try_new(
-        name: &str,
-        retries: u32,
+        __vitrina_name: &str,
+        __vitrina_retries: u32,
     ) -> ::core::result::Result<Self, ConfigError> {
         ::core::result::Result::Ok(Self {
-            name: parse_name(name)?,
+            name: parse_name(__vitrina_name)?,
             size: 8,
             items: Vec::new(),
-            retries,
+            retries: __vitrina_retries,
         })
     }
 }

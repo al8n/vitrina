@@ -4,10 +4,13 @@ pub struct S {
 }
 impl S {
     /// Creates a new instance, returning an error if a conversion fails.
-    pub fn try_new(port: &str, host: &str) -> ::core::result::Result<Self, ConfigError> {
+    pub fn try_new(
+        __vitrina_port: &str,
+        __vitrina_host: &str,
+    ) -> ::core::result::Result<Self, ConfigError> {
         ::core::result::Result::Ok(Self {
-            port: parse_port(port)?,
-            host: check_host(host)?,
+            port: parse_port(__vitrina_port)?,
+            host: check_host(__vitrina_host)?,
         })
     }
 }

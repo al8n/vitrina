@@ -1573,3 +1573,383 @@ mod enum_ignore_case_non_ascii_exact {
     assert!("CAFÉ ".parse::<Accent>().is_err());
   }
 }
+
+mod auto_default_delegates_when_cfg_param_off {
+  include!("auto_default_delegates_when_cfg_param_off.rs");
+
+  #[test]
+  fn auto_default_delegates_to_new_when_cfg_param_disabled() {
+    assert_eq!(S::new().x, 7);
+    assert_eq!(S::default().x, 7);
+  }
+}
+
+mod auto_default_falls_back_when_new_cfg_off {
+  include!("auto_default_falls_back_when_new_cfg_off.rs");
+
+  #[test]
+  fn auto_default_builds_fields_when_new_disabled() {
+    assert_eq!(S::default().x, 7);
+  }
+}
+
+mod by_ref_trait_object_parens {
+  pub trait Tag {
+    fn tag(&self) -> u8;
+  }
+
+  include!("by_ref_trait_object_parens.rs");
+
+  fn check_refs(s: &mut S) -> u8 {
+    s.head() + s.tail().tag() + s.tail_mut().tag()
+  }
+
+  #[test]
+  fn parenthesised_trait_object_references_compile() {
+    let _: fn(&mut S) -> u8 = check_refs;
+  }
+}
+
+mod cfg_attr_deprecated_forwards_to_getter {
+  #![deny(deprecated, warnings)]
+
+  include!("cfg_attr_deprecated_forwards_to_getter.rs");
+
+  #[test]
+  #[allow(deprecated)]
+  fn cfg_attr_deprecated_compiles_under_deny_deprecated() {
+    let s = S { legacy: 7 };
+    assert_eq!(s.legacy(), 7);
+  }
+}
+
+mod cfg_gated_default_fn_keeps_bounds {
+  pub trait Make {
+    fn make() -> Self;
+  }
+
+  struct Made(u8);
+
+  impl Make for Made {
+    fn make() -> Self {
+      Self(42)
+    }
+  }
+
+  include!("cfg_gated_default_fn_keeps_bounds.rs");
+
+  #[test]
+  fn active_default_fn_bound_applies_without_leaking_disabled_bound() {
+    let a = S::<Made>::new();
+    let b = S::<Made>::default();
+    assert_eq!((a.x.0, a.y, b.x.0, b.y), (42, 0, 42, 0));
+  }
+}
+
+mod cfg_generic_field_default_and_ctor {
+  struct NoDefault;
+
+  include!("cfg_generic_field_default_and_ctor.rs");
+
+  #[test]
+  fn disabled_cfg_generic_field_imposes_no_default_bound() {
+    let a = S::<NoDefault>::new(5);
+    let b = S::<NoDefault>::default();
+    assert_eq!((a.base, b.base), (5, 0));
+  }
+}
+
+mod cfg_generic_field_many_gates {
+  pub struct Active<'a, T>(pub ::core::marker::PhantomData<&'a T>);
+
+  impl<T> ::core::default::Default for Active<'_, T> {
+    fn default() -> Self {
+      Self(::core::marker::PhantomData)
+    }
+  }
+
+  struct NoDefault;
+
+  include!("cfg_generic_field_many_gates.rs");
+
+  #[test]
+  fn many_cfg_generic_gates_macro_chain_compiles() {
+    let a: S<'_, NoDefault> = S::new(::core::marker::PhantomData);
+    let b: S<'_, NoDefault> = S::default();
+    assert_eq!(a.marker, b.marker);
+    assert_eq!(a.g0.0, b.g0.0);
+  }
+}
+
+mod ctor_arg_does_not_shadow_default_value {
+  fn seed() -> u8 {
+    11
+  }
+
+  include!("ctor_arg_does_not_shadow_default_value.rs");
+
+  #[test]
+  fn default_value_evaluates_outside_ctor_params() {
+    fn custom() -> u8 {
+      99
+    }
+
+    let a = S::new(custom);
+    assert_eq!((a.x, a.y, (a.seed)()), (11, 0, 99));
+
+    let b = S::from_seed(custom);
+    assert_eq!((b.x, b.y, (b.seed)()), (11, 99, 11));
+
+    let d = S::default();
+    assert_eq!((d.x, d.y, (d.seed)()), (11, 0, 11));
+  }
+}
+
+mod ctor_arg_does_not_shadow_fn {
+  fn convert(v: u8) -> u8 {
+    v + 10
+  }
+
+  include!("ctor_arg_does_not_shadow_fn.rs");
+
+  #[test]
+  fn fn_conversion_isolates_from_same_named_ctor_arg() {
+    let s = S::new(5, |v| v * 3);
+    assert_eq!((s.x, s.y), (15, 3));
+  }
+}
+
+mod ctor_isolated_helper_carries_sibling_default_bounds {
+  fn make<T: ::core::default::Default>() -> T {
+    T::default()
+  }
+
+  include!("ctor_isolated_helper_carries_sibling_default_bounds.rs");
+
+  #[test]
+  fn isolated_helper_inherits_sibling_default_bounds() {
+    let s = S::<u32>::new(|| 7);
+    assert_eq!((s.a, s.b), (0, 0));
+  }
+}
+
+mod default_fn_bound_propagates {
+  pub trait Factory {
+    fn make() -> Self;
+  }
+
+  struct Built(u8);
+
+  impl Factory for Built {
+    fn make() -> Self {
+      Self(9)
+    }
+  }
+
+  include!("default_fn_bound_propagates.rs");
+
+  #[test]
+  fn explicit_default_fn_bound_propagates_to_new_and_default() {
+    assert_eq!(S::<Built>::new().x.0, 9);
+    assert_eq!(S::<Built>::default().x.0, 9);
+  }
+}
+
+mod delegate_default_mutually_exclusive_cfg_param {
+  include!("delegate_default_mutually_exclusive_cfg_param.rs");
+
+  #[test]
+  fn delegate_default_calls_ctor_when_cfg_param_disabled() {
+    assert_eq!(S::make().x, 7);
+    assert_eq!(S::default().x, 7);
+  }
+}
+
+mod deprecated_enum_allows_deny_deprecated {
+  #![deny(deprecated, warnings)]
+
+  include!("deprecated_enum_allows_deny_deprecated.rs");
+
+  #[test]
+  #[allow(deprecated)]
+  fn deprecated_enum_compiles_under_deny_deprecated() {
+    assert!(LegacyMode::Fast.is_fast());
+    assert_eq!(LegacyMode::Slow.as_str(), "Slow");
+    assert_eq!(format!("{}", LegacyMode::Fast), "Fast");
+    assert!(matches!("Fast".parse::<LegacyMode>(), Ok(LegacyMode::Fast)));
+    assert!(matches!(LegacyMode::try_from("Slow"), Ok(LegacyMode::Slow)));
+  }
+}
+
+mod deprecated_item_allows_deny_deprecated {
+  #![deny(deprecated, warnings)]
+
+  include!("deprecated_item_allows_deny_deprecated.rs");
+
+  #[test]
+  #[allow(deprecated)]
+  fn deprecated_unit_struct_compiles_under_deny_deprecated() {
+    let u = OldUnit::new();
+    let _ = OldUnit::default();
+    let _: OldUnit = ::vitrina::Viewable::view(&u);
+  }
+}
+
+mod enum_all_variants_cfg_off {
+  include!("enum_all_variants_cfg_off.rs");
+
+  #[test]
+  fn empty_enum_after_cfg_rejects_parse_cleanly() {
+    match "Alpha".parse::<EmptyAfterCfg>() {
+      Err(err) => assert_eq!(err.input(), "Alpha"),
+      Ok(never) => match never {},
+    }
+  }
+}
+
+mod enum_cfg_gated_string_helpers {
+  include!("enum_cfg_gated_string_helpers.rs");
+
+  #[test]
+  fn cfg_gated_enum_string_helpers_leave_predicates_intact() {
+    assert!(CfgText::On.is_on());
+    assert!(CfgText::Off.is_off());
+  }
+}
+
+mod enum_ignore_case_digits_and_non_ascii_punct {
+  include!("enum_ignore_case_digits_and_non_ascii_punct.rs");
+
+  #[test]
+  fn ignore_case_handles_digits_and_non_ascii_punctuation() {
+    assert_eq!(
+      "http2xx_response".parse::<StatusCode>(),
+      Ok(StatusCode::HTTP2XXResponse)
+    );
+    assert_eq!(
+      "HTTP2XX-RESPONSE".parse::<StatusCode>(),
+      Ok(StatusCode::HTTP2XXResponse)
+    );
+    assert_eq!("a—b".parse::<StatusCode>(), Ok(StatusCode::Range));
+    assert_eq!(
+      "café-order".parse::<StatusCode>(),
+      Ok(StatusCode::CafeOrder)
+    );
+    assert_eq!(
+      "foo東京_bar".parse::<StatusCode>(),
+      Ok(StatusCode::TokyoBar)
+    );
+  }
+}
+
+mod tuple_cfg_field_24_gates_all_active {
+  include!("tuple_cfg_field_24_gates_all_active.rs");
+
+  const fn read_tail() -> u32 {
+    S::new(
+      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 999,
+    )
+    .tail()
+  }
+
+  const _: () = assert!(read_tail() == 999);
+
+  #[test]
+  fn twenty_four_active_gates_index_tail() {
+    assert_eq!(read_tail(), 999);
+  }
+}
+
+mod tuple_cfg_field_active_lead {
+  include!("tuple_cfg_field_active_lead.rs");
+
+  const fn check_const() -> u32 {
+    let mut s = S::new(1, 20, 300);
+    s.set_mid(25);
+    let s = s.with_mid(30);
+    s.lead() as u32 + s.mid() as u32 + s.tail()
+  }
+
+  const _: () = assert!(check_const() == 331);
+
+  #[test]
+  fn active_lead_shifts_tuple_indices() {
+    let mut s = S::new(1, 20, 300);
+    assert_eq!((s.lead(), s.mid(), s.tail()), (1, 20, 300));
+    *s.mid_mut() = 44;
+    assert_eq!(s.into_mid(), 44);
+  }
+}
+
+mod tuple_cfg_field_many_gates {
+  include!("tuple_cfg_field_many_gates.rs");
+
+  const fn check_const() -> u32 {
+    let mut s = S::new(1, 2, 3, 40);
+    s.set_target(55);
+    s.into_target()
+  }
+
+  const _: () = assert!(check_const() == 55);
+
+  #[test]
+  fn five_mixed_tuple_gates_dispatch_accurately() {
+    let s = S::new(10, 20, 30, 400);
+    assert_eq!((s.b(), s.d(), s.e(), s.target()), (10, 20, 30, 400));
+    assert_eq!(check_const(), 55);
+  }
+}
+
+mod tuple_cfg_field_packed_copy_and_assign {
+  include!("tuple_cfg_field_packed_copy_and_assign.rs");
+
+  const fn check_packed() -> (u32, bool) {
+    let mut s = S::new(1, 2, 3, 4, 5, 77, false);
+    s.set_tail(88).toggle_flag();
+    (s.tail(), s.6)
+  }
+
+  const _: () = {
+    let (tail, flag) = check_packed();
+    assert!(tail == 88 && flag);
+  };
+
+  #[test]
+  fn packed_tuple_copy_assign_and_toggle_compile_and_run() {
+    let mut s = S::new(1, 2, 3, 4, 5, 10, true);
+    assert_eq!(s.tail(), 10);
+    s.set_tail(20).toggle_flag();
+    let flag = s.6;
+    assert_eq!(s.tail(), 20);
+    assert!(!flag);
+  }
+}
+
+mod tuple_cfg_field_shifts_access {
+  include!("tuple_cfg_field_shifts_access.rs");
+
+  #[test]
+  fn shifted_tuple_accessors_and_mutators_work() {
+    let mut s = S::new(5, Some(String::from("hi")), vec![1, 2], false);
+    assert_eq!(s.mid(), 5);
+    *s.mid_mut() = 6;
+    s.set_mid(7);
+    assert_eq!(s.label(), Some("hi"));
+    assert_eq!(s.label_ref().map(String::as_str), Some("hi"));
+    if let Some(label) = s.label_ref_mut() {
+      label.push('!');
+    }
+    assert_eq!(s.label(), Some("hi!"));
+    s.push_item(3).items_extend([4]).insert_item(0, 0);
+    assert_eq!(s.remove_item(0), 0);
+    assert_eq!(s.pop_item(), Some(4));
+    s.items_retain(|x| *x >= 2).items_truncate(1);
+    assert_eq!(s.items(), &[2]);
+    assert_eq!(s.take_items(), vec![2]);
+    s.toggle_flag();
+    assert!(s.3);
+    let s = s.with_mid(9).with_item(8);
+    assert_eq!(s.items(), &[8]);
+    assert_eq!(s.into_mid(), 9);
+  }
+}

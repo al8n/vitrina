@@ -7,12 +7,12 @@ pub enum Value {
 impl Value {
     /// Returns whether `self` is `Empty`.
     #[allow(unreachable_patterns)]
-    pub const fn is_empty(&self) -> bool {
+    pub const fn is_empty(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Empty)
     }
     /// Returns whether `self` is `Int`.
     #[allow(unreachable_patterns)]
-    pub const fn is_int(&self) -> bool {
+    pub const fn is_int(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Int(_))
     }
     /// Returns the payload of `Int`, panicking on any other variant.
@@ -47,9 +47,7 @@ impl Value {
     pub const fn try_unwrap_int(self) -> ::core::result::Result<i64, Self> {
         match self {
             #[allow(unused_mut)]
-            Self::Int(mut __vitrina_value) => {
-                ::core::result::Result::Ok(__vitrina_value)
-            }
+            Self::Int(mut __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
             #[allow(unused_mut)]
             mut __vitrina_other => ::core::result::Result::Err(__vitrina_other),
         }
@@ -58,9 +56,7 @@ impl Value {
     #[allow(unreachable_patterns)]
     pub const fn try_unwrap_int_ref(&self) -> ::core::result::Result<&i64, &Self> {
         match *self {
-            Self::Int(ref __vitrina_value) => {
-                ::core::result::Result::Ok(__vitrina_value)
-            }
+            Self::Int(ref __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
             _ => ::core::result::Result::Err(self),
         }
     }
@@ -79,7 +75,7 @@ impl Value {
     #[cfg(all())]
     /// Returns whether `self` is `Pair`.
     #[allow(unreachable_patterns)]
-    pub const fn is_pair(&self) -> bool {
+    pub const fn is_pair(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Pair(_))
     }
     #[cfg(all())]
@@ -151,8 +147,9 @@ impl Value {
             _ => ::core::result::Result::Err(self),
         }
     }
-    const fn __vitrina_variant_name(&self) -> &'static str {
-        match self {
+    #[allow(dead_code)]
+    const fn __vitrina_variant_name(&self) -> &'static ::core::primitive::str {
+        match *self {
             Self::Empty => "unexpected variant `Empty`",
             Self::Int(_) => "unexpected variant `Int`",
             #[cfg(all())]

@@ -9,11 +9,11 @@ impl Shape {
     /// No payload.
     ///
     /// Returns whether `self` is `Dot`.
-    pub const fn is_dot(&self) -> bool {
+    pub const fn is_dot(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Dot)
     }
     /// Returns whether `self` is `Line`.
-    pub const fn is_line(&self) -> bool {
+    pub const fn is_line(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Line(_))
     }
 }

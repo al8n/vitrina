@@ -4,8 +4,11 @@ pub struct S<T> {
 }
 impl<T> S<T> {
     /// Creates a new instance.
-    pub fn new(item: T) -> Self {
-        Self { item, count: 1 }
+    pub fn new(__vitrina_item: T) -> Self {
+        Self {
+            item: __vitrina_item,
+            count: 1,
+        }
     }
 }
 #[automatically_derived]

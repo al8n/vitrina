@@ -5,8 +5,8 @@ pub struct Gated {
 #[cfg(any())]
 impl Gated {
     /// Creates a new instance.
-    pub fn new(id: u32) -> Self {
-        Self { id }
+    pub fn new(__vitrina_id: u32) -> Self {
+        Self { id: __vitrina_id }
     }
     /// Returns the view of `id`.
     pub fn id(&self) -> ::vitrina::View<'_, u32> {

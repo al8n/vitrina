@@ -4,20 +4,20 @@ pub struct S {
 }
 impl S {
     /// Creates a new instance.
-    pub fn new(timeout: Option<u64>) -> Self {
+    pub fn new(__vitrina_timeout: Option<u64>) -> Self {
         Self {
             label: String::from("default"),
-            timeout,
+            timeout: __vitrina_timeout,
         }
     }
     /// Creates a new instance.
     pub fn from_parts(
-        label: impl ::core::convert::Into<String>,
-        timeout: Option<u64>,
+        __vitrina_label: impl ::core::convert::Into<String>,
+        __vitrina_timeout: Option<u64>,
     ) -> Self {
         Self {
-            label: ::core::convert::Into::<String>::into(label),
-            timeout,
+            label: ::core::convert::Into::into(__vitrina_label),
+            timeout: __vitrina_timeout,
         }
     }
 }

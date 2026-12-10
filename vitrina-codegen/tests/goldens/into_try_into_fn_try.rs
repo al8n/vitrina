@@ -6,42 +6,46 @@ impl S {
     /// Sets `port`.
     pub fn set_port<__V: ::core::convert::TryInto<u16>>(
         &mut self,
-        value: __V,
+        __vitrina_value: __V,
     ) -> ::core::result::Result<
         &mut Self,
         <__V as ::core::convert::TryInto<u16>>::Error,
     > {
-        let value = <__V as ::core::convert::TryInto<u16>>::try_into(value)?;
-        self.port = value;
+        let __vitrina_value = <__V as ::core::convert::TryInto<
+            u16,
+        >>::try_into(__vitrina_value)?;
+        self.port = __vitrina_value;
         ::core::result::Result::Ok(self)
     }
     /// Sets `port`.
     pub fn set_port_mapped<__V: ::core::convert::TryInto<u16>>(
         &mut self,
-        value: __V,
+        __vitrina_value: __V,
     ) -> ::core::result::Result<&mut Self, PortError>
     where
         PortError: ::core::convert::From<<__V as ::core::convert::TryInto<u16>>::Error>,
     {
-        let value = <__V as ::core::convert::TryInto<u16>>::try_into(value)?;
-        self.port = value;
+        let __vitrina_value = <__V as ::core::convert::TryInto<
+            u16,
+        >>::try_into(__vitrina_value)?;
+        self.port = __vitrina_value;
         ::core::result::Result::Ok(self)
     }
     /// Sets `port`.
     pub fn set_port_str(
         &mut self,
-        value: &str,
+        __vitrina_value: &str,
     ) -> ::core::result::Result<&mut Self, PortError> {
-        let value = parse_port(value)?;
-        self.port = value;
+        let __vitrina_value = parse_port(__vitrina_value)?;
+        self.port = __vitrina_value;
         ::core::result::Result::Ok(self)
     }
     /// Sets `port`.
     pub const fn set_port_const(
         &mut self,
-        value: u16,
+        __vitrina_value: u16,
     ) -> ::core::result::Result<&mut Self, PortError> {
-        let value = match check_port(value) {
+        let __vitrina_value = match check_port(__vitrina_value) {
             #[allow(unused_mut)]
             ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
             #[allow(unused_mut)]
@@ -49,45 +53,53 @@ impl S {
                 return ::core::result::Result::Err(__vitrina_err);
             }
         };
-        self.port = value;
+        self.port = __vitrina_value;
         ::core::result::Result::Ok(self)
     }
     /// Sets `port` and returns `self`.
     pub fn with_port<__V: ::core::convert::TryInto<u16>>(
         mut self,
-        value: __V,
+        __vitrina_value: __V,
     ) -> ::core::result::Result<Self, PortError>
     where
         PortError: ::core::convert::From<<__V as ::core::convert::TryInto<u16>>::Error>,
     {
-        let value = <__V as ::core::convert::TryInto<u16>>::try_into(value)?;
-        self.port = value;
+        let __vitrina_value = <__V as ::core::convert::TryInto<
+            u16,
+        >>::try_into(__vitrina_value)?;
+        self.port = __vitrina_value;
         ::core::result::Result::Ok(self)
     }
     /// Sets `port` and returns `self`.
     pub fn with_port_str(
         mut self,
-        value: &str,
+        __vitrina_value: &str,
     ) -> ::core::result::Result<Self, PortError> {
-        let value = parse_port(value)?;
-        self.port = value;
+        let __vitrina_value = parse_port(__vitrina_value)?;
+        self.port = __vitrina_value;
         ::core::result::Result::Ok(self)
     }
     /// Sets `port` and returns `self`.
     #[must_use]
-    pub const fn with_port_doubled(mut self, value: u16) -> Self {
-        self.port = double_port(value);
+    pub const fn with_port_doubled(mut self, __vitrina_value: u16) -> Self {
+        self.port = double_port(__vitrina_value);
         self
     }
     /// Sets `name`.
-    pub fn set_name(&mut self, value: impl ::core::convert::Into<String>) -> &mut Self {
-        self.name = ::core::convert::Into::<String>::into(value);
+    pub fn set_name(
+        &mut self,
+        __vitrina_value: impl ::core::convert::Into<String>,
+    ) -> &mut Self {
+        self.name = ::core::convert::Into::<String>::into(__vitrina_value);
         self
     }
     /// Sets `name` and returns `self`.
     #[must_use]
-    pub fn with_name(mut self, value: impl ::core::convert::Into<String>) -> Self {
-        self.name = ::core::convert::Into::<String>::into(value);
+    pub fn with_name(
+        mut self,
+        __vitrina_value: impl ::core::convert::Into<String>,
+    ) -> Self {
+        self.name = ::core::convert::Into::<String>::into(__vitrina_value);
         self
     }
 }

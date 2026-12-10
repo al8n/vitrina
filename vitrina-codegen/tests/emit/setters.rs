@@ -399,7 +399,7 @@ fn setter_fn_named_value() {
     ])
     .with_skips(vec![Family::Get])
   });
-  let text = golden("setter_fn_named_value", &model(vec![name, port]));
+  let text = super::common::pretty(model(vec![name, port]).emit_item().unwrap());
   for part in [
     "pub fn set_name(&mut self, __vitrina_value: &str) -> &mut Self",
     "self.name = value(__vitrina_value);",

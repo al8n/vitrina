@@ -6,32 +6,40 @@ pub enum GatedEnum {
 #[cfg(any())]
 impl GatedEnum {
     /// Returns whether `self` is `Alpha`.
-    pub const fn is_alpha(&self) -> bool {
+    pub const fn is_alpha(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Alpha)
     }
     /// Returns whether `self` is `Beta`.
-    pub const fn is_beta(&self) -> bool {
+    pub const fn is_beta(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Beta)
     }
-    /// Returns the string form of this variant.
-    pub const fn as_str(&self) -> &'static str {
-        match self {
+    #[inline(always)]
+    #[allow(dead_code)]
+    const fn __vitrina_as_str(&self) -> &'static ::core::primitive::str {
+        match *self {
             Self::Alpha => "Alpha",
             Self::Beta => "Beta",
         }
     }
+    /// Returns the string form of this variant.
+    pub const fn as_str(&self) -> &'static ::core::primitive::str {
+        Self::__vitrina_as_str(self)
+    }
     /// Parses a variant from its string form.
     #[allow(clippy::needless_lifetimes)]
     pub const fn try_from_str<'__vitrina>(
-        s: &'__vitrina str,
+        __vitrina_s: &'__vitrina ::core::primitive::str,
     ) -> ::core::result::Result<Self, ParseGatedEnumError<'__vitrina>> {
-        match <::core::primitive::str>::as_bytes(s) {
+        match <::core::primitive::str>::as_bytes(__vitrina_s) {
             b"Alpha" => ::core::result::Result::Ok(Self::Alpha),
             b"Beta" => ::core::result::Result::Ok(Self::Beta),
             _ => {
                 ::core::result::Result::Err(
                     ParseGatedEnumError(
-                        ::vitrina::__private::Cow::<'__vitrina, str>::from_ref(s),
+                        ::vitrina::__private::Cow::<
+                            '__vitrina,
+                            ::core::primitive::str,
+                        >::from_ref(__vitrina_s),
                     ),
                 )
             }
@@ -40,17 +48,19 @@ impl GatedEnum {
 }
 #[cfg(any())]
 impl ::core::fmt::Display for GatedEnum {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        ::core::fmt::Formatter::write_str(f, Self::as_str(self))
+    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
     }
 }
 #[cfg(any())]
 /// The error returned when parsing `GatedEnum` from a string fails.
-pub struct ParseGatedEnumError<'a>(::vitrina::__private::Cow<'a, str>);
+pub struct ParseGatedEnumError<'a>(
+    ::vitrina::__private::Cow<'a, ::core::primitive::str>,
+);
 #[cfg(any())]
 impl ParseGatedEnumError<'_> {
     /// Returns the input that was rejected.
-    pub const fn input(&self) -> &str {
+    pub const fn input(&self) -> &::core::primitive::str {
         ::vitrina::__private::cow_as_str(&self.0)
     }
     /// Converts this error into an owned `'static` error.
@@ -60,10 +70,13 @@ impl ParseGatedEnumError<'_> {
 }
 #[cfg(any())]
 impl ::core::fmt::Debug for ParseGatedEnumError<'_> {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         ::core::fmt::DebugTuple::finish(
             ::core::fmt::DebugTuple::field(
-                &mut ::core::fmt::Formatter::debug_tuple(f, "ParseGatedEnumError"),
+                &mut ::core::fmt::Formatter::debug_tuple(
+                    __vitrina_f,
+                    "ParseGatedEnumError",
+                ),
                 &::vitrina::__private::cow_as_str(&self.0),
             ),
         )
@@ -78,10 +91,10 @@ impl ::core::clone::Clone for ParseGatedEnumError<'_> {
 }
 #[cfg(any())]
 impl ::core::cmp::PartialEq for ParseGatedEnumError<'_> {
-    fn eq(&self, other: &Self) -> bool {
+    fn eq(&self, __vitrina_other: &Self) -> ::core::primitive::bool {
         ::core::cmp::PartialEq::eq(
             ::vitrina::__private::cow_as_str(&self.0),
-            ::vitrina::__private::cow_as_str(&other.0),
+            ::vitrina::__private::cow_as_str(&__vitrina_other.0),
         )
     }
 }
@@ -89,9 +102,9 @@ impl ::core::cmp::PartialEq for ParseGatedEnumError<'_> {
 impl ::core::cmp::Eq for ParseGatedEnumError<'_> {}
 #[cfg(any())]
 impl ::core::fmt::Display for ParseGatedEnumError<'_> {
-    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         ::vitrina::__private::fmt_parse_error(
-            f,
+            __vitrina_f,
             "GatedEnum",
             ::vitrina::__private::cow_as_str(&self.0),
             &["Alpha", "Beta"],
@@ -104,24 +117,25 @@ impl ::core::error::Error for ParseGatedEnumError<'_> {}
 impl ::core::str::FromStr for GatedEnum {
     type Err = ParseGatedEnumError<'static>;
     fn from_str(
-        s: &str,
+        __vitrina_s: &::core::primitive::str,
     ) -> ::core::result::Result<Self, <Self as ::core::str::FromStr>::Err> {
         ::core::result::Result::map_err(
-            Self::try_from_str(s),
+            Self::try_from_str(__vitrina_s),
             ParseGatedEnumError::into_owned,
         )
     }
 }
 #[cfg(any())]
-impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina str> for GatedEnum {
+impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
+for GatedEnum {
     type Error = ParseGatedEnumError<'__vitrina>;
     fn try_from(
-        s: &'__vitrina str,
+        __vitrina_s: &'__vitrina ::core::primitive::str,
     ) -> ::core::result::Result<
         Self,
-        <Self as ::core::convert::TryFrom<&'__vitrina str>>::Error,
+        <Self as ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>>::Error,
     > {
-        Self::try_from_str(s)
+        Self::try_from_str(__vitrina_s)
     }
 }
 #[cfg(any())]

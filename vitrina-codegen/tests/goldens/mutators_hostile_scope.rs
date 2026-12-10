@@ -9,18 +9,22 @@ impl S {
     /// Sets `name`.
     pub fn set_name(
         &mut self,
-        value: impl ::core::convert::Into<::std::string::String>,
+        __vitrina_value: impl ::core::convert::Into<::std::string::String>,
     ) -> &mut Self {
-        self.name = ::core::convert::Into::<::std::string::String>::into(value);
+        self.name = ::core::convert::Into::<
+            ::std::string::String,
+        >::into(__vitrina_value);
         self
     }
     /// Sets `name` and returns `self`.
     #[must_use]
     pub fn with_name(
         mut self,
-        value: impl ::core::convert::Into<::std::string::String>,
+        __vitrina_value: impl ::core::convert::Into<::std::string::String>,
     ) -> Self {
-        self.name = ::core::convert::Into::<::std::string::String>::into(value);
+        self.name = ::core::convert::Into::<
+            ::std::string::String,
+        >::into(__vitrina_value);
         self
     }
     /// Clears `name`.
@@ -31,9 +35,9 @@ impl S {
     /// Updates `name` in place with `f`.
     pub fn update_name(
         &mut self,
-        f: impl ::core::ops::FnOnce(&mut ::std::string::String),
+        __vitrina_f: impl ::core::ops::FnOnce(&mut ::std::string::String),
     ) -> &mut Self {
-        f(&mut self.name);
+        __vitrina_f(&mut self.name);
         self
     }
     /// Takes `name` out, leaving its default value.
@@ -43,21 +47,23 @@ impl S {
     /// Sets `port`.
     pub fn set_port<__V: ::core::convert::TryInto<u16>>(
         &mut self,
-        value: __V,
+        __vitrina_value: __V,
     ) -> ::core::result::Result<
         &mut Self,
         <__V as ::core::convert::TryInto<u16>>::Error,
     > {
-        let value = <__V as ::core::convert::TryInto<u16>>::try_into(value)?;
-        self.port = value;
+        let __vitrina_value = <__V as ::core::convert::TryInto<
+            u16,
+        >>::try_into(__vitrina_value)?;
+        self.port = __vitrina_value;
         ::core::result::Result::Ok(self)
     }
     /// Sets `nick`.
     pub fn set_nick(
         &mut self,
-        value: ::vitrina::Inner<::core::option::Option<::std::string::String>>,
+        __vitrina_value: ::vitrina::Inner<::core::option::Option<::std::string::String>>,
     ) -> &mut Self {
-        self.nick = ::core::option::Option::Some(value);
+        self.nick = ::core::option::Option::Some(__vitrina_value);
         self
     }
     /// Clears `nick`.
@@ -71,22 +77,22 @@ impl S {
     /// Sets `nick` to `value` (or `None` to clear it).
     pub fn maybe_set_nick(
         &mut self,
-        value: ::core::option::Option<
+        __vitrina_value: ::core::option::Option<
             ::vitrina::Inner<::core::option::Option<::std::string::String>>,
         >,
     ) -> &mut Self {
-        self.nick = value;
+        self.nick = __vitrina_value;
         self
     }
     /// Flips `flag`.
     pub fn toggle_flag(&mut self) -> &mut Self {
-        let _: &::core::primitive::bool = &self.flag;
-        self.flag = !self.flag;
+        let __vitrina_prev: ::core::primitive::bool = self.flag;
+        self.flag = !__vitrina_prev;
         self
     }
     /// Sets `flag` to `true` when `cond` holds.
-    pub fn set_flag_if(&mut self, cond: bool) -> &mut Self {
-        if cond {
+    pub fn set_flag_if(&mut self, __vitrina_cond: ::core::primitive::bool) -> &mut Self {
+        if __vitrina_cond {
             self.flag = true;
         }
         self
@@ -96,7 +102,7 @@ impl S {
         ::core::mem::take(&mut self.items)
     }
     /// Returns the number of items in `items`.
-    pub fn items_len(&self) -> usize {
+    pub fn items_len(&self) -> ::core::primitive::usize {
         <[::vitrina::Item<
             ::std::vec::Vec<u32>,
         >]>::len(<::std::vec::Vec<u32> as ::vitrina::Sequence>::as_slice(&self.items))
@@ -104,24 +110,24 @@ impl S {
     /// Returns the item of `items` at `index`, if any.
     pub fn item_at(
         &self,
-        index: usize,
+        __vitrina_index: ::core::primitive::usize,
     ) -> ::core::option::Option<&::vitrina::Item<::std::vec::Vec<u32>>> {
         <[::vitrina::Item<
             ::std::vec::Vec<u32>,
         >]>::get(
             <::std::vec::Vec<u32> as ::vitrina::Sequence>::as_slice(&self.items),
-            index,
+            __vitrina_index,
         )
     }
     /// Returns whether `items` contains `value`.
-    pub fn contains_item<__I>(&self, value: &__I) -> bool
+    pub fn contains_item<__I>(&self, __vitrina_value: &__I) -> ::core::primitive::bool
     where
         ::std::vec::Vec<u32>: ::vitrina::Sequence<Item = __I>,
         __I: ::core::cmp::PartialEq,
     {
         <[__I]>::contains(
             <::std::vec::Vec<u32> as ::vitrina::Sequence>::as_slice(&self.items),
-            value,
+            __vitrina_value,
         )
     }
     /// Returns an iterator over the items of `items`.
@@ -135,46 +141,59 @@ impl S {
     /// Appends `value` to `items`.
     pub fn push_item(
         &mut self,
-        value: ::vitrina::Item<::std::vec::Vec<u32>>,
+        __vitrina_value: ::vitrina::Item<::std::vec::Vec<u32>>,
     ) -> &mut Self {
-        <::std::vec::Vec<u32> as ::vitrina::Sequence>::push(&mut self.items, value);
+        <::std::vec::Vec<
+            u32,
+        > as ::vitrina::Sequence>::push(&mut self.items, __vitrina_value);
         self
     }
     /// Appends `value` to `items` and returns `self`.
     #[must_use]
-    pub fn with_item(mut self, value: ::vitrina::Item<::std::vec::Vec<u32>>) -> Self {
-        <::std::vec::Vec<u32> as ::vitrina::Sequence>::push(&mut self.items, value);
+    pub fn with_item(
+        mut self,
+        __vitrina_value: ::vitrina::Item<::std::vec::Vec<u32>>,
+    ) -> Self {
+        <::std::vec::Vec<
+            u32,
+        > as ::vitrina::Sequence>::push(&mut self.items, __vitrina_value);
         self
     }
     /// Appends every item of `iter` to `items`.
     pub fn items_extend(
         &mut self,
-        iter: impl ::core::iter::IntoIterator<
+        __vitrina_iter: impl ::core::iter::IntoIterator<
             Item = ::vitrina::Item<::std::vec::Vec<u32>>,
         >,
     ) -> &mut Self {
         <::std::vec::Vec<
             u32,
-        > as ::vitrina::Sequence>::extend_from(&mut self.items, iter);
+        > as ::vitrina::Sequence>::extend_from(&mut self.items, __vitrina_iter);
         self
     }
     /// Inserts `value` into `items` at `index`.
     pub fn insert_item(
         &mut self,
-        index: usize,
-        value: ::vitrina::Item<::std::vec::Vec<u32>>,
+        __vitrina_index: ::core::primitive::usize,
+        __vitrina_value: ::vitrina::Item<::std::vec::Vec<u32>>,
     ) -> &mut Self {
         <::std::vec::Vec<
             u32,
-        > as ::vitrina::Sequence>::insert(&mut self.items, index, value);
+        > as ::vitrina::Sequence>::insert(
+            &mut self.items,
+            __vitrina_index,
+            __vitrina_value,
+        );
         self
     }
     /// Removes and returns the item of `items` at `index`.
     pub fn remove_item(
         &mut self,
-        index: usize,
+        __vitrina_index: ::core::primitive::usize,
     ) -> ::vitrina::Item<::std::vec::Vec<u32>> {
-        <::std::vec::Vec<u32> as ::vitrina::Sequence>::remove(&mut self.items, index)
+        <::std::vec::Vec<
+            u32,
+        > as ::vitrina::Sequence>::remove(&mut self.items, __vitrina_index)
     }
     /// Removes and returns the last item of `items`, if any.
     pub fn pop_item(
@@ -185,14 +204,23 @@ impl S {
     /// Keeps only the items of `items` for which `f` returns `true`.
     pub fn items_retain(
         &mut self,
-        f: impl ::core::ops::FnMut(&::vitrina::Item<::std::vec::Vec<u32>>) -> bool,
+        __vitrina_f: impl ::core::ops::FnMut(
+            &::vitrina::Item<::std::vec::Vec<u32>>,
+        ) -> ::core::primitive::bool,
     ) -> &mut Self {
-        <::std::vec::Vec<u32> as ::vitrina::Sequence>::retain(&mut self.items, f);
+        <::std::vec::Vec<
+            u32,
+        > as ::vitrina::Sequence>::retain(&mut self.items, __vitrina_f);
         self
     }
     /// Shortens `items` to at most `len` items.
-    pub fn items_truncate(&mut self, len: usize) -> &mut Self {
-        <::std::vec::Vec<u32> as ::vitrina::Sequence>::truncate(&mut self.items, len);
+    pub fn items_truncate(
+        &mut self,
+        __vitrina_len: ::core::primitive::usize,
+    ) -> &mut Self {
+        <::std::vec::Vec<
+            u32,
+        > as ::vitrina::Sequence>::truncate(&mut self.items, __vitrina_len);
         self
     }
 }

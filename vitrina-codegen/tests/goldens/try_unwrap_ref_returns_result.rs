@@ -4,11 +4,11 @@ pub enum Msg {
 }
 impl Msg {
     /// Returns whether `self` is `Ping`.
-    pub const fn is_ping(&self) -> bool {
+    pub const fn is_ping(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Ping)
     }
     /// Returns whether `self` is `Text`.
-    pub const fn is_text(&self) -> bool {
+    pub const fn is_text(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Text(_))
     }
     /// Returns the payload of `Text`, or `Err(self)` on any other variant.

@@ -5,15 +5,15 @@ pub enum State {
 }
 impl State {
     /// Returns whether `self` is `Idle`.
-    pub const fn is_idle(&self) -> bool {
+    pub const fn is_idle(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Idle)
     }
     /// Returns whether `self` is `HTTPReady`.
-    pub const fn is_http_ready(&self) -> bool {
+    pub const fn is_http_ready(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::HTTPReady)
     }
     /// Returns whether `self` is `Done`.
-    pub const fn is_finished(&self) -> bool {
+    pub const fn is_finished(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Done)
     }
 }

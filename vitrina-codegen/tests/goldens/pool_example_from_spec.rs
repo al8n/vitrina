@@ -36,6 +36,7 @@ impl Pool {
         })
     }
 }
+#[automatically_derived]
 impl ::core::default::Default for Pool {
     fn default() -> Self {
         Self {

@@ -66,6 +66,7 @@ impl ::core::fmt::Debug for BadKind<'_> {
         ::core::fmt::DebugTuple::finish(&mut tuple)
     }
 }
+#[automatically_derived]
 impl ::core::clone::Clone for BadKind<'_> {
     fn clone(&self) -> Self {
         Self(::core::clone::Clone::clone(&self.0))

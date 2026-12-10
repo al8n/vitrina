@@ -665,6 +665,7 @@ fn emit_from_str(
       }
     }
 
+    #[automatically_derived]
     impl ::core::clone::Clone for #err_ident<'_> {
       fn clone(&self) -> Self {
         Self(::core::clone::Clone::clone(&self.0))

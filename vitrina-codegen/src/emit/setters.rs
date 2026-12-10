@@ -115,12 +115,16 @@ fn assign(
   } else {
     Receiver::Mut
   };
+  let conversion = conversion.unwrap_or(&Conversion::None);
+  let fallible = match conversion {
+    Conversion::TryInto(_) => true,
+    Conversion::Fn(fn_conv) => fn_conv.fallible(),
+    Conversion::None | Conversion::Into => false,
+  };
   let mut extra_attrs = Vec::new();
-  if consuming {
+  if consuming && !fallible {
     push_must_use(common, &mut extra_attrs);
   }
-
-  let conversion = conversion.unwrap_or(&Conversion::None);
   let sig_names_inner = wrap_some
     && !inner_stated
     && !matches!(conversion, Conversion::Fn(fn_conv) if fn_conv.ty().is_some());

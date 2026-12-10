@@ -49,7 +49,6 @@ impl S {
         ::core::result::Result::Ok(self)
     }
     /// Sets `port` and returns `self`.
-    #[must_use]
     pub fn with_port<__V: ::core::convert::TryInto<u16>>(
         mut self,
         value: __V,
@@ -62,7 +61,6 @@ impl S {
         ::core::result::Result::Ok(self)
     }
     /// Sets `port` and returns `self`.
-    #[must_use]
     pub fn with_port_str(
         mut self,
         value: &str,

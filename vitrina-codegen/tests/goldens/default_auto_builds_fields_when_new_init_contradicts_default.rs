@@ -7,6 +7,7 @@ impl S {
         Self { size: 16 }
     }
 }
+#[automatically_derived]
 impl ::core::default::Default for S {
     fn default() -> Self {
         Self { size: 8 }

@@ -8,6 +8,7 @@ impl<T> S<T> {
         Self { item, count: 1 }
     }
 }
+#[automatically_derived]
 impl<T> ::core::default::Default for S<T>
 where
     T: ::core::default::Default,

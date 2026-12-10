@@ -26,7 +26,6 @@ impl<T> S<T> {
         self
     }
     /// Sets `nick` and returns `self`.
-    #[must_use]
     pub fn with_nick(mut self, value: &str) -> ::core::result::Result<Self, NickError> {
         ::vitrina::__private::__assert_optional::<Option<String>>();
         let value = parse_nick(value)?;

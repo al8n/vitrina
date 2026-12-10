@@ -228,7 +228,7 @@ fn into_try_into_fn_try() {
     "pub fn set_port_str(",
     "pub const fn set_port_const(",
     "match check_port(value) {",
-    "#[must_use]\n    pub fn with_port<__V: ::core::convert::TryInto<u16>>(",
+    "pub fn with_port<__V: ::core::convert::TryInto<u16>>(",
     "pub fn set_name(",
     "value: impl ::core::convert::Into<String>",
   ] {

@@ -137,6 +137,7 @@ pub(super) fn emit(model: &StructModel, fields: &[FieldCx<'_>]) -> Result<TokenS
   let allow = lifetime_allows(&generics);
   let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
   Ok(quote! {
+    #[automatically_derived]
     #allow
     impl #impl_generics ::core::default::Default for #ident #ty_generics #where_clause {
       #body_allow

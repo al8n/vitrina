@@ -31,6 +31,7 @@ impl S {
         }
     }
 }
+#[automatically_derived]
 impl ::core::default::Default for S {
     fn default() -> Self {
         Self::new()

@@ -7,6 +7,7 @@ impl S {
         Self { count: 4 }
     }
 }
+#[automatically_derived]
 impl ::core::default::Default for S {
     fn default() -> Self {
         Self::new()

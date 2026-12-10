@@ -563,18 +563,15 @@ fn tuple_cfg_field_shifts_access() {
       .with_shape(StructShape::Tuple)
       .with_ctor(CtorModel::new(ident("new"))),
   );
-  assert!(!text.contains("self.1"));
-  assert!(!text.contains("self.2"));
-  assert!(!text.contains("self.3"));
-  assert!(!text.contains("self.4"));
-  assert!(text.contains("#[cfg(any())] _"));
-  assert!(text.contains("ref __vitrina_field"));
+  assert!(text.contains("#[cfg(not(any()))]"));
+  assert!(text.contains("#[cfg(any())]"));
   assert!(text.contains("#[cfg(any(not(any()), any()))]"));
+  assert!(text.contains("match ()"));
 }
 
 #[test]
 fn tuple_cfg_field_active_lead() {
-  // The same pattern works when the leading `cfg`-gated tuple field IS active.
+  // The same dispatch works when the leading `cfg`-gated tuple field IS active.
   let lead = with_families(
     FieldModel::new(FieldIdent::Index(0), ty("u8"))
       .with_rename(ident("lead"))
@@ -588,7 +585,7 @@ fn tuple_cfg_field_active_lead() {
         .with_muts(vec![MutSpec::new().with_common(constant())])
         .with_setters(vec![SetterSpec::new().with_common(constant())])
         .with_withs(vec![WithSpec::new().with_common(constant())])
-        .with_intos(vec![IntoSpec::new()])
+        .with_intos(vec![IntoSpec::new().with_common(constant())])
     },
   );
   let tail = with_families(
@@ -601,11 +598,48 @@ fn tuple_cfg_field_active_lead() {
       .with_shape(StructShape::Tuple)
       .with_ctor(CtorModel::new(ident("new")).with_common(constant())),
   );
-  assert!(text.contains("self.0"));
-  assert!(!text.contains("self.1"));
-  assert!(!text.contains("self.2"));
-  assert!(text.contains("#[cfg(all())] _"));
-  assert!(text.contains("ref __vitrina_field"));
+  assert!(text.contains("#[cfg(not(all()))]"));
+  assert!(text.contains("#[cfg(all())]"));
+  assert!(text.contains("match ()"));
+}
+
+#[test]
+fn tuple_cfg_field_many_gates() {
+  // More than 4 distinct preceding `cfg` predicates switch to the linear macro chain instead of
+  // enumerating `2^k` arms.
+  let fields = vec![
+    FieldModel::new(FieldIdent::Index(0), ty("u8"))
+      .with_rename(ident("a"))
+      .with_cfgs(vec![attr(quote!(#[cfg(any())]))]),
+    FieldModel::new(FieldIdent::Index(1), ty("u8"))
+      .with_rename(ident("b"))
+      .with_cfgs(vec![attr(quote!(#[cfg(all())]))]),
+    FieldModel::new(FieldIdent::Index(2), ty("u8"))
+      .with_rename(ident("c"))
+      .with_cfgs(vec![attr(quote!(#[cfg(not(all()))]))]),
+    FieldModel::new(FieldIdent::Index(3), ty("u8"))
+      .with_rename(ident("d"))
+      .with_cfgs(vec![attr(quote!(#[cfg(not(any()))]))]),
+    FieldModel::new(FieldIdent::Index(4), ty("u8"))
+      .with_rename(ident("e"))
+      .with_cfgs(vec![attr(quote!(#[cfg(any(all()))]))]),
+    with_families(
+      FieldModel::new(FieldIdent::Index(5), ty("u32")).with_rename(ident("target")),
+      |f| {
+        f.with_getters(vec![getter(constant())])
+          .with_setters(vec![SetterSpec::new().with_common(constant())])
+          .with_intos(vec![IntoSpec::new().with_common(constant())])
+      },
+    ),
+  ];
+  let text = golden(
+    "tuple_cfg_field_many_gates",
+    &model(fields)
+      .with_shape(StructShape::Tuple)
+      .with_ctor(CtorModel::new(ident("new")).with_common(constant())),
+  );
+  assert!(text.contains("macro_rules! __vitrina_at"));
+  assert!(text.contains("__vitrina_s0!(self;)"));
 }
 
 #[test]

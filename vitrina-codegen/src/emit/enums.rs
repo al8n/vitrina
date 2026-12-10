@@ -33,7 +33,7 @@ pub(super) fn emit(
   let variants = model.merge_variants()?;
   let variant_cfgs: Vec<Vec<TokenStream>> = variants
     .iter()
-    .map(|v| existence_cfgs(v.cfgs().iter().chain(v.attrs())))
+    .map(|v| existence_cfgs(&[v.cfgs(), v.attrs()]))
     .collect();
   let mut registry = Registry::default();
   let mut methods = Vec::new();

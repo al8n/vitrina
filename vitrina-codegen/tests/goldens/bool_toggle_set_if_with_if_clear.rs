@@ -15,8 +15,8 @@ impl S {
     }
     /// Flips `tls`.
     pub const fn toggle_tls(&mut self) -> &mut Self {
-        let value: ::core::primitive::bool = self.tls;
-        self.tls = !value;
+        let _: &::core::primitive::bool = &self.tls;
+        self.tls = !self.tls;
         self
     }
     /// Sets `tls` to `true` when `cond` holds.

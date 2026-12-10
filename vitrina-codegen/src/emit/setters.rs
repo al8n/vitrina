@@ -133,20 +133,20 @@ fn assign(
     TokenStream::new()
   };
 
-  let store = |avoid: Option<&syn::ExprPath>, value: TokenStream| {
+  let store = |value: TokenStream| {
     let rhs = if wrap_some {
       quote!(::core::option::Option::Some(#value))
     } else {
       value
     };
-    cx.assign_stmt(consuming, avoid, rhs)
+    cx.assign_stmt(rhs)
   };
 
   let mut generics = TokenStream::new();
   let mut predicates = Vec::new();
   let (params, ret, body) = match conversion {
     Conversion::None => {
-      let assign = store(None, quote!(value));
+      let assign = store(quote!(value));
       (
         quote!(value: #target_ty),
         quote!(-> #ok_ty),
@@ -158,10 +158,7 @@ fn assign(
       )
     }
     Conversion::Into => {
-      let assign = store(
-        None,
-        quote!(::core::convert::Into::<#target_ty>::into(value)),
-      );
+      let assign = store(quote!(::core::convert::Into::<#target_ty>::into(value)));
       (
         quote!(value: impl ::core::convert::Into<#target_ty>),
         quote!(-> #ok_ty),
@@ -183,7 +180,7 @@ fn assign(
         }
         None => quote!(<__V as ::core::convert::TryInto<#target_ty>>::Error),
       };
-      let assign = store(None, quote!(value));
+      let assign = store(quote!(value));
       (
         quote!(value: __V),
         quote!(-> ::core::result::Result<#ok_ty, #err_ty>),
@@ -205,7 +202,7 @@ fn assign(
         let err_ty = fn_conv
           .error()
           .ok_or_else(|| ModelError::new(cx.site(), Rule::TryWithoutError))?;
-        let assign = store(None, quote!(value));
+        let assign = store(quote!(value));
         let converted = if constness {
           quote! {
             let value = match #func(value) {
@@ -229,7 +226,7 @@ fn assign(
           },
         )
       } else {
-        let assign = store(Some(func), quote!(#func(value)));
+        let assign = store(quote!(#func(value)));
         (
           quote!(value: #param_ty),
           quote!(-> #ok_ty),
@@ -291,7 +288,7 @@ fn clear(
   let body = match cx.field.shape() {
     FieldShape::Option(_) => {
       let assertion = assert_optional(c, ty);
-      let assign = cx.assign_stmt(consuming, None, quote!(::core::option::Option::None));
+      let assign = cx.assign_stmt(quote!(::core::option::Option::None));
       quote! {
         #assertion
         #assign
@@ -299,10 +296,7 @@ fn clear(
       }
     }
     FieldShape::Vec(_) => {
-      let truncate = cx.mutate_stmt(
-        consuming,
-        |place| quote!(<#ty as #c::Sequence>::truncate(#place, 0);),
-      );
+      let truncate = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::truncate(#place, 0);));
       quote! {
         #truncate
         self
@@ -312,7 +306,7 @@ fn clear(
       if cx.field.mentions_param(cx.item.generics) {
         predicates.push(quote!(#ty: ::core::default::Default));
       }
-      let assign = cx.assign_stmt(consuming, None, quote!(::core::default::Default::default()));
+      let assign = cx.assign_stmt(quote!(::core::default::Default::default()));
       quote! {
         #assign
         self
@@ -370,7 +364,7 @@ fn update(
   let ty = cx.ty();
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = entry_name(cx, common, update_name)?;
-  let call = cx.mutate_stmt(false, |place| quote!(f(#place);));
+  let call = cx.mutate_stmt(|place| quote!(f(#place);));
 
   finish(
     cx,
@@ -431,7 +425,7 @@ fn maybe(
       maybe_set_name
     },
   )?;
-  let assign = cx.assign_stmt(consuming, None, quote!(value));
+  let assign = cx.assign_stmt(quote!(value));
 
   finish(
     cx,
@@ -495,7 +489,7 @@ fn take(
       ret: quote!(-> #ty),
       predicates,
       attrs: Vec::new(),
-      body: cx.ref_body(true, None, |place| quote!(::core::mem::take(#place))),
+      body: cx.ref_body(true, |place| quote!(::core::mem::take(#place))),
     },
   )
 }
@@ -558,7 +552,7 @@ fn flag_if(
     common,
     if consuming { with_if_name } else { set_if_name },
   )?;
-  let assign = cx.assign_stmt(consuming, None, quote!(true));
+  let assign = cx.assign_stmt(quote!(true));
 
   finish(
     cx,
@@ -640,7 +634,6 @@ fn vec_rows(
         quote!(-> usize),
         cx.ref_body(
           false,
-          None,
           |place| quote!(<[#elem_ty]>::len(<#ty as #c::Sequence>::as_slice(#place))),
         ),
         format!("Returns the number of items in `{label}`."),
@@ -651,7 +644,6 @@ fn vec_rows(
         quote!(-> bool),
         cx.ref_body(
           false,
-          None,
           |place| quote!(<[#elem_ty]>::is_empty(<#ty as #c::Sequence>::as_slice(#place))),
         ),
         format!("Returns whether `{label}` is empty."),
@@ -662,7 +654,6 @@ fn vec_rows(
         quote!(-> ::core::option::Option<&#elem_ty>),
         cx.ref_body(
           false,
-          None,
           |place| quote!(<[#elem_ty]>::get(<#ty as #c::Sequence>::as_slice(#place), index)),
         ),
         format!("Returns the item of `{label}` at `index`, if any."),
@@ -673,7 +664,6 @@ fn vec_rows(
         quote!(-> ::core::option::Option<&mut #elem_ty>),
         cx.ref_body(
           true,
-          None,
           |place| quote!(<[#elem_ty]>::get_mut(<#ty as #c::Sequence>::as_mut_slice(#place), index)),
         ),
         format!("Returns the item of `{label}` at `index`, mutably, if any."),
@@ -690,7 +680,6 @@ fn vec_rows(
           quote!(-> bool),
           cx.ref_body(
             false,
-            None,
             |place| quote!(<[__I]>::contains(<#ty as #c::Sequence>::as_slice(#place), value)),
           ),
           format!("Returns whether `{label}` contains `value`."),
@@ -702,7 +691,6 @@ fn vec_rows(
         quote!(-> ::core::slice::Iter<'_, #elem_ty>),
         cx.ref_body(
           false,
-          None,
           |place| quote!(<[#elem_ty]>::iter(<#ty as #c::Sequence>::as_slice(#place))),
         ),
         format!("Returns an iterator over the items of `{label}`."),
@@ -713,16 +701,12 @@ fn vec_rows(
         quote!(-> ::core::slice::IterMut<'_, #elem_ty>),
         cx.ref_body(
           true,
-          None,
           |place| quote!(<[#elem_ty]>::iter_mut(<#ty as #c::Sequence>::as_mut_slice(#place))),
         ),
         format!("Returns a mutable iterator over the items of `{label}`."),
       ),
       VecKey::Push => {
-        let call = cx.mutate_stmt(
-          false,
-          |place| quote!(<#ty as #c::Sequence>::push(#place, value);),
-        );
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::push(#place, value);));
         (
           Receiver::Mut,
           quote!(value: #elem_ty),
@@ -736,10 +720,7 @@ fn vec_rows(
       }
       VecKey::With => {
         push_must_use(common, &mut extra_attrs);
-        let call = cx.mutate_stmt(
-          true,
-          |place| quote!(<#ty as #c::Sequence>::push(#place, value);),
-        );
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::push(#place, value);));
         (
           Receiver::MutValue,
           quote!(value: #elem_ty),
@@ -752,10 +733,8 @@ fn vec_rows(
         )
       }
       VecKey::Extend => {
-        let call = cx.mutate_stmt(
-          false,
-          |place| quote!(<#ty as #c::Sequence>::extend_from(#place, iter);),
-        );
+        let call =
+          cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::extend_from(#place, iter);));
         (
           Receiver::Mut,
           quote!(iter: impl ::core::iter::IntoIterator<Item = #elem_ty>),
@@ -768,10 +747,8 @@ fn vec_rows(
         )
       }
       VecKey::Insert => {
-        let call = cx.mutate_stmt(
-          false,
-          |place| quote!(<#ty as #c::Sequence>::insert(#place, index, value);),
-        );
+        let call =
+          cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::insert(#place, index, value);));
         (
           Receiver::Mut,
           quote!(index: usize, value: #elem_ty),
@@ -789,7 +766,6 @@ fn vec_rows(
         quote!(-> #elem_ty),
         cx.ref_body(
           true,
-          None,
           |place| quote!(<#ty as #c::Sequence>::remove(#place, index)),
         ),
         format!("Removes and returns the item of `{label}` at `index`."),
@@ -798,18 +774,11 @@ fn vec_rows(
         Receiver::Mut,
         TokenStream::new(),
         quote!(-> ::core::option::Option<#elem_ty>),
-        cx.ref_body(
-          true,
-          None,
-          |place| quote!(<#ty as #c::Sequence>::pop(#place)),
-        ),
+        cx.ref_body(true, |place| quote!(<#ty as #c::Sequence>::pop(#place))),
         format!("Removes and returns the last item of `{label}`, if any."),
       ),
       VecKey::Retain => {
-        let call = cx.mutate_stmt(
-          false,
-          |place| quote!(<#ty as #c::Sequence>::retain(#place, f);),
-        );
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::retain(#place, f);));
         (
           Receiver::Mut,
           quote!(f: impl ::core::ops::FnMut(&#elem_ty) -> bool),
@@ -822,10 +791,7 @@ fn vec_rows(
         )
       }
       VecKey::Truncate => {
-        let call = cx.mutate_stmt(
-          false,
-          |place| quote!(<#ty as #c::Sequence>::truncate(#place, len);),
-        );
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::truncate(#place, len);));
         (
           Receiver::Mut,
           quote!(len: usize),

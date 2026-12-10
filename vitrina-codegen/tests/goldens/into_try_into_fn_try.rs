@@ -42,8 +42,12 @@ impl S {
         value: u16,
     ) -> ::core::result::Result<&mut Self, PortError> {
         let value = match check_port(value) {
-            ::core::result::Result::Ok(value) => value,
-            ::core::result::Result::Err(err) => return ::core::result::Result::Err(err),
+            #[allow(unused_mut)]
+            ::core::result::Result::Ok(mut value) => value,
+            #[allow(unused_mut)]
+            ::core::result::Result::Err(mut err) => {
+                return ::core::result::Result::Err(err);
+            }
         };
         self.port = value;
         ::core::result::Result::Ok(self)

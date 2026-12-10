@@ -106,7 +106,7 @@ fn view_role(
       if constness {
         (
           ret,
-          cx.ref_body(write, None, |place| const_call(c, ty, role, &place)),
+          cx.ref_body(write, |place| const_call(c, ty, role, &place)),
         )
       } else {
         // The clause is for the field whose type names a parameter of the item, and for no other.
@@ -122,7 +122,7 @@ fn view_role(
         }
         (
           ret,
-          cx.ref_body(write, None, |place| runtime_call(c, ty, role, &place)),
+          cx.ref_body(write, |place| runtime_call(c, ty, role, &place)),
         )
       }
     }
@@ -132,11 +132,11 @@ fn view_role(
       } else {
         quote!(&#ty)
       };
-      (ret, cx.ref_body(write, None, |place| place))
+      (ret, cx.ref_body(write, |place| place))
     }
     Resolved::ByCopy => {
       if write {
-        (quote!(&mut #ty), cx.ref_body(true, None, |place| place))
+        (quote!(&mut #ty), cx.ref_body(true, |place| place))
       } else {
         (quote!(#ty), cx.copy_body())
       }
@@ -152,11 +152,7 @@ fn view_role(
         _ => (quote!(#c::Inner<#ty>), TokenStream::new()),
       };
       if write {
-        let call = cx.ref_body(
-          true,
-          None,
-          |place| quote!(::core::option::Option::as_mut(#place)),
-        );
+        let call = cx.ref_body(true, |place| quote!(::core::option::Option::as_mut(#place)));
         (
           quote!(::core::option::Option<&mut #inner>),
           quote! {
@@ -167,7 +163,6 @@ fn view_role(
       } else {
         let call = cx.ref_body(
           false,
-          None,
           |place| quote!(::core::option::Option::as_ref(#place)),
         );
         (
@@ -194,7 +189,7 @@ fn view_role(
       } else {
         (
           quote!(#pinned_ty),
-          cx.ref_body(write, Some(func), |place| quote!(#func(#place))),
+          cx.ref_body(write, |place| quote!(#func(#place))),
         )
       }
     }
@@ -251,7 +246,7 @@ fn into(
       ret: quote!(-> #ty),
       predicates: Vec::new(),
       attrs: Vec::new(),
-      body: cx.into_body(),
+      body: cx.move_body(),
     },
   )
 }
@@ -323,7 +318,7 @@ pub(super) fn deprecated(cx: &FieldCx<'_>) -> Vec<TokenStream> {
     .filter(|attr| attr.path().is_ident("deprecated"))
     .map(ToTokens::to_token_stream)
     .collect();
-  if !attrs.is_empty() || (cx.uses_tuple_pattern() && cx.item.has_deprecated_field) {
+  if !attrs.is_empty() {
     attrs.push(quote!(#[allow(deprecated)]));
   }
   attrs

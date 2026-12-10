@@ -19,40 +19,43 @@ impl Value {
     #[allow(unreachable_patterns)]
     pub const fn unwrap_int(self) -> i64 {
         match self {
-            Self::Int(value) => value,
-            other => ::core::panic!("{}", Self::__vitrina_variant_name(& other)),
+            #[allow(unused_mut)]
+            Self::Int(mut value) => value,
+            ref other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
         }
     }
     /// Returns a reference to the payload of `Int`, panicking on any other variant.
     #[allow(unreachable_patterns)]
     pub const fn unwrap_int_ref(&self) -> &i64 {
-        match self {
-            Self::Int(value) => value,
+        match *self {
+            Self::Int(ref value) => value,
             _ => ::core::panic!("{}", Self::__vitrina_variant_name(self)),
         }
     }
     /// Returns a mutable reference to the payload of `Int`, panicking on any other variant.
     #[allow(unreachable_patterns)]
     pub const fn unwrap_int_mut(&mut self) -> &mut i64 {
-        match self {
-            Self::Int(value) => value,
-            other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
+        match *self {
+            Self::Int(ref mut value) => value,
+            ref other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
         }
     }
     /// Returns the payload of `Int`, or `Err(self)` on any other variant.
     #[allow(unreachable_patterns)]
     pub const fn try_unwrap_int(self) -> ::core::result::Result<i64, Self> {
         match self {
-            Self::Int(value) => ::core::result::Result::Ok(value),
-            other => ::core::result::Result::Err(other),
+            #[allow(unused_mut)]
+            Self::Int(mut value) => ::core::result::Result::Ok(value),
+            #[allow(unused_mut)]
+            mut other => ::core::result::Result::Err(other),
         }
     }
     /// Returns a reference to the payload of `Int`, or `Err(self)` on any other variant.
     #[allow(unreachable_patterns)]
     pub const fn try_unwrap_int_ref(&self) -> ::core::result::Result<&i64, &Self> {
-        match self {
-            Self::Int(value) => ::core::result::Result::Ok(value),
-            other => ::core::result::Result::Err(other),
+        match *self {
+            Self::Int(ref value) => ::core::result::Result::Ok(value),
+            ref other => ::core::result::Result::Err(other),
         }
     }
     /// Returns a mutable reference to the payload of `Int`, or `Err(self)` on any other variant.
@@ -60,9 +63,9 @@ impl Value {
     pub const fn try_unwrap_int_mut(
         &mut self,
     ) -> ::core::result::Result<&mut i64, &mut Self> {
-        match self {
-            Self::Int(value) => ::core::result::Result::Ok(value),
-            other => ::core::result::Result::Err(other),
+        match *self {
+            Self::Int(ref mut value) => ::core::result::Result::Ok(value),
+            ref mut other => ::core::result::Result::Err(other),
         }
     }
     #[cfg(all())]
@@ -76,16 +79,17 @@ impl Value {
     #[allow(unreachable_patterns)]
     pub const fn unwrap_pair(self) -> (u32, u32) {
         match self {
-            Self::Pair(value) => value,
-            other => ::core::panic!("{}", Self::__vitrina_variant_name(& other)),
+            #[allow(unused_mut)]
+            Self::Pair(mut value) => value,
+            ref other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
         }
     }
     #[cfg(all())]
     /// Returns a reference to the payload of `Pair`, panicking on any other variant.
     #[allow(unreachable_patterns)]
     pub const fn unwrap_pair_ref(&self) -> &(u32, u32) {
-        match self {
-            Self::Pair(value) => value,
+        match *self {
+            Self::Pair(ref value) => value,
             _ => ::core::panic!("{}", Self::__vitrina_variant_name(self)),
         }
     }
@@ -93,9 +97,9 @@ impl Value {
     /// Returns a mutable reference to the payload of `Pair`, panicking on any other variant.
     #[allow(unreachable_patterns)]
     pub const fn unwrap_pair_mut(&mut self) -> &mut (u32, u32) {
-        match self {
-            Self::Pair(value) => value,
-            other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
+        match *self {
+            Self::Pair(ref mut value) => value,
+            ref other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
         }
     }
     #[cfg(all())]
@@ -103,8 +107,10 @@ impl Value {
     #[allow(unreachable_patterns)]
     pub const fn try_unwrap_pair(self) -> ::core::result::Result<(u32, u32), Self> {
         match self {
-            Self::Pair(value) => ::core::result::Result::Ok(value),
-            other => ::core::result::Result::Err(other),
+            #[allow(unused_mut)]
+            Self::Pair(mut value) => ::core::result::Result::Ok(value),
+            #[allow(unused_mut)]
+            mut other => ::core::result::Result::Err(other),
         }
     }
     #[cfg(all())]
@@ -113,9 +119,9 @@ impl Value {
     pub const fn try_unwrap_pair_ref(
         &self,
     ) -> ::core::result::Result<&(u32, u32), &Self> {
-        match self {
-            Self::Pair(value) => ::core::result::Result::Ok(value),
-            other => ::core::result::Result::Err(other),
+        match *self {
+            Self::Pair(ref value) => ::core::result::Result::Ok(value),
+            ref other => ::core::result::Result::Err(other),
         }
     }
     #[cfg(all())]
@@ -124,9 +130,9 @@ impl Value {
     pub const fn try_unwrap_pair_mut(
         &mut self,
     ) -> ::core::result::Result<&mut (u32, u32), &mut Self> {
-        match self {
-            Self::Pair(value) => ::core::result::Result::Ok(value),
-            other => ::core::result::Result::Err(other),
+        match *self {
+            Self::Pair(ref mut value) => ::core::result::Result::Ok(value),
+            ref mut other => ::core::result::Result::Err(other),
         }
     }
     const fn __vitrina_variant_name(&self) -> &'static str {

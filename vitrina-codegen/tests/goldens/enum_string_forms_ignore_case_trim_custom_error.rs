@@ -24,7 +24,8 @@ impl Kind {
     pub const fn try_from_str<'__vitrina>(
         s: &'__vitrina str,
     ) -> ::core::result::Result<Self, BadKind<'__vitrina>> {
-        let bytes = <::core::primitive::str>::as_bytes(
+        #[allow(unused_mut)]
+        let mut bytes = <::core::primitive::str>::as_bytes(
             <::core::primitive::str>::trim_ascii(s),
         );
         if ::vitrina::__private::eq_ignore_ascii_case(bytes, b"member")

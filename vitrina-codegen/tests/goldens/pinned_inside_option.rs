@@ -6,8 +6,8 @@ impl S {
     #[allow(clippy::manual_map)]
     pub const fn label(&self) -> ::core::option::Option<&str> {
         ::vitrina::__private::__assert_optional::<Option<String>>();
-        match &self.label {
-            ::core::option::Option::Some(__vitrina_inner) => {
+        match self.label {
+            ::core::option::Option::Some(ref __vitrina_inner) => {
                 ::core::option::Option::Some(String::as_str(__vitrina_inner))
             }
             ::core::option::Option::None => ::core::option::Option::None,
@@ -17,8 +17,8 @@ impl S {
     #[allow(clippy::manual_map)]
     pub const fn label_mut(&mut self) -> ::core::option::Option<&mut str> {
         ::vitrina::__private::__assert_optional::<Option<String>>();
-        match &mut self.label {
-            ::core::option::Option::Some(__vitrina_inner) => {
+        match self.label {
+            ::core::option::Option::Some(ref mut __vitrina_inner) => {
                 ::core::option::Option::Some(String::as_mut_str(__vitrina_inner))
             }
             ::core::option::Option::None => ::core::option::Option::None,

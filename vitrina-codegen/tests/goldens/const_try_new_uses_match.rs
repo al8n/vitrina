@@ -7,8 +7,10 @@ impl S {
     pub const fn try_new(port: u16) -> ::core::result::Result<Self, PortError> {
         ::core::result::Result::Ok(Self {
             port: match validate_port(port) {
-                ::core::result::Result::Ok(value) => value,
-                ::core::result::Result::Err(err) => {
+                #[allow(unused_mut)]
+                ::core::result::Result::Ok(mut value) => value,
+                #[allow(unused_mut)]
+                ::core::result::Result::Err(mut err) => {
                     return ::core::result::Result::Err(err);
                 }
             },

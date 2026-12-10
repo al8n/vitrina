@@ -80,8 +80,8 @@ impl S {
     }
     /// Flips `flag`.
     pub fn toggle_flag(&mut self) -> &mut Self {
-        let value: ::core::primitive::bool = self.flag;
-        self.flag = !value;
+        let _: &::core::primitive::bool = &self.flag;
+        self.flag = !self.flag;
         self
     }
     /// Sets `flag` to `true` when `cond` holds.

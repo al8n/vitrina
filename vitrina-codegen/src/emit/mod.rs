@@ -30,6 +30,8 @@ mod options;
 mod setters;
 mod views;
 
+use std::collections::BTreeMap;
+
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::quote;
 use syn::{Attribute, ExprPath, Generics, Index, Meta, Path, Type, Visibility};
@@ -78,36 +80,31 @@ impl StructModel {
   fn emit_impls_tokens(&self) -> Result<TokenStream, ModelError> {
     self.check()?;
     let fields = self.merge_fields()?;
-    let item_cfgs = existence_cfgs(self.item_attrs());
-    let has_deprecated_field = fields.iter().any(|field| {
-      field
-        .attrs()
-        .iter()
-        .any(|attr| attr.path().is_ident("deprecated"))
-    });
+    let item_cfgs = existence_cfgs(&[self.item_attrs()]);
     let item = ItemCx {
       crate_path: self.crate_path(),
       generics: self.generics(),
       vis: self.vis(),
-      has_deprecated_field,
     };
-    let all_field_cfgs: Vec<Vec<TokenStream>> = fields
+    let all_field_preds: Vec<Vec<TokenStream>> = fields
       .iter()
-      .map(|field| existence_cfgs(field.cfgs().iter().chain(field.attrs())))
+      .map(|field| existence_predicates(&[field.cfgs(), field.attrs()]))
       .collect();
     let field_cxs: Vec<FieldCx<'_>> = fields
       .iter()
       .enumerate()
       .map(|(index, field)| {
-        let needs_tuple_layout = self.shape() == StructShape::Tuple
-          && all_field_cfgs[..index].iter().any(|cfgs| !cfgs.is_empty());
+        let cfgs = preds_to_cfgs(&all_field_preds[index]);
+        let tuple_shift = (self.shape() == StructShape::Tuple)
+          .then(|| TupleShift::from_preceding(&all_field_preds[..index]))
+          .flatten();
         FieldCx {
           item: &item,
           index,
           field,
           stem: stem(field, self.shape(), fields.len()),
-          cfgs: all_field_cfgs[index].clone(),
-          tuple_layout_cfgs: needs_tuple_layout.then(|| all_field_cfgs.clone()),
+          cfgs,
+          tuple_shift,
         }
       })
       .collect();
@@ -196,7 +193,7 @@ impl EnumModel {
 
   fn emit_impls_tokens(&self) -> Result<TokenStream, ModelError> {
     self.check()?;
-    let item_cfgs = existence_cfgs(self.item_attrs());
+    let item_cfgs = existence_cfgs(&[self.item_attrs()]);
     let helpers = enums::emit(self, &item_cfgs)?;
     let views = views::emit(
       self.ident(),
@@ -220,12 +217,176 @@ pub(crate) struct ItemCx<'a> {
   pub generics: &'a Generics,
   /// The item's visibility, the default of every method.
   pub vis: &'a Visibility,
-  /// Whether any field on the struct carries `#[deprecated]`.
-  pub has_deprecated_field: bool,
+}
+
+/// Active-index metadata for a tuple-struct field preceded by at least one `cfg`-gated field.
+pub(crate) struct TupleShift {
+  /// Number of unconditional fields before this field.
+  base: usize,
+  /// Distinct preceding existence predicates paired with how many preceding fields carry each.
+  gated: Vec<(TokenStream, usize)>,
+}
+
+#[derive(Clone, Copy)]
+enum TupleAccess {
+  Ref,
+  Mut,
+  Move,
+}
+
+impl TupleShift {
+  /// Maximum number of distinct preceding `cfg` predicates emitted as a direct `match ()` table;
+  /// larger counts use a linear `#[cfg]`-gated local macro chain to avoid exponential expansion.
+  const DIRECT_MATCH_LIMIT: usize = 4;
+
+  fn from_preceding(preceding: &[Vec<TokenStream>]) -> Option<Self> {
+    let mut base = 0usize;
+    let mut gated: Vec<(String, TokenStream, usize)> = Vec::new();
+    for preds in preceding {
+      if preds.is_empty() {
+        base += 1;
+        continue;
+      }
+      let combined = if preds.len() == 1 {
+        preds[0].clone()
+      } else {
+        quote!(all(#(#preds),*))
+      };
+      let key = combined.to_string();
+      match gated.iter_mut().find(|(k, _, _)| *k == key) {
+        Some((_, _, count)) => *count += 1,
+        None => gated.push((key, combined, 1)),
+      }
+    }
+    if gated.is_empty() {
+      return None;
+    }
+    Some(Self {
+      base,
+      gated: gated
+        .into_iter()
+        .map(|(_, pred, count)| (pred, count))
+        .collect(),
+    })
+  }
+
+  fn uses_direct_match(&self) -> bool {
+    self.gated.len() <= Self::DIRECT_MATCH_LIMIT
+  }
+
+  /// Groups every active/inactive combination of `self.gated` by the resulting active tuple index.
+  fn cfg_arms(&self) -> Vec<(TokenStream, usize)> {
+    let k = self.gated.len();
+    let mut by_index: BTreeMap<usize, Vec<TokenStream>> = BTreeMap::new();
+    for mask in 0..(1usize << k) {
+      let mut idx = self.base;
+      let mut terms = Vec::with_capacity(k);
+      for (bit, (pred, count)) in self.gated.iter().enumerate() {
+        if (mask & (1usize << bit)) != 0 {
+          idx += *count;
+          terms.push(pred.clone());
+        } else {
+          terms.push(quote!(not(#pred)));
+        }
+      }
+      let conj = if terms.len() == 1 {
+        terms.pop().expect("non-empty")
+      } else {
+        quote!(all(#(#terms),*))
+      };
+      by_index.entry(idx).or_default().push(conj);
+    }
+    by_index
+      .into_iter()
+      .map(|(idx, mut conjs)| {
+        let pred = if conjs.len() == 1 {
+          conjs.pop().expect("non-empty")
+        } else {
+          quote!(any(#(#conjs),*))
+        };
+        (quote!(#[cfg(#pred)]), idx)
+      })
+      .collect()
+  }
+
+  /// Emits a `match ()` whose `#[cfg]`-gated arms receive `self.<active_index>` for every
+  /// reachable index.
+  fn direct_match(&self, make_arm: impl Fn(TokenStream) -> TokenStream) -> TokenStream {
+    let arms = self.cfg_arms().into_iter().map(|(cfg, idx)| {
+      let pos = Index::from(idx);
+      let arm_body = make_arm(quote!(self.#pos));
+      quote! {
+        #cfg
+        () => #arm_body,
+      }
+    });
+    // Only one arm survives `#[cfg]` stripping, so `clippy::match_single_binding` is a false
+    // positive here.
+    quote! {
+      #[allow(clippy::match_single_binding)]
+      match () {
+        #(#arms)*
+      }
+    }
+  }
+
+  /// Emits a linear-depth `#[cfg]`-gated local macro chain resolving the active tuple index
+  /// without enumerating `2^k` combinations.
+  fn macro_expr(&self, kind: TupleAccess) -> TokenStream {
+    let max_extra: usize = self.gated.iter().map(|(_, count)| *count).sum();
+    let at_arms = (0..=max_extra).map(|offset| {
+      let marks = vec![quote!(@); offset];
+      let pos = Index::from(self.base + offset);
+      let access = match kind {
+        TupleAccess::Ref => quote!(&$this.#pos),
+        TupleAccess::Mut => quote!(&mut $this.#pos),
+        TupleAccess::Move => quote!($this.#pos),
+      };
+      quote!(($this:expr; #(#marks)*) => { #access };)
+    });
+    let at_def = quote! {
+      macro_rules! __vitrina_at {
+        #(#at_arms)*
+      }
+    };
+    let k = self.gated.len();
+    let mut step_defs = Vec::with_capacity(k);
+    for j in (0..k).rev() {
+      let step_ident = Ident::new(&format!("__vitrina_s{j}"), Span::call_site());
+      let next_ident = if j + 1 == k {
+        Ident::new("__vitrina_at", Span::call_site())
+      } else {
+        Ident::new(&format!("__vitrina_s{}", j + 1), Span::call_site())
+      };
+      let (pred, count) = &self.gated[j];
+      let add = vec![quote!(@); *count];
+      step_defs.push(quote! {
+        #[cfg(#pred)]
+        macro_rules! #step_ident {
+          ($this:expr; $($t:tt)*) => {
+            #next_ident!($this; $($t)* #(#add)*)
+          };
+        }
+        #[cfg(not(#pred))]
+        macro_rules! #step_ident {
+          ($this:expr; $($t:tt)*) => {
+            #next_ident!($this; $($t)*)
+          };
+        }
+      });
+    }
+    quote! {
+      {
+        #at_def
+        #(#step_defs)*
+        __vitrina_s0!(self;)
+      }
+    }
+  }
 }
 
 /// What every method of a field reads from the field: the merged field, its existence `cfg`s,
-/// optional tuple-layout pattern metadata, and the stem of its method names.
+/// optional tuple-shift dispatch metadata, and the stem of its method names.
 pub(crate) struct FieldCx<'a> {
   /// The item the field belongs to.
   pub item: &'a ItemCx<'a>,
@@ -239,10 +400,9 @@ pub(crate) struct FieldCx<'a> {
   /// Existence `#[cfg(...)]` attributes from `field.cfgs()` and `field.attrs()`, including
   /// `cfg(...)` nested inside `cfg_attr(...)`.
   pub cfgs: Vec<TokenStream>,
-  /// For a tuple-struct field preceded by at least one `cfg`-gated field, the existence `cfg`s of
-  /// every field in declaration order. `None` when direct `self.x` / `self.N` access is always
-  /// valid.
-  pub tuple_layout_cfgs: Option<Vec<Vec<TokenStream>>>,
+  /// Active-index shift metadata for a tuple-struct field preceded by at least one `cfg`-gated
+  /// field. `None` when direct `self.x` / `self.N` access is unconditionally valid.
+  pub tuple_shift: Option<TupleShift>,
 }
 
 impl FieldCx<'_> {
@@ -304,34 +464,14 @@ impl FieldCx<'_> {
     &self.cfgs
   }
 
-  /// Returns whether accessing this field destructures a tuple struct because an earlier field is
-  /// `cfg`-gated.
-  pub(crate) fn uses_tuple_pattern(&self) -> bool {
-    self.tuple_layout_cfgs.is_some()
-  }
-
-  /// Builds a tuple-struct destructuring pattern matching the active field layout with `binding`
-  /// at `self.index` and `#[cfg(...)] _` at every other position.
-  fn tuple_pattern(&self, all_cfgs: &[Vec<TokenStream>], binding: TokenStream) -> TokenStream {
-    let pats = all_cfgs.iter().enumerate().map(|(i, cfgs)| {
-      if i == self.index {
-        binding.clone()
-      } else {
-        quote!(#(#cfgs)* _)
-      }
-    });
-    quote!(Self(#(#pats),*))
-  }
-
   /// Emits a method body that reads or mutably borrows this field as a reference (`&F` or `&mut F`)
   /// and passes that reference expression to `make`.
   pub(crate) fn ref_body(
     &self,
     write: bool,
-    avoid: Option<&ExprPath>,
-    make: impl FnOnce(TokenStream) -> TokenStream,
+    make: impl Fn(TokenStream) -> TokenStream,
   ) -> TokenStream {
-    match &self.tuple_layout_cfgs {
+    match &self.tuple_shift {
       None => {
         let access = self.access();
         let place = if write {
@@ -341,49 +481,43 @@ impl FieldCx<'_> {
         };
         make(place)
       }
-      Some(all_cfgs) => {
-        let var = fresh_ident("__vitrina_field", avoid);
-        let bind = if write {
-          quote!(ref mut #var)
+      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| {
+        let place = if write {
+          quote!(&mut #access)
         } else {
-          quote!(ref #var)
+          quote!(&#access)
         };
-        let pat = self.tuple_pattern(all_cfgs, bind);
-        let expr = make(quote!(#var));
-        quote! {
-          let #pat = *self;
-          #expr
-        }
+        make(place)
+      }),
+      Some(shift) => {
+        let place = shift.macro_expr(if write {
+          TupleAccess::Mut
+        } else {
+          TupleAccess::Ref
+        });
+        make(place)
       }
     }
   }
 
   /// Emits a method body that returns a copy of this field from `&self`.
   pub(crate) fn copy_body(&self) -> TokenStream {
-    match &self.tuple_layout_cfgs {
+    match &self.tuple_shift {
       None => self.access(),
-      Some(all_cfgs) => {
-        let pat = self.tuple_pattern(all_cfgs, quote!(ref __vitrina_field));
-        quote! {
-          let #pat = *self;
-          *__vitrina_field
-        }
+      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| access),
+      Some(shift) => {
+        let place = shift.macro_expr(TupleAccess::Ref);
+        quote!(*#place)
       }
     }
   }
 
   /// Emits a method body that moves this field out of `self` by value.
-  pub(crate) fn into_body(&self) -> TokenStream {
-    match &self.tuple_layout_cfgs {
+  pub(crate) fn move_body(&self) -> TokenStream {
+    match &self.tuple_shift {
       None => self.access(),
-      Some(all_cfgs) => {
-        let pat = self.tuple_pattern(all_cfgs, quote!(mut __vitrina_field));
-        quote! {
-          #[allow(unused_mut)]
-          let #pat = self;
-          __vitrina_field
-        }
-      }
+      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| access),
+      Some(shift) => shift.macro_expr(TupleAccess::Move),
     }
   }
 
@@ -401,105 +535,80 @@ impl FieldCx<'_> {
     } else {
       quote!(ref #inner)
     };
-    match &self.tuple_layout_cfgs {
-      None => {
-        let access = self.access();
-        quote! {
-          #assertion
-          match #access {
-            ::core::option::Option::Some(#inner_pat) => {
-              ::core::option::Option::Some(#func(#inner))
-            }
-            ::core::option::Option::None => ::core::option::Option::None,
+    let match_over = |scrutinee: TokenStream| {
+      quote! {
+        match #scrutinee {
+          ::core::option::Option::Some(#inner_pat) => {
+            ::core::option::Option::Some(#func(#inner))
           }
+          ::core::option::Option::None => ::core::option::Option::None,
         }
       }
-      Some(all_cfgs) => {
-        let var = fresh_ident("__vitrina_field", Some(func));
-        let bind = if write {
-          quote!(ref mut #var)
+    };
+    let body = match &self.tuple_shift {
+      None => match_over(self.access()),
+      Some(shift) if shift.uses_direct_match() => shift.direct_match(match_over),
+      Some(shift) => {
+        let place = shift.macro_expr(if write {
+          TupleAccess::Mut
         } else {
-          quote!(ref #var)
-        };
-        let pat = self.tuple_pattern(all_cfgs, bind);
-        quote! {
-          #assertion
-          let #pat = *self;
-          match *#var {
-            ::core::option::Option::Some(#inner_pat) => {
-              ::core::option::Option::Some(#func(#inner))
-            }
-            ::core::option::Option::None => ::core::option::Option::None,
-          }
-        }
+          TupleAccess::Ref
+        });
+        match_over(quote!(*#place))
       }
+    };
+    quote! {
+      #assertion
+      #body
     }
   }
 
-  /// Emits a statement assigning `rhs` to this field, releasing any mutable borrow of `self`
-  /// before `self` is returned.
-  pub(crate) fn assign_stmt(
-    &self,
-    consuming: bool,
-    avoid: Option<&ExprPath>,
-    rhs: TokenStream,
-  ) -> TokenStream {
-    match &self.tuple_layout_cfgs {
+  /// Emits a statement assigning `rhs` to this field.
+  pub(crate) fn assign_stmt(&self, rhs: TokenStream) -> TokenStream {
+    match &self.tuple_shift {
       None => {
         let access = self.access();
         quote!(#access = #rhs;)
       }
-      Some(all_cfgs) => {
-        let var = fresh_ident("__vitrina_field", avoid);
-        let pat = self.tuple_pattern(all_cfgs, quote!(ref mut #var));
-        let scrutinee = if consuming {
-          quote!(self)
-        } else {
-          quote!(*self)
-        };
+      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| {
         quote! {
           {
-            let #pat = #scrutinee;
-            *#var = #rhs;
+            #access = #rhs;
           }
         }
+      }),
+      Some(shift) => {
+        let place = shift.macro_expr(TupleAccess::Mut);
+        quote!(*#place = #rhs;)
       }
     }
   }
 
-  /// Emits a statement that mutably borrows this field as `&mut F`, runs the statement built by
-  /// `make`, and releases the borrow before `self` is returned.
-  pub(crate) fn mutate_stmt(
-    &self,
-    consuming: bool,
-    make: impl FnOnce(TokenStream) -> TokenStream,
-  ) -> TokenStream {
-    match &self.tuple_layout_cfgs {
+  /// Emits a statement that mutably borrows this field as `&mut F` and runs `make`.
+  pub(crate) fn mutate_stmt(&self, make: impl Fn(TokenStream) -> TokenStream) -> TokenStream {
+    match &self.tuple_shift {
       None => {
         let access = self.access();
         make(quote!(&mut #access))
       }
-      Some(all_cfgs) => {
-        let pat = self.tuple_pattern(all_cfgs, quote!(ref mut __vitrina_field));
-        let scrutinee = if consuming {
-          quote!(self)
-        } else {
-          quote!(*self)
-        };
-        let stmt = make(quote!(__vitrina_field));
+      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| {
+        let stmt = make(quote!(&mut #access));
         quote! {
           {
-            let #pat = #scrutinee;
             #stmt
           }
         }
+      }),
+      Some(shift) => {
+        let place = shift.macro_expr(TupleAccess::Mut);
+        make(place)
       }
     }
   }
 
   /// Emits a statement that verifies the field is `bool` and flips it in place.
   pub(crate) fn toggle_stmt(&self) -> TokenStream {
-    match &self.tuple_layout_cfgs {
+    match &self.tuple_shift {
       None => {
         let access = self.access();
         quote! {
@@ -507,14 +616,20 @@ impl FieldCx<'_> {
           #access = !#access;
         }
       }
-      Some(all_cfgs) => {
-        let pat = self.tuple_pattern(all_cfgs, quote!(ref mut __vitrina_field));
+      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| {
         quote! {
           {
-            let #pat = *self;
-            let _: &mut ::core::primitive::bool = __vitrina_field;
-            *__vitrina_field = !*__vitrina_field;
+            let _: &::core::primitive::bool = &#access;
+            #access = !#access;
           }
+        }
+      }),
+      Some(shift) => {
+        let place = shift.macro_expr(TupleAccess::Mut);
+        quote! {
+          #[allow(unused_mut)]
+          let mut __vitrina_flag: &mut ::core::primitive::bool = #place;
+          *__vitrina_flag = !*__vitrina_flag;
         }
       }
     }
@@ -539,21 +654,28 @@ pub(crate) fn fresh_ident(base: &str, avoid: Option<&ExprPath>) -> Ident {
   Ident::new(&name, Span::call_site())
 }
 
+/// Wraps raw existence predicates as `#[cfg(...)]` attributes.
+fn preds_to_cfgs(preds: &[TokenStream]) -> Vec<TokenStream> {
+  preds.iter().map(|pred| quote!(#[cfg(#pred)])).collect()
+}
+
 /// Returns the `#[cfg(...)]` attributes governing whether an item, field or variant exists,
 /// extracting direct `#[cfg(...)]` attributes and any `cfg(...)` nested inside `#[cfg_attr(...)]`
 /// (recursively).
-pub(crate) fn existence_cfgs<'a>(
-  attrs: impl IntoIterator<Item = &'a Attribute>,
-) -> Vec<TokenStream> {
+pub(crate) fn existence_cfgs(slices: &[&[Attribute]]) -> Vec<TokenStream> {
+  preds_to_cfgs(&existence_predicates(slices))
+}
+
+/// Extracts the raw `cfg` predicates governing whether an item, field or variant exists.
+pub(crate) fn existence_predicates(slices: &[&[Attribute]]) -> Vec<TokenStream> {
   let mut out = Vec::new();
-  for attr in attrs {
-    if let Meta::List(list) = &attr.meta {
-      if list.path.is_ident("cfg") {
-        let pred = &list.tokens;
-        out.push(quote!(#[cfg(#pred)]));
-      } else if list.path.is_ident("cfg_attr") {
-        for pred in cfg_attr_existence_preds(&list.tokens) {
-          out.push(quote!(#[cfg(#pred)]));
+  for attrs in slices {
+    for attr in *attrs {
+      if let Meta::List(list) = &attr.meta {
+        if list.path.is_ident("cfg") {
+          out.push(list.tokens.clone());
+        } else if list.path.is_ident("cfg_attr") {
+          out.extend(cfg_attr_existence_preds(&list.tokens));
         }
       }
     }

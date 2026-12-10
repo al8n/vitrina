@@ -373,6 +373,10 @@ mod option_const_refs {
 }
 
 mod pinned_inside_option {
+  // An in-scope constant of the same name must not capture the Option match binding (Finding 9).
+  #[allow(non_upper_case_globals, dead_code)]
+  const __vitrina_inner: &str = "wrong";
+
   include!("pinned_inside_option.rs");
 
   const fn label_len(s: &mut S) -> usize {
@@ -811,6 +815,9 @@ mod maybe_set_with_take_without {
 }
 
 mod bool_toggle_set_if_with_if_clear {
+  #[allow(non_upper_case_globals, dead_code)]
+  const value: bool = true;
+
   include!("bool_toggle_set_if_with_if_clear.rs");
 
   const fn flip_const() -> bool {
@@ -864,6 +871,9 @@ mod into_try_into_fn_try {
   const fn double_port(port: u16) -> u16 {
     port.saturating_mul(2)
   }
+
+  #[allow(non_upper_case_globals, dead_code)]
+  const err: PortError = PortError;
 
   include!("into_try_into_fn_try.rs");
 
@@ -1192,6 +1202,11 @@ mod const_try_new_uses_match {
     }
   }
 
+  #[allow(non_upper_case_globals, dead_code)]
+  const value: u16 = 0;
+  #[allow(non_upper_case_globals, dead_code)]
+  const err: PortError = PortError;
+
   include!("const_try_new_uses_match.rs");
 
   const fn check_const() -> bool {
@@ -1277,6 +1292,11 @@ mod unit_variant_only_is {
 }
 
 mod newtype_variant_all_six {
+  #[allow(non_upper_case_globals, dead_code)]
+  const value: i64 = -1;
+  #[allow(non_upper_case_globals, dead_code)]
+  const other: Value = Value::Empty;
+
   include!("newtype_variant_all_six.rs");
 
   const _: () = {
@@ -1380,6 +1400,9 @@ mod enum_string_forms_strict {
 }
 
 mod enum_string_forms_ignore_case_trim_custom_error {
+  #[allow(non_upper_case_globals, dead_code)]
+  const bytes: &[u8] = b"wrong";
+
   include!("enum_string_forms_ignore_case_trim_custom_error.rs");
 
   static FROM_ALIAS: Result<Kind, BadKind<'static>> = Kind::try_from_str("  USR\t");
@@ -1423,5 +1446,130 @@ mod default_fn_and_const_generated {
     let b = S::default();
     assert_eq!((a.size, a.retries, a.items.len(), a.flag), (8, 3, 0, true));
     assert_eq!((b.size, b.retries, b.items.len(), b.flag), (8, 3, 0, true));
+  }
+}
+
+mod pinned_inside_option_shadow_fn {
+  // Pinned projections on `Option<String>` take `&String` / `&mut String` directly.
+  #[allow(clippy::ptr_arg)]
+  const fn __vitrina_inner(s: &String) -> &str {
+    s.as_str()
+  }
+
+  #[allow(clippy::ptr_arg)]
+  const fn __vitrina_inner_mut(s: &mut String) -> &mut str {
+    s.as_mut_str()
+  }
+
+  include!("pinned_inside_option_shadow_fn.rs");
+
+  const fn check_len(s: &mut S) -> usize {
+    let a = match s.label() {
+      Some(label) => label.len(),
+      None => 0,
+    };
+    let b = match s.label_mut() {
+      Some(label) => label.len(),
+      None => 0,
+    };
+    a + b
+  }
+
+  #[test]
+  fn projection_function_named_after_internal_binding_compiles() {
+    let mut s = S {
+      label: Some(String::from("ok")),
+    };
+    assert_eq!(check_len(&mut s), 4);
+    assert_eq!(s.label(), Some("ok"));
+  }
+}
+
+mod runtime_trait_as_on_generic_container {
+  include!("runtime_trait_as_on_generic_container.rs");
+
+  #[test]
+  fn runtime_trait_as_normalises_on_generic_container() {
+    let mut s = S {
+      items: vec![1u32, 2, 3],
+      bound_items: vec![4u32, 5],
+    };
+    assert_eq!(s.items(), &[1, 2, 3]);
+    s.items_mut()[0] = 9;
+    assert_eq!(s.items(), &[9, 2, 3]);
+    assert_eq!(s.bound_items(), &[4, 5]);
+  }
+}
+
+mod item_level_cfg_gates_impls {
+  include!("item_level_cfg_gates_impls.rs");
+  include!("item_level_cfg_attr_gates_impls.rs");
+  include!("item_level_cfg_gates_enum_impls.rs");
+
+  #[test]
+  fn gated_items_leave_no_orphan_impls() {}
+}
+
+mod unsized_struct_gets_default_views {
+  include!("unsized_struct_gets_default_views.rs");
+
+  // Ruling 1: borrowing associated viewer constants in a generic `const fn` requires `Copy`
+  // (drop-free) viewers; without `: Copy` on the traits, Rust rejects this with E0493.
+  const fn borrow_viewers<T: ::vitrina::ConstViewable + ::vitrina::ConstViewableMut + ?Sized>() {
+    let _ = &<T as ::vitrina::ConstViewable>::VIEWER;
+    let _ = &<T as ::vitrina::ConstViewableMut>::VIEWER_MUT;
+  }
+
+  const fn borrow_option_viewers<
+    T: ::vitrina::ConstOptionViewable + ::vitrina::ConstOptionViewableMut + ?Sized,
+  >() {
+    let _ = &<T as ::vitrina::ConstOptionViewable>::OPTION_VIEWER;
+    let _ = &<T as ::vitrina::ConstOptionViewableMut>::OPTION_VIEWER_MUT;
+  }
+
+  const _: () = {
+    borrow_viewers::<Tail<[u8]>>();
+    borrow_viewers::<Tail<str>>();
+    borrow_option_viewers::<Tail<[u8]>>();
+    borrow_option_viewers::<Tail<u32>>();
+  };
+
+  #[test]
+  fn unsized_struct_views_and_copy_viewers_work() {
+    let mut owned = Tail([1u8, 2, 3]);
+    let dst: &mut Tail<[u8]> = &mut owned;
+    assert_eq!(dst.inner(), &[1, 2, 3]);
+    let v: &Tail<[u8]> = <Tail<[u8]> as ::vitrina::Viewable>::view(dst);
+    assert_eq!(v.inner(), &[1, 2, 3]);
+    let vm: &mut Tail<[u8]> = <Tail<[u8]> as ::vitrina::ViewableMut>::view_mut(dst);
+    vm.0[0] = 9;
+    assert_eq!(dst.inner(), &[9, 2, 3]);
+  }
+}
+
+mod enum_ignore_case_non_ascii_exact {
+  include!("enum_ignore_case_non_ascii_exact.rs");
+
+  static UPPER: Result<Accent, ParseAccentError<'static>> = Accent::try_from_str("É");
+  static LOWER: Result<Accent, ParseAccentError<'static>> = Accent::try_from_str("é");
+  static CAFE_UPPER: Result<Accent, ParseAccentError<'static>> = Accent::try_from_str("CAFÉ");
+  static CAFE_LOWER: Result<Accent, ParseAccentError<'static>> = Accent::try_from_str("CAFé");
+
+  const _: () = {
+    assert!(matches!(&UPPER, Ok(Accent::Upper)));
+    assert!(matches!(&LOWER, Ok(Accent::Lower)));
+    assert!(matches!(&CAFE_UPPER, Ok(Accent::CafeUpper)));
+    assert!(matches!(&CAFE_LOWER, Ok(Accent::CafeLower)));
+  };
+
+  #[test]
+  fn non_ascii_bytes_compare_verbatim_under_ignore_case() {
+    assert_eq!("É".parse::<Accent>(), Ok(Accent::Upper));
+    assert_eq!("é".parse::<Accent>(), Ok(Accent::Lower));
+    assert_eq!("cafÉ".parse::<Accent>(), Ok(Accent::CafeUpper));
+    assert_eq!("CAFÉ".parse::<Accent>(), Ok(Accent::CafeUpper));
+    assert_eq!("café".parse::<Accent>(), Ok(Accent::CafeLower));
+    assert_eq!("CAFé".parse::<Accent>(), Ok(Accent::CafeLower));
+    assert!("CAFÉ ".parse::<Accent>().is_err());
   }
 }

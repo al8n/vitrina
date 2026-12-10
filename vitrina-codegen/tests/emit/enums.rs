@@ -241,8 +241,8 @@ fn enum_ignore_case_non_ascii_exact() {
   .with_as_str(AsStrSpec::new())
   .with_parse(FromStrSpec::new().with_mode(FromStrMode::IgnoreCase));
   let text = golden_enum("enum_ignore_case_non_ascii_exact", &model);
-  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"\\xc3\\x89\")"));
-  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"\\xc3\\xa9\")"));
-  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"caf\\xc3\\x89\")"));
-  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"caf\\xc3\\xa9\")"));
+  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"\\xC3\\x89\")"));
+  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"\\xC3\\xA9\")"));
+  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"caf\\xC3\\x89\")"));
+  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"caf\\xC3\\xA9\")"));
 }

@@ -447,3 +447,16 @@ fn enum_cfg_disjoint_payload_variant_allows_string_helpers() {
   assert!(text.contains("Self::Custom(_) => ::core::unreachable!(),"));
   assert_eq!(text.matches("::core::compile_error!").count(), 2);
 }
+
+#[test]
+fn enum_from_str_error_matching_const_param_uses_type_path_constructor() {
+  let model = enum_model("Mode", vec![VariantModel::new(ident("Known"))])
+    .with_generics(parse_quote!(<const N: usize>))
+    .with_defaults(VariantFamilies::new().with_skip_all(true))
+    .with_parse(FromStrSpec::new().with_error(ident("N")));
+  let text = super::common::pretty(model.emit_item().unwrap());
+  assert!(text.contains("impl<'a> N<'a>"));
+  assert!(text.contains("const fn __vitrina_new("));
+  assert!(text.contains("<N<'__vitrina>>::__vitrina_new("));
+  assert!(!text.contains("::core::result::Result::Err(N("));
+}

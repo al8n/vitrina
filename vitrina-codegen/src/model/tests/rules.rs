@@ -244,6 +244,17 @@ fn option_not_allowed() {
   let model = super::model(vec![field("a", parse_quote!(u8)).with_default(default)]);
   assert_eq!(rule_of(model.check()), Rule::OptionNotAllowed("const"));
 
+  let default = FieldDefault::new(DefaultSource::Value(parse_quote!(0))).with_constant(
+    DefaultConstSpec::new().with_common(CommonOptions::new().with_bound(parse_quote!(T: Copy))),
+  );
+  let model = super::model(vec![field("a", parse_quote!(u8)).with_default(default)]);
+  let (site, rule) = refusal(model.check());
+  assert_eq!(rule, Rule::OptionNotAllowed("bound"));
+  assert_eq!(
+    site,
+    Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("default", 0).with_option("bound"))
+  );
+
   let model = unit_enum(&["A"])
     .with_as_str(AsStrSpec::new().with_common(CommonOptions::new().with_name(ident("x"))));
   assert_eq!(rule_of(model.check()), Rule::OptionNotAllowed("name"));
@@ -658,6 +669,56 @@ fn try_into_in_ctor_role() {
 }
 
 #[test]
+fn init_with_param_in_ctor_role() {
+  let validate = Conversion::from(FnConversion::new(parse_quote!(validate)).with_fallible(true));
+  let role = CtorRole::new()
+    .with_init(Init::Value(parse_quote!(raw)))
+    .with_conversion(validate);
+  let m = model(vec![field("byte", parse_quote!(u8)).with_ctor_role(role)]).with_ctor(
+    CtorModel::new(ident("try_new"))
+      .with_arg(crate::CtorArg::new(ident("raw"), parse_quote!(u8)))
+      .with_error(parse_quote!(E)),
+  );
+  let (site, rule) = refusal(m.check());
+  assert_eq!(rule, Rule::InitWithParam("fn"));
+  assert_eq!(
+    site,
+    Site::field(0, Some(ident("byte"))).with_entry(EntrySite::new("new", 0).with_option("fn"))
+  );
+
+  let role = CtorRole::new()
+    .with_init(Init::Value(parse_quote!(1)))
+    .with_conversion(Conversion::Into);
+  let m = model(vec![field("byte", parse_quote!(u8)).with_ctor_role(role)])
+    .with_ctor(CtorModel::new(ident("new")));
+  let (site, rule) = refusal(m.check());
+  assert_eq!(rule, Rule::InitWithParam("into"));
+  assert_eq!(
+    site,
+    Site::field(0, Some(ident("byte"))).with_entry(EntrySite::new("new", 0).with_option("into"))
+  );
+
+  let role = CtorRole::new()
+    .with_init(Init::Path(parse_quote!(make_byte)))
+    .with_arg(true);
+  let m = model(vec![field("byte", parse_quote!(u8)).with_ctor_role(role)])
+    .with_ctor(CtorModel::new(ident("new")));
+  let (site, rule) = refusal(m.check());
+  assert_eq!(rule, Rule::InitWithParam("arg"));
+  assert_eq!(
+    site,
+    Site::field(0, Some(ident("byte"))).with_entry(EntrySite::new("new", 0).with_option("arg"))
+  );
+
+  let role = CtorRole::new()
+    .with_init(Init::Value(parse_quote!(1)))
+    .with_conversion(Conversion::from(TryIntoConversion::new()));
+  let m = model(vec![field("byte", parse_quote!(u8)).with_ctor_role(role)])
+    .with_ctor(CtorModel::new(ident("new")));
+  assert_eq!(rule_of(m.check()), Rule::TryIntoInCtorRole);
+}
+
+#[test]
 fn delegate_to_ctor_with_params() {
   let delegate = DefaultModel::new().with_mode(DefaultMode::Delegate(ident("new")));
   let model = model(vec![field("a", parse_quote!(u8))])
@@ -942,6 +1003,10 @@ fn grammar_rules_name_their_cause() {
       "`item` belongs on a field",
     ),
     (Rule::TryNewWithoutError, "`try_new` needs `error = E`"),
+    (
+      Rule::InitWithParam("arg"),
+      "`init` cannot be combined with `arg`",
+    ),
     (Rule::StructVariant, "move its fields into a struct"),
     (Rule::SerdeDefaultOnRequiredField, "silent default"),
     (Rule::SerdeDefaultElsewhere, "`<Type>::default_<field>`"),

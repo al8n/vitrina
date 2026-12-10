@@ -1953,3 +1953,86 @@ mod tuple_cfg_field_shifts_access {
     assert_eq!(s.into_mid(), 9);
   }
 }
+
+mod enum_from_str_const_param_error {
+  pub enum Mode<const N: usize> {
+    Known,
+  }
+
+  impl<const N: usize> Mode<{ N }> {
+    #[allow(clippy::needless_lifetimes)]
+    pub const fn try_from_str<'__vitrina>(
+      __vitrina_s: &'__vitrina ::core::primitive::str,
+    ) -> ::core::result::Result<Self, N<'__vitrina>> {
+      match <::core::primitive::str>::as_bytes(__vitrina_s) {
+        b"Known" => ::core::result::Result::Ok(Self::Known),
+        _ => {
+          ::core::result::Result::Err(<N<'__vitrina>>::__vitrina_new(::vitrina::__private::Cow::<
+            '__vitrina,
+            ::core::primitive::str,
+          >::from_ref(
+            __vitrina_s
+          )))
+        }
+      }
+    }
+  }
+
+  pub struct N<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);
+
+  impl<'a> N<'a> {
+    #[inline(always)]
+    #[allow(dead_code)]
+    const fn __vitrina_new(
+      __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
+    ) -> Self {
+      Self(__vitrina_input)
+    }
+
+    pub const fn input(&self) -> &::core::primitive::str {
+      ::vitrina::__private::cow_as_str(&self.0)
+    }
+
+    pub fn into_owned(self) -> N<'static> {
+      N(::vitrina::__private::into_owned_str(self.0))
+    }
+  }
+
+  impl<const N: usize> ::core::str::FromStr for Mode<{ N }> {
+    type Err = N<'static>;
+
+    fn from_str(
+      __vitrina_s: &::core::primitive::str,
+    ) -> ::core::result::Result<Self, <Self as ::core::str::FromStr>::Err> {
+      ::core::result::Result::map_err(Self::try_from_str(__vitrina_s), N::into_owned)
+    }
+  }
+
+  impl<'__vitrina, const N: usize> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
+    for Mode<{ N }>
+  {
+    type Error = N<'__vitrina>;
+
+    fn try_from(
+      __vitrina_s: &'__vitrina ::core::primitive::str,
+    ) -> ::core::result::Result<
+      Self,
+      <Self as ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>>::Error,
+    > {
+      Self::try_from_str(__vitrina_s)
+    }
+  }
+
+  #[test]
+  fn const_param_same_name_as_parse_error_compiles_and_runs() {
+    const PARSED: Result<Mode<4>, N<'static>> = Mode::<4>::try_from_str("Known");
+    assert!(matches!(PARSED, Ok(Mode::Known)));
+    let err = Mode::<4>::try_from_str("nope").err().unwrap();
+    assert_eq!(err.input(), "nope");
+    assert_eq!(err.into_owned().input(), "nope");
+    let from_str_err = "bad".parse::<Mode<4>>().err().unwrap();
+    assert_eq!(from_str_err.input(), "bad");
+    let try_from_err = <Mode<4> as TryFrom<&str>>::try_from("oops").err().unwrap();
+    assert_eq!(try_from_err.input(), "oops");
+  }
+}

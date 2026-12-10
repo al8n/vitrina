@@ -204,6 +204,50 @@ impl StructModel {
             Rule::DuplicateCtorRole(role.ctor().cloned()),
           ));
         }
+        match role.conversion() {
+          Conversion::TryInto(_) => {
+            return Err(refuse(
+              &site,
+              at.with_option("try_into"),
+              Rule::TryIntoInCtorRole,
+            ));
+          }
+          Conversion::Fn(conversion) if conversion.error().is_some() => {
+            return Err(refuse(
+              &site,
+              at.with_option("error"),
+              Rule::OptionNotAllowed("error"),
+            ));
+          }
+          _ => {}
+        }
+        if role.init().is_some() {
+          if role.arg() {
+            return Err(refuse(
+              &site,
+              at.with_option("arg"),
+              Rule::InitWithParam("arg"),
+            ));
+          }
+          match role.conversion() {
+            Conversion::None => {}
+            Conversion::Into => {
+              return Err(refuse(
+                &site,
+                at.with_option("into"),
+                Rule::InitWithParam("into"),
+              ));
+            }
+            Conversion::Fn(_) => {
+              return Err(refuse(
+                &site,
+                at.with_option("fn"),
+                Rule::InitWithParam("fn"),
+              ));
+            }
+            Conversion::TryInto(_) => unreachable!("checked above"),
+          }
+        }
         // The constructors this entry applies to: its own, or every one without an entry of its
         // own on this field.
         let mut applies = ctors.iter().filter(|ctor| match &role_ctor {
@@ -216,21 +260,7 @@ impl StructModel {
           }
         });
         match role.conversion() {
-          Conversion::TryInto(_) => {
-            return Err(refuse(
-              &site,
-              at.with_option("try_into"),
-              Rule::TryIntoInCtorRole,
-            ));
-          }
           Conversion::Fn(conversion) => {
-            if conversion.error().is_some() {
-              return Err(refuse(
-                &site,
-                at.with_option("error"),
-                Rule::OptionNotAllowed("error"),
-              ));
-            }
             if conversion.fallible()
               && applies
                 .any(|ctor| !ctor.is_fallible() && self.field_always_active_in_ctor(field, ctor))
@@ -246,7 +276,7 @@ impl StructModel {
               return Err(refuse(&site, at.with_option("into"), Rule::ConstWithInto));
             }
           }
-          Conversion::None => {}
+          Conversion::None | Conversion::TryInto(_) => {}
         }
       }
     }
@@ -1055,7 +1085,7 @@ fn check_generated_params(
 }
 
 /// The function and the constant generated from a field's default have one name each, and the
-/// constant is no `const fn`.
+/// constant is no `const fn` and takes no `bound`.
 fn check_field_default(field: &FieldModel, site: &Site) -> Result<(), ModelError> {
   let Some(default) = field.default() else {
     return Ok(());
@@ -1071,6 +1101,8 @@ fn check_field_default(field: &FieldModel, site: &Site) -> Result<(), ModelError
       Some("rename")
     } else if constant.common().constness().is_some() {
       Some("const")
+    } else if !constant.common().bounds().is_empty() {
+      Some("bound")
     } else {
       None
     };

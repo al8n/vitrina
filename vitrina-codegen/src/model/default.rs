@@ -66,8 +66,9 @@ pub struct DefaultFnSpec {
 
 /// `default(…, const(name = …, vis = …, doc = …))`: the generated default constant.
 ///
-/// `name` names it, in place of `DEFAULT_<FIELD>`; `rename` and `const` are refused, since there
-/// is one constant and it is a constant.
+/// `name` names it, in place of `DEFAULT_<FIELD>`; `rename`, `const` and `bound` are refused,
+/// since there is one constant, it is a constant, and an associated constant takes no `where`
+/// clause.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DefaultConstSpec {
   common: CommonOptions,

@@ -3340,8 +3340,6 @@ const _: () = {
                 all(),
                 all(),
                 all(),
-^[[1m^[[91merror^[[0m: test failed, to rerun pass `-p vitrina-codegen --test emit`
-error: process didn't exit successfully: `/home/runner/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/bin/cargo test --manifest-path /home/runner/work/vitrina/vitrina/Cargo.toml --target-dir /home/runner/work/vitrina/vitrina/target/llvm-cov-target --workspace --all-features` (exit status: 101)
                 all(),
                 all(),
                 all(),

@@ -667,7 +667,7 @@ fn emit_from_str(
   let err_name_str = unraw(&err_ident);
 
   let err_expr = quote! {
-    ::core::result::Result::Err(#err_ident(
+    ::core::result::Result::Err(<#err_ident<'__vitrina>>::__vitrina_new(
       #c::__private::Cow::<'__vitrina, ::core::primitive::str>::from_ref(__vitrina_s),
     ))
   };
@@ -796,7 +796,15 @@ fn emit_from_str(
     #err_vis struct #err_ident<'a>(#c::__private::Cow<'a, ::core::primitive::str>);
 
     #(#parse_cfgs)*
-    impl #err_ident<'_> {
+    impl<'a> #err_ident<'a> {
+      #[inline(always)]
+      #[allow(dead_code)]
+      const fn __vitrina_new(
+        __vitrina_input: #c::__private::Cow<'a, ::core::primitive::str>,
+      ) -> Self {
+        Self(__vitrina_input)
+      }
+
       #[doc = " Returns the input that was rejected."]
       #err_vis const fn input(&self) -> &::core::primitive::str {
         #c::__private::cow_as_str(&self.0)

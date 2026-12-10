@@ -742,3 +742,75 @@ fn ctor_into_infers_target_without_repeating_type() {
   assert!(text.contains("bytes: ::core::convert::Into::into(__vitrina_bytes),"));
   assert!(!text.contains("Into::<[u8; width()]>"));
 }
+
+#[test]
+fn ctor_role_init_with_conversion_or_arg_rejected_in_both_emit_modes() {
+  let validate = Conversion::from(FnConversion::new(path("validate")).with_fallible(true));
+  let byte = named("byte", "u8").with_ctor_role(
+    CtorRole::new()
+      .with_init(Init::Value(parse_quote!(raw)))
+      .with_conversion(validate),
+  );
+  let s = model(vec![byte]).with_defaults(no_getters()).with_ctor(
+    CtorModel::new(ident("try_new"))
+      .with_arg(CtorArg::new(ident("raw"), ty("u8")))
+      .with_error(ty("E")),
+  );
+  assert_eq!(
+    s.emit_item().unwrap_err().rule(),
+    &Rule::InitWithParam("fn")
+  );
+  assert_eq!(
+    s.emit_impls().unwrap_err().rule(),
+    &Rule::InitWithParam("fn")
+  );
+
+  let arg_and_init = named("byte", "u8").with_ctor_role(
+    CtorRole::new()
+      .with_arg(true)
+      .with_init(Init::Value(parse_quote!(1))),
+  );
+  let s = model(vec![arg_and_init])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")));
+  assert_eq!(
+    s.emit_item().unwrap_err().rule(),
+    &Rule::InitWithParam("arg")
+  );
+  assert_eq!(
+    s.emit_impls().unwrap_err().rule(),
+    &Rule::InitWithParam("arg")
+  );
+}
+
+#[test]
+fn auto_default_uses_fields_for_non_literal_matching_init_and_delegates_for_literals() {
+  let expr: syn::Expr = parse_quote!({
+    if enabled() {
+      return ::core::convert::From::from(7u8);
+    }
+    0
+  });
+  let byte = named("byte", "u8")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(expr.clone())))
+    .with_default(FieldDefault::new(DefaultSource::Value(expr)).with_func(DefaultFnSpec::new()));
+  let s = model(vec![byte])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Auto));
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(text.contains("byte: Self::default_byte(),"));
+  assert!(!text.contains("Self::new()"));
+
+  let lit_byte = named("byte", "u8")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(7u8))))
+    .with_default(
+      FieldDefault::new(DefaultSource::Value(parse_quote!(7u8))).with_func(DefaultFnSpec::new()),
+    );
+  let s_lit = model(vec![lit_byte])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Auto));
+  let text_lit = super::common::pretty(s_lit.emit_item().unwrap());
+  assert!(text_lit.contains("Self::new()"));
+}

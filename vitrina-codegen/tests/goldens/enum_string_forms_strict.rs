@@ -41,7 +41,7 @@ impl Role {
             b"SUPER" => ::core::result::Result::Ok(Self::Admin),
             _ => {
                 ::core::result::Result::Err(
-                    ParseRoleError(
+                    <ParseRoleError<'__vitrina>>::__vitrina_new(
                         ::vitrina::__private::Cow::<
                             '__vitrina,
                             ::core::primitive::str,
@@ -59,7 +59,14 @@ impl ::core::fmt::Display for Role {
 }
 /// The error returned when parsing `Role` from a string fails.
 pub struct ParseRoleError<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);
-impl ParseRoleError<'_> {
+impl<'a> ParseRoleError<'a> {
+    #[inline(always)]
+    #[allow(dead_code)]
+    const fn __vitrina_new(
+        __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
+    ) -> Self {
+        Self(__vitrina_input)
+    }
     /// Returns the input that was rejected.
     pub const fn input(&self) -> &::core::primitive::str {
         ::vitrina::__private::cow_as_str(&self.0)

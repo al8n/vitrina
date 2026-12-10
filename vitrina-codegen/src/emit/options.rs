@@ -426,7 +426,7 @@ pub(super) fn default_init(
 
 /// Returns whether `expr` is a plain literal token with no attributes or macro expansion, which
 /// cannot reference or capture constructor parameters.
-fn is_pure_literal(expr: &syn::Expr) -> bool {
+pub(super) fn is_pure_literal(expr: &syn::Expr) -> bool {
   matches!(
     expr,
     syn::Expr::Lit(lit)

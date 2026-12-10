@@ -114,3 +114,21 @@ fn debug_output_writes_formatted_expansion_to_path() {
   #[cfg(not(feature = "debug"))]
   assert_eq!(written, tokens.to_string());
 }
+
+#[test]
+fn default_const_with_bound_is_refused() {
+  let value = named("value", "u8").with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(0))).with_constant(
+      DefaultConstSpec::new().with_common(CommonOptions::new().with_bound(parse_quote!(T: Copy))),
+    ),
+  );
+  let s = model(vec![value]).with_generics(parse_quote!(<T>));
+  assert_eq!(
+    s.emit_item().unwrap_err().rule(),
+    &Rule::OptionNotAllowed("bound")
+  );
+  assert_eq!(
+    s.emit_impls().unwrap_err().rule(),
+    &Rule::OptionNotAllowed("bound")
+  );
+}

@@ -321,6 +321,8 @@ pub enum Rule {
   TryOutsideTryNew,
   /// `try_into` in a field's constructor entry.
   TryIntoInCtorRole,
+  /// `init` combined with `arg` or a parameter conversion in one constructor entry.
+  InitWithParam(&'static str),
   /// `default(new = …)` that names a constructor with parameters.
   DelegateToCtorWithParams(Ident),
   /// `default(new = …)` that names a fallible constructor.
@@ -471,6 +473,11 @@ impl fmt::Display for Rule {
       Self::TryIntoInCtorRole => {
         f.write_str("a constructor parameter takes `into`, or `type` with `fn`, but not `try_into`")
       }
+      Self::InitWithParam(option) => write!(
+        f,
+        "`init` cannot be combined with `{option}`: a field with `init` is not a constructor \
+         parameter"
+      ),
       Self::DelegateToCtorWithParams(name) => write!(
         f,
         "`default` delegates to `{name}`, which takes parameters: write `default(fields)`"

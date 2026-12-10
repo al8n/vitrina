@@ -36,7 +36,7 @@ impl CfgText {
             b"Off" => ::core::result::Result::Ok(Self::Off),
             _ => {
                 ::core::result::Result::Err(
-                    ParseCfgTextError(
+                    <ParseCfgTextError<'__vitrina>>::__vitrina_new(
                         ::vitrina::__private::Cow::<
                             '__vitrina,
                             ::core::primitive::str,
@@ -57,7 +57,14 @@ impl ::core::fmt::Display for CfgText {
 /// The error returned when parsing `CfgText` from a string fails.
 pub struct ParseCfgTextError<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);
 #[cfg(any())]
-impl ParseCfgTextError<'_> {
+impl<'a> ParseCfgTextError<'a> {
+    #[inline(always)]
+    #[allow(dead_code)]
+    const fn __vitrina_new(
+        __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
+    ) -> Self {
+        Self(__vitrina_input)
+    }
     /// Returns the input that was rejected.
     pub const fn input(&self) -> &::core::primitive::str {
         ::vitrina::__private::cow_as_str(&self.0)

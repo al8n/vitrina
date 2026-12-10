@@ -517,7 +517,11 @@ fn auto_plan<'a>(model: &'a StructModel, fields: &[FieldCx<'_>]) -> AutoPlan<'a>
   }
 }
 
-/// Whether a field has an `init` in `new` that disagrees with its own `default` (F16).
+/// Whether a field has an `init` in `new` that may disagree with its own `default` (F16).
+///
+/// For arbitrary `init(value = …)` expressions, syntactic equality does not guarantee equal
+/// behaviour (for example `return` targets `Self` in `new()` rather than the field type in
+/// `default_<field>()`), so automatic delegation is restricted to matching plain literals.
 fn init_differs_from_default(field: &FieldModel, role: Option<&CtorRole>) -> bool {
   let Some(init) = role.and_then(CtorRole::init) else {
     return false;
@@ -527,7 +531,7 @@ fn init_differs_from_default(field: &FieldModel, role: Option<&CtorRole>) -> boo
   };
   match (init, default.source()) {
     (Init::Path(a), DefaultSource::Path(b)) => a != b,
-    (Init::Value(a), DefaultSource::Value(b)) => a != b,
+    (Init::Value(a), DefaultSource::Value(b)) => !(options::is_pure_literal(a) && a == b),
     _ => true,
   }
 }

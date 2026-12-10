@@ -120,7 +120,8 @@ impl StructModel {
       fields_retain, fields_truncate, take_fields;
 
     /// The type-level entries, which every field inherits: `get` is on, every other family is
-    /// off until an entry switches it on, and `skip(...)` switches families off.
+    /// off until an entry or a field's shape word switches it on, and `skip(...)` switches
+    /// families off.
     ref defaults: Families, "the type-level entries" =>
       defaults_mut, set_defaults, with_defaults;
 

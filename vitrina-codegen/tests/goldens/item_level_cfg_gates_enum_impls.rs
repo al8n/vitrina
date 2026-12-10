@@ -61,12 +61,12 @@ impl ParseGatedEnumError<'_> {
 #[cfg(any())]
 impl ::core::fmt::Debug for ParseGatedEnumError<'_> {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        let mut tuple = ::core::fmt::Formatter::debug_tuple(f, "ParseGatedEnumError");
-        ::core::fmt::DebugTuple::field(
-            &mut tuple,
-            &::vitrina::__private::cow_as_str(&self.0),
-        );
-        ::core::fmt::DebugTuple::finish(&mut tuple)
+        ::core::fmt::DebugTuple::finish(
+            ::core::fmt::DebugTuple::field(
+                &mut ::core::fmt::Formatter::debug_tuple(f, "ParseGatedEnumError"),
+                &::vitrina::__private::cow_as_str(&self.0),
+            ),
+        )
     }
 }
 #[cfg(any())]

@@ -63,12 +63,12 @@ impl ParseRoleError<'_> {
 }
 impl ::core::fmt::Debug for ParseRoleError<'_> {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        let mut tuple = ::core::fmt::Formatter::debug_tuple(f, "ParseRoleError");
-        ::core::fmt::DebugTuple::field(
-            &mut tuple,
-            &::vitrina::__private::cow_as_str(&self.0),
-        );
-        ::core::fmt::DebugTuple::finish(&mut tuple)
+        ::core::fmt::DebugTuple::finish(
+            ::core::fmt::DebugTuple::field(
+                &mut ::core::fmt::Formatter::debug_tuple(f, "ParseRoleError"),
+                &::vitrina::__private::cow_as_str(&self.0),
+            ),
+        )
     }
 }
 #[automatically_derived]

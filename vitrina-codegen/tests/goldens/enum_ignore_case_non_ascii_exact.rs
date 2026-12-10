@@ -36,18 +36,17 @@ impl Accent {
     pub const fn try_from_str<'__vitrina>(
         s: &'__vitrina str,
     ) -> ::core::result::Result<Self, ParseAccentError<'__vitrina>> {
-        #[allow(unused_mut)]
-        let mut bytes = <::core::primitive::str>::as_bytes(s);
-        if ::vitrina::__private::eq_ignore_ascii_case(bytes, b"\xC3\x89") {
+        let __vitrina_bytes = <::core::primitive::str>::as_bytes(s);
+        if ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"\xC3\x89") {
             return ::core::result::Result::Ok(Self::Upper);
         }
-        if ::vitrina::__private::eq_ignore_ascii_case(bytes, b"\xC3\xA9") {
+        if ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"\xC3\xA9") {
             return ::core::result::Result::Ok(Self::Lower);
         }
-        if ::vitrina::__private::eq_ignore_ascii_case(bytes, b"caf\xC3\x89") {
+        if ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"caf\xC3\x89") {
             return ::core::result::Result::Ok(Self::CafeUpper);
         }
-        if ::vitrina::__private::eq_ignore_ascii_case(bytes, b"caf\xC3\xA9") {
+        if ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"caf\xC3\xA9") {
             return ::core::result::Result::Ok(Self::CafeLower);
         }
         ::core::result::Result::Err(
@@ -69,12 +68,12 @@ impl ParseAccentError<'_> {
 }
 impl ::core::fmt::Debug for ParseAccentError<'_> {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        let mut tuple = ::core::fmt::Formatter::debug_tuple(f, "ParseAccentError");
-        ::core::fmt::DebugTuple::field(
-            &mut tuple,
-            &::vitrina::__private::cow_as_str(&self.0),
-        );
-        ::core::fmt::DebugTuple::finish(&mut tuple)
+        ::core::fmt::DebugTuple::finish(
+            ::core::fmt::DebugTuple::field(
+                &mut ::core::fmt::Formatter::debug_tuple(f, "ParseAccentError"),
+                &::vitrina::__private::cow_as_str(&self.0),
+            ),
+        )
     }
 }
 #[automatically_derived]

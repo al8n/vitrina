@@ -522,39 +522,55 @@ impl FieldCx<'_> {
   }
 
   /// Emits a `const`-capable `Option` projection calling `func` on a borrowed inner value without
-  /// allowing an in-scope constant to capture the pattern or a local binding to shadow `func`.
+  /// any pattern binding that an in-scope constant could capture or shadow.
   pub(crate) fn match_option_body(
     &self,
     write: bool,
     func: &ExprPath,
     assertion: TokenStream,
   ) -> TokenStream {
-    let inner = fresh_ident("__vitrina_inner", Some(func));
-    let inner_pat = if write {
-      quote!(ref mut #inner)
-    } else {
-      quote!(ref #inner)
-    };
-    let match_over = |scrutinee: TokenStream| {
+    let project = |read_place: TokenStream, target_place: TokenStream| {
+      let unwrap_inner = if write {
+        quote!(::core::option::Option::unwrap(::core::option::Option::as_mut(#target_place)))
+      } else {
+        quote!(::core::option::Option::unwrap(::core::option::Option::as_ref(#target_place)))
+      };
       quote! {
-        match #scrutinee {
-          ::core::option::Option::Some(#inner_pat) => {
-            ::core::option::Option::Some(#func(#inner))
-          }
-          ::core::option::Option::None => ::core::option::Option::None,
+        if ::core::option::Option::is_some(#read_place) {
+          ::core::option::Option::Some(#func(#unwrap_inner))
+        } else {
+          ::core::option::Option::None
         }
       }
     };
     let body = match &self.tuple_shift {
-      None => match_over(self.access()),
-      Some(shift) if shift.uses_direct_match() => shift.direct_match(match_over),
+      None => {
+        let access = self.access();
+        let read = quote!(&#access);
+        let target = if write {
+          quote!(&mut #access)
+        } else {
+          quote!(&#access)
+        };
+        project(read, target)
+      }
+      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| {
+        let read = quote!(&#access);
+        let target = if write {
+          quote!(&mut #access)
+        } else {
+          quote!(&#access)
+        };
+        project(read, target)
+      }),
       Some(shift) => {
-        let place = shift.macro_expr(if write {
+        let read = shift.macro_expr(TupleAccess::Ref);
+        let target = shift.macro_expr(if write {
           TupleAccess::Mut
         } else {
           TupleAccess::Ref
         });
-        match_over(quote!(*#place))
+        project(read, target)
       }
     };
     quote! {
@@ -627,31 +643,12 @@ impl FieldCx<'_> {
       Some(shift) => {
         let place = shift.macro_expr(TupleAccess::Mut);
         quote! {
-          #[allow(unused_mut)]
-          let mut __vitrina_flag: &mut ::core::primitive::bool = #place;
+          let __vitrina_flag: &mut ::core::primitive::bool = #place;
           *__vitrina_flag = !*__vitrina_flag;
         }
       }
     }
   }
-}
-
-/// Returns `base` (with `_` appended as needed) so that it does not shadow a single-segment
-/// function path in the value namespace.
-pub(crate) fn fresh_ident(base: &str, avoid: Option<&ExprPath>) -> Ident {
-  let mut name = base.to_owned();
-  if let Some(expr_path) = avoid {
-    if expr_path.qself.is_none()
-      && expr_path.path.leading_colon.is_none()
-      && expr_path.path.segments.len() == 1
-    {
-      let seg = unraw(&expr_path.path.segments[0].ident);
-      while name == seg {
-        name.push('_');
-      }
-    }
-  }
-  Ident::new(&name, Span::call_site())
 }
 
 /// Wraps raw existence predicates as `#[cfg(...)]` attributes.

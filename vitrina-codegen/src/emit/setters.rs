@@ -207,9 +207,11 @@ fn assign(
           quote! {
             let value = match #func(value) {
               #[allow(unused_mut)]
-              ::core::result::Result::Ok(mut value) => value,
+              ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
               #[allow(unused_mut)]
-              ::core::result::Result::Err(mut err) => return ::core::result::Result::Err(err),
+              ::core::result::Result::Err(mut __vitrina_err) => {
+                return ::core::result::Result::Err(__vitrina_err);
+              }
             };
           }
         } else {

@@ -178,10 +178,9 @@ fn view_role(
       let pinned_ty = pinned.ty();
       let func = pinned.func();
       if pinned.inside_option() {
-        // `Option::as_deref` is not `const`, so the function is lifted over the `Option` by hand.
-        // The `match` is `Option::map` by hand, which clippy would suggest, and which is not
-        // `const`.
-        extra_attrs.push(quote!(#[allow(clippy::manual_map)]));
+        // `Option::map` is not `const`, and `is_some` + `as_ref`/`as_mut` + `unwrap` avoids any
+        // caller-resolved pattern binding that an in-scope constant could capture or shadow.
+        extra_attrs.push(quote!(#[allow(clippy::unnecessary_unwrap)]));
         (
           quote!(::core::option::Option<#pinned_ty>),
           cx.match_option_body(write, func, assert_optional(c, ty)),

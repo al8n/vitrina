@@ -451,16 +451,15 @@ fn pinned_inside_option() {
     ])
   });
   let text = golden("pinned_inside_option", &model(vec![label]));
-  assert!(text.contains(
-    "pub const fn label(&self) -> ::core::option::Option<&str> {\n        ::vitrina::__private::__assert_optional::<Option<String>>();\n        match self.label {\n            ::core::option::Option::Some(ref __vitrina_inner) => {\n                ::core::option::Option::Some(String::as_str(__vitrina_inner))\n            }\n            ::core::option::Option::None => ::core::option::Option::None,\n        }"
-  ));
-  assert!(text.contains("::core::option::Option::Some(ref mut __vitrina_inner) => {"));
+  assert!(text.contains("if ::core::option::Option::is_some(&self.label) {"));
+  assert!(text.contains("::core::option::Option::as_ref(&self.label)"));
+  assert!(text.contains("::core::option::Option::as_mut(&mut self.label)"));
 }
 
 #[test]
 fn pinned_inside_option_shadow_fn() {
-  // When the projection function itself is named `__vitrina_inner`, the pattern binding picks a
-  // fresh name so it does not shadow the function path.
+  // Even when a projection function and an in-scope constant share `__vitrina_inner`, the
+  // zero-binding `Option` projection introduces no local binding to capture or shadow them.
   let option = || FieldShape::Option(OptionShape::new());
   let pinned = |ty_text: &str, func: &str| {
     ViewSpec::Pinned(PinnedView::new(ty(ty_text), path(func)).with_inside_option(true))
@@ -477,8 +476,8 @@ fn pinned_inside_option_shadow_fn() {
     ])
   });
   let text = golden("pinned_inside_option_shadow_fn", &model(vec![label]));
-  assert!(text.contains("::core::option::Option::Some(ref __vitrina_inner_) =>"));
-  assert!(text.contains("::core::option::Option::Some(__vitrina_inner(__vitrina_inner_))"));
+  assert!(text.contains("__vitrina_inner("));
+  assert!(text.contains("__vitrina_inner_mut("));
 }
 
 #[test]

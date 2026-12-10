@@ -15,16 +15,20 @@ impl Msg {
     pub fn payload(self) -> ::core::result::Result<String, Self> {
         match self {
             #[allow(unused_mut)]
-            Self::Text(mut value) => ::core::result::Result::Ok(value),
+            Self::Text(mut __vitrina_value) => {
+                ::core::result::Result::Ok(__vitrina_value)
+            }
             #[allow(unused_mut)]
-            mut other => ::core::result::Result::Err(other),
+            mut __vitrina_other => ::core::result::Result::Err(__vitrina_other),
         }
     }
     /// Returns a reference to the payload of `Text`, or `Err(self)` on any other variant.
     pub const fn payload_ref(&self) -> ::core::result::Result<&String, &Self> {
         match *self {
-            Self::Text(ref value) => ::core::result::Result::Ok(value),
-            ref other => ::core::result::Result::Err(other),
+            Self::Text(ref __vitrina_value) => {
+                ::core::result::Result::Ok(__vitrina_value)
+            }
+            _ => ::core::result::Result::Err(self),
         }
     }
     /// Returns a mutable reference to the payload of `Text`, or `Err(self)` on any other variant.
@@ -32,8 +36,10 @@ impl Msg {
         &mut self,
     ) -> ::core::result::Result<&mut String, &mut Self> {
         match *self {
-            Self::Text(ref mut value) => ::core::result::Result::Ok(value),
-            ref mut other => ::core::result::Result::Err(other),
+            Self::Text(ref mut __vitrina_value) => {
+                ::core::result::Result::Ok(__vitrina_value)
+            }
+            _ => ::core::result::Result::Err(self),
         }
     }
 }

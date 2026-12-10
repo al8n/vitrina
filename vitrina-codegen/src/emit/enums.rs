@@ -136,17 +136,17 @@ pub(super) fn emit(
             quote! {
               match self {
                 #[allow(unused_mut)]
-                Self::#vident(mut value) => value,
+                Self::#vident(mut __vitrina_value) => __vitrina_value,
               }
             },
             quote! {
               match *self {
-                Self::#vident(ref value) => value,
+                Self::#vident(ref __vitrina_value) => __vitrina_value,
               }
             },
             quote! {
               match *self {
-                Self::#vident(ref mut value) => value,
+                Self::#vident(ref mut __vitrina_value) => __vitrina_value,
               }
             },
           )
@@ -155,20 +155,20 @@ pub(super) fn emit(
             quote! {
               match self {
                 #[allow(unused_mut)]
-                Self::#vident(mut value) => value,
-                ref other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
+                Self::#vident(mut __vitrina_value) => __vitrina_value,
+                ref __vitrina_other => ::core::panic!("{}", Self::__vitrina_variant_name(__vitrina_other)),
               }
             },
             quote! {
               match *self {
-                Self::#vident(ref value) => value,
+                Self::#vident(ref __vitrina_value) => __vitrina_value,
                 _ => ::core::panic!("{}", Self::__vitrina_variant_name(self)),
               }
             },
             quote! {
               match *self {
-                Self::#vident(ref mut value) => value,
-                ref other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
+                Self::#vident(ref mut __vitrina_value) => __vitrina_value,
+                _ => ::core::panic!("{}", Self::__vitrina_variant_name(self)),
               }
             },
           )
@@ -273,17 +273,17 @@ pub(super) fn emit(
             quote! {
               match self {
                 #[allow(unused_mut)]
-                Self::#vident(mut value) => ::core::result::Result::Ok(value),
+                Self::#vident(mut __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
               }
             },
             quote! {
               match *self {
-                Self::#vident(ref value) => ::core::result::Result::Ok(value),
+                Self::#vident(ref __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
               }
             },
             quote! {
               match *self {
-                Self::#vident(ref mut value) => ::core::result::Result::Ok(value),
+                Self::#vident(ref mut __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
               }
             },
           )
@@ -292,21 +292,21 @@ pub(super) fn emit(
             quote! {
               match self {
                 #[allow(unused_mut)]
-                Self::#vident(mut value) => ::core::result::Result::Ok(value),
+                Self::#vident(mut __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
                 #[allow(unused_mut)]
-                mut other => ::core::result::Result::Err(other),
+                mut __vitrina_other => ::core::result::Result::Err(__vitrina_other),
               }
             },
             quote! {
               match *self {
-                Self::#vident(ref value) => ::core::result::Result::Ok(value),
-                ref other => ::core::result::Result::Err(other),
+                Self::#vident(ref __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
+                _ => ::core::result::Result::Err(self),
               }
             },
             quote! {
               match *self {
-                Self::#vident(ref mut value) => ::core::result::Result::Ok(value),
-                ref mut other => ::core::result::Result::Err(other),
+                Self::#vident(ref mut __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
+                _ => ::core::result::Result::Err(self),
               }
             },
           )
@@ -671,7 +671,7 @@ fn emit_from_str(
           }
           let conds = forms.iter().map(|form| {
             let lit = LitByteStr::new(form.as_bytes(), Span::call_site());
-            quote!(#c::__private::eq_ignore_ascii_case(bytes, #lit))
+            quote!(#c::__private::eq_ignore_ascii_case(__vitrina_bytes, #lit))
           });
           quote! {
             #(#cfgs)*
@@ -681,8 +681,7 @@ fn emit_from_str(
           }
         });
         quote! {
-          #[allow(unused_mut)]
-          let mut bytes = <::core::primitive::str>::as_bytes(#input_expr);
+          let __vitrina_bytes = <::core::primitive::str>::as_bytes(#input_expr);
           #(#checks)*
           #err_expr
         }
@@ -745,9 +744,10 @@ fn emit_from_str(
     #(#item_cfgs)*
     impl ::core::fmt::Debug for #err_ident<'_> {
       fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        let mut tuple = ::core::fmt::Formatter::debug_tuple(f, #err_name_str);
-        ::core::fmt::DebugTuple::field(&mut tuple, &#c::__private::cow_as_str(&self.0));
-        ::core::fmt::DebugTuple::finish(&mut tuple)
+        ::core::fmt::DebugTuple::finish(::core::fmt::DebugTuple::field(
+          &mut ::core::fmt::Formatter::debug_tuple(f, #err_name_str),
+          &#c::__private::cow_as_str(&self.0),
+        ))
       }
     }
 

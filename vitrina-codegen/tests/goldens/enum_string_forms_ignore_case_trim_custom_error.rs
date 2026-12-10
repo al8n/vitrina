@@ -24,19 +24,18 @@ impl Kind {
     pub const fn try_from_str<'__vitrina>(
         s: &'__vitrina str,
     ) -> ::core::result::Result<Self, BadKind<'__vitrina>> {
-        #[allow(unused_mut)]
-        let mut bytes = <::core::primitive::str>::as_bytes(
+        let __vitrina_bytes = <::core::primitive::str>::as_bytes(
             <::core::primitive::str>::trim_ascii(s),
         );
-        if ::vitrina::__private::eq_ignore_ascii_case(bytes, b"member")
-            || ::vitrina::__private::eq_ignore_ascii_case(bytes, b"usr")
+        if ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"member")
+            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"usr")
         {
             return ::core::result::Result::Ok(Self::Member);
         }
-        if ::vitrina::__private::eq_ignore_ascii_case(bytes, b"userpost")
-            || ::vitrina::__private::eq_ignore_ascii_case(bytes, b"user_post")
-            || ::vitrina::__private::eq_ignore_ascii_case(bytes, b"user-post")
-            || ::vitrina::__private::eq_ignore_ascii_case(bytes, b"user post")
+        if ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"userpost")
+            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"user_post")
+            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"user-post")
+            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"user post")
         {
             return ::core::result::Result::Ok(Self::UserPost);
         }
@@ -59,12 +58,12 @@ impl BadKind<'_> {
 }
 impl ::core::fmt::Debug for BadKind<'_> {
     fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        let mut tuple = ::core::fmt::Formatter::debug_tuple(f, "BadKind");
-        ::core::fmt::DebugTuple::field(
-            &mut tuple,
-            &::vitrina::__private::cow_as_str(&self.0),
-        );
-        ::core::fmt::DebugTuple::finish(&mut tuple)
+        ::core::fmt::DebugTuple::finish(
+            ::core::fmt::DebugTuple::field(
+                &mut ::core::fmt::Formatter::debug_tuple(f, "BadKind"),
+                &::vitrina::__private::cow_as_str(&self.0),
+            ),
+        )
     }
 }
 #[automatically_derived]

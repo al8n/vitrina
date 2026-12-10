@@ -82,9 +82,10 @@ fn a_type_without_a_parameter_mentions_none() {
 fn the_generated_params() {
   assert_eq!(GeneratedParam::Value.name(), "__V");
   assert_eq!(GeneratedParam::Item.name(), "__I");
-  let generics: Generics = parse_quote!(<'a, __V, const __I: usize>);
+  assert_eq!(GeneratedParam::Lifetime.name(), "'__vitrina");
+  let generics: Generics = parse_quote!(<'__vitrina, __V, const __I: usize>);
   for param in GeneratedParam::ALL {
     assert!(param.is_declared_in(&generics), "{param:?}");
-    assert!(!param.is_declared_in(&parse_quote!(<T>)), "{param:?}");
+    assert!(!param.is_declared_in(&parse_quote!(<'a, T>)), "{param:?}");
   }
 }

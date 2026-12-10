@@ -97,7 +97,9 @@ impl StructModel {
       if self.shape() == StructShape::Tuple
         && self.fields().len() > 1
         && field.rename().is_none()
-        && (generates_any(merged.families()) || self.is_a_parameter(field))
+        && (generates_any(merged.families())
+          || self.is_a_parameter(field)
+          || field_default_needs_stem(field))
       {
         return Err(ModelError::new(site, Rule::TupleFieldNeedsRename));
       }
@@ -328,6 +330,12 @@ impl EnumModel {
     }
 
     if let Some(parse) = self.parse() {
+      if GeneratedParam::Lifetime.is_declared_in(self.generics()) {
+        return Err(ModelError::new(
+          Site::item().with_entry(EntrySite::new("from_str", 0)),
+          Rule::GeneratedParamTaken(GeneratedParam::Lifetime),
+        ));
+      }
       // Each accepted form, with the variant that accepts it.
       let mut seen: Vec<(String, usize)> = Vec::new();
       for (index, variant) in self.variants().iter().enumerate() {
@@ -924,7 +932,7 @@ fn check_field_default(field: &FieldModel, site: &Site) -> Result<(), ModelError
 }
 
 /// The entry of `field` for the constructor `ctor`: its own, or the one for every constructor.
-fn role_for<'a>(field: &'a FieldModel, ctor: &Ident) -> Option<&'a CtorRole> {
+pub(crate) fn role_for<'a>(field: &'a FieldModel, ctor: &Ident) -> Option<&'a CtorRole> {
   let roles = field.ctor_roles();
   roles
     .iter()
@@ -936,13 +944,26 @@ fn role_for<'a>(field: &'a FieldModel, ctor: &Ident) -> Option<&'a CtorRole> {
 ///
 /// `arg` makes it one, and an initialiser makes it none. Otherwise its own default makes it none,
 /// unless the entry converts the parameter, since a conversion needs a parameter to convert.
-fn is_parameter(field: &FieldModel, role: Option<&CtorRole>) -> bool {
+pub(crate) fn is_parameter(field: &FieldModel, role: Option<&CtorRole>) -> bool {
   match role {
     Some(role) if role.arg() => true,
     Some(role) if role.init().is_some() => false,
     Some(role) => field.default().is_none() || !matches!(role.conversion(), Conversion::None),
     None => field.default().is_none(),
   }
+}
+
+/// Whether `field`'s default generates a function or a constant without an explicit `name`.
+fn field_default_needs_stem(field: &FieldModel) -> bool {
+  let Some(default) = field.default() else {
+    return false;
+  };
+  default
+    .func()
+    .is_some_and(|spec| spec.common().name().is_none())
+    || default
+      .constant()
+      .is_some_and(|spec| spec.common().name().is_none())
 }
 
 /// Whether a merged field generates any method.

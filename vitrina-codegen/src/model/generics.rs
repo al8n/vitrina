@@ -8,7 +8,7 @@ use proc_macro2::{Ident, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::{GenericArgument, Generics, Path, PathArguments, ReturnType, Type, TypeParamBound};
 
-/// A type parameter that a generated method declares, which the item's own generics must not
+/// A generic parameter that a generated method declares, which the item's own generics must not
 /// declare too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -19,25 +19,36 @@ pub enum GeneratedParam {
   /// `__I`: the element of the `vec` row `contains`,
   /// `fn items_contains<__I>(&self, v: &__I) -> bool where F: Sequence<Item = __I>`.
   Item,
+  /// `'__vitrina`: the input lifetime of an enum's `try_from_str`,
+  /// `const fn try_from_str<'__vitrina>(s: &'__vitrina str) -> Result<Self, ParseError<'__vitrina>>`.
+  Lifetime,
 }
 
 impl GeneratedParam {
-  /// Every generated type parameter.
-  pub const ALL: [Self; 2] = [Self::Value, Self::Item];
+  /// Every generated generic parameter.
+  pub const ALL: [Self; 3] = [Self::Value, Self::Item, Self::Lifetime];
 
   /// Returns the parameter's name.
   pub const fn name(self) -> &'static str {
     match self {
       Self::Value => "__V",
       Self::Item => "__I",
+      Self::Lifetime => "'__vitrina",
     }
   }
 
-  /// Returns whether `generics` declares a type or const parameter of this name.
+  /// Returns whether `generics` declares a generic parameter of this name.
   pub fn is_declared_in(self, generics: &Generics) -> bool {
-    let name = self.name();
-    generics.type_params().any(|param| param.ident == name)
-      || generics.const_params().any(|param| param.ident == name)
+    match self {
+      Self::Value | Self::Item => {
+        let name = self.name();
+        generics.type_params().any(|param| param.ident == name)
+          || generics.const_params().any(|param| param.ident == name)
+      }
+      Self::Lifetime => generics
+        .lifetimes()
+        .any(|param| param.lifetime.ident == "__vitrina"),
+    }
   }
 }
 

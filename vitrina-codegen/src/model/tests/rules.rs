@@ -257,6 +257,13 @@ fn generated_param_taken() {
     rule_of(model.check()),
     Rule::GeneratedParamTaken(GeneratedParam::Item)
   );
+
+  let mut model = unit_enum(&["A"]).with_parse(FromStrSpec::new());
+  model.set_generics(parse_quote!(<'__vitrina>));
+  assert_eq!(
+    rule_of(model.check()),
+    Rule::GeneratedParamTaken(GeneratedParam::Lifetime)
+  );
 }
 
 // ---- getters ----

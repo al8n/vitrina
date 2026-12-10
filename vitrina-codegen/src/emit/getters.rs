@@ -102,6 +102,7 @@ fn view_role(
   let constness = common.constness().unwrap_or(default_const);
 
   let mut predicates = Vec::new();
+  let mut extra_attrs = Vec::new();
   let (ret, body) = match resolved {
     Resolved::Trait(stated) => {
       let ret = match stated {
@@ -173,6 +174,9 @@ fn view_role(
         // `Option::as_deref` is not `const`, so the function is lifted over the `Option` by hand.
         let inner = quote!(__vitrina_inner);
         let assertion = assert_optional(c, ty);
+        // The `match` is `Option::map` by hand, which clippy would suggest, and which is not
+        // `const`.
+        extra_attrs.push(quote!(#[allow(clippy::manual_map)]));
         (
           quote!(::core::option::Option<#pinned_ty>),
           quote! {
@@ -210,6 +214,7 @@ fn view_role(
       receiver: if write { Receiver::Mut } else { Receiver::Ref },
       ret: quote!(-> #ret),
       predicates,
+      attrs: extra_attrs,
       body,
     },
   )
@@ -240,6 +245,7 @@ fn into(
       receiver: Receiver::Value,
       ret: quote!(-> #ty),
       predicates: Vec::new(),
+      attrs: Vec::new(),
       body: cx.access(),
     },
   )
@@ -254,6 +260,8 @@ struct Built<'a> {
   receiver: Receiver,
   ret: TokenStream,
   predicates: Vec<TokenStream>,
+  /// Attributes the emitter adds: after the field's `deprecated`, before the entry's own.
+  attrs: Vec<TokenStream>,
   body: TokenStream,
 }
 
@@ -272,12 +280,14 @@ fn finish(
     receiver,
     ret,
     mut predicates,
+    attrs: extra_attrs,
     body,
   } = built;
   names.take(&name, cx.site(), cx.cfgs())?;
 
   predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));
   let mut attrs = deprecated(cx);
+  attrs.extend(extra_attrs);
   attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
   let method = Method {

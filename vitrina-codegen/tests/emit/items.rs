@@ -57,7 +57,7 @@ fn derived_type_views_as_ref_self() {
       .with_fields(vec![named("id", "u32")]),
   );
   for part in [
-    "impl ::vitrina::Viewable for S {\n    type View<'a> = &'a Self\n    where\n        Self: 'a;",
+    "impl ::vitrina::Viewable for S {\n    type View<'a> = &'a Self where Self: 'a;",
     "impl ::vitrina::ViewableMut for S {",
     "type Viewer = ::vitrina::RefViewer<Self>;",
     "const VIEWER: ::vitrina::RefViewer<Self> = ::vitrina::RefViewer::new();",
@@ -92,7 +92,7 @@ fn view_copy_is_a_copy_through_copy_viewer() {
       .with_fields(vec![FieldModel::new(FieldIdent::Index(0), ty("u32"))]),
   );
   for part in [
-    "impl ::vitrina::Viewable for Meters\nwhere\n    Self: ::core::marker::Copy,\n{\n    type View<'a> = Self\n    where\n        Self: 'a;",
+    "impl ::vitrina::Viewable for Meters\nwhere\n    Self: ::core::marker::Copy,\n{\n    type View<'a> = Self where Self: 'a;",
     "type Viewer = ::vitrina::CopyViewer<Self>;",
     "type OptionViewer = ::vitrina::OptionCopyViewer<Self>;",
     "type ViewerMut = ::vitrina::RefMutViewer<Self>;",
@@ -125,7 +125,7 @@ fn view_none_writes_no_view_impl() {
       .with_view_impl(ViewImpl::None)
       .with_fields(vec![named("id", "u32")]),
   );
-  assert!(!text.contains("Viewable"));
+  assert!(!text.contains("impl ::vitrina"));
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn the_view_impls_carry_the_generics_and_a_fresh_lifetime() {
   // The item declares `'a`, which the impls' associated types must not shadow.
   let generics: Generics = parse_quote!(<'a, T: Clone>);
   let generics = Generics {
-    where_clause: Some(parse_quote!(where T: ::core::fmt::Debug)),
+    where_clause: Some(parse_quote!(where Vec<T>: ::core::fmt::Debug)),
     ..generics
   };
   let text = golden(
@@ -144,7 +144,7 @@ fn the_view_impls_carry_the_generics_and_a_fresh_lifetime() {
       .with_fields(vec![named("r", "&'a T")])
       .with_defaults(Families::new().with_skip_all(true)),
   );
-  assert!(text.contains("impl<'a, T: Clone> ::vitrina::Viewable for S<'a, T>\nwhere\n    T: ::core::fmt::Debug,\n{\n    type View<'a_> = &'a_ Self"));
+  assert!(text.contains("impl<'a, T: Clone> ::vitrina::Viewable for S<'a, T>\nwhere\n    Vec<T>: ::core::fmt::Debug,\n{\n    type View<'a_> = &'a_ Self"));
 }
 
 #[test]

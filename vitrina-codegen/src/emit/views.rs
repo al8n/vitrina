@@ -38,6 +38,7 @@ pub(super) fn emit(
   let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
   let c = crate_path;
   let lifetime = fresh_lifetime(&generics);
+  let allow = super::lifetime_allows(&generics);
   let item = quote!(#ident #ty_generics);
 
   let (view, view_body, viewer, option_viewer) = if by_copy {
@@ -57,6 +58,7 @@ pub(super) fn emit(
   };
 
   quote! {
+    #allow
     impl #impl_generics #c::Viewable for #item #where_clause {
       type View<#lifetime> = #view where Self: #lifetime;
       type Ref<#lifetime> = &#lifetime Self where Self: #lifetime;
@@ -70,6 +72,7 @@ pub(super) fn emit(
       }
     }
 
+    #allow
     impl #impl_generics #c::ViewableMut for #item #where_clause {
       type ViewMut<#lifetime> = &#lifetime mut Self where Self: #lifetime;
       type RefMut<#lifetime> = &#lifetime mut Self where Self: #lifetime;
@@ -83,24 +86,28 @@ pub(super) fn emit(
       }
     }
 
+    #allow
     impl #impl_generics #c::ConstViewable for #item #where_clause {
       type Viewer = #viewer<Self>;
 
       const VIEWER: #viewer<Self> = #viewer::new();
     }
 
+    #allow
     impl #impl_generics #c::ConstViewableMut for #item #where_clause {
       type ViewerMut = #c::RefMutViewer<Self>;
 
       const VIEWER_MUT: #c::RefMutViewer<Self> = #c::RefMutViewer::new();
     }
 
+    #allow
     impl #impl_generics #c::ConstOptionViewable for #item #where_clause {
       type OptionViewer = #option_viewer<Self>;
 
       const OPTION_VIEWER: #option_viewer<Self> = #option_viewer::new();
     }
 
+    #allow
     impl #impl_generics #c::ConstOptionViewableMut for #item #where_clause {
       type OptionViewerMut = #c::OptionRefMutViewer<Self>;
 

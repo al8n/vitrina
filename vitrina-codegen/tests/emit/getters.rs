@@ -66,21 +66,28 @@ fn getter_by_ref_by_copy_pinned() {
   let count = with_families(named("count", "u32"), |families| {
     families.with_getters(vec![view_getter(ViewSpec::ByCopy, constant())])
   });
+  // A reference, and a pinned extra getter, both `const`: `Vec::as_slice` is `const`.
   let data = with_families(named("data", "Vec<u8>"), |families| {
-    families.with_getters(vec![view_getter(ViewSpec::ByRef, constant())])
+    families.with_getters(vec![
+      view_getter(ViewSpec::ByRef, constant()),
+      view_getter(
+        ViewSpec::Pinned(PinnedView::new(ty("&[u8]"), path("Vec::as_slice"))),
+        constant().with_name(ident("data_slice")),
+      ),
+    ])
   });
   let code = with_families(named("code", "u8"), |families| {
     families.with_getters(vec![view_getter(ViewSpec::ByCopy, CommonOptions::new())])
   });
-  // A pinned default getter and a pinned extra one, both `const`.
+  // A pinned default getter that is `const`, and a pinned extra one that is not.
   let label = with_families(named("label", "String"), |families| {
     let pinned =
       |ty_text: &str, func: &str| ViewSpec::Pinned(PinnedView::new(ty(ty_text), path(func)));
     families.with_getters(vec![
-      view_getter(pinned("&[u8]", "str::as_bytes"), constant()),
+      view_getter(pinned("&str", "String::as_str"), constant()),
       view_getter(
-        pinned("usize", "str::len"),
-        constant().with_name(ident("label_len")),
+        pinned("usize", "String::len"),
+        CommonOptions::new().with_name(ident("label_len")),
       ),
     ])
   });
@@ -90,11 +97,14 @@ fn getter_by_ref_by_copy_pinned() {
   );
   assert!(text.contains("pub const fn count(&self) -> u32 {\n        self.count\n    }"));
   assert!(text.contains("pub const fn data(&self) -> &Vec<u8> {\n        &self.data\n    }"));
+  assert!(
+    text.contains("pub const fn data_slice(&self) -> &[u8] {\n        Vec::as_slice(&self.data)")
+  );
   assert!(text.contains("pub fn code(&self) -> u8 {"));
   assert!(
-    text.contains("pub const fn label(&self) -> &[u8] {\n        str::as_bytes(&self.label)")
+    text.contains("pub const fn label(&self) -> &str {\n        String::as_str(&self.label)")
   );
-  assert!(text.contains("pub const fn label_len(&self) -> usize {"));
+  assert!(text.contains("pub fn label_len(&self) -> usize {\n        String::len(&self.label)"));
 }
 
 #[test]
@@ -152,7 +162,7 @@ fn generic_lifetimes_and_where_clauses() {
   // Review Focus 1: `struct S<'a, T: Clone> where T: Debug { r: &'a T, v: Vec<T> }`.
   let generics: Generics = parse_quote!(<'a, T: Clone>);
   let generics = Generics {
-    where_clause: Some(parse_quote!(where T: ::core::fmt::Debug)),
+    where_clause: Some(parse_quote!(where Vec<T>: ::core::fmt::Debug)),
     ..generics
   };
   let defaults = Families::new().with_muts(vec![MutSpec::new()]);
@@ -163,7 +173,7 @@ fn generic_lifetimes_and_where_clauses() {
       .with_defaults(defaults),
   );
   // The impl carries every parameter and predicate.
-  assert!(text.contains("impl<'a, T: Clone> S<'a, T>\nwhere\n    T: ::core::fmt::Debug,\n{"));
+  assert!(text.contains("impl<'a, T: Clone> S<'a, T>\nwhere\n    Vec<T>: ::core::fmt::Debug,\n{"));
   // The runtime path names the field's type in a clause, because it names `T`.
   assert!(text.contains(
     "pub fn r(&self) -> ::vitrina::View<'_, &'a T>\n    where\n        &'a T: ::vitrina::Viewable,"
@@ -282,7 +292,7 @@ fn rename_name_vis_attrs_and_bound_options() {
     families.with_getters(vec![
       getter(
         CommonOptions::new()
-          .with_rename(ident("len"))
+          .with_rename(ident("size_bytes"))
           .with_vis(parse_quote!(pub(crate)))
           .with_attrs(vec![attr(quote!(#[inline]))])
           .with_bound(parse_quote!(u32: ::core::marker::Copy)),
@@ -294,7 +304,7 @@ fn rename_name_vis_attrs_and_bound_options() {
     "rename_name_vis_attrs_and_bound_options",
     &model(vec![field]),
   );
-  assert!(text.contains("#[inline]\n    pub(crate) fn len(&self) -> ::vitrina::View<'_, u32>\n    where\n        u32: ::core::marker::Copy,\n"));
+  assert!(text.contains("#[inline]\n    pub(crate) fn size_bytes(&self) -> ::vitrina::View<'_, u32>\n    where\n        u32: ::core::marker::Copy,\n"));
   assert!(text.contains("pub fn size_again(&self)"));
   assert!(!text.contains("fn size("));
 }
@@ -346,9 +356,8 @@ fn view_roles_apply_to_all_four_shapes() {
     "pub const fn by_ref_ref_mut(&mut self) -> &mut Vec<u8>",
     "pub const fn by_copy_ref(&self) -> u32",
     "pub const fn by_copy_mut(&mut self) -> &mut u32",
-    "pub const fn by_as_ref(&self) -> ::core::option::Option<&::vitrina::Inner<Option<String>>>",
-    "pub const fn by_as_ref_ref_mut(\n        &mut self,\n    ) -> ::core::option::Option<&mut ::vitrina::Inner<Option<String>>>",
-    "::core::option::Option::as_mut(&mut self.by_as_ref)",
+    "pub const fn by_as_ref(\n        &self,\n    ) -> ::core::option::Option<&::vitrina::Inner<Option<String>>> {\n        ::core::option::Option::as_ref(&self.by_as_ref)",
+    "pub const fn by_as_ref_ref_mut(\n        &mut self,\n    ) -> ::core::option::Option<&mut ::vitrina::Inner<Option<String>>> {\n        ::core::option::Option::as_mut(&mut self.by_as_ref)",
   ] {
     assert!(text.contains(method), "{method}");
   }
@@ -377,7 +386,8 @@ fn trait_as_states_the_return_type() {
     "pub fn name(&self) -> &str {\n        <String as ::vitrina::Viewable>::view(&self.name)"
   ));
   assert!(text.contains("pub fn name_mut(&mut self) -> &mut str {"));
-  assert!(text.contains("pub const fn tags(&self) -> &[u8] {\n        <<Vec<u8> as ::vitrina::ConstViewable>::Viewer>::view("));
+  assert!(text.contains("pub const fn tags(&self) -> &[u8] {"));
+  assert!(text.contains("&<Vec<u8> as ::vitrina::ConstViewable>::VIEWER,"));
 }
 
 #[test]
@@ -409,11 +419,11 @@ fn option_const_refs() {
     &model(vec![nick, stated, foreign, plain]),
   );
   for method in [
-    "pub const fn nick_ref(&self) -> ::core::option::Option<&::vitrina::Inner<Option<String>>> {\n        ::core::option::Option::as_ref(&self.nick)",
+    "pub const fn nick_ref(\n        &self,\n    ) -> ::core::option::Option<&::vitrina::Inner<Option<String>>> {\n        ::core::option::Option::as_ref(&self.nick)",
     "pub const fn stated_ref(&self) -> ::core::option::Option<&String> {\n        ::vitrina::__private::__assert_optional::<Option<String>>();\n        ::core::option::Option::as_ref(&self.stated)",
-    "pub const fn foreign_ref(&self) -> ::core::option::Option<&::vitrina::Inner<Option<Foreign>>> {",
+    "pub const fn foreign_ref(\n        &self,\n    ) -> ::core::option::Option<&::vitrina::Inner<Option<Foreign>>> {",
     "pub const fn foreign_ref_mut(\n        &mut self,\n    ) -> ::core::option::Option<&mut ::vitrina::Inner<Option<Foreign>>> {\n        ::core::option::Option::as_mut(&mut self.foreign)",
-    "pub fn plain_ref(&self)",
+    "pub fn plain_ref(\n        &self,\n    ) -> ::core::option::Option<&::vitrina::Inner<Option<String>>> {",
     "pub const fn plain_ref_mut(",
   ] {
     assert!(text.contains(method), "{method}");
@@ -468,7 +478,7 @@ fn const_on_a_generic_container_field() {
     !text.contains("where"),
     "a const path never has a clause: {text}"
   );
-  assert!(text.contains("<<Vec<T> as ::vitrina::ConstViewable>::Viewer>::view("));
+  assert!(text.contains("&<Vec<T> as ::vitrina::ConstViewable>::VIEWER,"));
 }
 
 #[test]
@@ -502,7 +512,7 @@ fn an_option_box_of_self_has_a_const_view() {
   golden(
     "an_option_box_of_self_has_a_const_view",
     &model(vec![
-      named("next", "Option<Box<Self>>"),
+      named("child", "Option<Box<Self>>"),
       named("value", "u32"),
     ])
     .with_defaults(defaults),
@@ -525,13 +535,13 @@ fn a_type_with_drop_has_its_getters() {
 #[test]
 fn a_deprecated_field_gives_deprecated_methods() {
   // The methods carry the field's `deprecated`, and an `allow` lets their bodies read it.
-  let old = named("old", "u32").with_attrs(vec![attr(quote!(#[deprecated = "use `new`"]))]);
+  let old = named("old", "u32").with_attrs(vec![attr(quote!(#[deprecated = "use `current`"]))]);
   let defaults = Families::new().with_muts(vec![MutSpec::new()]);
   let text = golden(
     "a_deprecated_field_gives_deprecated_methods",
-    &model(vec![old, named("new", "u32")]).with_defaults(defaults),
+    &model(vec![old, named("current", "u32")]).with_defaults(defaults),
   );
-  assert_eq!(text.matches("#[deprecated = \"use `new`\"]").count(), 3);
+  assert_eq!(text.matches("#[deprecated = \"use `current`\"]").count(), 3);
   assert_eq!(text.matches("#[allow(deprecated)]").count(), 2);
 }
 

@@ -99,8 +99,10 @@ impl StructModel {
       return Ok(TokenStream::new());
     }
     let ident = self.ident();
+    let lifetimes = lifetime_allows(self.generics());
     let (impl_generics, ty_generics, where_clause) = self.generics().split_for_impl();
     Ok(quote! {
+      #lifetimes
       impl #impl_generics #ident #ty_generics #where_clause {
         #(#methods)*
       }
@@ -241,4 +243,14 @@ fn stem(field: &FieldModel, shape: StructShape, field_count: usize) -> Option<St
     }
     FieldIdent::Index(_) => None,
   }
+}
+
+/// The lints that an impl of an item with a lifetime parameter can trip, and the user cannot fix:
+/// the impl may use the lifetime once, in the type it is written for. An item with none needs no
+/// attribute.
+pub(crate) fn lifetime_allows(generics: &Generics) -> Option<TokenStream> {
+  generics
+    .lifetimes()
+    .next()
+    .map(|_| quote!(#[allow(single_use_lifetimes, clippy::needless_lifetimes)]))
 }

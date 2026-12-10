@@ -83,11 +83,11 @@ mod getter_by_ref_by_copy_pinned {
   }
 
   const fn data_len(s: &S) -> usize {
-    s.data().len()
+    s.data().as_slice().len() + s.data_slice().len()
   }
 
-  const fn bytes_len(s: &S) -> usize {
-    s.label().len() + s.label_len()
+  const fn label_bytes(s: &S) -> usize {
+    s.label().len()
   }
 
   #[test]
@@ -99,10 +99,11 @@ mod getter_by_ref_by_copy_pinned {
       label: String::from("abc"),
     };
     assert_eq!(count_of(&s), 4);
-    assert_eq!(data_len(&s), 2);
+    assert_eq!(data_len(&s), 4);
     assert_eq!(s.code(), 3);
-    assert_eq!(s.label(), b"abc");
-    assert_eq!(bytes_len(&s), 6);
+    assert_eq!(s.label(), "abc");
+    assert_eq!(label_bytes(&s), 3);
+    assert_eq!(s.label_len(), 3);
   }
 }
 
@@ -152,15 +153,14 @@ mod newtype_inner_names {
 mod generic_lifetimes_and_where_clauses {
   include!("generic_lifetimes_and_where_clauses.rs");
 
-  // `r()` returns `&'a T`, the field's own lifetime: the result outlives the struct.
-  fn keep<'a>(value: &'a u32) -> &'a u32 {
+  // `r()` returns `&'a T`, the field's own lifetime: the result outlives the struct, which is
+  // dropped at the end of the function.
+  fn keep(value: &u32) -> &u32 {
     let s = S {
       r: value,
       v: vec![1u32],
     };
-    let out = s.r();
-    drop(s);
-    out
+    s.r()
   }
 
   #[test]
@@ -243,7 +243,7 @@ mod rename_name_vis_attrs_and_bound_options {
   #[test]
   fn the_options_are_copied_onto_the_methods() {
     let s = S { size: 5 };
-    assert_eq!((s.len(), s.size_again()), (5, 5));
+    assert_eq!((s.size_bytes(), s.size_again()), (5, 5));
   }
 }
 
@@ -435,7 +435,8 @@ mod const_on_a_generic_container_field {
 
 mod a_hostile_scope_cannot_change_what_the_code_means {
   // The names the generated code uses are shadowed, and a trait that every type implements has the
-  // viewers' method names and the names of the calls the code makes.
+  // viewers' method names and the names of the calls the code makes. The test sits outside, so
+  // that only the generated code is read in the hostile scope.
   mod scope {
     #![allow(non_camel_case_types, non_snake_case)]
 
@@ -485,32 +486,41 @@ mod a_hostile_scope_cannot_change_what_the_code_means {
 
     include!("a_hostile_scope_cannot_change_what_the_code_means.rs");
 
-    const fn name_len(s: &S) -> usize {
+    pub const fn name_len(s: &S) -> usize {
       s.name().len() + s.tags().len() + s.id() as usize
     }
 
-    const fn nick_len(s: &mut S) -> usize {
+    pub const fn nick_len(s: &mut S) -> usize {
       match s.nick() {
         ::core::option::Option::Some(nick) => nick.len(),
         ::core::option::Option::None => 0,
       }
     }
 
-    #[test]
-    fn the_getters_mean_what_they_say() {
-      let mut s = S {
+    pub fn make() -> S {
+      S {
         name: ::std::string::String::from("ab"),
         tags: ::std::vec![1, 2, 3],
         nick: ::core::option::Option::Some(::std::string::String::from("n")),
         id: 4,
-      };
-      assert_eq!(name_len(&s), 9);
-      assert_eq!(nick_len(&mut s), 1);
-      s.name_ref_mut().push('c');
-      assert_eq!(s.name_ref(), "abc");
-      assert_eq!(s.tags_mut().len(), 3);
-      assert_eq!(s.into_name(), "abc");
+      }
     }
+
+    pub fn edit(s: &mut S) -> ::std::string::String {
+      s.name_ref_mut().push('c');
+      ::std::assert_eq!(s.tags_mut().len(), 3);
+      ::std::assert_eq!(s.name_ref(), "abc");
+      s.name().to_owned()
+    }
+  }
+
+  #[test]
+  fn the_getters_mean_what_they_say() {
+    let mut s = scope::make();
+    assert_eq!(scope::name_len(&s), 9);
+    assert_eq!(scope::nick_len(&mut s), 1);
+    assert_eq!(scope::edit(&mut s), "abc");
+    assert_eq!(s.into_name(), "abc");
   }
 }
 
@@ -518,8 +528,8 @@ mod an_option_box_of_self_has_a_const_view {
   include!("an_option_box_of_self_has_a_const_view.rs");
 
   const fn depth(node: &S) -> usize {
-    match node.next() {
-      Some(next) => 1 + depth(next),
+    match node.child() {
+      Some(child) => 1 + depth(child),
       None => 0,
     }
   }
@@ -527,9 +537,9 @@ mod an_option_box_of_self_has_a_const_view {
   #[test]
   fn a_recursive_node_is_walked_in_a_const_fn() {
     let mut node = S {
-      next: Some(Box::new(S {
-        next: Some(Box::new(S {
-          next: None,
+      child: Some(Box::new(S {
+        child: Some(Box::new(S {
+          child: None,
           value: 3,
         })),
         value: 2,
@@ -538,10 +548,10 @@ mod an_option_box_of_self_has_a_const_view {
     };
     assert_eq!(depth(&node), 2);
     assert_eq!(node.value(), 1);
-    if let Some(next) = node.next_mut() {
-      *next.value_mut() = 9;
+    if let Some(child) = node.child_mut() {
+      *child.value_mut() = 9;
     }
-    assert_eq!(node.next().map(S::value), Some(9));
+    assert_eq!(node.child().map(|child| child.value()), Some(9));
   }
 }
 
@@ -574,20 +584,18 @@ mod a_deprecated_field_gives_deprecated_methods {
   #[test]
   #[allow(deprecated)]
   fn the_definition_is_clean() {
-    let s = S { old: 1, new: 2 };
+    let s = S { old: 1, current: 2 };
     let old = s.old();
-    assert_eq!((old, s.new()), (1, 2));
+    assert_eq!((old, s.current()), (1, 2));
   }
 }
 
 mod a_borrowed_field_outlives_the_struct {
   include!("a_borrowed_field_outlives_the_struct.rs");
 
-  fn keep<'a>(text: &'a str) -> &'a str {
+  fn keep(text: &str) -> &str {
     let s = S { src: text };
-    let out = s.src();
-    drop(s);
-    out
+    s.src()
   }
 
   #[test]
@@ -660,7 +668,7 @@ mod view_none_writes_no_view_impl {
 mod the_view_impls_carry_the_generics_and_a_fresh_lifetime {
   include!("the_view_impls_carry_the_generics_and_a_fresh_lifetime.rs");
 
-  fn views<'a, T: Clone + ::core::fmt::Debug>(s: &S<'a, T>) -> &S<'a, T> {
+  fn views<'a, 'b, T: Clone + ::core::fmt::Debug>(s: &'b S<'a, T>) -> &'b S<'a, T> {
     <S<'a, T> as ::vitrina::Viewable>::view(s)
   }
 

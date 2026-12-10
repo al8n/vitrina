@@ -10,20 +10,26 @@ use crate::model::CommonOptions;
 /// What a method takes as `self`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Receiver {
+  /// No receiver: an associated function such as `new` or `try_from_str`.
+  None,
   /// `&self`.
   Ref,
   /// `&mut self`.
   Mut,
   /// `self`.
   Value,
+  /// `mut self`.
+  MutValue,
 }
 
 impl ToTokens for Receiver {
   fn to_tokens(&self, tokens: &mut TokenStream) {
     match self {
+      Self::None => {}
       Self::Ref => quote!(&self).to_tokens(tokens),
       Self::Mut => quote!(&mut self).to_tokens(tokens),
       Self::Value => quote!(self).to_tokens(tokens),
+      Self::MutValue => quote!(mut self).to_tokens(tokens),
     }
   }
 }
@@ -42,9 +48,11 @@ pub(crate) struct Method<'a> {
   pub constness: bool,
   /// The method's name.
   pub name: Ident,
+  /// Method-level generic parameters, such as `<__I>` or `<'__vitrina>`, or nothing.
+  pub generics: TokenStream,
   /// What the method takes as `self`.
   pub receiver: Receiver,
-  /// The parameters after `self`, each followed by a comma, or nothing.
+  /// The parameters after `self` (or all parameters when `receiver` is `None`).
   pub params: TokenStream,
   /// The return type, as `-> T`, or nothing.
   pub ret: TokenStream,
@@ -61,6 +69,7 @@ impl ToTokens for Method<'_> {
       attrs,
       vis,
       name,
+      generics,
       receiver,
       params,
       ret,
@@ -69,6 +78,10 @@ impl ToTokens for Method<'_> {
     } = self;
     let docs = doc_attrs(&self.docs);
     let constness = self.constness.then(|| quote!(const));
+    let param_list = match receiver {
+      Receiver::None => quote!(#params),
+      receiver => quote!(#receiver, #params),
+    };
     let predicates = (!self.predicates.is_empty()).then(|| {
       let predicates = &self.predicates;
       quote!(where #(#predicates),*)
@@ -77,7 +90,7 @@ impl ToTokens for Method<'_> {
       #(#cfgs)*
       #docs
       #(#attrs)*
-      #vis #constness fn #name(#receiver, #params) #ret #predicates {
+      #vis #constness fn #name #generics (#param_list) #ret #predicates {
         #body
       }
     }

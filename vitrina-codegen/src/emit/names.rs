@@ -66,6 +66,71 @@ pub(crate) fn into_name(stem: &str) -> String {
   format!("into_{stem}")
 }
 
+/// Returns the default name of a `set` method for a field whose stem is `stem`.
+pub(crate) fn set_name(stem: &str) -> String {
+  format!("set_{stem}")
+}
+
+/// Returns the default name of a `with` method for a field whose stem is `stem`.
+pub(crate) fn with_name(stem: &str) -> String {
+  format!("with_{stem}")
+}
+
+/// Returns the default name of a `clear` method for a field whose stem is `stem`.
+pub(crate) fn clear_name(stem: &str) -> String {
+  format!("clear_{stem}")
+}
+
+/// Returns the default name of an `update` method for a field whose stem is `stem`.
+pub(crate) fn update_name(stem: &str) -> String {
+  format!("update_{stem}")
+}
+
+/// Returns the default name of a `maybe_set` method for a field whose stem is `stem`.
+pub(crate) fn maybe_set_name(stem: &str) -> String {
+  format!("maybe_set_{stem}")
+}
+
+/// Returns the default name of a `maybe_with` method for a field whose stem is `stem`.
+pub(crate) fn maybe_with_name(stem: &str) -> String {
+  format!("maybe_with_{stem}")
+}
+
+/// Returns the default name of a `without` method for a field whose stem is `stem`.
+pub(crate) fn without_name(stem: &str) -> String {
+  format!("without_{stem}")
+}
+
+/// Returns the default name of a `take` method for a field whose stem is `stem`.
+pub(crate) fn take_name(stem: &str) -> String {
+  format!("take_{stem}")
+}
+
+/// Returns the default name of a `toggle` method for a field whose stem is `stem`.
+pub(crate) fn toggle_name(stem: &str) -> String {
+  format!("toggle_{stem}")
+}
+
+/// Returns the default name of a `set_if` method for a field whose stem is `stem`.
+pub(crate) fn set_if_name(stem: &str) -> String {
+  format!("set_{stem}_if")
+}
+
+/// Returns the default name of a `with_if` method for a field whose stem is `stem`.
+pub(crate) fn with_if_name(stem: &str) -> String {
+  format!("with_{stem}_if")
+}
+
+/// Returns the default name of a field's generated default function.
+pub(crate) fn default_fn_name(stem: &str) -> String {
+  format!("default_{stem}")
+}
+
+/// Returns the default name of a field's generated default constant.
+pub(crate) fn default_const_name(stem: &str) -> String {
+  format!("DEFAULT_{}", stem.to_ascii_uppercase())
+}
+
 /// One method name taken, and where it was taken.
 struct Taken {
   name: String,

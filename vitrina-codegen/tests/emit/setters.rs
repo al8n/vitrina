@@ -1,0 +1,363 @@
+//! The mutator families and the `vec` table: each test builds a model, checks its golden, and says
+//! what the text must show. `tests/compiled.rs` compiles the same files and calls what they define.
+
+use quote::quote;
+use syn::{ExprPath, Generics, parse_quote};
+use vitrina_codegen::{
+  ClearSpec, CommonOptions, Conversion, Family, FieldShape, FnConversion, MaybeSetSpec,
+  MaybeWithSpec, OptionShape, SetIfSpec, SetterSpec, StructModel, StructShape, TakeSpec,
+  ToggleSpec, TryIntoConversion, UpdateSpec, VecKey, VecMethodSpec, VecShape, ViewImpl, WithIfSpec,
+  WithSpec, WithoutSpec,
+};
+
+use super::common::{attr, constant, golden, ident, model, named, pub_vis, ty, with_families};
+
+fn path(text: &str) -> ExprPath {
+  syn::parse_str(text).unwrap()
+}
+
+#[test]
+fn set_with_plain() {
+  // Every `&mut self` mutator returns `&mut Self`, including `const` setters, and `with` returns
+  // `Self` with `#[must_use]`.
+  let port = with_families(named("port", "u16"), |f| {
+    f.with_setters(vec![
+      SetterSpec::new().with_common(constant()),
+      SetterSpec::new().with_common(
+        CommonOptions::new()
+          .with_name(ident("set_port_plus"))
+          .with_vis(parse_quote!(pub(crate))),
+      ),
+    ])
+    .with_withs(vec![WithSpec::new().with_common(constant())])
+  });
+  let name = with_families(named("name", "String"), |f| {
+    f.with_setters(vec![SetterSpec::new()]).with_withs(vec![
+      WithSpec::new().with_common(
+        CommonOptions::new()
+          .with_rename(ident("named"))
+          .with_attrs(vec![attr(quote!(#[inline]))]),
+      ),
+    ])
+  });
+  let text = golden("set_with_plain", &model(vec![port, name]));
+  for part in [
+    "pub const fn set_port(&mut self, value: u16) -> &mut Self",
+    "pub(crate) fn set_port_plus(&mut self, value: u16) -> &mut Self",
+    "#[must_use]\n    pub const fn with_port(mut self, value: u16) -> Self",
+    "pub fn set_name(&mut self, value: String) -> &mut Self",
+    "#[must_use]\n    #[inline]\n    pub fn named(mut self, value: String) -> Self",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+}
+
+#[test]
+fn option_set_takes_inner() {
+  // Under `option`, `set` and `with` take the inner type and wrap in `Some`, with no where-clause
+  // on `Option<T>: Optional` (F2/R10). Every conversion produces the inner value and is wrapped
+  // (R12).
+  let opt = || FieldShape::Option(OptionShape::new());
+  let generic = with_families(named("item", "Option<T>").with_shape(opt()), |f| {
+    f.with_setters(vec![SetterSpec::new()])
+      .with_withs(vec![WithSpec::new()])
+      .with_skips(vec![Family::Get, Family::Ref, Family::RefMut])
+  });
+  let nick = with_families(named("nick", "Option<String>").with_shape(opt()), |f| {
+    f.with_setters(vec![SetterSpec::new().with_conversion(Conversion::Into)])
+      .with_withs(vec![
+        WithSpec::new().with_conversion(Conversion::from(
+          FnConversion::new(path("parse_nick"))
+            .with_ty(ty("&str"))
+            .with_fallible(true)
+            .with_error(ty("NickError")),
+        )),
+      ])
+      .with_skips(vec![Family::Get, Family::Ref, Family::RefMut])
+  });
+  let stated = with_families(
+    named("port", "Option<u16>")
+      .with_shape(FieldShape::Option(OptionShape::new().with_inner(ty("u16")))),
+    |f| {
+      f.with_setters(vec![SetterSpec::new().with_common(constant())])
+        .with_skips(vec![Family::Get, Family::Ref, Family::RefMut])
+    },
+  );
+  let generics: Generics = parse_quote!(<T>);
+  let text = golden(
+    "option_set_takes_inner",
+    &model(vec![generic, nick, stated]).with_generics(generics),
+  );
+  assert!(!text.contains("Optional"), "no `Optional` clause: {text}");
+  for part in [
+    "pub fn set_item(&mut self, value: ::vitrina::Inner<Option<T>>) -> &mut Self",
+    "self.item = ::core::option::Option::Some(value);",
+    "impl ::core::convert::Into<::vitrina::Inner<Option<String>>>",
+    "::vitrina::__private::__assert_optional::<Option<String>>();",
+    "let value = parse_nick(value)?;",
+    "self.nick = ::core::option::Option::Some(value);",
+    "pub const fn set_port(&mut self, value: u16) -> &mut Self",
+    "::vitrina::__private::__assert_optional::<Option<u16>>();",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+}
+
+#[test]
+fn maybe_set_with_take_without() {
+  // Option families (`maybe_set`, `maybe_with`, `without`, `clear` const) alongside plain `clear`,
+  // `without`, `take`, `update` on a generic field.
+  let opt_num = with_families(
+    named("timeout", "Option<u64>").with_shape(FieldShape::Option(OptionShape::new())),
+    |f| {
+      f.with_maybe_sets(vec![MaybeSetSpec::new().with_common(constant())])
+        .with_maybe_withs(vec![MaybeWithSpec::new().with_common(constant())])
+        .with_clears(vec![ClearSpec::new().with_common(constant())])
+        .with_withouts(vec![WithoutSpec::new().with_common(constant())])
+        .with_takes(vec![TakeSpec::new()])
+        .with_updates(vec![UpdateSpec::new()])
+        .with_skips(vec![Family::Get, Family::Ref, Family::RefMut])
+    },
+  );
+  let generic = with_families(named("value", "T"), |f| {
+    f.with_clears(vec![ClearSpec::new()])
+      .with_withouts(vec![WithoutSpec::new()])
+      .with_takes(vec![TakeSpec::new()])
+      .with_updates(vec![UpdateSpec::new()])
+      .with_skips(vec![Family::Get])
+  });
+  let generics: Generics = parse_quote!(<T>);
+  let text = golden(
+    "maybe_set_with_take_without",
+    &model(vec![opt_num, generic]).with_generics(generics),
+  );
+  for part in [
+    "pub const fn clear_timeout(&mut self) -> &mut Self",
+    "self.timeout = ::core::option::Option::None;",
+    "pub const fn maybe_set_timeout(",
+    "-> &mut Self",
+    "#[must_use]\n    pub const fn maybe_with_timeout(",
+    "#[must_use]\n    pub const fn without_timeout(mut self) -> Self",
+    "pub fn take_timeout(&mut self) -> Option<u64>",
+    "::core::mem::take(&mut self.timeout)",
+    "pub fn update_timeout(",
+    "f: impl ::core::ops::FnOnce(&mut Option<u64>)",
+    "pub fn clear_value(&mut self) -> &mut Self\n    where\n        T: ::core::default::Default,",
+    "pub fn take_value(&mut self) -> T\n    where\n        T: ::core::default::Default,",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+}
+
+#[test]
+fn bool_toggle_set_if_with_if_clear() {
+  let flag = with_families(named("tls", "bool"), |f| {
+    f.with_toggles(vec![ToggleSpec::new().with_common(constant())])
+      .with_set_ifs(vec![SetIfSpec::new().with_common(constant())])
+      .with_with_ifs(vec![WithIfSpec::new().with_common(constant())])
+      .with_clears(vec![ClearSpec::new()])
+      .with_withouts(vec![WithoutSpec::new()])
+      .with_skips(vec![Family::Get])
+  });
+  let text = golden("bool_toggle_set_if_with_if_clear", &model(vec![flag]));
+  for part in [
+    "pub const fn toggle_tls(&mut self) -> &mut Self",
+    "let value: ::core::primitive::bool = self.tls;",
+    "self.tls = !value;",
+    "pub const fn set_tls_if(&mut self, cond: bool) -> &mut Self",
+    "#[must_use]\n    pub const fn with_tls_if(mut self, cond: bool) -> Self",
+    "pub fn clear_tls(&mut self) -> &mut Self",
+    "self.tls = ::core::default::Default::default();",
+    "#[must_use]\n    pub fn without_tls(mut self) -> Self",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+}
+
+#[test]
+fn into_try_into_fn_try() {
+  let port = with_families(named("port", "u16"), |f| {
+    f.with_setters(vec![
+      SetterSpec::new().with_conversion(TryIntoConversion::new().into()),
+      SetterSpec::new()
+        .with_common(CommonOptions::new().with_name(ident("set_port_mapped")))
+        .with_conversion(TryIntoConversion::new().with_error(ty("PortError")).into()),
+      SetterSpec::new()
+        .with_common(CommonOptions::new().with_name(ident("set_port_str")))
+        .with_conversion(Conversion::from(
+          FnConversion::new(path("parse_port"))
+            .with_ty(ty("&str"))
+            .with_fallible(true)
+            .with_error(ty("PortError")),
+        )),
+      SetterSpec::new()
+        .with_common(constant().with_name(ident("set_port_const")))
+        .with_conversion(Conversion::from(
+          FnConversion::new(path("check_port"))
+            .with_fallible(true)
+            .with_error(ty("PortError")),
+        )),
+    ])
+    .with_withs(vec![
+      WithSpec::new().with_conversion(TryIntoConversion::new().with_error(ty("PortError")).into()),
+      WithSpec::new()
+        .with_common(CommonOptions::new().with_name(ident("with_port_str")))
+        .with_conversion(Conversion::from(
+          FnConversion::new(path("parse_port"))
+            .with_ty(ty("&str"))
+            .with_fallible(true)
+            .with_error(ty("PortError")),
+        )),
+      WithSpec::new()
+        .with_common(constant().with_name(ident("with_port_doubled")))
+        .with_conversion(Conversion::from(FnConversion::new(path("double_port")))),
+    ])
+    .with_skips(vec![Family::Get])
+  });
+  let name = with_families(named("name", "String"), |f| {
+    f.with_setters(vec![SetterSpec::new().with_conversion(Conversion::Into)])
+      .with_withs(vec![WithSpec::new().with_conversion(Conversion::Into)])
+      .with_skips(vec![Family::Get])
+  });
+  let text = golden("into_try_into_fn_try", &model(vec![port, name]));
+  for part in [
+    "pub fn set_port<__V: ::core::convert::TryInto<u16>>(",
+    "-> ::core::result::Result<&mut Self, <__V as ::core::convert::TryInto<u16>>::Error>",
+    "pub fn set_port_mapped<__V: ::core::convert::TryInto<u16>>(",
+    "PortError: ::core::convert::From<<__V as ::core::convert::TryInto<u16>>::Error>,",
+    "pub fn set_port_str(",
+    "pub const fn set_port_const(",
+    "match check_port(value) {",
+    "#[must_use]\n    pub fn with_port<__V: ::core::convert::TryInto<u16>>(",
+    "pub fn set_name(",
+    "value: impl ::core::convert::Into<String>",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+}
+
+#[test]
+fn vec_table_and_singular() {
+  // 1. Bare `vec` beside `with` and `clear`: `<field>_<verb>` names, no `with_items` clash,
+  //    `clear_items` truncates to 0, `take_items` is on.
+  let items = with_families(
+    named("items", "Vec<u32>").with_shape(FieldShape::Vec(VecShape::new())),
+    |f| {
+      f.with_withs(vec![WithSpec::new()])
+        .with_clears(vec![ClearSpec::new()])
+        .with_skips(vec![Family::Get])
+    },
+  );
+  // 2. `vec(item = tag)` with all seven opt-in reads switched on and `push` renamed.
+  let mut tags = named("tags", "Vec<String>")
+    .with_shape(FieldShape::Vec(VecShape::new().with_singular(ident("tag"))));
+  {
+    let f = tags.families_mut();
+    f.push_skip(Family::Get);
+    let vec = f.vec_mut();
+    for key in [
+      VecKey::Len,
+      VecKey::IsEmpty,
+      VecKey::At,
+      VecKey::AtMut,
+      VecKey::Contains,
+      VecKey::Iter,
+      VecKey::IterMut,
+    ] {
+      vec.row_mut(key).set_enabled(true);
+    }
+    vec.set_row(
+      VecKey::Push,
+      VecMethodSpec::new().with_common(CommonOptions::new().with_rename(ident("add_tag"))),
+    );
+  }
+  // 3. Concrete element type on a non-`PartialEq` element, with `contains` on (R1).
+  let mut nodes = named("nodes", "Vec<Opaque>").with_shape(FieldShape::Vec(
+    VecShape::new()
+      .with_singular(ident("node"))
+      .with_element(ty("Opaque")),
+  ));
+  nodes.families_mut().push_skip(Family::Get);
+  nodes
+    .families_mut()
+    .vec_mut()
+    .row_mut(VecKey::Contains)
+    .set_enabled(true);
+
+  let text = golden("vec_table_and_singular", &model(vec![items, tags, nodes]));
+  for part in [
+    "pub fn with_items(mut self, value: Vec<u32>) -> Self",
+    "pub fn clear_items(&mut self) -> &mut Self {\n        <Vec<u32> as ::vitrina::Sequence>::truncate(&mut self.items, 0);",
+    "pub fn items_push(&mut self, value: ::vitrina::Item<Vec<u32>>) -> &mut Self",
+    "pub fn items_extend(",
+    "<Vec<u32> as ::vitrina::Sequence>::extend_from(&mut self.items, iter);",
+    "pub fn take_items(&mut self) -> Vec<u32>",
+    "pub fn tags_len(&self) -> usize",
+    "pub fn tag_at(",
+    "::core::option::Option<&::vitrina::Item<Vec<String>>>",
+    "pub fn contains_tag<__I>(&self, value: &__I) -> bool",
+    "Vec<String>: ::vitrina::Sequence<Item = __I>,",
+    "__I: ::core::cmp::PartialEq,",
+    "pub fn add_tag(",
+    "#[must_use]\n    pub fn with_tag(",
+    "pub fn pop_tag(",
+    "::core::option::Option<::vitrina::Item<Vec<String>>>",
+    "pub fn push_node(&mut self, value: Opaque) -> &mut Self",
+    "pub fn contains_node<__I>(&self, value: &__I) -> bool",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+}
+
+#[test]
+fn mutators_hostile_scope() {
+  let name = with_families(named("name", "::std::string::String"), |f| {
+    f.with_setters(vec![SetterSpec::new().with_conversion(Conversion::Into)])
+      .with_withs(vec![WithSpec::new().with_conversion(Conversion::Into)])
+      .with_clears(vec![ClearSpec::new()])
+      .with_takes(vec![TakeSpec::new()])
+      .with_updates(vec![UpdateSpec::new()])
+      .with_skips(vec![Family::Get])
+  });
+  let port = with_families(named("port", "u16"), |f| {
+    f.with_setters(vec![
+      SetterSpec::new().with_conversion(TryIntoConversion::new().into()),
+    ])
+    .with_skips(vec![Family::Get])
+  });
+  let nick = with_families(
+    named("nick", "::core::option::Option<::std::string::String>")
+      .with_shape(FieldShape::Option(OptionShape::new())),
+    |f| {
+      f.with_setters(vec![SetterSpec::new()])
+        .with_maybe_sets(vec![MaybeSetSpec::new()])
+        .with_clears(vec![ClearSpec::new()])
+        .with_skips(vec![Family::Get, Family::Ref, Family::RefMut])
+    },
+  );
+  let flag = with_families(named("flag", "bool"), |f| {
+    f.with_toggles(vec![ToggleSpec::new()])
+      .with_set_ifs(vec![SetIfSpec::new()])
+      .with_skips(vec![Family::Get])
+  });
+  let mut items = named("items", "::std::vec::Vec<u32>").with_shape(FieldShape::Vec(
+    VecShape::new().with_singular(ident("item")),
+  ));
+  items.families_mut().push_skip(Family::Get);
+  for key in [VecKey::Len, VecKey::At, VecKey::Contains, VecKey::Iter] {
+    items
+      .families_mut()
+      .vec_mut()
+      .row_mut(key)
+      .set_enabled(true);
+  }
+  let struct_model = StructModel::new(ident("S"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_view_impl(ViewImpl::None)
+    .with_fields(vec![name, port, nick, flag, items]);
+  let text = golden("mutators_hostile_scope", &struct_model);
+  assert!(!text.contains(".into("), "no method syntax: {text}");
+  assert!(!text.contains(".try_into("), "no method syntax: {text}");
+  assert!(!text.contains(".push("), "no method syntax: {text}");
+  assert!(!text.contains(".contains("), "no method syntax: {text}");
+}

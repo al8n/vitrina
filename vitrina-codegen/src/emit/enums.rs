@@ -1,0 +1,787 @@
+//! Enum helpers (`is_`, `unwrap`, `try_unwrap`) and string forms (`as_str`, `display`, `from_str`)
+//! (§11, F15, §20.7).
+//!
+//! - Variant stems use the variant's `rename`, or `heck::ToSnakeCase` of its identifier.
+//! - `unwrap` and `try_unwrap` emit owned, `_ref`, and `_mut` together; `_ref` and `_mut` are
+//!   always `const`, and `const` on the entry applies to the owned one.
+//! - Panic messages come from a private `const fn __vitrina_variant_name(&self) -> &'static str`
+//!   returning the full sentence for each found variant so `panic!("{}", ...)` is `const` on MSRV
+//!   1.87 (F15).
+//! - `from_str` emits a `const fn try_from_str<'__vitrina>` using `cower::Cow::<'__vitrina, str>::from_ref`,
+//!   plus `Parse<Enum>Error<'a>`, `impl FromStr`, and (unless `try_from = false`) `impl TryFrom<&str>`.
+
+use proc_macro2::{Ident, Span, TokenStream};
+use quote::{ToTokens, quote};
+use syn::{Lifetime, LifetimeParam, LitByteStr};
+
+use super::{
+  lifetime_allows,
+  method::{Method, Receiver, method_docs},
+  names::{Registry, method_ident, unraw},
+};
+use crate::{
+  EntrySite, ModelError, Site,
+  model::{AsStrSpec, CommonOptions, EnumModel, FromStrMode, FromStrSpec, VariantModel, strings},
+};
+
+/// Emits the inherent impl (variant helpers, `as_str`, `try_from_str`), `Display`, and the
+/// `from_str` error type and trait impls for `model`.
+pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
+  let variants = model.merge_variants()?;
+  let mut registry = Registry::default();
+  let mut methods = Vec::new();
+  let mut needs_variant_name = false;
+  let has_cfgs = variants.iter().any(|v| !v.cfgs().is_empty());
+  let has_deprecated = variants
+    .iter()
+    .any(|v| v.attrs().iter().any(|a| a.path().is_ident("deprecated")));
+  let single_variant = variants.len() == 1 && !has_cfgs;
+
+  for (index, variant) in variants.iter().enumerate() {
+    let site = Site::variant(index, variant.ident().clone());
+    let vident = variant.ident();
+    let stem = variant_stem(variant);
+    let span = vident.span();
+    let cfgs = variant.cfgs();
+    let v_dep = variant_deprecated(variant);
+    let label = unraw(vident);
+
+    for spec in variant.families().predicates() {
+      let common = spec.common();
+      let name = match (common.name(), common.rename()) {
+        (Some(name), _) | (None, Some(name)) => name.clone(),
+        (None, None) => method_ident(&format!("is_{stem}"), span),
+      };
+      registry.take(&name, site.clone(), cfgs)?;
+
+      let mut attrs = v_dep.clone();
+      let body = if single_variant {
+        quote!(true)
+      } else {
+        if has_cfgs {
+          attrs.push(quote!(#[allow(unreachable_patterns)]));
+        }
+        let pat = if variant.is_unit() {
+          quote!(Self::#vident)
+        } else {
+          quote!(Self::#vident(_))
+        };
+        quote!(::core::matches!(self, #pat))
+      };
+      attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
+
+      let method = Method {
+        cfgs,
+        docs: method_docs(
+          variant.docs(),
+          common,
+          format!("Returns whether `self` is `{label}`."),
+        ),
+        attrs,
+        vis: common.vis().unwrap_or(model.vis()),
+        constness: common.constness().unwrap_or(true),
+        name,
+        generics: TokenStream::new(),
+        receiver: Receiver::Ref,
+        params: TokenStream::new(),
+        ret: quote!(-> bool),
+        predicates: common
+          .bounds()
+          .iter()
+          .map(ToTokens::to_token_stream)
+          .collect(),
+        body,
+      };
+      methods.push(method.into_token_stream());
+    }
+
+    if let Some(payload) = variant.payload() {
+      for spec in variant.families().unwraps() {
+        let common = spec.common();
+        let owned_name = match (common.name(), common.rename()) {
+          (Some(name), _) | (None, Some(name)) => name.clone(),
+          (None, None) => method_ident(&format!("unwrap_{stem}"), span),
+        };
+        let owned_stem = unraw(&owned_name);
+        let ref_name = method_ident(&format!("{owned_stem}_ref"), span);
+        let mut_name = method_ident(&format!("{owned_stem}_mut"), span);
+        registry.take(&owned_name, site.clone(), cfgs)?;
+        registry.take(&ref_name, site.clone(), cfgs)?;
+        registry.take(&mut_name, site.clone(), cfgs)?;
+
+        if !single_variant {
+          needs_variant_name = true;
+        }
+        let mut base_attrs = v_dep.clone();
+        if has_cfgs {
+          base_attrs.push(quote!(#[allow(unreachable_patterns)]));
+        }
+        base_attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
+        let vis = common.vis().unwrap_or(model.vis());
+        let predicates: Vec<TokenStream> = common
+          .bounds()
+          .iter()
+          .map(ToTokens::to_token_stream)
+          .collect();
+
+        let (owned_body, ref_body, mut_body) = if single_variant {
+          let arm = quote!(match self { Self::#vident(value) => value });
+          (arm.clone(), arm.clone(), arm)
+        } else {
+          (
+            quote! {
+              match self {
+                Self::#vident(value) => value,
+                other => ::core::panic!("{}", Self::__vitrina_variant_name(&other)),
+              }
+            },
+            quote! {
+              match self {
+                Self::#vident(value) => value,
+                _ => ::core::panic!("{}", Self::__vitrina_variant_name(self)),
+              }
+            },
+            quote! {
+              match self {
+                Self::#vident(value) => value,
+                other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
+              }
+            },
+          )
+        };
+
+        methods.push(
+          Method {
+            cfgs,
+            docs: method_docs(
+              variant.docs(),
+              common,
+              format!("Returns the payload of `{label}`, panicking on any other variant."),
+            ),
+            attrs: base_attrs.clone(),
+            vis,
+            constness: common.constness().unwrap_or(false),
+            name: owned_name,
+            generics: TokenStream::new(),
+            receiver: Receiver::Value,
+            params: TokenStream::new(),
+            ret: quote!(-> #payload),
+            predicates: predicates.clone(),
+            body: owned_body,
+          }
+          .into_token_stream(),
+        );
+        methods.push(
+          Method {
+            cfgs,
+            docs: method_docs(
+              variant.docs(),
+              common,
+              format!(
+                "Returns a reference to the payload of `{label}`, panicking on any other variant."
+              ),
+            ),
+            attrs: base_attrs.clone(),
+            vis,
+            constness: true,
+            name: ref_name,
+            generics: TokenStream::new(),
+            receiver: Receiver::Ref,
+            params: TokenStream::new(),
+            ret: quote!(-> &#payload),
+            predicates: predicates.clone(),
+            body: ref_body,
+          }
+          .into_token_stream(),
+        );
+        methods.push(
+          Method {
+            cfgs,
+            docs: method_docs(
+              variant.docs(),
+              common,
+              format!(
+                "Returns a mutable reference to the payload of `{label}`, panicking on any other variant."
+              ),
+            ),
+            attrs: base_attrs,
+            vis,
+            constness: true,
+            name: mut_name,
+            generics: TokenStream::new(),
+            receiver: Receiver::Mut,
+            params: TokenStream::new(),
+            ret: quote!(-> &mut #payload),
+            predicates,
+            body: mut_body,
+          }
+          .into_token_stream(),
+        );
+      }
+
+      for spec in variant.families().try_unwraps() {
+        let common = spec.common();
+        let owned_name = match (common.name(), common.rename()) {
+          (Some(name), _) | (None, Some(name)) => name.clone(),
+          (None, None) => method_ident(&format!("try_unwrap_{stem}"), span),
+        };
+        let owned_stem = unraw(&owned_name);
+        let ref_name = method_ident(&format!("{owned_stem}_ref"), span);
+        let mut_name = method_ident(&format!("{owned_stem}_mut"), span);
+        registry.take(&owned_name, site.clone(), cfgs)?;
+        registry.take(&ref_name, site.clone(), cfgs)?;
+        registry.take(&mut_name, site.clone(), cfgs)?;
+
+        let mut base_attrs = v_dep.clone();
+        if has_cfgs {
+          base_attrs.push(quote!(#[allow(unreachable_patterns)]));
+        }
+        base_attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
+        let vis = common.vis().unwrap_or(model.vis());
+        let predicates: Vec<TokenStream> = common
+          .bounds()
+          .iter()
+          .map(ToTokens::to_token_stream)
+          .collect();
+
+        let body = if single_variant {
+          quote! {
+            match self {
+              Self::#vident(value) => ::core::result::Result::Ok(value),
+            }
+          }
+        } else {
+          quote! {
+            match self {
+              Self::#vident(value) => ::core::result::Result::Ok(value),
+              other => ::core::result::Result::Err(other),
+            }
+          }
+        };
+
+        methods.push(
+          Method {
+            cfgs,
+            docs: method_docs(
+              variant.docs(),
+              common,
+              format!("Returns the payload of `{label}`, or `Err(self)` on any other variant."),
+            ),
+            attrs: base_attrs.clone(),
+            vis,
+            constness: common.constness().unwrap_or(false),
+            name: owned_name,
+            generics: TokenStream::new(),
+            receiver: Receiver::Value,
+            params: TokenStream::new(),
+            ret: quote!(-> ::core::result::Result<#payload, Self>),
+            predicates: predicates.clone(),
+            body: body.clone(),
+          }
+          .into_token_stream(),
+        );
+        methods.push(
+          Method {
+            cfgs,
+            docs: method_docs(
+              variant.docs(),
+              common,
+              format!(
+                "Returns a reference to the payload of `{label}`, or `Err(self)` on any other variant."
+              ),
+            ),
+            attrs: base_attrs.clone(),
+            vis,
+            constness: true,
+            name: ref_name,
+            generics: TokenStream::new(),
+            receiver: Receiver::Ref,
+            params: TokenStream::new(),
+            ret: quote!(-> ::core::result::Result<&#payload, &Self>),
+            predicates: predicates.clone(),
+            body: body.clone(),
+          }
+          .into_token_stream(),
+        );
+        methods.push(
+          Method {
+            cfgs,
+            docs: method_docs(
+              variant.docs(),
+              common,
+              format!(
+                "Returns a mutable reference to the payload of `{label}`, or `Err(self)` on any other variant."
+              ),
+            ),
+            attrs: base_attrs,
+            vis,
+            constness: true,
+            name: mut_name,
+            generics: TokenStream::new(),
+            receiver: Receiver::Mut,
+            params: TokenStream::new(),
+            ret: quote!(-> ::core::result::Result<&mut #payload, &mut Self>),
+            predicates,
+            body,
+          }
+          .into_token_stream(),
+        );
+      }
+    }
+  }
+
+  let as_str_ident = if let Some(spec) = model.as_str() {
+    Some(emit_as_str(
+      model,
+      &variants,
+      spec,
+      has_deprecated,
+      &mut registry,
+      &mut methods,
+    )?)
+  } else {
+    None
+  };
+
+  let parse_items = if let Some(spec) = model.parse() {
+    emit_from_str(
+      model,
+      &variants,
+      spec,
+      has_deprecated,
+      &mut registry,
+      &mut methods,
+    )?
+  } else {
+    TokenStream::new()
+  };
+
+  if needs_variant_name {
+    let helper = Ident::new("__vitrina_variant_name", Span::call_site());
+    registry.take(&helper, Site::item(), &[])?;
+    let arms = variants.iter().map(|variant| {
+      let cfgs = variant.cfgs();
+      let vident = variant.ident();
+      let pat = if variant.is_unit() {
+        quote!(Self::#vident)
+      } else {
+        quote!(Self::#vident(_))
+      };
+      let sentence = format!("unexpected variant `{}`", unraw(vident));
+      quote! {
+        #(#cfgs)*
+        #pat => #sentence,
+      }
+    });
+    let allow = has_deprecated.then(|| quote!(#[allow(deprecated)]));
+    methods.push(quote! {
+      #allow
+      const fn #helper(&self) -> &'static str {
+        match self {
+          #(#arms)*
+        }
+      }
+    });
+  }
+
+  let ident = model.ident();
+  let allow = lifetime_allows(model.generics());
+  let (impl_generics, ty_generics, where_clause) = model.generics().split_for_impl();
+
+  let inherent = (!methods.is_empty()).then(|| {
+    quote! {
+      #allow
+      impl #impl_generics #ident #ty_generics #where_clause {
+        #(#methods)*
+      }
+    }
+  });
+
+  let display_impl = if model.display() {
+    let as_str_spec = model
+      .as_str()
+      .expect("`check` ensures `display` has `as_str`");
+    let as_str_name = as_str_ident.expect("`check` ensures `display` has `as_str`");
+    let mut display_generics = model.generics().clone();
+    if !as_str_spec.common().bounds().is_empty() {
+      display_generics
+        .make_where_clause()
+        .predicates
+        .extend(as_str_spec.common().bounds().iter().cloned());
+    }
+    let (d_impl_generics, d_ty_generics, d_where_clause) = display_generics.split_for_impl();
+    let d_allow = lifetime_allows(&display_generics);
+    quote! {
+      #d_allow
+      impl #d_impl_generics ::core::fmt::Display for #ident #d_ty_generics #d_where_clause {
+        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+          ::core::fmt::Formatter::write_str(f, Self::#as_str_name(self))
+        }
+      }
+    }
+  } else {
+    TokenStream::new()
+  };
+
+  Ok(quote! {
+    #inherent
+    #display_impl
+    #parse_items
+  })
+}
+
+/// Emits `as_str` into `methods` and returns its identifier.
+fn emit_as_str(
+  model: &EnumModel,
+  variants: &[VariantModel],
+  spec: &AsStrSpec,
+  has_deprecated: bool,
+  registry: &mut Registry,
+  methods: &mut Vec<TokenStream>,
+) -> Result<Ident, ModelError> {
+  let common = spec.common();
+  let name = common
+    .rename()
+    .cloned()
+    .unwrap_or_else(|| Ident::new("as_str", Span::call_site()));
+  registry.take(
+    &name,
+    Site::item().with_entry(EntrySite::new("as_str", 0)),
+    &[],
+  )?;
+
+  let body = if variants.is_empty() {
+    quote!(match *self {})
+  } else {
+    let arms = variants.iter().enumerate().map(|(index, variant)| {
+      let cfgs = variant.cfgs();
+      let vident = variant.ident();
+      let lit = model.variant_string(index);
+      quote! {
+        #(#cfgs)*
+        Self::#vident => #lit,
+      }
+    });
+    quote! {
+      match self {
+        #(#arms)*
+      }
+    }
+  };
+
+  let mut attrs = Vec::new();
+  if has_deprecated {
+    attrs.push(quote!(#[allow(deprecated)]));
+  }
+  attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
+
+  let method = Method {
+    cfgs: &[],
+    docs: item_docs(common, "Returns the string form of this variant."),
+    attrs,
+    vis: common.vis().unwrap_or(model.vis()),
+    constness: common.constness().unwrap_or(true),
+    name: name.clone(),
+    generics: TokenStream::new(),
+    receiver: Receiver::Ref,
+    params: TokenStream::new(),
+    ret: quote!(-> &'static str),
+    predicates: common
+      .bounds()
+      .iter()
+      .map(ToTokens::to_token_stream)
+      .collect(),
+    body,
+  };
+  methods.push(method.into_token_stream());
+  Ok(name)
+}
+
+/// Emits `try_from_str` into `methods`, plus the `Parse<Enum>Error<'a>` type, `FromStr` and
+/// optional `TryFrom<&str>`.
+fn emit_from_str(
+  model: &EnumModel,
+  variants: &[VariantModel],
+  spec: &FromStrSpec,
+  has_deprecated: bool,
+  registry: &mut Registry,
+  methods: &mut Vec<TokenStream>,
+) -> Result<TokenStream, ModelError> {
+  let c = model.crate_path();
+  let enum_ident = model.ident();
+  let enum_name = unraw(enum_ident);
+  let common = spec.common();
+  let fn_name = common
+    .rename()
+    .cloned()
+    .unwrap_or_else(|| Ident::new("try_from_str", Span::call_site()));
+  registry.take(
+    &fn_name,
+    Site::item().with_entry(EntrySite::new("from_str", 0)),
+    &[],
+  )?;
+
+  let err_ident = spec
+    .error()
+    .cloned()
+    .unwrap_or_else(|| Ident::new(&format!("Parse{enum_name}Error"), enum_ident.span()));
+  let err_name_str = unraw(&err_ident);
+
+  let err_expr = quote! {
+    ::core::result::Result::Err(#err_ident(
+      #c::__private::Cow::<'__vitrina, str>::from_ref(s),
+    ))
+  };
+
+  let body = if variants.is_empty() {
+    err_expr
+  } else {
+    let input_expr = if spec.trim() {
+      quote!(<::core::primitive::str>::trim_ascii(s))
+    } else {
+      quote!(s)
+    };
+    match spec.mode() {
+      FromStrMode::Strict => {
+        let arms = variants.iter().enumerate().map(|(index, variant)| {
+          let cfgs = variant.cfgs();
+          let vident = variant.ident();
+          let canonical = model.variant_string(index);
+          let mut forms = Vec::new();
+          for value in
+            core::iter::once(canonical.as_str()).chain(variant.aliases().iter().map(String::as_str))
+          {
+            if !forms.iter().any(|seen: &String| seen == value) {
+              forms.push(value.to_owned());
+            }
+          }
+          let lits = forms
+            .iter()
+            .map(|form| LitByteStr::new(form.as_bytes(), Span::call_site()));
+          quote! {
+            #(#cfgs)*
+            #(#lits)|* => ::core::result::Result::Ok(Self::#vident),
+          }
+        });
+        quote! {
+          match <::core::primitive::str>::as_bytes(#input_expr) {
+            #(#arms)*
+            _ => #err_expr,
+          }
+        }
+      }
+      FromStrMode::IgnoreCase => {
+        // `FromStrMode::IgnoreCase`: four word-joinings per value, matched via const ASCII
+        // case folding with zero allocation.
+        let checks = variants.iter().enumerate().map(|(index, variant)| {
+          let cfgs = variant.cfgs();
+          let vident = variant.ident();
+          let canonical = model.variant_string(index);
+          let mut forms = Vec::new();
+          for value in
+            core::iter::once(canonical.as_str()).chain(variant.aliases().iter().map(String::as_str))
+          {
+            for form in strings::accepted_forms(value, FromStrMode::IgnoreCase) {
+              if !forms.contains(&form) {
+                forms.push(form);
+              }
+            }
+          }
+          let conds = forms.iter().map(|form| {
+            let lit = LitByteStr::new(form.as_bytes(), Span::call_site());
+            quote!(#c::__private::eq_ignore_ascii_case(bytes, #lit))
+          });
+          quote! {
+            #(#cfgs)*
+            if #(#conds)||* {
+              return ::core::result::Result::Ok(Self::#vident);
+            }
+          }
+        });
+        quote! {
+          let bytes = <::core::primitive::str>::as_bytes(#input_expr);
+          #(#checks)*
+          #err_expr
+        }
+      }
+    }
+  };
+
+  let mut attrs = vec![quote!(#[allow(clippy::needless_lifetimes)])];
+  if has_deprecated {
+    attrs.push(quote!(#[allow(deprecated)]));
+  }
+  attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
+
+  let method = Method {
+    cfgs: &[],
+    docs: item_docs(common, "Parses a variant from its string form."),
+    attrs,
+    vis: common.vis().unwrap_or(model.vis()),
+    constness: common.constness().unwrap_or(true),
+    name: fn_name.clone(),
+    generics: quote!(<'__vitrina>),
+    receiver: Receiver::None,
+    params: quote!(s: &'__vitrina str),
+    ret: quote!(-> ::core::result::Result<Self, #err_ident<'__vitrina>>),
+    predicates: common
+      .bounds()
+      .iter()
+      .map(ToTokens::to_token_stream)
+      .collect(),
+    body,
+  };
+  methods.push(method.into_token_stream());
+
+  let err_vis = model.vis();
+  let expected_entries = variants.iter().enumerate().map(|(index, variant)| {
+    let cfgs = variant.cfgs();
+    let lit = model.variant_string(index);
+    quote!(#(#cfgs)* #lit,)
+  });
+  let err_doc = format!(" The error returned when parsing `{enum_name}` from a string fails.");
+
+  let error_type = quote! {
+    #[doc = #err_doc]
+    #err_vis struct #err_ident<'a>(#c::__private::Cow<'a, str>);
+
+    impl #err_ident<'_> {
+      #[doc = " Returns the input that was rejected."]
+      #err_vis const fn input(&self) -> &str {
+        #c::__private::cow_as_str(&self.0)
+      }
+
+      #[doc = " Converts this error into an owned `'static` error."]
+      #err_vis fn into_owned(self) -> #err_ident<'static> {
+        #err_ident(#c::__private::into_owned_str(self.0))
+      }
+    }
+
+    impl ::core::fmt::Debug for #err_ident<'_> {
+      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        let mut tuple = ::core::fmt::Formatter::debug_tuple(f, #err_name_str);
+        ::core::fmt::DebugTuple::field(&mut tuple, &#c::__private::cow_as_str(&self.0));
+        ::core::fmt::DebugTuple::finish(&mut tuple)
+      }
+    }
+
+    impl ::core::clone::Clone for #err_ident<'_> {
+      fn clone(&self) -> Self {
+        Self(::core::clone::Clone::clone(&self.0))
+      }
+    }
+
+    impl ::core::cmp::PartialEq for #err_ident<'_> {
+      fn eq(&self, other: &Self) -> bool {
+        ::core::cmp::PartialEq::eq(
+          #c::__private::cow_as_str(&self.0),
+          #c::__private::cow_as_str(&other.0),
+        )
+      }
+    }
+
+    impl ::core::cmp::Eq for #err_ident<'_> {}
+
+    impl ::core::fmt::Display for #err_ident<'_> {
+      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        #c::__private::fmt_parse_error(
+          f,
+          #enum_name,
+          #c::__private::cow_as_str(&self.0),
+          &[#(#expected_entries)*],
+        )
+      }
+    }
+
+    impl ::core::error::Error for #err_ident<'_> {}
+  };
+
+  let mut parse_generics = model.generics().clone();
+  if !common.bounds().is_empty() {
+    parse_generics
+      .make_where_clause()
+      .predicates
+      .extend(common.bounds().iter().cloned());
+  }
+  let allow = lifetime_allows(&parse_generics);
+  let (impl_generics, ty_generics, where_clause) = parse_generics.split_for_impl();
+
+  let from_str_impl = quote! {
+    #allow
+    impl #impl_generics ::core::str::FromStr for #enum_ident #ty_generics #where_clause {
+      type Err = #err_ident<'static>;
+
+      fn from_str(
+        s: &str,
+      ) -> ::core::result::Result<Self, <Self as ::core::str::FromStr>::Err> {
+        ::core::result::Result::map_err(Self::#fn_name(s), #err_ident::into_owned)
+      }
+    }
+  };
+
+  let try_from_impl = if spec.try_from() {
+    let mut try_generics = parse_generics.clone();
+    try_generics.params.insert(
+      0,
+      syn::GenericParam::Lifetime(LifetimeParam::new(Lifetime::new(
+        "'__vitrina",
+        Span::call_site(),
+      ))),
+    );
+    let (try_impl_generics, _, _) = try_generics.split_for_impl();
+    quote! {
+      #allow
+      impl #try_impl_generics ::core::convert::TryFrom<&'__vitrina str> for #enum_ident #ty_generics #where_clause {
+        type Error = #err_ident<'__vitrina>;
+
+        fn try_from(
+          s: &'__vitrina str,
+        ) -> ::core::result::Result<
+          Self,
+          <Self as ::core::convert::TryFrom<&'__vitrina str>>::Error,
+        > {
+          Self::#fn_name(s)
+        }
+      }
+    }
+  } else {
+    TokenStream::new()
+  };
+
+  Ok(quote! {
+    #error_type
+    #from_str_impl
+    #try_from_impl
+  })
+}
+
+/// The stem of a variant's method names: its `rename`, or its name in snake case.
+fn variant_stem(variant: &VariantModel) -> String {
+  match variant.rename() {
+    Some(rename) => unraw(rename),
+    None => heck::ToSnakeCase::to_snake_case(&unraw(variant.ident())),
+  }
+}
+
+/// The variant's `#[deprecated]` attributes, plus `#[allow(deprecated)]` so generated bodies can
+/// match it cleanly.
+fn variant_deprecated(variant: &VariantModel) -> Vec<TokenStream> {
+  let mut attrs: Vec<TokenStream> = variant
+    .attrs()
+    .iter()
+    .filter(|attr| attr.path().is_ident("deprecated"))
+    .map(ToTokens::to_token_stream)
+    .collect();
+  if !attrs.is_empty() {
+    attrs.push(quote!(#[allow(deprecated)]));
+  }
+  attrs
+}
+
+/// Doc lines for an item-level method (`as_str`, `try_from_str`).
+fn item_docs(common: &CommonOptions, summary: &str) -> Vec<String> {
+  match common.doc() {
+    Some(doc) => doc.lines().map(str::to_owned).collect(),
+    None => vec![summary.to_owned()],
+  }
+}

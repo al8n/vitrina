@@ -297,6 +297,7 @@ fn finish(
     vis: common.vis().unwrap_or(cx.item.vis),
     constness,
     name,
+    generics: TokenStream::new(),
     receiver,
     params: TokenStream::new(),
     ret,
@@ -326,7 +327,7 @@ pub(super) fn deprecated(cx: &FieldCx<'_>) -> Vec<TokenStream> {
 /// A statement that asserts the field's type is an `Option`, with `Optional`'s diagnostic, for a
 /// method whose signature does not name `Inner<F>`. It is a call in the body, never a clause on the
 /// method, and it is `const`.
-fn assert_optional(c: &Path, ty: &Type) -> TokenStream {
+pub(super) fn assert_optional(c: &Path, ty: &Type) -> TokenStream {
   quote!(#c::__private::__assert_optional::<#ty>();)
 }
 

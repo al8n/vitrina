@@ -1,0 +1,261 @@
+//! Constructors and `Default`: each test builds a model, checks its golden, and says what the text
+//! must show. `tests/compiled.rs` compiles the same files and calls what they define.
+
+use quote::quote;
+use syn::{ExprPath, Generics, parse_quote};
+use vitrina_codegen::{
+  Conversion, CtorArg, CtorModel, CtorRole, DefaultMode, DefaultModel, DefaultSource, Families,
+  FieldDefault, FieldShape, FnConversion, Init, OptionShape, Rule, StructModel, StructShape,
+  ViewImpl,
+};
+
+use super::common::{attr, constant, golden, ident, model, named, pub_vis, ty};
+
+fn path(text: &str) -> ExprPath {
+  syn::parse_str(text).unwrap()
+}
+
+fn no_getters() -> Families {
+  Families::new().with_skip_all(true)
+}
+
+#[test]
+fn pool_example_from_spec() {
+  // Spec §9 `Pool` example: exact three constructor signatures plus `Default`.
+  let name = named("name", "Name").with_ctor_role(
+    CtorRole::new()
+      .with_ctor(ident("try_new"))
+      .with_conversion(Conversion::from(
+        FnConversion::new(path("parse_name"))
+          .with_ty(ty("&str"))
+          .with_fallible(true),
+      )),
+  );
+  let size =
+    named("size", "usize").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(8))));
+  let items = named("items", "Vec<Item>")
+    .with_default(FieldDefault::new(DefaultSource::Path(path("Vec::new"))))
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("with_capacity"))
+        .with_init(Init::Value(parse_quote!(Vec::with_capacity(cap)))),
+    );
+  let retries = named("retries", "u32")
+    .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(3))))
+    .with_ctor_role(CtorRole::new().with_arg(true));
+
+  let pool = StructModel::new(ident("Pool"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_view_impl(ViewImpl::None)
+    .with_defaults(no_getters())
+    .with_fields(vec![name, size, items, retries])
+    .with_ctor(CtorModel::new(ident("new")).with_common(constant()))
+    .with_ctor(
+      CtorModel::new(ident("with_capacity")).with_arg(CtorArg::new(ident("cap"), ty("usize"))),
+    )
+    .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("ConfigError")))
+    .with_default(DefaultModel::new());
+
+  let text = golden("pool_example_from_spec", &pool);
+  for part in [
+    "pub const fn new(name: Name, retries: u32) -> Self",
+    "pub fn with_capacity(name: Name, retries: u32, cap: usize) -> Self",
+    "pub fn try_new(",
+    "-> ::core::result::Result<Self, ConfigError>",
+    "name: parse_name(name)?,",
+    "items: Vec::with_capacity(cap),",
+    "impl ::core::default::Default for Pool",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+}
+
+#[test]
+fn ctor_selector_overrides_general_role() {
+  // Specific `ctor = from_parts` replaces the general `init` role as a whole; an `option`-shaped
+  // field parameter takes the whole `Option<T>` (§21.1).
+  let label = named("label", "String")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(String::from("default")))))
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_parts"))
+        .with_conversion(Conversion::Into),
+    );
+  let timeout = named("timeout", "Option<u64>").with_shape(FieldShape::Option(OptionShape::new()));
+
+  let s = model(vec![label, timeout])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_ctor(CtorModel::new(ident("from_parts")));
+
+  let text = golden("ctor_selector_overrides_general_role", &s);
+  for part in [
+    "pub fn new(timeout: Option<u64>) -> Self",
+    "label: String::from(\"default\"),",
+    "pub fn from_parts(",
+    "label: impl ::core::convert::Into<String>,",
+    "timeout: Option<u64>,",
+    "label: ::core::convert::Into::<String>::into(label),",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+}
+
+#[test]
+fn try_new_uses_question_mark_and_from() {
+  let port = named("port", "u16").with_ctor_role(
+    CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(path("parse_port"))
+        .with_ty(ty("&str"))
+        .with_fallible(true),
+    )),
+  );
+  let host = named("host", "String").with_ctor_role(
+    CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(path("check_host"))
+        .with_ty(ty("&str"))
+        .with_fallible(true),
+    )),
+  );
+
+  let s = model(vec![port, host])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("ConfigError")));
+
+  let text = golden("try_new_uses_question_mark_and_from", &s);
+  assert!(text.contains("port: parse_port(port)?,"));
+  assert!(text.contains("host: check_host(host)?,"));
+}
+
+#[test]
+fn const_try_new_uses_match() {
+  let port = named("port", "u16").with_ctor_role(CtorRole::new().with_conversion(
+    Conversion::from(FnConversion::new(path("validate_port")).with_fallible(true)),
+  ));
+  let limit =
+    named("limit", "u32").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(16))));
+
+  let s = model(vec![port, limit])
+    .with_defaults(no_getters())
+    .with_ctor(
+      CtorModel::new(ident("try_new"))
+        .with_common(constant())
+        .with_error(ty("PortError")),
+    );
+
+  let text = golden("const_try_new_uses_match", &s);
+  assert!(
+    text.contains("pub const fn try_new(port: u16) -> ::core::result::Result<Self, PortError>")
+  );
+  assert!(text.contains("match validate_port(port) {"));
+  assert!(!text.contains('?'), "const try_new never uses `?`: {text}");
+}
+
+#[test]
+fn default_delegates_to_zero_param_new() {
+  let count =
+    named("count", "usize").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(4))));
+  let s = model(vec![count])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_common(constant()))
+    .with_default(DefaultModel::new());
+
+  let text = golden("default_delegates_to_zero_param_new", &s);
+  assert!(text.contains("pub const fn new() -> Self"));
+  assert!(text.contains("impl ::core::default::Default for S {\n    fn default() -> Self {\n        Self::new()\n    }\n}"));
+}
+
+#[test]
+fn default_fields_when_new_has_params() {
+  // 1. Generic struct with `new` taking a parameter: `Auto` builds field by field and adds
+  //    `where T: ::core::default::Default` plus `default(bound = …)` (F17).
+  let item = named("item", "T");
+  let count =
+    named("count", "usize").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(1))));
+  let generics: Generics = parse_quote!(<T>);
+  let s = model(vec![item, count])
+    .with_generics(generics)
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new().with_bound(parse_quote!(T: ::core::clone::Clone)));
+
+  let text = golden("default_fields_when_new_has_params", &s);
+  assert!(text.contains("T: ::core::default::Default,"));
+  assert!(text.contains("T: ::core::clone::Clone,"));
+  assert!(text.contains("item: ::core::default::Default::default(),"));
+  assert!(text.contains("count: 1,"));
+}
+
+#[test]
+fn default_auto_builds_fields_when_new_init_contradicts_default() {
+  // F16: `new` initialises `size` to 16 while the field's own default is 8; `Auto` builds field
+  // by field so `Default` agrees with the field's default rather than silently returning 16.
+  let size = named("size", "usize")
+    .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(8))))
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(16))));
+  let s = model(vec![size])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new());
+
+  let text = golden(
+    "default_auto_builds_fields_when_new_init_contradicts_default",
+    &s,
+  );
+  assert!(text.contains("pub fn new() -> Self"));
+  assert!(text.contains("size: 16"));
+  assert!(text.contains("fn default() -> Self"));
+  assert!(text.contains("size: 8"));
+}
+
+#[test]
+fn cfg_field_param_carries_cfg() {
+  // Review Focus 3 / F23: `#[cfg]` goes on the parameter, the constructor field initialiser, and
+  // the `Default` field initialiser.
+  let on = named("on", "u8").with_cfgs(vec![attr(quote!(#[cfg(test)]))]);
+  let off = named("off", "u8").with_cfgs(vec![attr(quote!(#[cfg(any())]))]);
+  let s = model(vec![named("plain", "u8"), on, off])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new());
+
+  let text = golden("cfg_field_param_carries_cfg", &s);
+  assert_eq!(
+    text.matches("#[cfg(test)]").count(),
+    4,
+    "the field, the ctor param, the ctor init, and the Default init"
+  );
+  assert_eq!(text.matches("#[cfg(any())]").count(), 4);
+}
+
+#[test]
+fn default_delegate_to_ctor_with_params_is_refused() {
+  let s = model(vec![named("x", "u8")])
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Delegate(ident("new"))));
+  assert_eq!(
+    s.emit_impls().unwrap_err().rule(),
+    &Rule::DelegateToCtorWithParams(ident("new"))
+  );
+}
+
+#[test]
+fn unknown_ctor_is_refused() {
+  let role = CtorRole::new().with_ctor(ident("missing")).with_arg(true);
+  let s =
+    model(vec![named("x", "u8").with_ctor_role(role)]).with_ctor(CtorModel::new(ident("new")));
+  assert_eq!(
+    s.emit_impls().unwrap_err().rule(),
+    &Rule::UnknownCtor(ident("missing"))
+  );
+}
+
+#[test]
+fn ctor_extra_arg_colliding_with_field_param_is_refused() {
+  // F18: `args` names are checked against field parameter names.
+  let s = model(vec![named("cap", "usize")])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("with_cap")).with_arg(CtorArg::new(ident("cap"), ty("usize"))));
+  let err = s.emit_impls().unwrap_err();
+  assert!(matches!(err.rule(), Rule::NameCollision(c) if c.name() == "cap"));
+}

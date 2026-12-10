@@ -6,6 +6,10 @@
 //! `VITRINA_BLESS=1 cargo test -p vitrina-codegen --test emit` rewrites the files.
 
 mod common;
+mod ctors;
+mod enums;
 mod getters;
 mod items;
+mod options;
 mod rules;
+mod setters;

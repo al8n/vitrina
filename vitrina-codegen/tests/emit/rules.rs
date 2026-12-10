@@ -126,6 +126,36 @@ fn a_family_the_field_skips_has_no_method() {
 }
 
 #[test]
+fn const_with_into_is_refused() {
+  let field = with_families(named("name", "String"), |f| {
+    f.with_setters(vec![
+      SetterSpec::new()
+        .with_common(constant())
+        .with_conversion(Conversion::Into),
+    ])
+  });
+  let (_, rule) = rule_of(&model(vec![field]));
+  assert_eq!(rule, Rule::ConstWithInto);
+}
+
+#[test]
+fn vec_append_builder_colliding_with_sibling_with_is_refused() {
+  let tag = with_families(named("tag", "String"), |f| {
+    f.with_withs(vec![vitrina_codegen::WithSpec::new()])
+  });
+  let tags = named("tags", "Vec<String>").with_shape(FieldShape::Vec(
+    vitrina_codegen::VecShape::new().with_singular(ident("tag")),
+  ));
+  let (site, rule) = rule_of(&model(vec![tag, tags]));
+  let Rule::NameCollision(collision) = rule else {
+    panic!("expected name collision, got {rule:?}");
+  };
+  assert_eq!(collision.name().to_string(), "with_tag");
+  assert_eq!(field_name(&site), "tags");
+  assert_eq!(field_name(collision.other()), "tag");
+}
+
+#[test]
 fn a_mut_entry_on_an_option_field_is_the_trait_path() {
   // Without the word's storage default, an explicit `mut` is just the mutable view.
   let field = with_families(

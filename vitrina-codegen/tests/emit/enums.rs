@@ -1,0 +1,200 @@
+//! Enum helpers (`is_`, `unwrap`, `try_unwrap`) and string forms (`as_str`, `display`, `from_str`):
+//! each test builds an `EnumModel`, checks its golden, and says what the text must show.
+//! `tests/compiled.rs` compiles the same files and calls what they define.
+
+use quote::quote;
+use syn::parse_quote;
+use vitrina_codegen::{
+  AsStrSpec, CommonOptions, EnumModel, FromStrMode, FromStrSpec, RenameRule, Rule, TryUnwrapSpec,
+  UnwrapSpec, VariantFamilies, VariantModel, ViewImpl,
+};
+
+use super::common::{attr, constant, golden_enum, ident, pub_vis, ty};
+
+fn enum_model(name: &str, variants: Vec<VariantModel>) -> EnumModel {
+  EnumModel::new(ident(name))
+    .with_vis(pub_vis())
+    .with_view_impl(ViewImpl::None)
+    .with_variants(variants)
+}
+
+#[test]
+fn unit_variant_only_is() {
+  let model = enum_model(
+    "State",
+    vec![
+      VariantModel::new(ident("Idle")),
+      VariantModel::new(ident("HTTPReady")),
+      VariantModel::new(ident("Done")).with_rename(ident("finished")),
+    ],
+  );
+  let text = golden_enum("unit_variant_only_is", &model);
+  for part in [
+    "pub const fn is_idle(&self) -> bool",
+    "pub const fn is_http_ready(&self) -> bool",
+    "pub const fn is_finished(&self) -> bool",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+  assert!(!text.contains("unwrap"));
+}
+
+#[test]
+fn newtype_variant_all_six() {
+  // Unit + newtype variants with `unwrap(const)` and `try_unwrap(const)` at enum level:
+  // type-level unwrap reaches newtype variants only, owned is `const` when asked, `_ref` and
+  // `_mut` are always `const`, and `__vitrina_variant_name` feeds the const panic messages (F15).
+  let defaults = VariantFamilies::new()
+    .with_unwraps(vec![UnwrapSpec::new().with_common(constant())])
+    .with_try_unwraps(vec![TryUnwrapSpec::new().with_common(constant())]);
+  let model = enum_model(
+    "Value",
+    vec![
+      VariantModel::new(ident("Empty")),
+      VariantModel::new(ident("Int")).with_payload(ty("i64")),
+      VariantModel::new(ident("Pair"))
+        .with_payload(ty("(u32, u32)"))
+        .with_cfgs(vec![attr(quote!(#[cfg(all())]))]),
+    ],
+  )
+  .with_defaults(defaults);
+
+  let text = golden_enum("newtype_variant_all_six", &model);
+  for part in [
+    "pub const fn is_empty(&self) -> bool",
+    "pub const fn unwrap_int(self) -> i64",
+    "pub const fn unwrap_int_ref(&self) -> &i64",
+    "pub const fn unwrap_int_mut(&mut self) -> &mut i64",
+    "pub const fn try_unwrap_int(self) -> ::core::result::Result<i64, Self>",
+    "pub const fn try_unwrap_int_ref(",
+    "::core::result::Result<&i64, &Self>",
+    "pub const fn try_unwrap_int_mut(",
+    "::core::result::Result<&mut i64, &mut Self>",
+    "const fn __vitrina_variant_name(&self) -> &'static str",
+    "Self::__vitrina_variant_name(self)",
+    "\"unexpected variant `Empty`\"",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+  assert!(!text.contains("unwrap_empty"));
+}
+
+#[test]
+fn try_unwrap_ref_returns_result_without_panic_helper() {
+  // When only `try_unwrap` is requested (no `unwrap`), `__vitrina_variant_name` is not emitted.
+  let mut payload = VariantModel::new(ident("Text")).with_payload(ty("String"));
+  payload.families_mut().push_try_unwrap(
+    TryUnwrapSpec::new().with_common(CommonOptions::new().with_rename(ident("as_text"))),
+  );
+  let model = enum_model("Msg", vec![VariantModel::new(ident("Ping")), payload]);
+
+  let text = golden_enum("try_unwrap_ref_returns_result", &model);
+  for part in [
+    "pub fn as_text(self) -> ::core::result::Result<String, Self>",
+    "pub const fn as_text_ref(",
+    "::core::result::Result<&String, &Self>",
+    "pub const fn as_text_mut(",
+    "::core::result::Result<&mut String, &mut Self>",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+  assert!(!text.contains("__vitrina_variant_name"));
+}
+
+#[test]
+fn enum_string_forms_strict() {
+  // `as_str`, `display`, and `from_str(strict)` with `rename_all`, `str`, `alias`, and custom error.
+  let member = VariantModel::new(ident("Member")).with_alias("user".to_owned());
+  let user_post = VariantModel::new(ident("UserPost"));
+  let admin = VariantModel::new(ident("Admin")).with_str("SUPER".to_owned());
+  let model = enum_model("Role", vec![member, user_post, admin])
+    .with_derives(vec![
+      parse_quote!(Debug),
+      parse_quote!(Clone),
+      parse_quote!(Copy),
+      parse_quote!(PartialEq),
+      parse_quote!(Eq),
+    ])
+    .with_rename_all(RenameRule::ScreamingSnake)
+    .with_as_str(AsStrSpec::new())
+    .with_display(true)
+    .with_parse(FromStrSpec::new());
+
+  let text = golden_enum("enum_string_forms_strict", &model);
+  for part in [
+    "pub const fn as_str(&self) -> &'static str",
+    "Self::Member => \"MEMBER\",",
+    "Self::UserPost => \"USER_POST\",",
+    "Self::Admin => \"SUPER\",",
+    "pub const fn try_from_str<'__vitrina>(",
+    "s: &'__vitrina str,",
+    "-> ::core::result::Result<Self, ParseRoleError<'__vitrina>>",
+    "::vitrina::__private::Cow::<'__vitrina, str>::from_ref(s)",
+    "pub struct ParseRoleError<'a>(::vitrina::__private::Cow<'a, str>);",
+    "pub const fn input(&self) -> &str",
+    "pub fn into_owned(self) -> ParseRoleError<'static>",
+    "impl ::core::fmt::Display for Role",
+    "impl ::core::str::FromStr for Role",
+    "impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina str> for Role",
+    "impl ::core::error::Error for ParseRoleError<'_>",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+}
+
+#[test]
+fn enum_string_forms_ignore_case_trim_custom_error() {
+  let member = VariantModel::new(ident("Member")).with_alias("usr".to_owned());
+  let user_post = VariantModel::new(ident("UserPost"));
+  let model = enum_model("Kind", vec![member, user_post])
+    .with_derives(vec![
+      parse_quote!(Debug),
+      parse_quote!(PartialEq),
+      parse_quote!(Eq),
+    ])
+    .with_as_str(AsStrSpec::new())
+    .with_parse(
+      FromStrSpec::new()
+        .with_mode(FromStrMode::IgnoreCase)
+        .with_trim(true)
+        .with_error(ident("BadKind"))
+        .with_try_from(false),
+    );
+
+  let text = golden_enum("enum_string_forms_ignore_case_trim_custom_error", &model);
+  for part in [
+    "pub struct BadKind<'a>(::vitrina::__private::Cow<'a, str>);",
+    "<::core::primitive::str>::trim_ascii(s)",
+    "::vitrina::__private::eq_ignore_ascii_case(bytes, b\"user_post\")",
+    "::vitrina::__private::eq_ignore_ascii_case(bytes, b\"user-post\")",
+    "::vitrina::__private::eq_ignore_ascii_case(bytes, b\"user post\")",
+    "::vitrina::__private::eq_ignore_ascii_case(bytes, b\"userpost\")",
+    "impl ::core::str::FromStr for Kind",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+  assert!(
+    !text.contains("TryFrom"),
+    "`try_from = false` drops TryFrom"
+  );
+}
+
+#[test]
+fn enum_string_form_rules_are_refused() {
+  // Non-unit variant refuses string forms; `display` without `as_str` is refused.
+  let model = enum_model(
+    "Bad",
+    vec![VariantModel::new(ident("Wrap")).with_payload(ty("u8"))],
+  )
+  .with_as_str(AsStrSpec::new());
+  assert_eq!(
+    model.emit_impls().unwrap_err().rule(),
+    &Rule::StringFormOnNonUnitVariant
+  );
+
+  let model = enum_model("NoAsStr", vec![VariantModel::new(ident("A"))]).with_display(true);
+  assert_eq!(
+    model.emit_impls().unwrap_err().rule(),
+    &Rule::DisplayWithoutAsStr
+  );
+}

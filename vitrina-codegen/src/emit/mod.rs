@@ -18,10 +18,16 @@
 //! names and the registry that refuses two methods with one name, `method` assembles one method,
 //! `item` writes the item, and `views` writes the impls of the view traits for the item itself.
 
+mod ctors;
+mod debug;
+mod default;
+mod enums;
 mod getters;
 mod item;
 mod method;
 mod names;
+mod options;
+mod setters;
 mod views;
 
 use proc_macro2::{Span, TokenStream};
@@ -45,19 +51,9 @@ impl StructModel {
   ///
   /// The first rule the struct breaks: [`check`](Self::check), then two methods with one name.
   pub fn emit_impls(&self) -> Result<TokenStream, ModelError> {
-    self.check()?;
-    let fields = self.merge_fields()?;
-    let methods = self.emit_methods(&fields)?;
-    let views = views::emit(
-      self.ident(),
-      self.generics(),
-      self.crate_path(),
-      self.view_impl(),
-    );
-    Ok(quote! {
-      #methods
-      #views
-    })
+    let tokens = self.emit_impls_tokens()?;
+    debug::emit(self.debug(), &tokens);
+    Ok(tokens)
   }
 
   /// Emits the whole item, the struct with its attributes, derives and docs and each field
@@ -69,31 +65,61 @@ impl StructModel {
   ///
   /// The same as [`emit_impls`](Self::emit_impls).
   pub fn emit_item(&self) -> Result<TokenStream, ModelError> {
-    let impls = self.emit_impls()?;
+    let impls = self.emit_impls_tokens()?;
     let item = item::struct_item(self);
-    Ok(quote! {
+    let tokens = quote! {
       #item
       #impls
-    })
+    };
+    debug::emit(self.debug(), &tokens);
+    Ok(tokens)
   }
 
-  /// Writes the inherent impl: every method of every merged field, in field order.
-  fn emit_methods(&self, fields: &[FieldModel]) -> Result<TokenStream, ModelError> {
+  fn emit_impls_tokens(&self) -> Result<TokenStream, ModelError> {
+    self.check()?;
+    let fields = self.merge_fields()?;
     let item = ItemCx {
       crate_path: self.crate_path(),
       generics: self.generics(),
       vis: self.vis(),
     };
-    let mut registry = Registry::default();
-    let mut methods = Vec::new();
-    for (index, field) in fields.iter().enumerate() {
-      let cx = FieldCx {
+    let field_cxs: Vec<FieldCx<'_>> = fields
+      .iter()
+      .enumerate()
+      .map(|(index, field)| FieldCx {
         item: &item,
         index,
         field,
         stem: stem(field, self.shape(), fields.len()),
-      };
-      getters::emit(&cx, &mut registry, &mut methods)?;
+      })
+      .collect();
+    let methods = self.emit_methods(&field_cxs)?;
+    let default = default::emit(self, &field_cxs)?;
+    let views = views::emit(
+      self.ident(),
+      self.generics(),
+      self.crate_path(),
+      self.view_impl(),
+    );
+    Ok(quote! {
+      #methods
+      #default
+      #views
+    })
+  }
+
+  /// Writes the inherent impl: default helpers, constructors, and every method of every merged
+  /// field, in field order.
+  fn emit_methods(&self, fields: &[FieldCx<'_>]) -> Result<TokenStream, ModelError> {
+    let mut registry = Registry::default();
+    let mut methods = Vec::new();
+    for cx in fields {
+      options::emit(cx, &mut registry, &mut methods)?;
+    }
+    ctors::emit(self, fields, &mut registry, &mut methods)?;
+    for cx in fields {
+      getters::emit(cx, &mut registry, &mut methods)?;
+      setters::emit(cx, &mut registry, &mut methods)?;
     }
     if methods.is_empty() {
       return Ok(TokenStream::new());
@@ -120,13 +146,9 @@ impl EnumModel {
   ///
   /// The first rule the enum breaks: [`check`](Self::check).
   pub fn emit_impls(&self) -> Result<TokenStream, ModelError> {
-    self.check()?;
-    Ok(views::emit(
-      self.ident(),
-      self.generics(),
-      self.crate_path(),
-      self.view_impl(),
-    ))
+    let tokens = self.emit_impls_tokens()?;
+    debug::emit(self.debug(), &tokens);
+    Ok(tokens)
   }
 
   /// Emits the whole item, the enum with its attributes, derives and docs and each variant with
@@ -138,11 +160,28 @@ impl EnumModel {
   ///
   /// The same as [`emit_impls`](Self::emit_impls).
   pub fn emit_item(&self) -> Result<TokenStream, ModelError> {
-    let impls = self.emit_impls()?;
+    let impls = self.emit_impls_tokens()?;
     let item = item::enum_item(self);
-    Ok(quote! {
+    let tokens = quote! {
       #item
       #impls
+    };
+    debug::emit(self.debug(), &tokens);
+    Ok(tokens)
+  }
+
+  fn emit_impls_tokens(&self) -> Result<TokenStream, ModelError> {
+    self.check()?;
+    let helpers = enums::emit(self)?;
+    let views = views::emit(
+      self.ident(),
+      self.generics(),
+      self.crate_path(),
+      self.view_impl(),
+    );
+    Ok(quote! {
+      #helpers
+      #views
     })
   }
 }

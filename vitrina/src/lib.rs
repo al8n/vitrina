@@ -23,9 +23,14 @@ extern crate std;
 
 mod impls;
 mod macros;
+mod sequence;
 mod traits;
 mod viewer;
 
+#[doc(hidden)]
+pub mod __private;
+
+pub use sequence::{Item, Sequence};
 pub use traits::{
   ConstOptionViewable, ConstOptionViewableMut, ConstViewable, ConstViewableMut, Inner, Optional,
   Ref, RefMut, View, ViewMut, Viewable, ViewableMut,

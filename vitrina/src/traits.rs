@@ -134,7 +134,7 @@ pub trait ConstViewableMut: ViewableMut {
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not an `Option`",
   label = "this type is not an `Option`",
-  note = "the `Option` method families (`maybe_set`, `maybe_with`, `take`, ...) apply to `Option` fields only"
+  note = "`option` is written on a field that is not an `Option`; remove the word"
 )]
 pub trait Optional {
   /// The type inside the `Option`.

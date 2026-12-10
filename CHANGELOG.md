@@ -21,6 +21,14 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   `arrayvec_0_7`, `compact_str_0_10` and `uuid_1`, which implement the view traits for the types of
   those crates. `smol_str_0_3` and `uuid_1` need Rust 1.89, and `hipstr_0_9` 1.100. The cargo-hack
   powerset in CI is bounded with `--depth 2`.
+- `Sequence`, the list shape of the `vec` word, with `Item<F>`: `as_slice`, `as_mut_slice`, `push`,
+  `insert`, `remove`, `pop`, `retain`, `truncate`, and the provided `extend_from`, which `Vec`,
+  `SmallVec` (`smallvec_1`) and `ArrayVec` (`arrayvec_0_7`) override with their own `Extend`. After
+  1.0 the trait grows only by provided methods. The module holding the impls denies
+  `unconditional_recursion`, and each method of each impl has a test.
+- The hidden `__private` helpers that generated code calls: `__assert_optional`,
+  `__assert_sequence` and the `const` `eq_ignore_ascii_case`. The note of `Optional`'s diagnostic
+  now names the `option` word.
 - The workspace is on syn 3 and prettyplease 0.3, at the minimums of `proc-macro2` and `quote` that
   syn 3 declares.
 - The `vitrina-codegen` model: `StructModel` and `EnumModel` with their fields and variants, one spec

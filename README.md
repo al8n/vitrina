@@ -27,9 +27,10 @@ model API for code generators, which build the model directly and ask for the co
 `viewit`. A field sits behind the glass: anyone can see it, and nobody touches it without opening
 the case.
 
-The `vitrina` runtime is in place: the view traits and viewers, `viewable!`, and the impls for the
-types of `core`, `alloc`, `std` and seven ecosystem crates, two versions of one of them. The derive, the grammar and the codegen
-model are skeletons for now, and arrive in the development phases that follow.
+The `vitrina` runtime is in place: the view traits and viewers, the shape traits `Optional` and
+`Sequence`, `viewable!`, and the impls for the types of `core`, `alloc`, `std` and seven ecosystem
+crates, two versions of one of them. The derive, the grammar and the codegen model are skeletons
+for now, and arrive in the development phases that follow.
 
 ## Crates
 
@@ -75,6 +76,9 @@ to the dependencies that have a `std` feature, but only to those already on. The
 | `arrayvec_0_7` | `arrayvec` | 0.7.9 | 1.51 | `ArrayVec<T, N>`: `&[T]`, `&mut [T]`. `ArrayString<N>`: `&str`, `&mut str` | none |
 | `compact_str_0_10` | `compact_str` | 0.10.0 | 1.71 | `CompactString`: `&str`, `&mut str` | none |
 | `uuid_1` | `uuid` | 1.29.3 | 1.89 | `Uuid`: by value, `&mut Uuid` | all |
+
+`smallvec_1` and `arrayvec_0_7` also implement `Sequence`, the list shape, as `Vec` does under
+`alloc` or `std`. `ArrayVec`'s `push`, `insert` and `extend_from` panic when it is full.
 
 `Option` of each type has the same views, and a `const` one for each role the type has in a
 `const fn`. `smol_str_0_3`, `uuid_1` and `hipstr_0_9` need a newer Rust than the rest of the crate,

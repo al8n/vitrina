@@ -410,7 +410,7 @@ fn option_const_refs() {
   );
   for method in [
     "pub const fn nick_ref(&self) -> ::core::option::Option<&::vitrina::Inner<Option<String>>> {\n        ::core::option::Option::as_ref(&self.nick)",
-    "pub const fn stated_ref(&self) -> ::core::option::Option<&String> {",
+    "pub const fn stated_ref(&self) -> ::core::option::Option<&String> {\n        ::vitrina::__private::__assert_optional::<Option<String>>();\n        ::core::option::Option::as_ref(&self.stated)",
     "pub const fn foreign_ref(&self) -> ::core::option::Option<&::vitrina::Inner<Option<Foreign>>> {",
     "pub const fn foreign_ref_mut(\n        &mut self,\n    ) -> ::core::option::Option<&mut ::vitrina::Inner<Option<Foreign>>> {\n        ::core::option::Option::as_mut(&mut self.foreign)",
     "pub fn plain_ref(&self)",
@@ -441,7 +441,7 @@ fn pinned_inside_option() {
   });
   let text = golden("pinned_inside_option", &model(vec![label]));
   assert!(text.contains(
-    "pub const fn label(&self) -> ::core::option::Option<&str> {\n        match &self.label {\n            ::core::option::Option::Some(__vitrina_inner) => {\n                ::core::option::Option::Some(String::as_str(__vitrina_inner))\n            }\n            ::core::option::Option::None => ::core::option::Option::None,\n        }"
+    "pub const fn label(&self) -> ::core::option::Option<&str> {\n        ::vitrina::__private::__assert_optional::<Option<String>>();\n        match &self.label {\n            ::core::option::Option::Some(__vitrina_inner) => {\n                ::core::option::Option::Some(String::as_str(__vitrina_inner))\n            }\n            ::core::option::Option::None => ::core::option::Option::None,\n        }"
   ));
   assert!(text.contains("match &mut self.label {"));
 }

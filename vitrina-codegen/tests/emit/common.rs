@@ -75,9 +75,11 @@ pub fn check_file(name: &str, text: &str) {
     fs::write(&path, text).unwrap();
     return;
   }
+  // A missing golden panics with its whole text between two marks, so that a run that cannot write
+  // files, a CI job, still shows what to check in.
   let expected = fs::read_to_string(&path).unwrap_or_else(|error| {
     panic!(
-      "the golden {} is missing ({error}); bless it",
+      "the golden {} is missing ({error}); bless it\n<<<GOLDEN {name}\n{text}>>>GOLDEN {name}",
       path.display()
     )
   });

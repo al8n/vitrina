@@ -139,22 +139,30 @@ fn view_role(
       }
     }
     Resolved::AsRef => {
-      let inner = match cx.field.shape() {
+      // A stated inner type leaves `Inner<F>` out of the signature, which would have checked that
+      // the field is an `Option`, so the body asserts it.
+      let (inner, assertion) = match cx.field.shape() {
         FieldShape::Option(shape) => match shape.inner() {
-          Some(inner) => quote!(#inner),
-          None => quote!(#c::Inner<#ty>),
+          Some(inner) => (quote!(#inner), assert_optional(c, ty)),
+          None => (quote!(#c::Inner<#ty>), TokenStream::new()),
         },
-        _ => quote!(#c::Inner<#ty>),
+        _ => (quote!(#c::Inner<#ty>), TokenStream::new()),
       };
       if write {
         (
           quote!(::core::option::Option<&mut #inner>),
-          quote!(::core::option::Option::as_mut(#place)),
+          quote! {
+            #assertion
+            ::core::option::Option::as_mut(#place)
+          },
         )
       } else {
         (
           quote!(::core::option::Option<&#inner>),
-          quote!(::core::option::Option::as_ref(#place)),
+          quote! {
+            #assertion
+            ::core::option::Option::as_ref(#place)
+          },
         )
       }
     }
@@ -164,9 +172,11 @@ fn view_role(
       if pinned.inside_option() {
         // `Option::as_deref` is not `const`, so the function is lifted over the `Option` by hand.
         let inner = quote!(__vitrina_inner);
+        let assertion = assert_optional(c, ty);
         (
           quote!(::core::option::Option<#pinned_ty>),
           quote! {
+            #assertion
             match #place {
               ::core::option::Option::Some(#inner) => {
                 ::core::option::Option::Some(#func(#inner))
@@ -301,6 +311,13 @@ pub(super) fn deprecated(cx: &FieldCx<'_>) -> Vec<TokenStream> {
     attrs.push(quote!(#[allow(deprecated)]));
   }
   attrs
+}
+
+/// A statement that asserts the field's type is an `Option`, with `Optional`'s diagnostic, for a
+/// method whose signature does not name `Inner<F>`. It is a call in the body, never a clause on the
+/// method, and it is `const`.
+fn assert_optional(c: &Path, ty: &Type) -> TokenStream {
+  quote!(#c::__private::__assert_optional::<#ty>();)
 }
 
 /// The return type of a role through the traits: `View<'_, F>`, `ViewMut<'_, F>`, `Ref<'_, F>` or

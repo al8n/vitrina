@@ -82,14 +82,26 @@ pub enum Conversion {
   /// `into`: the parameter is `impl Into<T>`. Never `const`.
   Into,
   /// `try_into`: the parameter is a named type parameter `__V: TryInto<T>`. Never `const`.
-  TryInto(TryIntoConversion),
+  TryInto(Box<TryIntoConversion>),
   /// `fn = f`, with `type = A` and `try`: the parameter is converted by a function.
-  Fn(FnConversion),
+  Fn(Box<FnConversion>),
+}
+
+impl From<TryIntoConversion> for Conversion {
+  fn from(conversion: TryIntoConversion) -> Self {
+    Self::TryInto(Box::new(conversion))
+  }
+}
+
+impl From<FnConversion> for Conversion {
+  fn from(conversion: FnConversion) -> Self {
+    Self::Fn(Box::new(conversion))
+  }
 }
 
 impl Conversion {
   /// Returns whether the conversion can fail, so the method returns a `Result`.
-  pub(crate) const fn is_fallible(&self) -> bool {
+  pub(crate) fn is_fallible(&self) -> bool {
     match self {
       Self::TryInto(_) => true,
       Self::Fn(conversion) => conversion.fallible,
@@ -98,7 +110,7 @@ impl Conversion {
   }
 
   /// Returns whether the conversion is a trait call, which a `const fn` cannot make.
-  pub(crate) const fn is_trait_call(&self) -> bool {
+  pub(crate) fn is_trait_call(&self) -> bool {
     matches!(self, Self::Into | Self::TryInto(_))
   }
 }

@@ -78,7 +78,7 @@ fn a_list_part() {
   options.attrs_retain(|attr| *attr != track);
   assert_eq!(options.attrs(), [inline.clone(), cold.clone()]);
   options.attrs_truncate(1);
-  assert_eq!(options.attrs(), [inline.clone()]);
+  assert_eq!(options.attrs(), core::slice::from_ref(&inline));
   options.attrs_mut()[0] = cold.clone();
   assert_eq!(options.take_attrs(), vec![cold.clone()]);
   assert!(options.attrs().is_empty());

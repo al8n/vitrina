@@ -71,7 +71,7 @@ struct Finder<'a> {
 
 impl Finder<'_> {
   fn is_param(&self, ident: &Ident) -> bool {
-    self.params.iter().any(|param| *param == ident)
+    self.params.contains(&ident)
   }
 
   fn ty(&self, ty: &Type) -> bool {

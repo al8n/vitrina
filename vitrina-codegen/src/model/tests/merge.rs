@@ -116,7 +116,7 @@ fn merge_single_values_replace() {
 
 #[test]
 fn merge_conversion_replaces_as_a_whole() {
-  let parse = Conversion::Fn(
+  let parse = Conversion::from(
     FnConversion::new(parse_quote!(parse_port))
       .with_ty(parse_quote!(&str))
       .with_fallible(true)
@@ -148,7 +148,7 @@ fn merge_extra_method_inherits_only_vis() {
   );
   let extra = SetterSpec::new()
     .with_common(CommonOptions::new().with_name(ident("set_port_str")))
-    .with_conversion(Conversion::Fn(
+    .with_conversion(Conversion::from(
       FnConversion::new(parse_quote!(parse_port)).with_ty(parse_quote!(&str)),
     ));
   model.fields_mut()[0].families_mut().push_setter(extra);

@@ -27,7 +27,7 @@ fn option_field(name: &str) -> FieldModel {
 
 fn fallible(error: bool) -> Conversion {
   let conversion = FnConversion::new(parse_quote!(parse)).with_fallible(true);
-  Conversion::Fn(if error {
+  Conversion::from(if error {
     conversion.with_error(parse_quote!(ParseError))
   } else {
     conversion
@@ -84,7 +84,7 @@ fn not_at_type_level() {
   let mut model = super::model(vec![field("a", parse_quote!(u8))]);
   model
     .defaults_mut()
-    .push_with(WithSpec::new().with_conversion(Conversion::TryInto(
+    .push_with(WithSpec::new().with_conversion(Conversion::from(
       TryIntoConversion::new().with_error(parse_quote!(E)),
     )));
   assert_eq!(rule_of(model.check()), Rule::NotAtTypeLevel("error"));
@@ -234,7 +234,7 @@ fn tuple_field_needs_rename() {
 
 #[test]
 fn generated_param_taken() {
-  let try_into = SetterSpec::new().with_conversion(Conversion::TryInto(TryIntoConversion::new()));
+  let try_into = SetterSpec::new().with_conversion(TryIntoConversion::new().into());
   let mut model = model(vec![field("a", parse_quote!(u8))]);
   model.set_generics(parse_quote!(<__V>));
   assert!(model.check().is_ok(), "no generated method declares `__V`");
@@ -307,10 +307,7 @@ fn inside_option_without_option() {
 
 #[test]
 fn const_with_into() {
-  for conversion in [
-    Conversion::Into,
-    Conversion::TryInto(TryIntoConversion::new()),
-  ] {
+  for conversion in [Conversion::Into, Conversion::from(TryIntoConversion::new())] {
     let mut model = model(vec![field("a", parse_quote!(String))]);
     model
       .defaults_mut()
@@ -355,7 +352,7 @@ fn chain_with_try() {
   model.fields_mut()[0].families_mut().push_setter(
     SetterSpec::new()
       .with_chain(true)
-      .with_conversion(Conversion::TryInto(TryIntoConversion::new())),
+      .with_conversion(TryIntoConversion::new().into()),
   );
   assert_eq!(rule_of(model.check()), Rule::ChainWithTry);
 }
@@ -382,7 +379,7 @@ fn try_without_error() {
 #[test]
 fn error_without_try() {
   let conversion =
-    Conversion::Fn(FnConversion::new(parse_quote!(parse)).with_error(parse_quote!(ParseError)));
+    Conversion::from(FnConversion::new(parse_quote!(parse)).with_error(parse_quote!(ParseError)));
   let mut model = model(vec![field("a", parse_quote!(u16))]);
   model.fields_mut()[0]
     .families_mut()
@@ -610,7 +607,7 @@ fn try_outside_try_new() {
 
 #[test]
 fn try_into_in_ctor_role() {
-  let role = CtorRole::new().with_conversion(Conversion::TryInto(TryIntoConversion::new()));
+  let role = CtorRole::new().with_conversion(TryIntoConversion::new().into());
   let model = model(vec![field("a", parse_quote!(u16)).with_ctor_role(role)])
     .with_ctor(CtorModel::new(ident("try_new")).with_error(parse_quote!(E)));
   assert_eq!(rule_of(model.check()), Rule::TryIntoInCtorRole);

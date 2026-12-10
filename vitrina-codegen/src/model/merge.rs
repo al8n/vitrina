@@ -148,16 +148,6 @@ impl StructModel {
     Ok(())
   }
 
-  /// Returns whether the constructor `ctor` takes a parameter: an extra argument, or a field
-  /// without an initialiser for it.
-  pub(crate) fn ctor_takes_params(&self, ctor: &CtorModel) -> bool {
-    !ctor.args().is_empty()
-      || self
-        .fields()
-        .iter()
-        .any(|field| is_parameter(field, role_for(field, ctor.name())))
-  }
-
   /// Returns whether `field` is a parameter of any constructor.
   fn is_a_parameter(&self, field: &FieldModel) -> bool {
     self
@@ -258,7 +248,7 @@ impl StructModel {
               Rule::DelegateToFallibleCtor(name.clone()),
             ));
           }
-          Some(ctor) if self.ctor_takes_params(ctor) => {
+          Some(ctor) if self.ctor_always_takes_params(ctor) => {
             return Err(ModelError::new(
               at,
               Rule::DelegateToCtorWithParams(name.clone()),
@@ -269,6 +259,30 @@ impl StructModel {
       }
     }
     Ok(())
+  }
+
+  /// Whether `ctor` takes at least one parameter in every configuration where `ctor` exists
+  /// (either an `args(...)` parameter, an unconditional parameter field, or a parameter field
+  /// whose `cfg` predicates are already implied by `ctor`'s own `cfg`s).
+  pub(crate) fn ctor_always_takes_params(&self, ctor: &CtorModel) -> bool {
+    if !ctor.args().is_empty() {
+      return true;
+    }
+    let ctor_preds: Vec<String> =
+      crate::emit::existence_predicates(&[self.item_attrs(), ctor.common().attrs()])
+        .into_iter()
+        .map(|p| p.to_string())
+        .collect();
+    self.fields().iter().any(|field| {
+      if !is_parameter(field, role_for(field, ctor.name())) {
+        return false;
+      }
+      let field_preds = crate::emit::existence_predicates(&[field.cfgs(), field.attrs()]);
+      field_preds.is_empty()
+        || field_preds
+          .iter()
+          .all(|pred| ctor_preds.contains(&pred.to_string()))
+    })
   }
 }
 

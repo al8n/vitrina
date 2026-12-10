@@ -5,7 +5,7 @@
 //! carries its `#[cfg]` onto both its parameter and its struct-literal initialiser (F23), and any
 //! `where` predicate it implies is gated by the same condition.
 
-use proc_macro2::{Ident, TokenStream};
+use proc_macro2::{Ident, TokenStream, TokenTree};
 use quote::{ToTokens, quote};
 use syn::ExprPath;
 
@@ -84,7 +84,7 @@ pub(super) fn ctor_default_bounds(
     }
     if let Some(default) = field.default() {
       let init = options::default_init(cx, default, in_const)?;
-      bounds.push(cx.raw_preds(), init.bounds);
+      init.push_bounds_into(&mut bounds, cx.raw_preds());
     } else if field.mentions_param(model.generics()) {
       let ty = cx.ty();
       bounds.push(cx.raw_preds(), [quote!(#ty: ::core::default::Default)]);
@@ -122,7 +122,7 @@ fn emit_one(
   let mut param_names = Registry::default();
   let mut params = Vec::new();
   let mut field_inits = Vec::new();
-  let mut default_bounds = ConditionalBounds::default();
+  let default_bounds = ctor_default_bounds(model, fields, ctor, constness)?;
 
   let arg_names: Vec<String> = ctor.args().iter().map(|arg| unraw(arg.name())).collect();
   let field_param_names: Vec<Option<String>> = fields
@@ -136,9 +136,8 @@ fn emit_one(
       }
     })
     .collect::<Result<_, ModelError>>()?;
-  let mut renamed_params: Vec<String> = Vec::new();
 
-  // Single-segment callee paths referenced anywhere in this constructor body must not be shadowed
+  // Single-segment callee paths referenced directly in this constructor body must not be shadowed
   // by generated parameter identifiers.
   let avoid_paths: Vec<&ExprPath> = fields
     .iter()
@@ -151,13 +150,43 @@ fn emit_one(
         }
       } else if let Some(Init::Path(path)) = role.and_then(CtorRole::init) {
         Some(path)
-      } else if role.and_then(CtorRole::init).is_none() {
-        options::raw_default_path(cx.field.default()?)
       } else {
         None
       }
     })
     .collect();
+
+  // Resolve final parameter identifiers up front so field-default isolation sees every parameter
+  // name in scope (both field parameters and `args(...)`), regardless of field declaration order.
+  let mut renamed_params: Vec<String> = Vec::new();
+  let mut resolved_params: Vec<Option<Ident>> = Vec::with_capacity(fields.len());
+  for (field_idx, cx) in fields.iter().enumerate() {
+    let role = role_for(cx.field, ctor.name());
+    if !is_parameter(cx.field, role) {
+      resolved_params.push(None);
+      continue;
+    }
+    let base_param = method_ident(cx.stem()?, cx.span());
+    param_names.take(&base_param, cx.site(), cx.cfgs())?;
+    let mut avoid_names = arg_names.clone();
+    for name in field_param_names
+      .iter()
+      .enumerate()
+      .filter_map(|(idx, name)| (idx != field_idx).then_some(name.as_deref()).flatten())
+    {
+      avoid_names.push(name.to_owned());
+    }
+    avoid_names.extend(renamed_params.iter().cloned());
+    let param = fresh_param_ident(&base_param, &avoid_paths, &avoid_names);
+    if param != base_param {
+      renamed_params.push(unraw(&param));
+    }
+    resolved_params.push(Some(param));
+  }
+  let mut all_param_names: Vec<String> = arg_names.clone();
+  for param in resolved_params.iter().flatten() {
+    all_param_names.push(unraw(param));
+  }
 
   let shadowed_by_arg = |path: &ExprPath| -> bool {
     single_segment_ident(path).is_some_and(|name| arg_names.iter().any(|arg| *arg == name))
@@ -175,21 +204,9 @@ fn emit_one(
     };
 
     let (init_expr, shorthand_param) = if is_parameter(field, role) {
-      let base_param = method_ident(cx.stem()?, cx.span());
-      param_names.take(&base_param, cx.site(), cfgs)?;
-      let mut avoid_names = arg_names.clone();
-      for name in field_param_names
-        .iter()
-        .enumerate()
-        .filter_map(|(idx, name)| (idx != field_idx).then_some(name.as_deref()).flatten())
-      {
-        avoid_names.push(name.to_owned());
-      }
-      avoid_names.extend(renamed_params.iter().cloned());
-      let param = fresh_param_ident(&base_param, &avoid_paths, &avoid_names);
-      if param != base_param {
-        renamed_params.push(unraw(&param));
-      }
+      let param = resolved_params[field_idx]
+        .clone()
+        .expect("parameter field has a resolved ident");
       let conversion = role.map(CtorRole::conversion).unwrap_or(&Conversion::None);
       match conversion {
         Conversion::None => {
@@ -214,27 +231,31 @@ fn emit_one(
               cx.site(),
               &h_cfgs,
             );
+            let arg_ident =
+              fresh_param_ident(&Ident::new("__vitrina_arg", cx.span()), &[func], &[]);
             if fn_conv.fallible() {
               let err_ty = ctor
                 .error()
                 .ok_or_else(|| ModelError::new(cx.site(), Rule::TryWithoutError))?;
               let h_body = if constness {
-                quote!(#func(__vitrina_arg))
+                quote!(#func(#arg_ident))
               } else {
-                quote!(::core::result::Result::map_err(#func(__vitrina_arg), ::core::convert::From::from))
+                quote!(::core::result::Result::map_err(#func(#arg_ident), ::core::convert::From::from))
               };
               emit_ctor_helper(
                 &CtorHelper {
+                  ctor_cx,
                   cfgs: &h_cfgs,
                   constness,
-                  has_deprecated,
                   name: &helper,
-                  params: quote!(__vitrina_arg: #param_ty),
+                  params: quote!(#arg_ident: #param_ty),
                   ret_ty: quote!(::core::result::Result<#ty, #err_ty>),
-                  bounds: &ctor_bounds,
+                  default_bounds: &default_bounds,
+                  ctor_bounds: &ctor_bounds,
                   body: h_body,
                 },
                 out,
+                extra_impls,
               );
               if constness {
                 quote! {
@@ -253,16 +274,18 @@ fn emit_one(
             } else {
               emit_ctor_helper(
                 &CtorHelper {
+                  ctor_cx,
                   cfgs: &h_cfgs,
                   constness,
-                  has_deprecated,
                   name: &helper,
-                  params: quote!(__vitrina_arg: #param_ty),
+                  params: quote!(#arg_ident: #param_ty),
                   ret_ty: quote!(#ty),
-                  bounds: &ctor_bounds,
-                  body: quote!(#func(__vitrina_arg)),
+                  default_bounds: &default_bounds,
+                  ctor_bounds: &ctor_bounds,
+                  body: quote!(#func(#arg_ident)),
                 },
                 out,
+                extra_impls,
               );
               quote!(Self::#helper(#param))
             }
@@ -301,16 +324,18 @@ fn emit_one(
           );
           emit_ctor_helper(
             &CtorHelper {
+              ctor_cx,
               cfgs: &h_cfgs,
               constness,
-              has_deprecated,
               name: &helper,
               params: TokenStream::new(),
               ret_ty: quote!(#ty),
-              bounds: &ctor_bounds,
+              default_bounds: &default_bounds,
+              ctor_bounds: &ctor_bounds,
               body: quote!(#path()),
             },
             out,
+            extra_impls,
           );
           quote!(Self::#helper())
         }
@@ -320,37 +345,34 @@ fn emit_one(
       (expr, None)
     } else if let Some(default) = field.default() {
       let init = options::default_init(cx, default, constness)?;
-      default_bounds.push(cx.raw_preds(), init.bounds);
-      let expr = match options::raw_default_path(default) {
-        Some(path) if shadowed_by_arg(path) => {
-          let h_cfgs = helper_cfgs();
-          let helper = names.fresh_hidden(
-            &format!("__vitrina_ctor_{ctor_index}_{field_idx}"),
-            cx.site(),
-            &h_cfgs,
-          );
-          emit_ctor_helper(
-            &CtorHelper {
-              cfgs: &h_cfgs,
-              constness,
-              has_deprecated,
-              name: &helper,
-              params: TokenStream::new(),
-              ret_ty: quote!(#ty),
-              bounds: &ctor_bounds,
-              body: quote!(#path()),
-            },
-            out,
-          );
-          quote!(Self::#helper())
-        }
-        _ => init.expr,
+      let expr = if init.needs_param_isolation && tokens_mention_any(&init.expr, &all_param_names) {
+        let h_cfgs = helper_cfgs();
+        let helper = names.fresh_hidden(
+          &format!("__vitrina_ctor_{ctor_index}_{field_idx}"),
+          cx.site(),
+          &h_cfgs,
+        );
+        emit_ctor_helper(
+          &CtorHelper {
+            ctor_cx,
+            cfgs: &h_cfgs,
+            constness,
+            name: &helper,
+            params: TokenStream::new(),
+            ret_ty: quote!(#ty),
+            default_bounds: &default_bounds,
+            ctor_bounds: &ctor_bounds,
+            body: init.expr,
+          },
+          out,
+          extra_impls,
+        );
+        quote!(Self::#helper())
+      } else {
+        init.expr
       };
       (expr, None)
     } else {
-      if field.mentions_param(model.generics()) {
-        default_bounds.push(cx.raw_preds(), [quote!(#ty: ::core::default::Default)]);
-      }
       (quote!(::core::default::Default::default()), None)
     };
 
@@ -409,17 +431,12 @@ fn emit_one(
   }
   attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
-  let explicit_bounds: Vec<TokenStream> = common
-    .bounds()
-    .iter()
-    .map(ToTokens::to_token_stream)
-    .collect();
   let vis = common.vis().unwrap_or(model.vis());
   let params_tokens = quote!(#(#params),*);
 
   if !default_bounds.has_gated() {
     let mut predicates = default_bounds.unconditional().to_vec();
-    for bound in explicit_bounds {
+    for bound in ctor_bounds {
       push_unique_tokens(&mut predicates, bound);
     }
     let method = Method {
@@ -439,7 +456,7 @@ fn emit_one(
     out.push(method.into_token_stream());
   } else if default_bounds.uses_direct_branches() {
     for (branch_cfg, mut predicates) in default_bounds.direct_branches() {
-      for bound in &explicit_bounds {
+      for bound in &ctor_bounds {
         push_unique_tokens(&mut predicates, bound.clone());
       }
       let cfgs = [branch_cfg];
@@ -480,7 +497,7 @@ fn emit_one(
     let fn_body = quote!({ #body });
     extra_impls.push(default_bounds.macro_chain_method(
       item_cfgs,
-      &explicit_bounds,
+      &ctor_bounds,
       impl_head,
       fn_head,
       fn_body,
@@ -489,40 +506,122 @@ fn emit_one(
   Ok(())
 }
 
-/// Parameters for emitting a private associated helper that isolates a single-segment callee path
-/// from the constructor's `args(...)` parameter scope.
-struct CtorHelper<'a> {
+/// Returns whether `tokens` contains any identifier (at any nesting depth) whose unraw name is in
+/// `names`.
+fn tokens_mention_any(tokens: &TokenStream, names: &[String]) -> bool {
+  if names.is_empty() {
+    return false;
+  }
+  for tt in tokens.clone() {
+    match tt {
+      TokenTree::Ident(ident) => {
+        let raw = unraw(&ident);
+        if names.iter().any(|name| *name == raw) {
+          return true;
+        }
+      }
+      TokenTree::Group(group) => {
+        if tokens_mention_any(&group.stream(), names) {
+          return true;
+        }
+      }
+      TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+    }
+  }
+  false
+}
+
+/// Parameters for emitting a private associated helper that isolates a field conversion, path
+/// initialiser, or field-default expression from the constructor's parameter scope while carrying
+/// the constructor's full effective bounds (explicit and inferred `cfg`-gated default bounds).
+struct CtorHelper<'a, 'b> {
+  ctor_cx: &'a CtorCx<'b>,
   cfgs: &'a [TokenStream],
   constness: bool,
-  has_deprecated: bool,
   name: &'a Ident,
   params: TokenStream,
   ret_ty: TokenStream,
-  bounds: &'a [TokenStream],
+  default_bounds: &'a ConditionalBounds,
+  ctor_bounds: &'a [TokenStream],
   body: TokenStream,
 }
 
-fn emit_ctor_helper(spec: &CtorHelper<'_>, out: &mut Vec<TokenStream>) {
+fn emit_ctor_helper(
+  spec: &CtorHelper<'_, '_>,
+  out: &mut Vec<TokenStream>,
+  extra_impls: &mut Vec<TokenStream>,
+) {
   let CtorHelper {
+    ctor_cx,
     cfgs,
     constness,
-    has_deprecated,
     name,
     params,
     ret_ty,
-    bounds,
+    default_bounds,
+    ctor_bounds,
     body,
   } = spec;
   let const_kw = constness.then(|| quote!(const));
-  let dep_allow = deprecated_allow(*has_deprecated);
-  let where_clause = (!bounds.is_empty()).then(|| quote!(where #(#bounds),*));
-  out.push(quote! {
-    #(#cfgs)*
-    #[inline(always)]
-    #[allow(dead_code)]
-    #dep_allow
-    #const_kw fn #name(#params) -> #ret_ty #where_clause {
-      #body
+  let dep_allow = deprecated_allow(ctor_cx.has_deprecated);
+
+  if !default_bounds.has_gated() {
+    let mut predicates = default_bounds.unconditional().to_vec();
+    for bound in *ctor_bounds {
+      push_unique_tokens(&mut predicates, bound.clone());
     }
-  });
+    let where_clause = (!predicates.is_empty()).then(|| quote!(where #(#predicates),*));
+    out.push(quote! {
+      #(#cfgs)*
+      #[inline(always)]
+      #[allow(dead_code)]
+      #dep_allow
+      #const_kw fn #name(#params) -> #ret_ty #where_clause {
+        #body
+      }
+    });
+  } else if default_bounds.uses_direct_branches() {
+    for (branch_cfg, mut predicates) in default_bounds.direct_branches() {
+      for bound in *ctor_bounds {
+        push_unique_tokens(&mut predicates, bound.clone());
+      }
+      let where_clause = (!predicates.is_empty()).then(|| quote!(where #(#predicates),*));
+      out.push(quote! {
+        #(#cfgs)*
+        #branch_cfg
+        #[inline(always)]
+        #[allow(dead_code)]
+        #dep_allow
+        #const_kw fn #name(#params) -> #ret_ty #where_clause {
+          #body
+        }
+      });
+    }
+  } else {
+    let mut outer_cfgs = ctor_cx.item_cfgs.to_vec();
+    outer_cfgs.extend(cfgs.iter().cloned());
+    let ident = ctor_cx.model.ident();
+    let lifetimes = lifetime_allows(ctor_cx.model.generics());
+    let item_dep_allow = deprecated_allow(ctor_cx.item_deprecated);
+    let (impl_generics, ty_generics, where_clause) = ctor_cx.model.generics().split_for_impl();
+    let impl_head = quote! {
+      #item_dep_allow
+      #lifetimes
+      impl #impl_generics #ident #ty_generics #where_clause
+    };
+    let fn_head = quote! {
+      #[inline(always)]
+      #[allow(dead_code)]
+      #dep_allow
+      #const_kw fn #name(#params) -> #ret_ty
+    };
+    let fn_body = quote!({ #body });
+    extra_impls.push(default_bounds.macro_chain_method(
+      &outer_cfgs,
+      ctor_bounds,
+      impl_head,
+      fn_head,
+      fn_body,
+    ));
+  }
 }

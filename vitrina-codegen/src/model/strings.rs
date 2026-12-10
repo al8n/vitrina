@@ -239,7 +239,7 @@ fn split_words_ascii(value: &str) -> Vec<String> {
           WordMode::Lowercase
         } else if ch.is_uppercase() {
           WordMode::Uppercase
-        } else if ch.is_numeric() {
+        } else if ch.is_alphanumeric() {
           mode
         } else {
           WordMode::Boundary

@@ -273,30 +273,36 @@ pub(crate) struct TupleShift {
   base: usize,
   /// Distinct preceding existence predicates paired with how many preceding fields carry each.
   gated: Vec<(TokenStream, usize)>,
-  /// Shared base-4 dispatch plan when the struct emits struct-wide tuple index macros.
+  /// Shared base-8 dispatch plan when the struct emits struct-wide tuple index macros.
   shared: Option<SharedTupleShift>,
 }
 
-/// Per-field argument vector for a struct-wide shared base-4 tuple index dispatch macro.
+/// Per-field argument vector for a struct-wide shared base-8 tuple index dispatch macro.
 struct SharedTupleShift {
   width: usize,
   counts: Vec<usize>,
 }
 
-/// Struct-wide shared base-4 `macro_rules!` table for `cfg`-shifted tuple fields when direct
+/// Struct-wide shared base-8 `macro_rules!` table for `cfg`-shifted tuple fields when direct
 /// `match ()` tables would grow too large by predicate count or field count.
 struct TupleDispatch {
   max_index: usize,
   width: usize,
   preds: Vec<TokenStream>,
+  used_digits: [bool; 8],
+  has_multi_digit: bool,
 }
 
 impl TupleDispatch {
   /// Maximum total direct-match arms allowed across all shifted fields before switching the
-  /// struct to shared base-4 dispatch.
+  /// struct to shared base-8 dispatch.
   const DIRECT_ARM_BUDGET: usize = 128;
 
-  /// Decides whether `shifts` should use shared base-4 dispatch; when so, attaches per-field
+  /// Number of `cfg` predicates evaluated per gate macro step (`2^4 = 16` mutually-exclusive
+  /// `#[cfg]` definitions per chunk, keeping macro recursion depth shallow for dozens of gates).
+  const GATE_CHUNK: usize = 4;
+
+  /// Decides whether `shifts` should use shared base-8 dispatch; when so, attaches per-field
   /// gate-count vectors to every shifted field that switches to shared dispatch.
   fn attach(shifts: &mut [Option<TupleShift>]) -> Option<Self> {
     let needs_for_k = shifts
@@ -337,8 +343,10 @@ impl TupleDispatch {
         }
       }
     }
-    let width = base4_width(max_index);
+    let width = base8_width(max_index);
     let gate_count = preds.len();
+    let mut used_digits = [false; 8];
+    let mut has_multi_digit = false;
     for shift in shifts.iter_mut().flatten() {
       if !use_shared_for_all && shift.gated.len() <= TupleShift::DIRECT_MATCH_LIMIT {
         continue;
@@ -350,19 +358,33 @@ impl TupleDispatch {
           counts[pos] += *count;
         }
       }
+      for &count in &counts {
+        if count >= 8 {
+          has_multi_digit = true;
+          used_digits[7] = true;
+          let rem = count % 7;
+          if rem > 0 {
+            used_digits[rem] = true;
+          }
+        } else if count > 0 {
+          used_digits[count] = true;
+        }
+      }
       shift.shared = Some(SharedTupleShift { width, counts });
     }
     Some(Self {
       max_index,
       width,
       preds,
+      used_digits,
+      has_multi_digit,
     })
   }
 
-  /// Emits the struct-wide base-4 tuple index lookup and `#[cfg]` gate macros once.
+  /// Emits the struct-wide base-8 tuple index lookup and chunked `#[cfg]` gate macros once.
   fn emit_macros(&self) -> TokenStream {
     let at_arms = (0..=self.max_index).map(|idx| {
-      let digits = base4_digits(idx, self.width);
+      let digits = base8_digits(idx, self.width);
       let pos = Index::from(idx);
       quote! {
         (@at $kind:ident $this:expr; #(#digits)*) => {
@@ -370,24 +392,80 @@ impl TupleDispatch {
         };
       }
     });
-    let mut add_arms = Vec::with_capacity(32);
-    for carry in 0usize..2 {
-      for a in 0usize..4 {
-        for b in 0usize..4 {
-          let total = carry + a + b;
-          let sum = Literal::usize_unsuffixed(total % 4);
-          let cout = Literal::usize_unsuffixed(total / 4);
-          let c_lit = Literal::usize_unsuffixed(carry);
-          let a_lit = Literal::usize_unsuffixed(a);
-          let b_lit = Literal::usize_unsuffixed(b);
-          add_arms.push(quote! {
-            (@add $kind:ident $this:expr; #c_lit; (#a_lit $($ar:tt)*) (#b_lit $($br:tt)*) ($($out:tt)*); $($rest:tt)*) => {
-              __vitrina_tuple!(@add $kind $this; #cout; ($($ar)*) ($($br)*) ($($out)* #sum); $($rest)*)
+
+    let mut eval_arms = Vec::new();
+    let push_delta = |arms: &mut Vec<TokenStream>, pat: TokenStream, delta: usize| {
+      for d0 in 0usize..8 {
+        let total = d0 + delta;
+        let d0_lit = Literal::usize_unsuffixed(d0);
+        if total < 8 {
+          let sum_lit = Literal::usize_unsuffixed(total);
+          arms.push(quote! {
+            (@eval $kind:ident $this:expr; (#d0_lit $($tail:tt)*); #pat $($rest:tt)*) => {
+              __vitrina_tuple!(@eval $kind $this; (#sum_lit $($tail)*); $($rest)*)
+            };
+          });
+        } else if self.width > 1 {
+          let rem_lit = Literal::usize_unsuffixed(total - 8);
+          arms.push(quote! {
+            (@eval $kind:ident $this:expr; (#d0_lit $($tail:tt)*); #pat $($rest:tt)*) => {
+              __vitrina_tuple!(@carry $kind $this; (#rem_lit) ($($tail)*); $($rest)*)
             };
           });
         }
       }
+    };
+    if self.used_digits[1] {
+      push_delta(&mut eval_arms, quote!(1 1 1 1 1 1 1), 7);
+      push_delta(&mut eval_arms, quote!(1 1 1 1), 4);
+      push_delta(&mut eval_arms, quote!(1 1), 2);
+      push_delta(&mut eval_arms, quote!(1), 1);
     }
+    if self.used_digits[2] {
+      push_delta(&mut eval_arms, quote!(2 2 2), 6);
+      push_delta(&mut eval_arms, quote!(2 2), 4);
+      push_delta(&mut eval_arms, quote!(2), 2);
+    }
+    if self.used_digits[3] {
+      push_delta(&mut eval_arms, quote!(3 3), 6);
+      push_delta(&mut eval_arms, quote!(3), 3);
+    }
+    for (digit, &used) in self.used_digits.iter().enumerate().skip(4) {
+      if used {
+        let lit = Literal::usize_unsuffixed(digit);
+        push_delta(&mut eval_arms, quote!(#lit), digit);
+      }
+    }
+
+    let mut carry_arms = Vec::new();
+    if self.width > 1 && self.used_digits[1..].iter().any(|&used| used) {
+      for d in 0usize..7 {
+        let d_lit = Literal::usize_unsuffixed(d);
+        let next_lit = Literal::usize_unsuffixed(d + 1);
+        carry_arms.push(quote! {
+          (@carry $kind:ident $this:expr; ($($lo:tt)*) (#d_lit $($hi:tt)*); $($rest:tt)*) => {
+            __vitrina_tuple!(@eval $kind $this; ($($lo)* #next_lit $($hi)*); $($rest)*)
+          };
+        });
+      }
+      carry_arms.push(quote! {
+        (@carry $kind:ident $this:expr; ($($lo:tt)*) (7 $($hi:tt)*); $($rest:tt)*) => {
+          __vitrina_tuple!(@carry $kind $this; ($($lo)* 0) ($($hi)*); $($rest)*)
+        };
+      });
+    }
+
+    if self.has_multi_digit {
+      eval_arms.push(quote! {
+        (@eval $kind:ident $this:expr; ($($acc:tt)*); ($($a:tt)+) ($($b:tt)+) ($($c:tt)+) ($($d:tt)+) $($rest:tt)*) => {
+          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($a)+ $($b)+ $($c)+ $($d)+ $($rest)*)
+        };
+        (@eval $kind:ident $this:expr; ($($acc:tt)*); ($($inner:tt)+) $($rest:tt)*) => {
+          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($inner)+ $($rest)*)
+        };
+      });
+    }
+
     let tuple_def = quote! {
       #[allow(unused_macros)]
       macro_rules! __vitrina_tuple {
@@ -398,63 +476,76 @@ impl TupleDispatch {
         (@eval $kind:ident $this:expr; ($($acc:tt)*);) => {
           __vitrina_tuple!(@at $kind $this; $($acc)*)
         };
-        (@eval $kind:ident $this:expr; ($($acc:tt)*); ($($add:tt)+) $($rest:tt)*) => {
-          __vitrina_tuple!(@add $kind $this; 0; ($($acc)*) ($($add)+) (); $($rest)*)
+        (@eval $kind:ident $this:expr; ($($acc:tt)*); () () () () () () () () $($rest:tt)*) => {
+          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($rest)*)
         };
-        (@add $kind:ident $this:expr; $c:tt; () () ($($out:tt)*); $($rest:tt)*) => {
-          __vitrina_tuple!(@eval $kind $this; ($($out)*); $($rest)*)
+        (@eval $kind:ident $this:expr; ($($acc:tt)*); () () () () $($rest:tt)*) => {
+          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($rest)*)
         };
-        #(#add_arms)*
+        (@eval $kind:ident $this:expr; ($($acc:tt)*); () () $($rest:tt)*) => {
+          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($rest)*)
+        };
+        (@eval $kind:ident $this:expr; ($($acc:tt)*); () $($rest:tt)*) => {
+          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($rest)*)
+        };
+        #(#eval_arms)*
+        #(#carry_arms)*
       }
     };
 
-    let k = self.preds.len();
-    let mut gate_defs = Vec::with_capacity(k);
-    for j in (0..k).rev() {
-      let step = Ident::new(&format!("__vitrina_g{j}"), Span::call_site());
-      let pred = &self.preds[j];
-      if j + 1 == k {
-        gate_defs.push(quote! {
-          #[cfg(#pred)]
-          #[allow(unused_macros)]
-          macro_rules! #step {
-            ($kind:ident $this:expr; ($($acc:tt)*); [$($act:tt)*] ()) => {
-              __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($act)*)
-            };
-            ($kind:ident $this:expr; ($($acc:tt)*); [$($act:tt)*] ($($cur:tt)+)) => {
-              __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($act)* ($($cur)+))
+    let chunks: Vec<&[TokenStream]> = self.preds.chunks(Self::GATE_CHUNK).collect();
+    let num_chunks = chunks.len();
+    let mut gate_defs = Vec::with_capacity(num_chunks);
+    for c in (0..num_chunks).rev() {
+      let step = Ident::new(&format!("__vitrina_g{c}"), Span::call_site());
+      let chunk = chunks[c];
+      let m = chunk.len();
+      let is_last = c + 1 == num_chunks;
+      let slot_idents: Vec<Ident> = (0..m)
+        .map(|i| Ident::new(&format!("s{i}"), Span::call_site()))
+        .collect();
+      let mut defs = Vec::with_capacity(1usize << m);
+      for mask in 0usize..(1usize << m) {
+        let mut terms = Vec::with_capacity(m);
+        let mut active_slots = Vec::with_capacity(m);
+        for (bit, pred) in chunk.iter().enumerate() {
+          if (mask & (1usize << bit)) != 0 {
+            terms.push(pred.clone());
+            let slot = &slot_idents[bit];
+            active_slots.push(quote!($#slot));
+          } else {
+            terms.push(quote!(not(#pred)));
+          }
+        }
+        let cfg_pred = if terms.len() == 1 {
+          terms.pop().expect("non-empty")
+        } else {
+          quote!(all(#(#terms),*))
+        };
+        let slot_pats = slot_idents.iter().map(|slot| quote!($#slot:tt));
+        let rule = if is_last {
+          quote! {
+            ($kind:ident $this:expr; ($($acc:tt)*); [$($act:tt)*] #(#slot_pats)*) => {
+              __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($act)* #(#active_slots)*)
             };
           }
-          #[cfg(not(#pred))]
-          #[allow(unused_macros)]
-          macro_rules! #step {
-            ($kind:ident $this:expr; ($($acc:tt)*); [$($act:tt)*] ($($cur:tt)*)) => {
-              __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($act)*)
+        } else {
+          let next = Ident::new(&format!("__vitrina_g{}", c + 1), Span::call_site());
+          quote! {
+            ($kind:ident $this:expr; ($($acc:tt)*); [$($act:tt)*] #(#slot_pats)* $($rest:tt)*) => {
+              #next!($kind $this; ($($acc)*); [$($act)* #(#active_slots)*] $($rest)*)
             };
           }
-        });
-      } else {
-        let next = Ident::new(&format!("__vitrina_g{}", j + 1), Span::call_site());
-        gate_defs.push(quote! {
-          #[cfg(#pred)]
+        };
+        defs.push(quote! {
+          #[cfg(#cfg_pred)]
           #[allow(unused_macros)]
           macro_rules! #step {
-            ($kind:ident $this:expr; ($($acc:tt)*); [$($act:tt)*] () $($rest:tt)*) => {
-              #next!($kind $this; ($($acc)*); [$($act)*] $($rest)*)
-            };
-            ($kind:ident $this:expr; ($($acc:tt)*); [$($act:tt)*] ($($cur:tt)+) $($rest:tt)*) => {
-              #next!($kind $this; ($($acc)*); [$($act)* ($($cur)+)] $($rest)*)
-            };
-          }
-          #[cfg(not(#pred))]
-          #[allow(unused_macros)]
-          macro_rules! #step {
-            ($kind:ident $this:expr; ($($acc:tt)*); [$($act:tt)*] ($($cur:tt)*) $($rest:tt)*) => {
-              #next!($kind $this; ($($acc)*); [$($act)*] $($rest)*)
-            };
+            #rule
           }
         });
       }
+      gate_defs.push(quote!(#(#defs)*));
     }
 
     quote! {
@@ -464,23 +555,23 @@ impl TupleDispatch {
   }
 }
 
-/// Number of base-4 digits needed to represent indices `0..=max_index`.
-fn base4_width(max_index: usize) -> usize {
+/// Number of base-8 digits needed to represent indices `0..=max_index`.
+fn base8_width(max_index: usize) -> usize {
   let mut width = 1usize;
-  let mut cap = 4usize;
+  let mut cap = 8usize;
   while cap <= max_index {
     width += 1;
-    cap = cap.saturating_mul(4);
+    cap = cap.saturating_mul(8);
   }
   width
 }
 
-/// Encodes `value` in LSB-first base-4 digits padded to `width`.
-fn base4_digits(mut value: usize, width: usize) -> Vec<Literal> {
+/// Encodes `value` in LSB-first base-8 digits padded to `width`.
+fn base8_digits(mut value: usize, width: usize) -> Vec<Literal> {
   let mut digits = Vec::with_capacity(width);
   for _ in 0..width {
-    digits.push(Literal::usize_unsuffixed(value % 4));
-    value /= 4;
+    digits.push(Literal::usize_unsuffixed(value % 8));
+    value /= 8;
   }
   digits
 }
@@ -494,7 +585,7 @@ enum TupleAccess {
 
 impl TupleShift {
   /// Maximum number of distinct preceding `cfg` predicates emitted as a direct `match ()` table;
-  /// larger counts (or structs exceeding the direct-arm budget) use shared base-4 dispatch.
+  /// larger counts (or structs exceeding the direct-arm budget) use shared base-8 dispatch.
   const DIRECT_MATCH_LIMIT: usize = 4;
 
   fn from_preceding(preceding: &[Vec<TokenStream>]) -> Option<Self> {
@@ -589,7 +680,7 @@ impl TupleShift {
     }
   }
 
-  /// Invokes the struct-wide shared base-4 dispatch macro for this field's active tuple index.
+  /// Invokes the struct-wide shared base-8 dispatch macro for this field's active tuple index.
   fn macro_expr(&self, kind: TupleAccess) -> TokenStream {
     let shared = self
       .shared
@@ -600,13 +691,24 @@ impl TupleShift {
       TupleAccess::Mut => quote!(mut),
       TupleAccess::Move => quote!(move),
     };
-    let base_digits = base4_digits(self.base, shared.width);
+    let base_digits = base8_digits(self.base, shared.width);
     let gate_args = shared.counts.iter().map(|&count| {
       if count == 0 {
         quote!(())
+      } else if count < 8 {
+        let lit = Literal::usize_unsuffixed(count);
+        quote!(#lit)
       } else {
-        let digits = base4_digits(count, shared.width);
-        quote!((#(#digits)*))
+        let mut parts = Vec::with_capacity(count / 7 + 1);
+        let mut rem = count;
+        while rem >= 7 {
+          parts.push(Literal::usize_unsuffixed(7));
+          rem -= 7;
+        }
+        if rem > 0 {
+          parts.push(Literal::usize_unsuffixed(rem));
+        }
+        quote!((#(#parts)*))
       }
     });
     quote!(__vitrina_g0!(#kind_tok self; (#(#base_digits)*); [] #(#gate_args)*))
@@ -740,10 +842,7 @@ impl FieldCx<'_> {
     match &self.tuple_shift {
       None => self.access(),
       Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| access),
-      Some(shift) => {
-        let place = shift.macro_expr(TupleAccess::Ref);
-        quote!(*#place)
-      }
+      Some(shift) => shift.macro_expr(TupleAccess::Move),
     }
   }
 
@@ -829,8 +928,8 @@ impl FieldCx<'_> {
         }
       }),
       Some(shift) => {
-        let place = shift.macro_expr(TupleAccess::Mut);
-        quote!(*#place = #rhs;)
+        let place = shift.macro_expr(TupleAccess::Move);
+        quote!(#place = #rhs;)
       }
     }
   }
@@ -876,10 +975,10 @@ impl FieldCx<'_> {
         }
       }),
       Some(shift) => {
-        let place = shift.macro_expr(TupleAccess::Mut);
+        let place = shift.macro_expr(TupleAccess::Move);
         quote! {
-          let __vitrina_flag: &mut ::core::primitive::bool = #place;
-          *__vitrina_flag = !*__vitrina_flag;
+          let _: ::core::primitive::bool = #place;
+          #place = !#place;
         }
       }
     }

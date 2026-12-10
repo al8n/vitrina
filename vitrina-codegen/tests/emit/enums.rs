@@ -277,6 +277,7 @@ fn enum_ignore_case_digits_and_non_ascii_punct() {
       VariantModel::new(ident("HTTP2XXResponse")),
       VariantModel::new(ident("Range")).with_str("A—B".to_owned()),
       VariantModel::new(ident("CafeOrder")).with_str("CaféOrder".to_owned()),
+      VariantModel::new(ident("TokyoBar")).with_str("foo東京Bar".to_owned()),
     ],
   )
   .with_derives(vec![
@@ -298,6 +299,25 @@ fn enum_ignore_case_digits_and_non_ascii_punct() {
   assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9-order\")"));
   assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9 order\")"));
   assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9order\")"));
+  assert!(
+    text.contains(
+      "eq_ignore_ascii_case(__vitrina_bytes, b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xAC_bar\")"
+    )
+  );
+  assert!(
+    text.contains(
+      "eq_ignore_ascii_case(__vitrina_bytes, b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xAC-bar\")"
+    )
+  );
+  assert!(
+    text.contains(
+      "eq_ignore_ascii_case(__vitrina_bytes, b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xAC bar\")"
+    )
+  );
+  assert!(
+    text
+      .contains("eq_ignore_ascii_case(__vitrina_bytes, b\"foo\\xE6\\x9D\\xB1\\xE4\\xBA\\xACbar\")")
+  );
 }
 
 #[test]

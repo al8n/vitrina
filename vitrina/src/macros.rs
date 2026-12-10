@@ -31,12 +31,12 @@
 /// - Each line names the value (`v`, `r`, `m`, `rm`) the expression reads, which is `&Type` or
 ///   `&mut Type`, and gives the type of the result. Write `'a` for the lifetime of the borrow, or
 ///   name another borrow lifetime as in `view<'x>(v) -> &'x [T]` when the impl itself declares `'a`.
-/// - In the `const` and `const_mut` modes, each `const` projection body is compiled once as a
-///   `const fn` method on a hidden viewer type inside an anonymous constant that the trait impls
-///   and `Option` viewers call by qualified path. In `runtime` mode (and for the read roles of
-///   `const_mut`), the projection runs directly inside the trait impl with no helper carrier type.
-///   In every mode, `return` stays inside the projection, and no macro helper name enters the
-///   projection body's value namespace.
+/// - Each projection body is compiled once as a hidden free function (`__vitrina_view`,
+///   `__vitrina_view_ref`, `__vitrina_view_mut`, `__vitrina_view_ref_mut`; `const fn` in the const
+///   modes and plain `fn` in `runtime` mode) inside an anonymous constant that the trait impls and
+///   viewers all call by path. Because it is a free function, `return` stays inside the projection
+///   and `Self` is not in scope (name `Type` directly inside a body instead of `Self`). The
+///   `__vitrina_*` identifier prefix is reserved by the crate.
 ///
 /// The first word selects what is written, and may be left out:
 ///
@@ -127,17 +127,6 @@ macro_rules! viewable {
       view_ref_mut <$rm_lt:lifetime> ($rm:ident) -> $rf_mut:ty { $($ref_mut_body:tt)* }
     ]
   ) => {
-    $crate::viewable!(
-      @runtime_const [$($g)*] [$ty] [$($w)*]
-      view <$v_lt> -> $view;
-      view_ref <$r_lt> -> $rf;
-    );
-    $crate::viewable!(
-      @runtime_const_mut [$($g)*] [$ty] [$($w)*]
-      view_mut <$m_lt> -> $view_mut;
-      view_ref_mut <$rm_lt> -> $rf_mut;
-    );
-
     #[allow(
       dead_code,
       unreachable_pub,
@@ -147,6 +136,34 @@ macro_rules! viewable {
       clippy::ptr_arg
     )]
     const _: () = {
+      #[inline]
+      const fn __vitrina_view<$v_lt, $($g)*>($v: &$v_lt $ty) -> $view $($w)* {
+        $($view_body)*
+      }
+
+      #[inline]
+      const fn __vitrina_view_ref<$r_lt, $($g)*>($r: &$r_lt $ty) -> $rf $($w)* {
+        $($ref_body)*
+      }
+
+      #[inline]
+      const fn __vitrina_view_mut<$m_lt, $($g)*>($m: &$m_lt mut $ty) -> $view_mut $($w)* {
+        $($mut_body)*
+      }
+
+      #[inline]
+      const fn __vitrina_view_ref_mut<$rm_lt, $($g)*>($rm: &$rm_lt mut $ty) -> $rf_mut $($w)* {
+        $($ref_mut_body)*
+      }
+
+      $crate::viewable!(
+        @runtime [$($g)*] [$ty] [$($w)*]
+        view <$v_lt> -> $view;
+        view_ref <$r_lt> -> $rf;
+        view_mut <$m_lt> -> $view_mut;
+        view_ref_mut <$rm_lt> -> $rf_mut;
+      );
+
       pub mod __vitrina_viewers {
         pub struct Viewer<__T: ?Sized> {
           _marker: $crate::__PhantomData<fn(&__T)>,
@@ -221,16 +238,8 @@ macro_rules! viewable {
         impl<__T: ?Sized> ::core::marker::Copy for OptionViewerMut<__T> {}
       }
 
-      $crate::viewable!(
-        @viewer [$($g)*] [$ty] [$($w)*]
-        view <$v_lt> ($v) { $($view_body)* }
-        view_ref <$r_lt> ($r) { $($ref_body)* }
-      );
-      $crate::viewable!(
-        @viewer_mut [$($g)*] [$ty] [$($w)*]
-        view_mut <$m_lt> ($m) { $($mut_body)* }
-        view_ref_mut <$rm_lt> ($rm) { $($ref_mut_body)* }
-      );
+      $crate::viewable!(@viewer [$($g)*] [$ty] [$($w)*] view <$v_lt>; view_ref <$r_lt>;);
+      $crate::viewable!(@viewer_mut [$($g)*] [$ty] [$($w)*] view_mut <$m_lt>; view_ref_mut <$rm_lt>;);
     };
   };
   (
@@ -241,17 +250,6 @@ macro_rules! viewable {
       view_ref_mut <$rm_lt:lifetime> ($rm:ident) -> $rf_mut:ty { $($ref_mut_body:tt)* }
     ]
   ) => {
-    $crate::viewable!(
-      @runtime_direct [$($g)*] [$ty] [$($w)*]
-      view <$v_lt> ($v) -> $view { $($view_body)* }
-      view_ref <$r_lt> ($r) -> $rf { $($ref_body)* }
-    );
-    $crate::viewable!(
-      @runtime_const_mut [$($g)*] [$ty] [$($w)*]
-      view_mut <$m_lt> -> $view_mut;
-      view_ref_mut <$rm_lt> -> $rf_mut;
-    );
-
     #[allow(
       dead_code,
       unreachable_pub,
@@ -261,6 +259,34 @@ macro_rules! viewable {
       clippy::ptr_arg
     )]
     const _: () = {
+      #[inline]
+      fn __vitrina_view<$v_lt, $($g)*>($v: &$v_lt $ty) -> $view $($w)* {
+        $($view_body)*
+      }
+
+      #[inline]
+      fn __vitrina_view_ref<$r_lt, $($g)*>($r: &$r_lt $ty) -> $rf $($w)* {
+        $($ref_body)*
+      }
+
+      #[inline]
+      const fn __vitrina_view_mut<$m_lt, $($g)*>($m: &$m_lt mut $ty) -> $view_mut $($w)* {
+        $($mut_body)*
+      }
+
+      #[inline]
+      const fn __vitrina_view_ref_mut<$rm_lt, $($g)*>($rm: &$rm_lt mut $ty) -> $rf_mut $($w)* {
+        $($ref_mut_body)*
+      }
+
+      $crate::viewable!(
+        @runtime [$($g)*] [$ty] [$($w)*]
+        view <$v_lt> -> $view;
+        view_ref <$r_lt> -> $rf;
+        view_mut <$m_lt> -> $view_mut;
+        view_ref_mut <$rm_lt> -> $rf_mut;
+      );
+
       pub mod __vitrina_viewers {
         pub struct ViewerMut<__T: ?Sized> {
           _marker: $crate::__PhantomData<fn(&__T)>,
@@ -299,11 +325,7 @@ macro_rules! viewable {
         impl<__T: ?Sized> ::core::marker::Copy for OptionViewerMut<__T> {}
       }
 
-      $crate::viewable!(
-        @viewer_mut [$($g)*] [$ty] [$($w)*]
-        view_mut <$m_lt> ($m) { $($mut_body)* }
-        view_ref_mut <$rm_lt> ($rm) { $($ref_mut_body)* }
-      );
+      $crate::viewable!(@viewer_mut [$($g)*] [$ty] [$($w)*] view_mut <$m_lt>; view_ref_mut <$rm_lt>;);
     };
   };
   (
@@ -314,137 +336,101 @@ macro_rules! viewable {
       view_ref_mut <$rm_lt:lifetime> ($rm:ident) -> $rf_mut:ty { $($ref_mut_body:tt)* }
     ]
   ) => {
-    $crate::viewable!(
-      @runtime_direct [$($g)*] [$ty] [$($w)*]
-      view <$v_lt> ($v) -> $view { $($view_body)* }
-      view_ref <$r_lt> ($r) -> $rf { $($ref_body)* }
-    );
-    $crate::viewable!(
-      @runtime_direct_mut [$($g)*] [$ty] [$($w)*]
-      view_mut <$m_lt> ($m) -> $view_mut { $($mut_body)* }
-      view_ref_mut <$rm_lt> ($rm) -> $rf_mut { $($ref_mut_body)* }
-    );
-  };
-  (
-    @runtime_direct [$($g:tt)*] [$ty:ty] [$($w:tt)*]
-    view <$v_lt:lifetime> ($v:ident) -> $view:ty { $($view_body:tt)* }
-    view_ref <$r_lt:lifetime> ($r:ident) -> $rf:ty { $($ref_body:tt)* }
-  ) => {
     #[allow(
+      dead_code,
+      unreachable_pub,
       single_use_lifetimes,
+      clippy::manual_map,
       clippy::needless_lifetimes,
-      clippy::ptr_arg,
-      clippy::redundant_closure_call
+      clippy::ptr_arg
     )]
-    impl<$($g)*> $crate::Viewable for $ty $($w)* {
-      type View<$v_lt> = $view where Self: $v_lt;
-      type Ref<$r_lt> = $rf where Self: $r_lt;
-
+    const _: () = {
       #[inline]
-      fn view<$v_lt>(&$v_lt self) -> <Self as $crate::Viewable>::View<$v_lt> {
-        (|$v: &$v_lt Self| -> $view { $($view_body)* })(self)
+      fn __vitrina_view<$v_lt, $($g)*>($v: &$v_lt $ty) -> $view $($w)* {
+        $($view_body)*
       }
 
       #[inline]
-      fn view_ref<$r_lt>(&$r_lt self) -> <Self as $crate::Viewable>::Ref<$r_lt> {
-        (|$r: &$r_lt Self| -> $rf { $($ref_body)* })(self)
+      fn __vitrina_view_ref<$r_lt, $($g)*>($r: &$r_lt $ty) -> $rf $($w)* {
+        $($ref_body)*
       }
-    }
+
+      #[inline]
+      fn __vitrina_view_mut<$m_lt, $($g)*>($m: &$m_lt mut $ty) -> $view_mut $($w)* {
+        $($mut_body)*
+      }
+
+      #[inline]
+      fn __vitrina_view_ref_mut<$rm_lt, $($g)*>($rm: &$rm_lt mut $ty) -> $rf_mut $($w)* {
+        $($ref_mut_body)*
+      }
+
+      $crate::viewable!(
+        @runtime [$($g)*] [$ty] [$($w)*]
+        view <$v_lt> -> $view;
+        view_ref <$r_lt> -> $rf;
+        view_mut <$m_lt> -> $view_mut;
+        view_ref_mut <$rm_lt> -> $rf_mut;
+      );
+    };
   };
   (
-    @runtime_direct_mut [$($g:tt)*] [$ty:ty] [$($w:tt)*]
-    view_mut <$m_lt:lifetime> ($m:ident) -> $view_mut:ty { $($mut_body:tt)* }
-    view_ref_mut <$rm_lt:lifetime> ($rm:ident) -> $rf_mut:ty { $($ref_mut_body:tt)* }
-  ) => {
-    #[allow(
-      single_use_lifetimes,
-      clippy::needless_lifetimes,
-      clippy::ptr_arg,
-      clippy::redundant_closure_call
-    )]
-    impl<$($g)*> $crate::ViewableMut for $ty $($w)* {
-      type ViewMut<$m_lt> = $view_mut where Self: $m_lt;
-      type RefMut<$rm_lt> = $rf_mut where Self: $rm_lt;
-
-      #[inline]
-      fn view_mut<$m_lt>(&$m_lt mut self) -> <Self as $crate::ViewableMut>::ViewMut<$m_lt> {
-        (|$m: &$m_lt mut Self| -> $view_mut { $($mut_body)* })(self)
-      }
-
-      #[inline]
-      fn view_ref_mut<$rm_lt>(&$rm_lt mut self) -> <Self as $crate::ViewableMut>::RefMut<$rm_lt> {
-        (|$rm: &$rm_lt mut Self| -> $rf_mut { $($ref_mut_body)* })(self)
-      }
-    }
-  };
-  (
-    @runtime_const [$($g:tt)*] [$ty:ty] [$($w:tt)*]
+    @runtime [$($g:tt)*] [$ty:ty] [$($w:tt)*]
     view <$v_lt:lifetime> -> $view:ty;
     view_ref <$r_lt:lifetime> -> $rf:ty;
+    view_mut <$m_lt:lifetime> -> $view_mut:ty;
+    view_ref_mut <$rm_lt:lifetime> -> $rf_mut:ty;
   ) => {
-    #[allow(single_use_lifetimes, clippy::needless_lifetimes, clippy::ptr_arg)]
     impl<$($g)*> $crate::Viewable for $ty $($w)* {
       type View<$v_lt> = $view where Self: $v_lt;
       type Ref<$r_lt> = $rf where Self: $r_lt;
 
       #[inline]
       fn view(&self) -> <Self as $crate::Viewable>::View<'_> {
-        <<Self as $crate::ConstViewable>::Viewer>::view(
-          &<Self as $crate::ConstViewable>::VIEWER,
-          self,
-        )
+        __vitrina_view(self)
       }
 
       #[inline]
       fn view_ref(&self) -> <Self as $crate::Viewable>::Ref<'_> {
-        <<Self as $crate::ConstViewable>::Viewer>::view_ref(
-          &<Self as $crate::ConstViewable>::VIEWER,
-          self,
-        )
+        __vitrina_view_ref(self)
       }
     }
-  };
-  (
-    @runtime_const_mut [$($g:tt)*] [$ty:ty] [$($w:tt)*]
-    view_mut <$m_lt:lifetime> -> $view_mut:ty;
-    view_ref_mut <$rm_lt:lifetime> -> $rf_mut:ty;
-  ) => {
-    #[allow(single_use_lifetimes, clippy::needless_lifetimes, clippy::ptr_arg)]
+
     impl<$($g)*> $crate::ViewableMut for $ty $($w)* {
       type ViewMut<$m_lt> = $view_mut where Self: $m_lt;
       type RefMut<$rm_lt> = $rf_mut where Self: $rm_lt;
 
       #[inline]
       fn view_mut(&mut self) -> <Self as $crate::ViewableMut>::ViewMut<'_> {
-        <<Self as $crate::ConstViewableMut>::ViewerMut>::view_mut(
-          &<Self as $crate::ConstViewableMut>::VIEWER_MUT,
-          self,
-        )
+        __vitrina_view_mut(self)
       }
 
       #[inline]
       fn view_ref_mut(&mut self) -> <Self as $crate::ViewableMut>::RefMut<'_> {
-        <<Self as $crate::ConstViewableMut>::ViewerMut>::view_ref_mut(
-          &<Self as $crate::ConstViewableMut>::VIEWER_MUT,
-          self,
-        )
+        __vitrina_view_ref_mut(self)
       }
     }
   };
   (
     @viewer [$($g:tt)*] [$ty:ty] [$($w:tt)*]
-    view <$v_lt:lifetime> ($v:ident) { $($view_body:tt)* }
-    view_ref <$r_lt:lifetime> ($r:ident) { $($ref_body:tt)* }
+    view <$v_lt:lifetime>;
+    view_ref <$r_lt:lifetime>;
   ) => {
     impl<$($g)*> __vitrina_viewers::Viewer<$ty> $($w)* {
       #[inline]
-      pub const fn view<$v_lt>(&self, $v: &$v_lt $ty) -> <$ty as $crate::Viewable>::View<$v_lt> {
-        $($view_body)*
+      pub const fn view<$v_lt>(
+        &self,
+        __vitrina_value: &$v_lt $ty,
+      ) -> <$ty as $crate::Viewable>::View<$v_lt> {
+        __vitrina_view(__vitrina_value)
       }
 
       #[inline]
-      pub const fn view_ref<$r_lt>(&self, $r: &$r_lt $ty) -> <$ty as $crate::Viewable>::Ref<$r_lt> {
-        $($ref_body)*
+      pub const fn view_ref<$r_lt>(
+        &self,
+        __vitrina_value: &$r_lt $ty,
+      ) -> <$ty as $crate::Viewable>::Ref<$r_lt> {
+        __vitrina_view_ref(__vitrina_value)
       }
     }
 
@@ -462,10 +448,9 @@ macro_rules! viewable {
         __vitrina_value: &$v_lt ::core::option::Option<$ty>,
       ) -> <::core::option::Option<$ty> as $crate::Viewable>::View<$v_lt> {
         if ::core::option::Option::is_some(__vitrina_value) {
-          ::core::option::Option::Some(<<$ty as $crate::ConstViewable>::Viewer>::view(
-            &<$ty as $crate::ConstViewable>::VIEWER,
-            ::core::option::Option::unwrap(::core::option::Option::as_ref(__vitrina_value)),
-          ))
+          ::core::option::Option::Some(__vitrina_view(::core::option::Option::unwrap(
+            ::core::option::Option::as_ref(__vitrina_value),
+          )))
         } else {
           ::core::option::Option::None
         }
@@ -489,24 +474,24 @@ macro_rules! viewable {
   };
   (
     @viewer_mut [$($g:tt)*] [$ty:ty] [$($w:tt)*]
-    view_mut <$m_lt:lifetime> ($m:ident) { $($mut_body:tt)* }
-    view_ref_mut <$rm_lt:lifetime> ($rm:ident) { $($ref_mut_body:tt)* }
+    view_mut <$m_lt:lifetime>;
+    view_ref_mut <$rm_lt:lifetime>;
   ) => {
     impl<$($g)*> __vitrina_viewers::ViewerMut<$ty> $($w)* {
       #[inline]
       pub const fn view_mut<$m_lt>(
         &self,
-        $m: &$m_lt mut $ty,
+        __vitrina_value: &$m_lt mut $ty,
       ) -> <$ty as $crate::ViewableMut>::ViewMut<$m_lt> {
-        $($mut_body)*
+        __vitrina_view_mut(__vitrina_value)
       }
 
       #[inline]
       pub const fn view_ref_mut<$rm_lt>(
         &self,
-        $rm: &$rm_lt mut $ty,
+        __vitrina_value: &$rm_lt mut $ty,
       ) -> <$ty as $crate::ViewableMut>::RefMut<$rm_lt> {
-        $($ref_mut_body)*
+        __vitrina_view_ref_mut(__vitrina_value)
       }
     }
 
@@ -524,10 +509,9 @@ macro_rules! viewable {
         __vitrina_value: &$m_lt mut ::core::option::Option<$ty>,
       ) -> <::core::option::Option<$ty> as $crate::ViewableMut>::ViewMut<$m_lt> {
         if ::core::option::Option::is_some(__vitrina_value) {
-          ::core::option::Option::Some(<<$ty as $crate::ConstViewableMut>::ViewerMut>::view_mut(
-            &<$ty as $crate::ConstViewableMut>::VIEWER_MUT,
-            ::core::option::Option::unwrap(::core::option::Option::as_mut(__vitrina_value)),
-          ))
+          ::core::option::Option::Some(__vitrina_view_mut(::core::option::Option::unwrap(
+            ::core::option::Option::as_mut(__vitrina_value),
+          )))
         } else {
           ::core::option::Option::None
         }

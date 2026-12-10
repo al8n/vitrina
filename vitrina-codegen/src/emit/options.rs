@@ -6,10 +6,10 @@
 
 use proc_macro2::{Ident, TokenStream};
 use quote::{ToTokens, quote};
-use syn::{ExprPath, Visibility};
+use syn::Visibility;
 
 use super::{
-  FieldCx, deprecation_attrs, existence_predicates, has_deprecated_attr,
+  ConditionalBounds, FieldCx, deprecation_attrs, existence_predicates, has_deprecated_attr,
   method::{Method, Receiver, doc_attrs, method_docs},
   names::{Registry, default_const_name, default_fn_name, method_ident},
 };
@@ -33,7 +33,7 @@ pub(super) fn emit(
   let label = cx.stem.as_deref().unwrap_or("this field");
   let field_deprecated = deprecation_attrs(cx.field.attrs());
 
-  let const_ident = if let Some(spec) = default.constant() {
+  let const_info = if let Some(spec) = default.constant() {
     let name = const_name(cx, spec)?;
     names.take(&name, cx.site(), cx.cfgs())?;
     let common = spec.common();
@@ -53,11 +53,10 @@ pub(super) fn emit(
       #(#attrs)*
       #vis const #name: #ty = #value;
     });
-    // Only reuse `Self::DEFAULT_X` from `default_x()` when the constant has no extra `#[cfg]`
-    // predicates of its own beyond the field's existence `cfg`.
-    existence_predicates(&[common.attrs()])
-      .is_empty()
-      .then_some(name)
+    Some((
+      name,
+      combine_preds(&existence_predicates(&[common.attrs()])),
+    ))
   } else {
     None
   };
@@ -72,45 +71,68 @@ pub(super) fn emit(
     let const_deprecated = default
       .constant()
       .is_some_and(|c| has_deprecated_attr(c.common().attrs()));
-    let mut attrs = field_deprecated;
-    if (!attrs.is_empty() || const_deprecated) && const_ident.is_some() {
-      attrs.push(quote!(#[allow(deprecated)]));
-    }
-    attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
+    let docs = method_docs(
+      cx.field.docs(),
+      common,
+      format!("Returns the default value of `{label}`."),
+    );
+    let constness = common.constness().unwrap_or(false);
+    let explicit_bounds: Vec<TokenStream> = common
+      .bounds()
+      .iter()
+      .map(ToTokens::to_token_stream)
+      .collect();
+    let needs_default_bound = matches!(default.source(), DefaultSource::Default)
+      && cx.field.mentions_param(cx.item.generics);
 
-    let mut predicates = Vec::new();
-    let body = match &const_ident {
-      Some(const_ident) => quote!(Self::#const_ident),
-      None => {
-        if matches!(default.source(), DefaultSource::Default)
-          && cx.field.mentions_param(cx.item.generics)
-        {
-          predicates.push(quote!(#ty: ::core::default::Default));
-        }
-        source_expr(default.source())
+    let emit_fn = |extra_cfg: Option<TokenStream>, use_const: Option<&Ident>| {
+      let mut cfgs = cx.cfgs().to_vec();
+      if let Some(cfg) = extra_cfg {
+        cfgs.push(cfg);
       }
-    };
-    predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));
+      let mut attrs = field_deprecated.clone();
+      if (!attrs.is_empty() || const_deprecated) && use_const.is_some() {
+        attrs.push(quote!(#[allow(deprecated)]));
+      }
+      attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
-    let method = Method {
-      cfgs: cx.cfgs(),
-      docs: method_docs(
-        cx.field.docs(),
-        common,
-        format!("Returns the default value of `{label}`."),
-      ),
-      attrs,
-      vis,
-      constness: common.constness().unwrap_or(false),
-      name,
-      generics: TokenStream::new(),
-      receiver: Receiver::None,
-      params: TokenStream::new(),
-      ret: quote!(-> #ty),
-      predicates,
-      body,
+      let mut predicates = Vec::new();
+      let body = match use_const {
+        Some(const_ident) => quote!(Self::#const_ident),
+        None => {
+          if needs_default_bound {
+            predicates.push(quote!(#ty: ::core::default::Default));
+          }
+          source_expr(default.source())
+        }
+      };
+      predicates.extend(explicit_bounds.iter().cloned());
+
+      Method {
+        cfgs: &cfgs,
+        docs: docs.clone(),
+        attrs,
+        vis,
+        constness,
+        name: name.clone(),
+        generics: TokenStream::new(),
+        receiver: Receiver::None,
+        params: TokenStream::new(),
+        ret: quote!(-> #ty),
+        predicates,
+        body,
+      }
+      .into_token_stream()
     };
-    out.push(method.into_token_stream());
+
+    match &const_info {
+      Some((c_name, None)) => out.push(emit_fn(None, Some(c_name))),
+      Some((c_name, Some(c_pred))) => {
+        out.push(emit_fn(Some(quote!(#[cfg(#c_pred)])), Some(c_name)));
+        out.push(emit_fn(Some(quote!(#[cfg(not(#c_pred))])), None));
+      }
+      None => out.push(emit_fn(None, None)),
+    }
   }
 
   Ok(())
@@ -118,18 +140,43 @@ pub(super) fn emit(
 
 /// The expression and required `where`-clause bounds for initialising a field from `FieldDefault`.
 pub(super) struct DefaultInit {
-  /// The initialiser expression (`Self::DEFAULT_X`, `Self::default_x()`, or the raw source).
+  /// The initialiser expression (`Self::DEFAULT_X`, `Self::default_x()`, the raw source, or a
+  /// `#[cfg]`-dispatched `match ()` selecting among cfg-gated helpers and the fallback source).
   pub expr: TokenStream,
-  /// Predicates required by the selected expression (inferred `Default` bound and any explicit
-  /// `bound = …` on a called `default_x()` helper).
-  pub bounds: Vec<TokenStream>,
+  /// `(extra_preds, bounds)` pairs to attach to `ConditionalBounds` under
+  /// `[field_preds..., extra_preds...]`.
+  gated_bounds: Vec<(Vec<TokenStream>, Vec<TokenStream>)>,
+  /// Whether `expr` contains a raw `DefaultSource::Path` or `DefaultSource::Value` that must be
+  /// evaluated outside a constructor's parameter scope.
+  pub needs_param_isolation: bool,
+}
+
+impl DefaultInit {
+  /// Records all bounds required by this initialiser into `target`, gated by `field_preds` and
+  /// any helper-level `cfg` predicates.
+  pub(super) fn push_bounds_into(
+    &self,
+    target: &mut ConditionalBounds,
+    field_preds: &[TokenStream],
+  ) {
+    for (extra, bounds) in &self.gated_bounds {
+      if extra.is_empty() {
+        target.push(field_preds, bounds.iter().cloned());
+      } else {
+        let mut combined = field_preds.to_vec();
+        combined.extend(extra.iter().cloned());
+        target.push(&combined, bounds.iter().cloned());
+      }
+    }
+  }
 }
 
 /// Returns the expression and required `where` predicates for initialising a field from `default`
 /// inside a constructor or `Default::default()` (F13).
 ///
-/// Helpers carrying their own existence `#[cfg]` predicates in `common().attrs()` are not called
-/// from unconditionally-emitted initialisers so disabling the helper's cfg never breaks callers.
+/// When a `default(const)` or `default(fn)` sub-entry carries its own `#[cfg]` predicates, emits
+/// a `#[cfg]`-selected dispatch so the helper and its bounds apply whenever enabled and the raw
+/// fallback source (with its needed bounds) runs whenever disabled.
 pub(super) fn default_init(
   cx: &FieldCx<'_>,
   default: &FieldDefault,
@@ -137,77 +184,241 @@ pub(super) fn default_init(
 ) -> Result<DefaultInit, ModelError> {
   let ty = cx.ty();
   let mentions_param = cx.field.mentions_param(cx.item.generics);
-  let const_spec = default
-    .constant()
-    .filter(|spec| existence_predicates(&[spec.common().attrs()]).is_empty());
-  let func_spec = default
-    .func()
-    .filter(|spec| existence_predicates(&[spec.common().attrs()]).is_empty());
-  let trait_bound =
-    (matches!(default.source(), DefaultSource::Default) && const_spec.is_none() && mentions_param)
-      .then(|| quote!(#ty: ::core::default::Default));
+  let raw_needs_default = matches!(default.source(), DefaultSource::Default) && mentions_param;
+  let raw_is_user_expr = matches!(
+    default.source(),
+    DefaultSource::Path(_) | DefaultSource::Value(_)
+  );
+  let raw_expr = source_expr(default.source());
+  let default_pred = || quote!(#ty: ::core::default::Default);
 
+  let const_info = match default.constant() {
+    Some(spec) => Some((
+      const_name(cx, spec)?,
+      combine_preds(&existence_predicates(&[spec.common().attrs()])),
+    )),
+    None => None,
+  };
+  let func_info = match default.func() {
+    Some(spec) => {
+      let explicit: Vec<TokenStream> = spec
+        .common()
+        .bounds()
+        .iter()
+        .map(ToTokens::to_token_stream)
+        .collect();
+      Some((
+        fn_name(cx, spec)?,
+        combine_preds(&existence_predicates(&[spec.common().attrs()])),
+        explicit,
+      ))
+    }
+    None => None,
+  };
+
+  // Fast path: unconditional primary helper (no extra cfg on the chosen helper).
   if in_const {
-    if let Some(spec) = const_spec {
-      let name = const_name(cx, spec)?;
+    if let Some((c_name, None)) = &const_info {
       return Ok(DefaultInit {
-        expr: quote!(Self::#name),
-        bounds: Vec::new(),
+        expr: quote!(Self::#c_name),
+        gated_bounds: Vec::new(),
+        needs_param_isolation: false,
       });
     }
-    if let Some(spec) = func_spec {
-      let name = fn_name(cx, spec)?;
-      let mut bounds: Vec<TokenStream> = trait_bound.into_iter().collect();
-      bounds.extend(spec.common().bounds().iter().map(ToTokens::to_token_stream));
-      return Ok(DefaultInit {
-        expr: quote!(Self::#name()),
-        bounds,
-      });
+    if const_info.is_none() {
+      if let Some((f_name, None, f_bounds)) = &func_info {
+        let mut bounds = Vec::new();
+        if raw_needs_default {
+          bounds.push(default_pred());
+        }
+        bounds.extend(f_bounds.iter().cloned());
+        return Ok(DefaultInit {
+          expr: quote!(Self::#f_name()),
+          gated_bounds: if bounds.is_empty() {
+            Vec::new()
+          } else {
+            vec![(Vec::new(), bounds)]
+          },
+          needs_param_isolation: false,
+        });
+      }
     }
-  } else {
-    if let Some(spec) = func_spec {
-      let name = fn_name(cx, spec)?;
-      let mut bounds: Vec<TokenStream> = trait_bound.into_iter().collect();
-      bounds.extend(spec.common().bounds().iter().map(ToTokens::to_token_stream));
-      return Ok(DefaultInit {
-        expr: quote!(Self::#name()),
-        bounds,
-      });
+  } else if let Some((f_name, None, f_bounds)) = &func_info {
+    let mut gated_bounds = Vec::new();
+    if !f_bounds.is_empty() {
+      gated_bounds.push((Vec::new(), f_bounds.clone()));
     }
-    if let Some(spec) = const_spec {
-      let name = const_name(cx, spec)?;
+    if raw_needs_default {
+      match &const_info {
+        None => gated_bounds.push((Vec::new(), vec![default_pred()])),
+        Some((_, Some(c_pred))) => {
+          gated_bounds.push((vec![quote!(not(#c_pred))], vec![default_pred()]));
+        }
+        Some((_, None)) => {}
+      }
+    }
+    return Ok(DefaultInit {
+      expr: quote!(Self::#f_name()),
+      gated_bounds,
+      needs_param_isolation: false,
+    });
+  } else if func_info.is_none() {
+    if let Some((c_name, None)) = &const_info {
       return Ok(DefaultInit {
-        expr: quote!(Self::#name),
-        bounds: Vec::new(),
+        expr: quote!(Self::#c_name),
+        gated_bounds: Vec::new(),
+        needs_param_isolation: false,
       });
     }
   }
 
-  let bounds = (matches!(default.source(), DefaultSource::Default) && mentions_param)
-    .then(|| quote!(#ty: ::core::default::Default))
-    .into_iter()
-    .collect();
+  // No helpers configured at all: direct source expression.
+  if const_info.is_none() && func_info.is_none() {
+    let gated_bounds = if raw_needs_default {
+      vec![(Vec::new(), vec![default_pred()])]
+    } else {
+      Vec::new()
+    };
+    return Ok(DefaultInit {
+      expr: raw_expr,
+      gated_bounds,
+      needs_param_isolation: raw_is_user_expr,
+    });
+  }
+
+  // General path: at least one helper is cfg-gated. Enumerate the mutually-exclusive truth
+  // assignments of up to two distinct helper predicates (`const_pred`, `func_pred`).
+  let mut preds: Vec<TokenStream> = Vec::new();
+  let c_idx = match &const_info {
+    Some((_, Some(p))) => {
+      preds.push(p.clone());
+      Some(0usize)
+    }
+    _ => None,
+  };
+  let f_idx = match &func_info {
+    Some((_, Some(p), _)) => {
+      let key = p.to_string();
+      match preds
+        .iter()
+        .position(|existing| existing.to_string() == key)
+      {
+        Some(idx) => Some(idx),
+        None => {
+          preds.push(p.clone());
+          Some(preds.len() - 1)
+        }
+      }
+    }
+    _ => None,
+  };
+
+  let mut arms = Vec::with_capacity(1usize << preds.len());
+  let mut used_raw = false;
+
+  for mask in 0usize..(1usize << preds.len()) {
+    let const_on = match (&const_info, c_idx) {
+      (None, _) => false,
+      (Some(_), None) => true,
+      (Some(_), Some(idx)) => (mask & (1usize << idx)) != 0,
+    };
+    let fn_on = match (&func_info, f_idx) {
+      (None, _) => false,
+      (Some(_), None) => true,
+      (Some(_), Some(idx)) => (mask & (1usize << idx)) != 0,
+    };
+    let mut terms = Vec::with_capacity(preds.len());
+    for (bit, pred) in preds.iter().enumerate() {
+      if (mask & (1usize << bit)) != 0 {
+        terms.push(pred.clone());
+      } else {
+        terms.push(quote!(not(#pred)));
+      }
+    }
+    let branch_pred = if terms.len() == 1 {
+      terms.pop().expect("non-empty")
+    } else {
+      quote!(all(#(#terms),*))
+    };
+
+    let arm_expr = if (in_const && const_on) || (!in_const && !fn_on && const_on) {
+      let c_name = &const_info.as_ref().expect("const_on").0;
+      quote!(Self::#c_name)
+    } else if fn_on {
+      let f_name = &func_info.as_ref().expect("fn_on").0;
+      quote!(Self::#f_name())
+    } else {
+      used_raw = true;
+      raw_expr.clone()
+    };
+
+    arms.push(quote! {
+      #[cfg(#branch_pred)]
+      () => #arm_expr,
+    });
+  }
+
+  // Record minimal gated bounds:
+  // - `raw_needs_default` applies whenever `DEFAULT_X` is absent (`!const_on`).
+  // - `f_explicit` applies whenever `Self::default_x()` or the raw fallback is selected
+  //   (`!const_on` in `const` context; `fn_on || !const_on` in runtime context).
+  let mut gated_bounds = Vec::new();
+  if raw_needs_default {
+    match &const_info {
+      None => gated_bounds.push((Vec::new(), vec![default_pred()])),
+      Some((_, Some(c_pred))) => {
+        gated_bounds.push((vec![quote!(not(#c_pred))], vec![default_pred()]));
+      }
+      Some((_, None)) => {}
+    }
+  }
+  if let Some((_, f_pred_opt, f_explicit)) = &func_info {
+    if !f_explicit.is_empty() {
+      if in_const {
+        match &const_info {
+          None => gated_bounds.push((Vec::new(), f_explicit.clone())),
+          Some((_, Some(c_pred))) => {
+            gated_bounds.push((vec![quote!(not(#c_pred))], f_explicit.clone()));
+          }
+          Some((_, None)) => {}
+        }
+      } else {
+        match (&const_info, f_pred_opt) {
+          (None, _) => gated_bounds.push((Vec::new(), f_explicit.clone())),
+          (Some((_, None)), Some(f_pred)) => {
+            gated_bounds.push((vec![f_pred.clone()], f_explicit.clone()));
+          }
+          (Some((_, Some(c_pred))), Some(f_pred)) => {
+            if c_pred.to_string() == f_pred.to_string() {
+              gated_bounds.push((Vec::new(), f_explicit.clone()));
+            } else {
+              gated_bounds.push((vec![quote!(any(#f_pred, not(#c_pred)))], f_explicit.clone()));
+            }
+          }
+          (Some(_), None) => gated_bounds.push((Vec::new(), f_explicit.clone())),
+        }
+      }
+    }
+  }
+
+  let expr = quote! {
+    #[allow(clippy::match_single_binding)]
+    match () {
+      #(#arms)*
+    }
+  };
   Ok(DefaultInit {
-    expr: source_expr(default.source()),
-    bounds,
+    expr,
+    gated_bounds,
+    needs_param_isolation: used_raw && raw_is_user_expr,
   })
 }
 
-/// Returns the bare callee path if `default_init` will emit a direct `#path()` call rather than
-/// calling a generated `Self::DEFAULT_X` or `Self::default_x()` helper.
-pub(super) fn raw_default_path(default: &FieldDefault) -> Option<&ExprPath> {
-  let has_uncond_const = default
-    .constant()
-    .is_some_and(|spec| existence_predicates(&[spec.common().attrs()]).is_empty());
-  let has_uncond_func = default
-    .func()
-    .is_some_and(|spec| existence_predicates(&[spec.common().attrs()]).is_empty());
-  if has_uncond_const || has_uncond_func {
-    return None;
-  }
-  match default.source() {
-    DefaultSource::Path(path) => Some(path),
-    _ => None,
+fn combine_preds(preds: &[TokenStream]) -> Option<TokenStream> {
+  match preds.len() {
+    0 => None,
+    1 => Some(preds[0].clone()),
+    _ => Some(quote!(all(#(#preds),*))),
   }
 }
 

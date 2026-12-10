@@ -412,3 +412,112 @@ fn auto_default_falls_back_when_new_cfg_off() {
   assert!(text.contains("#[cfg(not(any()))]"));
   assert!(text.contains("x: 7,"));
 }
+
+#[test]
+fn ctor_arg_does_not_shadow_default_value() {
+  // `default(value = seed())` must evaluate outside constructor parameter scope (whether `seed`
+  // comes from `args(...)` or from a sibling field parameter), while `init(value = seed())` still
+  // sees constructor arguments.
+  let x = named("x", "u8").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(
+    seed()
+  ))));
+  let y = named("y", "u8")
+    .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(0))))
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_seed"))
+        .with_init(Init::Value(parse_quote!(seed()))),
+    );
+  let seed = named("seed", "fn() -> u8")
+    .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(seed))))
+    .with_ctor_role(CtorRole::new().with_ctor(ident("new")).with_arg(true));
+  let s = model(vec![x, y, seed])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_ctor(
+      CtorModel::new(ident("from_seed")).with_arg(CtorArg::new(ident("seed"), ty("fn() -> u8"))),
+    )
+    .with_default(DefaultModel::new());
+
+  let text = golden("ctor_arg_does_not_shadow_default_value", &s);
+  assert!(text.contains("fn __vitrina_ctor_0_0() -> u8"));
+  assert!(text.contains("fn __vitrina_ctor_1_0() -> u8"));
+  assert!(text.contains("x: Self::__vitrina_ctor_0_0(),"));
+  assert!(text.contains("x: Self::__vitrina_ctor_1_0(),"));
+  assert!(text.contains("y: seed(),"));
+}
+
+#[test]
+fn ctor_isolated_helper_carries_sibling_default_bounds() {
+  // An isolated conversion helper carries the constructor's inferred `Default` bounds from
+  // sibling fields so `make<T: Default>(u8) -> T` compiles when `args(make: ...)` forces isolation.
+  let a = named("a", "T").with_default(FieldDefault::new(DefaultSource::Default));
+  let b = named("b", "T").with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
+    FnConversion::new(path("make")).with_ty(ty("u8")),
+  )));
+  let generics: Generics = parse_quote!(<T>);
+  let s = model(vec![a, b])
+    .with_generics(generics)
+    .with_defaults(no_getters())
+    .with_ctor(
+      CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("make"), ty("fn(u8) -> T"))),
+    );
+
+  let text = golden("ctor_isolated_helper_carries_sibling_default_bounds", &s);
+  assert!(text.contains("fn __vitrina_ctor_0_1(__vitrina_arg: u8) -> T"));
+  assert_eq!(
+    text.matches("T: ::core::default::Default").count(),
+    2,
+    "both the helper and the constructor carry T: Default"
+  );
+}
+
+#[test]
+fn cfg_gated_default_fn_keeps_bounds() {
+  // A `#[cfg(all())]`-gated `default_x()` helper is selected under its cfg predicate and
+  // propagates its `T: Make` bound to both `new` and `Default` (with fallback bounds when off).
+  let x = named("x", "T").with_default(
+    FieldDefault::new(DefaultSource::Path(path("T::make"))).with_func(
+      DefaultFnSpec::new().with_common(
+        CommonOptions::new()
+          .with_attrs(vec![attr(quote!(#[cfg(all())]))])
+          .with_bound(parse_quote!(T: Make)),
+      ),
+    ),
+  );
+  let generics: Generics = parse_quote!(<T>);
+  let s = model(vec![x])
+    .with_generics(generics)
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new());
+
+  let text = golden("cfg_gated_default_fn_keeps_bounds", &s);
+  assert!(text.contains("() => Self::default_x(),"));
+  assert!(text.contains("() => T::make(),"));
+  assert_eq!(
+    text.matches("T: Make").count(),
+    3,
+    "default_x, new, and impl Default all carry T: Make"
+  );
+}
+
+#[test]
+fn delegate_default_mutually_exclusive_cfg_param() {
+  // When `make` is `#[cfg(all())]` and the only parameter field is `#[cfg(any())]`, `make` takes
+  // zero arguments whenever active so `default = make` is accepted and emits `impl Default`.
+  let x = named("x", "u8").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(7))));
+  let extra = named("extra", "u8").with_cfgs(vec![attr(quote!(#[cfg(any())]))]);
+  let s = model(vec![x, extra])
+    .with_defaults(no_getters())
+    .with_ctor(
+      CtorModel::new(ident("make"))
+        .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(all())]))])),
+    )
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Delegate(ident("make"))));
+
+  let text = golden("delegate_default_mutually_exclusive_cfg_param", &s);
+  assert!(text.contains("#[cfg(not(any()))]"));
+  assert!(text.contains("Self::make()"));
+  assert!(text.contains("::core::compile_error!"));
+}

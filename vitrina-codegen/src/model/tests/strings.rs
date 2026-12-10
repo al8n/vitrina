@@ -121,6 +121,10 @@ fn accepted_forms_preserves_non_ascii_bytes_and_folds_ascii_only() {
     ["caféorder", "café_order", "café-order", "café order"]
   );
   assert_eq!(
+    accepted_forms("foo東京Bar", FromStrMode::IgnoreCase),
+    ["foo東京bar", "foo東京_bar", "foo東京-bar", "foo東京 bar"]
+  );
+  assert_eq!(
     accepted_forms("É_Post", FromStrMode::IgnoreCase),
     ["Épost", "É_post", "É-post", "É post"]
   );

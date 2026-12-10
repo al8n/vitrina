@@ -1,6 +1,6 @@
 //! What every golden test shares: building a model, printing it, and reading a golden file.
 
-use std::{fs, path::PathBuf};
+use std::{fmt, fs, ops::Deref, path::PathBuf};
 
 use proc_macro2::{Ident, Span, TokenStream};
 use syn::{Attribute, Type, Visibility, parse_quote};
@@ -68,51 +68,91 @@ fn path(name: &str) -> PathBuf {
 }
 
 /// Compares `text` with the golden file `name`, or rewrites it under `VITRINA_BLESS`.
+///
+/// A missing or different golden prints the emitted text between two marks, so that a run that
+/// cannot write files, a CI job, still shows what to check in.
 #[track_caller]
-pub fn check_file(name: &str, text: &str) {
+fn check_file(name: &str, text: &str) {
   let path = path(name);
   if std::env::var_os("VITRINA_BLESS").is_some() {
     fs::write(&path, text).unwrap();
     return;
   }
-  // A missing golden panics with its whole text between two marks, so that a run that cannot write
-  // files, a CI job, still shows what to check in.
-  let Ok(expected) = fs::read_to_string(&path) else {
-    // TEMPORARY: print and go on, so that the assertions after it run.
-    println!("<<<GOLDEN {name}\n{text}>>>GOLDEN {name}");
-    return;
-  };
-  assert_eq!(
-    text, expected,
-    "the emitted text differs from the golden {name}"
-  );
+  let expected = fs::read_to_string(&path).ok();
+  if expected.as_deref() != Some(text) {
+    eprintln!("<<<GOLDEN {name}\n{text}>>>GOLDEN {name}");
+  }
+  match expected {
+    Some(expected) => assert_eq!(
+      text, expected,
+      "the emitted text differs from the golden {name}"
+    ),
+    None => panic!("the golden {} is missing; bless it", path.display()),
+  }
+}
+
+/// The emitted text of a golden: it reads as a `str`, and is compared with the golden file when it
+/// goes out of scope, after the test's own assertions about it have run.
+pub struct Golden {
+  name: &'static str,
+  text: String,
+}
+
+impl Deref for Golden {
+  type Target = str;
+
+  fn deref(&self) -> &str {
+    &self.text
+  }
+}
+
+impl fmt::Display for Golden {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str(&self.text)
+  }
+}
+
+impl Drop for Golden {
+  fn drop(&mut self) {
+    if std::thread::panicking() {
+      // A failed assertion already says what is wrong; the text is still printed for blessing.
+      eprintln!(
+        "<<<GOLDEN {}\n{}>>>GOLDEN {}",
+        self.name, self.text, self.name
+      );
+    } else {
+      check_file(self.name, &self.text);
+    }
+  }
 }
 
 /// The golden of a struct: `emit_item()` printed, which must be the item followed by exactly
-/// `emit_impls()`. Returns the text.
+/// `emit_impls()`.
 #[track_caller]
-pub fn golden(name: &str, model: &StructModel) -> String {
+pub fn golden(name: &'static str, model: &StructModel) -> Golden {
   let item = model.emit_item().unwrap();
   let impls = model.emit_impls().unwrap();
   assert!(
     item.to_string().ends_with(&impls.to_string()),
     "emit_item is the item followed by emit_impls"
   );
-  let text = pretty(item);
-  check_file(name, &text);
-  text
+  Golden {
+    name,
+    text: pretty(item),
+  }
 }
 
 /// The golden of an enum.
 #[track_caller]
-pub fn golden_enum(name: &str, model: &EnumModel) -> String {
+pub fn golden_enum(name: &'static str, model: &EnumModel) -> Golden {
   let item = model.emit_item().unwrap();
   let impls = model.emit_impls().unwrap();
   assert!(
     item.to_string().ends_with(&impls.to_string()),
     "emit_item is the item followed by emit_impls"
   );
-  let text = pretty(item);
-  check_file(name, &text);
-  text
+  Golden {
+    name,
+    text: pretty(item),
+  }
 }

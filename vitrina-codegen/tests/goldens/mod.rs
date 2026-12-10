@@ -1292,15 +1292,15 @@ mod newtype_variant_all_six {
   fn unwrap_and_try_unwrap_families_work() {
     let mut v = Value::Int(5);
     *v.unwrap_int_mut() = 9;
-    assert_eq!(v.try_unwrap_int_ref().copied(), Ok(9));
-    *v.try_unwrap_int_mut().unwrap() = 11;
+    assert_eq!(v.try_unwrap_int_ref().copied().ok(), Some(9));
+    *v.try_unwrap_int_mut().ok().unwrap() = 11;
     assert_eq!(v.unwrap_int(), 11);
 
     let mut p = Value::Pair((3, 4));
     assert_eq!(p.unwrap_pair_ref(), &(3, 4));
     p.unwrap_pair_mut().0 = 8;
-    assert_eq!(p.try_unwrap_pair_ref(), Ok(&(8, 4)));
-    p.try_unwrap_pair_mut().unwrap().1 = 9;
+    assert_eq!(p.try_unwrap_pair_ref().ok(), Some(&(8, 4)));
+    p.try_unwrap_pair_mut().ok().unwrap().1 = 9;
     assert_eq!(p.try_unwrap_pair().ok(), Some((8, 9)));
   }
 
@@ -1327,7 +1327,7 @@ mod try_unwrap_ref_returns_result {
     let mut msg = Msg::Text(String::from("hi"));
     assert!(has_payload_ref(&msg));
     assert!(has_payload_mut(&mut msg));
-    msg.payload_mut().unwrap().push('!');
+    msg.payload_mut().ok().unwrap().push('!');
     assert_eq!(msg.payload().ok().as_deref(), Some("hi!"));
     assert!(matches!(Msg::Ping.payload(), Err(Msg::Ping)));
   }
@@ -1336,32 +1336,21 @@ mod try_unwrap_ref_returns_result {
 mod enum_string_forms_strict {
   include!("enum_string_forms_strict.rs");
 
-  const fn expect_ok(res: Result<Role, ParseRoleError<'_>>) -> Role {
-    match res {
-      Ok(role) => role,
-      Err(err) => {
-        core::mem::forget(err);
-        panic!("expected Ok")
-      }
-    }
-  }
-
-  const MEMBER: Role = expect_ok(Role::try_from_str("MEMBER"));
-  const ALIAS: Role = expect_ok(Role::try_from_str("user"));
-  const USER_POST: Role = expect_ok(Role::try_from_str("USER_POST"));
-  const ADMIN: Role = expect_ok(Role::try_from_str("SUPER"));
-
-  static BAD_ERR: ParseRoleError<'static> = match Role::try_from_str("nope") {
-    Ok(_) => panic!("expected Err"),
-    Err(err) => err,
-  };
+  static MEMBER: Result<Role, ParseRoleError<'static>> = Role::try_from_str("MEMBER");
+  static ALIAS: Result<Role, ParseRoleError<'static>> = Role::try_from_str("user");
+  static USER_POST: Result<Role, ParseRoleError<'static>> = Role::try_from_str("USER_POST");
+  static ADMIN: Result<Role, ParseRoleError<'static>> = Role::try_from_str("SUPER");
+  static BAD: Result<Role, ParseRoleError<'static>> = Role::try_from_str("nope");
 
   const _: () = {
-    assert!(matches!(MEMBER, Role::Member));
-    assert!(matches!(ALIAS, Role::Member));
-    assert!(matches!(USER_POST, Role::UserPost));
-    assert!(matches!(ADMIN, Role::Admin));
-    assert!(BAD_ERR.input().len() == 4);
+    assert!(matches!(&MEMBER, Ok(Role::Member)));
+    assert!(matches!(&ALIAS, Ok(Role::Member)));
+    assert!(matches!(&USER_POST, Ok(Role::UserPost)));
+    assert!(matches!(&ADMIN, Ok(Role::Admin)));
+    match &BAD {
+      Ok(_) => panic!("expected Err"),
+      Err(err) => assert!(err.input().len() == 4),
+    }
   };
 
   #[test]
@@ -1393,26 +1382,16 @@ mod enum_string_forms_strict {
 mod enum_string_forms_ignore_case_trim_custom_error {
   include!("enum_string_forms_ignore_case_trim_custom_error.rs");
 
-  const fn expect_ok(res: Result<Kind, BadKind<'_>>) -> Kind {
-    match res {
-      Ok(kind) => kind,
-      Err(err) => {
-        core::mem::forget(err);
-        panic!("expected Ok")
-      }
-    }
-  }
-
-  const FROM_ALIAS: Kind = expect_ok(Kind::try_from_str("  USR\t"));
-  const FROM_KEBAB: Kind = expect_ok(Kind::try_from_str("user-post"));
-  const FROM_SPACE: Kind = expect_ok(Kind::try_from_str("USER POST"));
-  const FROM_SNAKE: Kind = expect_ok(Kind::try_from_str("User_Post"));
+  static FROM_ALIAS: Result<Kind, BadKind<'static>> = Kind::try_from_str("  USR\t");
+  static FROM_KEBAB: Result<Kind, BadKind<'static>> = Kind::try_from_str("user-post");
+  static FROM_SPACE: Result<Kind, BadKind<'static>> = Kind::try_from_str("USER POST");
+  static FROM_SNAKE: Result<Kind, BadKind<'static>> = Kind::try_from_str("User_Post");
 
   const _: () = {
-    assert!(matches!(FROM_ALIAS, Kind::Member));
-    assert!(matches!(FROM_KEBAB, Kind::UserPost));
-    assert!(matches!(FROM_SPACE, Kind::UserPost));
-    assert!(matches!(FROM_SNAKE, Kind::UserPost));
+    assert!(matches!(&FROM_ALIAS, Ok(Kind::Member)));
+    assert!(matches!(&FROM_KEBAB, Ok(Kind::UserPost)));
+    assert!(matches!(&FROM_SPACE, Ok(Kind::UserPost)));
+    assert!(matches!(&FROM_SNAKE, Ok(Kind::UserPost)));
   };
 
   #[test]

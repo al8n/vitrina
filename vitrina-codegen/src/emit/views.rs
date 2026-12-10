@@ -18,6 +18,7 @@ pub(super) fn emit(
   generics: &Generics,
   crate_path: &Path,
   view_impl: ViewImpl,
+  item_cfgs: &[TokenStream],
 ) -> TokenStream {
   let by_copy = match view_impl {
     ViewImpl::None => return TokenStream::new(),
@@ -58,6 +59,7 @@ pub(super) fn emit(
   };
 
   quote! {
+    #(#item_cfgs)*
     #allow
     impl #impl_generics #c::Viewable for #item #where_clause {
       type View<#lifetime> = #view where Self: #lifetime;
@@ -72,6 +74,7 @@ pub(super) fn emit(
       }
     }
 
+    #(#item_cfgs)*
     #allow
     impl #impl_generics #c::ViewableMut for #item #where_clause {
       type ViewMut<#lifetime> = &#lifetime mut Self where Self: #lifetime;
@@ -86,6 +89,7 @@ pub(super) fn emit(
       }
     }
 
+    #(#item_cfgs)*
     #allow
     impl #impl_generics #c::ConstViewable for #item #where_clause {
       type Viewer = #viewer<Self>;
@@ -93,6 +97,7 @@ pub(super) fn emit(
       const VIEWER: #viewer<Self> = #viewer::new();
     }
 
+    #(#item_cfgs)*
     #allow
     impl #impl_generics #c::ConstViewableMut for #item #where_clause {
       type ViewerMut = #c::RefMutViewer<Self>;
@@ -100,6 +105,7 @@ pub(super) fn emit(
       const VIEWER_MUT: #c::RefMutViewer<Self> = #c::RefMutViewer::new();
     }
 
+    #(#item_cfgs)*
     #allow
     impl #impl_generics #c::ConstOptionViewable for #item #where_clause {
       type OptionViewer = #option_viewer<Self>;
@@ -107,6 +113,7 @@ pub(super) fn emit(
       const OPTION_VIEWER: #option_viewer<Self> = #option_viewer::new();
     }
 
+    #(#item_cfgs)*
     #allow
     impl #impl_generics #c::ConstOptionViewableMut for #item #where_clause {
       type OptionViewerMut = #c::OptionRefMutViewer<Self>;

@@ -198,3 +198,51 @@ fn enum_string_form_rules_are_refused() {
     &Rule::DisplayWithoutAsStr
   );
 }
+
+#[test]
+fn item_level_cfg_gates_enum_impls() {
+  // Item-level `#[cfg(...)]` on an enum propagates to its inherent impl, `Display`, error type
+  // and its impls, `FromStr`, `TryFrom`, and all 6 view trait impls.
+  let model = EnumModel::new(ident("GatedEnum"))
+    .with_vis(pub_vis())
+    .with_item_attrs(vec![attr(quote!(#[cfg(any())]))])
+    .with_variants(vec![
+      VariantModel::new(ident("Alpha")),
+      VariantModel::new(ident("Beta")),
+    ])
+    .with_as_str(AsStrSpec::new())
+    .with_display(true)
+    .with_parse(FromStrSpec::new());
+  let text = golden_enum("item_level_cfg_gates_enum_impls", &model);
+  // Item (1) + inherent (1) + Display (1) + error struct + 7 error impls (8)
+  // + FromStr (1) + TryFrom (1) + 6 view trait impls = 19 occurrences.
+  assert_eq!(text.matches("#[cfg(any())]").count(), 19);
+}
+
+#[test]
+fn enum_ignore_case_non_ascii_exact() {
+  // Under `from_str(ignore_case)`, non-ASCII bytes compare verbatim while ASCII letters fold.
+  let model = enum_model(
+    "Accent",
+    vec![
+      VariantModel::new(ident("Upper")).with_str("É".to_owned()),
+      VariantModel::new(ident("Lower")).with_str("é".to_owned()),
+      VariantModel::new(ident("CafeUpper")).with_str("cafÉ".to_owned()),
+      VariantModel::new(ident("CafeLower")).with_str("café".to_owned()),
+    ],
+  )
+  .with_derives(vec![
+    parse_quote!(Debug),
+    parse_quote!(Clone),
+    parse_quote!(Copy),
+    parse_quote!(PartialEq),
+    parse_quote!(Eq),
+  ])
+  .with_as_str(AsStrSpec::new())
+  .with_parse(FromStrSpec::new().with_mode(FromStrMode::IgnoreCase));
+  let text = golden_enum("enum_ignore_case_non_ascii_exact", &model);
+  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"\\xc3\\x89\")"));
+  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"\\xc3\\xa9\")"));
+  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"caf\\xc3\\x89\")"));
+  assert!(text.contains("eq_ignore_ascii_case(bytes, b\"caf\\xc3\\xa9\")"));
+}

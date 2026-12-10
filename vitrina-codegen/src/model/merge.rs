@@ -81,6 +81,7 @@ impl StructModel {
   ///
   /// The first rule the struct breaks.
   pub fn check(&self) -> Result<(), ModelError> {
+    self.check_field_shape()?;
     let merged = self.merge_fields()?;
 
     if self.shape() == StructShape::Unit {
@@ -108,6 +109,43 @@ impl StructModel {
     }
 
     self.check_ctors()
+  }
+
+  /// Checks that every field's identifier matches the struct's shape and declaration order.
+  fn check_field_shape(&self) -> Result<(), ModelError> {
+    match self.shape() {
+      StructShape::Unit => {
+        if let Some(first) = self.fields().first() {
+          return Err(ModelError::new(
+            field_site(0, first),
+            Rule::FieldShapeMismatch,
+          ));
+        }
+      }
+      StructShape::Named => {
+        for (index, field) in self.fields().iter().enumerate() {
+          if !matches!(field.ident(), FieldIdent::Named(_)) {
+            return Err(ModelError::new(
+              field_site(index, field),
+              Rule::FieldShapeMismatch,
+            ));
+          }
+        }
+      }
+      StructShape::Tuple => {
+        for (index, field) in self.fields().iter().enumerate() {
+          let matches_pos =
+            matches!(field.ident(), FieldIdent::Index(pos) if usize::try_from(*pos) == Ok(index));
+          if !matches_pos {
+            return Err(ModelError::new(
+              field_site(index, field),
+              Rule::FieldShapeMismatch,
+            ));
+          }
+        }
+      }
+    }
+    Ok(())
   }
 
   /// Returns whether the constructor `ctor` takes a parameter: an extra argument, or a field

@@ -4,8 +4,9 @@
 use quote::quote;
 use syn::{ExprPath, Generics, parse_quote};
 use vitrina_codegen::{
-  CommonOptions, Families, Family, FieldIdent, FieldModel, FieldShape, GetterSpec, IntoSpec,
-  MutSpec, OptionShape, PinnedView, RefMutSpec, RefSpec, StructShape, ViewImpl, ViewSpec,
+  CommonOptions, CtorModel, Families, Family, FieldIdent, FieldModel, FieldShape, GetterSpec,
+  IntoSpec, MutSpec, OptionShape, PinnedView, RefMutSpec, RefSpec, SetterSpec, StructShape,
+  ToggleSpec, VecShape, ViewImpl, ViewSpec, WithSpec,
 };
 
 use super::common::{attr, constant, getter, golden, ident, model, named, ty, with_families};
@@ -451,9 +452,160 @@ fn pinned_inside_option() {
   });
   let text = golden("pinned_inside_option", &model(vec![label]));
   assert!(text.contains(
-    "pub const fn label(&self) -> ::core::option::Option<&str> {\n        ::vitrina::__private::__assert_optional::<Option<String>>();\n        match &self.label {\n            ::core::option::Option::Some(__vitrina_inner) => {\n                ::core::option::Option::Some(String::as_str(__vitrina_inner))\n            }\n            ::core::option::Option::None => ::core::option::Option::None,\n        }"
+    "pub const fn label(&self) -> ::core::option::Option<&str> {\n        ::vitrina::__private::__assert_optional::<Option<String>>();\n        match self.label {\n            ::core::option::Option::Some(ref __vitrina_inner) => {\n                ::core::option::Option::Some(String::as_str(__vitrina_inner))\n            }\n            ::core::option::Option::None => ::core::option::Option::None,\n        }"
   ));
-  assert!(text.contains("match &mut self.label {"));
+  assert!(text.contains("::core::option::Option::Some(ref mut __vitrina_inner) => {"));
+}
+
+#[test]
+fn pinned_inside_option_shadow_fn() {
+  // When the projection function itself is named `__vitrina_inner`, the pattern binding picks a
+  // fresh name so it does not shadow the function path.
+  let option = || FieldShape::Option(OptionShape::new());
+  let pinned = |ty_text: &str, func: &str| {
+    ViewSpec::Pinned(PinnedView::new(ty(ty_text), path(func)).with_inside_option(true))
+  };
+  let label = with_families(named("label", "Option<String>").with_shape(option()), |f| {
+    f.with_getters(vec![view_getter(
+      pinned("&str", "__vitrina_inner"),
+      constant(),
+    )])
+    .with_muts(vec![
+      MutSpec::new()
+        .with_common(constant())
+        .with_view(pinned("&mut str", "__vitrina_inner_mut")),
+    ])
+  });
+  let text = golden("pinned_inside_option_shadow_fn", &model(vec![label]));
+  assert!(text.contains("::core::option::Option::Some(ref __vitrina_inner_) =>"));
+  assert!(text.contains("::core::option::Option::Some(__vitrina_inner(__vitrina_inner_))"));
+}
+
+#[test]
+fn runtime_trait_as_on_generic_container() {
+  // Runtime `TraitAs` omits the automatic `where Vec<T>: Viewable` predicate so the concrete impl
+  // normalises to `&[T]`, while preserving explicit user `bound = …` predicates.
+  let items = with_families(named("items", "Vec<T>"), |f| {
+    f.with_getters(vec![view_getter(
+      ViewSpec::TraitAs(ty("&[T]")),
+      CommonOptions::new(),
+    )])
+    .with_muts(vec![
+      MutSpec::new().with_view(ViewSpec::TraitAs(ty("&mut [T]"))),
+    ])
+  });
+  let bound_items = with_families(named("bound_items", "Vec<T>"), |f| {
+    f.with_getters(vec![view_getter(
+      ViewSpec::TraitAs(ty("&[T]")),
+      CommonOptions::new().with_bound(parse_quote!(T: ::core::clone::Clone)),
+    )])
+  });
+  let generics: Generics = parse_quote!(<T>);
+  let text = golden(
+    "runtime_trait_as_on_generic_container",
+    &model(vec![items, bound_items]).with_generics(generics),
+  );
+  assert!(!text.contains("Vec<T>: ::vitrina::Viewable"));
+  assert!(!text.contains("Vec<T>: ::vitrina::ViewableMut"));
+  assert!(text.contains("T: ::core::clone::Clone,"));
+}
+
+#[test]
+fn tuple_cfg_field_shifts_access() {
+  // A `cfg`-gated leading tuple field shifts the active indices of later fields, so later fields
+  // destructure `Self(#[cfg(...)] _, ...)` instead of indexing `self.1` / `self.2`.
+  let lead = FieldModel::new(FieldIdent::Index(0), ty("u8"))
+    .with_rename(ident("lead"))
+    .with_cfgs(vec![attr(quote!(#[cfg(any())]))]);
+  let mid = with_families(
+    FieldModel::new(FieldIdent::Index(1), ty("u16"))
+      .with_rename(ident("mid"))
+      .with_attrs(vec![attr(quote!(#[cfg_attr(any(), cfg(any()))]))]),
+    |f| {
+      f.with_getters(vec![getter(constant())])
+        .with_muts(vec![MutSpec::new().with_common(constant())])
+        .with_setters(vec![SetterSpec::new().with_common(constant())])
+        .with_withs(vec![WithSpec::new().with_common(constant())])
+        .with_intos(vec![IntoSpec::new()])
+    },
+  );
+  let label = with_families(
+    FieldModel::new(FieldIdent::Index(2), ty("Option<String>"))
+      .with_rename(ident("label"))
+      .with_shape(FieldShape::Option(OptionShape::new())),
+    |f| {
+      f.with_getters(vec![view_getter(
+        ViewSpec::Pinned(
+          PinnedView::new(ty("&str"), path("String::as_str")).with_inside_option(true),
+        ),
+        constant(),
+      )])
+    },
+  );
+  let items = with_families(
+    FieldModel::new(FieldIdent::Index(3), ty("Vec<u32>"))
+      .with_rename(ident("items"))
+      .with_shape(FieldShape::Vec(
+        VecShape::new().with_singular(ident("item")),
+      )),
+    |f| f.with_getters(vec![getter(constant())]),
+  );
+  let flag = with_families(
+    FieldModel::new(FieldIdent::Index(4), ty("bool")).with_rename(ident("flag")),
+    |f| {
+      f.with_toggles(vec![ToggleSpec::new().with_common(constant())])
+        .with_skips(vec![Family::Get])
+    },
+  );
+  let text = golden(
+    "tuple_cfg_field_shifts_access",
+    &model(vec![lead, mid, label, items, flag])
+      .with_shape(StructShape::Tuple)
+      .with_ctor(CtorModel::new(ident("new"))),
+  );
+  assert!(!text.contains("self.1"));
+  assert!(!text.contains("self.2"));
+  assert!(!text.contains("self.3"));
+  assert!(!text.contains("self.4"));
+  assert!(text.contains("#[cfg(any())] _"));
+  assert!(text.contains("ref __vitrina_field"));
+  assert!(text.contains("#[cfg(any(not(any()), any()))]"));
+}
+
+#[test]
+fn tuple_cfg_field_active_lead() {
+  // The same pattern works when the leading `cfg`-gated tuple field IS active.
+  let lead = with_families(
+    FieldModel::new(FieldIdent::Index(0), ty("u8"))
+      .with_rename(ident("lead"))
+      .with_cfgs(vec![attr(quote!(#[cfg(all())]))]),
+    |f| f.with_getters(vec![getter(constant())]),
+  );
+  let mid = with_families(
+    FieldModel::new(FieldIdent::Index(1), ty("u16")).with_rename(ident("mid")),
+    |f| {
+      f.with_getters(vec![getter(constant())])
+        .with_muts(vec![MutSpec::new().with_common(constant())])
+        .with_setters(vec![SetterSpec::new().with_common(constant())])
+        .with_withs(vec![WithSpec::new().with_common(constant())])
+        .with_intos(vec![IntoSpec::new()])
+    },
+  );
+  let tail = with_families(
+    FieldModel::new(FieldIdent::Index(2), ty("u32")).with_rename(ident("tail")),
+    |f| f.with_getters(vec![getter(constant())]),
+  );
+  let text = golden(
+    "tuple_cfg_field_active_lead",
+    &model(vec![lead, mid, tail])
+      .with_shape(StructShape::Tuple)
+      .with_ctor(CtorModel::new(ident("new")).with_common(constant())),
+  );
+  assert!(text.contains("self.0"));
+  assert!(!text.contains("self.1"));
+  assert!(!text.contains("self.2"));
+  assert!(text.contains("#[cfg(all())] _"));
+  assert!(text.contains("ref __vitrina_field"));
 }
 
 #[test]

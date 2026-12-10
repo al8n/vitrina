@@ -70,6 +70,38 @@ fn accepted_forms_are_the_four_joinings_of_the_words() {
     accepted_forms("Member", FromStrMode::IgnoreCase),
     ["member"]
   );
+  assert_eq!(
+    accepted_forms("HTTPRequest", FromStrMode::IgnoreCase),
+    [
+      "httprequest",
+      "http_request",
+      "http-request",
+      "http request"
+    ]
+  );
+  assert_eq!(
+    accepted_forms("V2Api", FromStrMode::IgnoreCase),
+    ["v2api", "v2_api", "v2-api", "v2 api"]
+  );
+}
+
+#[test]
+fn accepted_forms_preserves_non_ascii_bytes_and_folds_ascii_only() {
+  assert_eq!(accepted_forms("É", FromStrMode::IgnoreCase), ["É"]);
+  assert_eq!(accepted_forms("é", FromStrMode::IgnoreCase), ["é"]);
+  assert_ne!(
+    accepted_forms("É", FromStrMode::IgnoreCase),
+    accepted_forms("é", FromStrMode::IgnoreCase)
+  );
+  assert_eq!(accepted_forms("cafÉ", FromStrMode::IgnoreCase), ["cafÉ"]);
+  assert_eq!(accepted_forms("CAFÉ", FromStrMode::IgnoreCase), ["cafÉ"]);
+  assert_eq!(accepted_forms("café", FromStrMode::IgnoreCase), ["café"]);
+  assert_eq!(accepted_forms("CAFé", FromStrMode::IgnoreCase), ["café"]);
+  assert_eq!(
+    accepted_forms("É_Post", FromStrMode::IgnoreCase),
+    ["Épost", "É_post", "É-post", "É post"]
+  );
+  assert_eq!(accepted_forms("", FromStrMode::IgnoreCase), [""]);
 }
 
 #[test]

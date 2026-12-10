@@ -3,7 +3,7 @@
 
 use proc_macro2::{Ident, TokenStream};
 use quote::{ToTokens, quote};
-use syn::{Attribute, Visibility};
+use syn::Visibility;
 
 use crate::model::CommonOptions;
 
@@ -37,7 +37,7 @@ impl ToTokens for Receiver {
 /// A method of an inherent impl.
 pub(crate) struct Method<'a> {
   /// The field's `cfg`s: every method of a field carries them.
-  pub cfgs: &'a [Attribute],
+  pub cfgs: &'a [TokenStream],
   /// The lines of the documentation, without the `///`.
   pub docs: Vec<String>,
   /// Attributes written after the docs: the field's `#[deprecated]`, then the spec's own.

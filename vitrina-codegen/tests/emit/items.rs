@@ -3,8 +3,8 @@
 use quote::quote;
 use syn::{Generics, parse_quote};
 use vitrina_codegen::{
-  EnumModel, Families, FieldIdent, FieldModel, OptionsSpec, StructModel, StructShape, VariantModel,
-  ViewImpl,
+  CtorModel, DefaultModel, EnumModel, Families, FieldIdent, FieldModel, OptionsSpec, StructModel,
+  StructShape, VariantModel, ViewImpl, ViewSpec,
 };
 
 use super::common::{
@@ -171,4 +171,59 @@ fn a_struct_without_methods_has_no_empty_impl() {
   let defaults = Families::new().with_skip_all(true);
   let model = model(vec![named("id", "u32")]).with_defaults(defaults);
   assert!(model.emit_impls().unwrap().is_empty());
+}
+
+#[test]
+fn item_level_cfg_gates_impls() {
+  // Direct `#[cfg(...)]` on a struct propagates to inherent, `Default`, and all view trait impls.
+  let text = golden(
+    "item_level_cfg_gates_impls",
+    &StructModel::new(ident("Gated"), StructShape::Named)
+      .with_vis(pub_vis())
+      .with_item_attrs(vec![attr(quote!(#[cfg(any())]))])
+      .with_fields(vec![named("id", "u32")])
+      .with_ctor(CtorModel::new(ident("new")))
+      .with_default(DefaultModel::new()),
+  );
+  // Item + inherent impl + Default impl + 6 view trait impls = 9 occurrences.
+  assert_eq!(text.matches("#[cfg(any())]").count(), 9);
+}
+
+#[test]
+fn item_level_cfg_attr_gates_impls() {
+  // `#[cfg_attr(A, ..., cfg(B))]` propagates `#[cfg(any(not(A), B))]` to every generated impl,
+  // ignoring non-`cfg` attributes inside `cfg_attr`.
+  let text = golden(
+    "item_level_cfg_attr_gates_impls",
+    &StructModel::new(ident("GatedAttr"), StructShape::Named)
+      .with_vis(pub_vis())
+      .with_item_attrs(vec![
+        attr(quote!(#[cfg_attr(all(), derive(Debug), cfg(any()))])),
+        attr(quote!(#[cfg_attr(all(), allow(dead_code))])),
+      ])
+      .with_fields(vec![named("id", "u32")])
+      .with_default(DefaultModel::new()),
+  );
+  assert_eq!(text.matches("#[cfg(any(not(all()), any()))]").count(), 8);
+  assert!(!text.contains("allow(dead_code)]\nimpl"));
+}
+
+#[test]
+fn unsized_struct_gets_default_views() {
+  // A dynamically sized struct (`T: ?Sized`) compiles with default `ViewImpl::ByRef`, including
+  // `OptionRefViewer<Self>` and `OptionRefMutViewer<Self>`.
+  let field = FieldModel::new(FieldIdent::Index(0), ty("T")).with_families(
+    Families::new().with_getters(vec![getter(constant()).with_view(ViewSpec::ByRef)]),
+  );
+  let generics: Generics = parse_quote!(<T: ?Sized>);
+  let text = golden(
+    "unsized_struct_gets_default_views",
+    &StructModel::new(ident("Tail"), StructShape::Tuple)
+      .with_vis(pub_vis())
+      .with_generics(generics)
+      .with_fields(vec![field]),
+  );
+  assert!(text.contains("pub struct Tail<T: ?Sized>(T);"));
+  assert!(text.contains("impl<T: ?Sized> ::vitrina::ConstOptionViewable for Tail<T>"));
+  assert!(text.contains("impl<T: ?Sized> ::vitrina::ConstOptionViewableMut for Tail<T>"));
 }

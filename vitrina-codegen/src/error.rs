@@ -259,6 +259,8 @@ pub enum Rule {
   FamilyOnUnitStruct(&'static str),
   /// A field of a tuple struct with several fields that generates something without a `rename`.
   TupleFieldNeedsRename,
+  /// A field's identifier does not match the struct's shape or its declaration position.
+  FieldShapeMismatch,
   /// Two generated methods with one name.
   NameCollision(NameCollision),
   /// The item declares a generic parameter that a generated method declares too.
@@ -380,6 +382,9 @@ impl fmt::Display for Rule {
       Self::TupleFieldNeedsRename => f.write_str(
         "a field of a tuple struct with several fields needs `rename = ...` to name its methods",
       ),
+      Self::FieldShapeMismatch => {
+        f.write_str("field identifier does not match the struct's shape or declaration position")
+      }
       Self::NameCollision(collision) => write!(
         f,
         "two generated methods are named `{}`; the other one comes from {}",

@@ -90,8 +90,10 @@ fn emit_one(
             if constness {
               quote! {
                 match #func(#param) {
-                  ::core::result::Result::Ok(value) => value,
-                  ::core::result::Result::Err(err) => {
+                  #[allow(unused_mut)]
+                  ::core::result::Result::Ok(mut value) => value,
+                  #[allow(unused_mut)]
+                  ::core::result::Result::Err(mut err) => {
                     return ::core::result::Result::Err(err);
                   }
                 }

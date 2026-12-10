@@ -162,8 +162,8 @@ fn bool_toggle_set_if_with_if_clear() {
   let text = golden("bool_toggle_set_if_with_if_clear", &model(vec![flag]));
   for part in [
     "pub const fn toggle_tls(&mut self) -> &mut Self",
-    "let value: ::core::primitive::bool = self.tls;",
-    "self.tls = !value;",
+    "let _: &::core::primitive::bool = &self.tls;",
+    "self.tls = !self.tls;",
     "pub const fn set_tls_if(&mut self, cond: bool) -> &mut Self",
     "#[must_use]\n    pub const fn with_tls_if(mut self, cond: bool) -> Self",
     "pub fn clear_tls(&mut self) -> &mut Self",

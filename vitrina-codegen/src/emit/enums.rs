@@ -15,7 +15,7 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, LifetimeParam, LitByteStr};
 
 use super::{
-  lifetime_allows,
+  existence_cfgs, lifetime_allows,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
 };
@@ -26,12 +26,19 @@ use crate::{
 
 /// Emits the inherent impl (variant helpers, `as_str`, `try_from_str`), `Display`, and the
 /// `from_str` error type and trait impls for `model`.
-pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
+pub(super) fn emit(
+  model: &EnumModel,
+  item_cfgs: &[TokenStream],
+) -> Result<TokenStream, ModelError> {
   let variants = model.merge_variants()?;
+  let variant_cfgs: Vec<Vec<TokenStream>> = variants
+    .iter()
+    .map(|v| existence_cfgs(v.cfgs().iter().chain(v.attrs())))
+    .collect();
   let mut registry = Registry::default();
   let mut methods = Vec::new();
   let mut needs_variant_name = false;
-  let has_cfgs = variants.iter().any(|v| !v.cfgs().is_empty());
+  let has_cfgs = variant_cfgs.iter().any(|c| !c.is_empty());
   let has_deprecated = variants
     .iter()
     .any(|v| v.attrs().iter().any(|a| a.path().is_ident("deprecated")));
@@ -42,7 +49,7 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
     let vident = variant.ident();
     let stem = variant_stem(variant);
     let span = vident.span();
-    let cfgs = variant.cfgs();
+    let cfgs = &variant_cfgs[index];
     let v_dep = variant_deprecated(variant);
     let label = unraw(vident);
 
@@ -125,26 +132,43 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
           .collect();
 
         let (owned_body, ref_body, mut_body) = if single_variant {
-          let arm = quote!(match self { Self::#vident(value) => value });
-          (arm.clone(), arm.clone(), arm)
+          (
+            quote! {
+              match self {
+                #[allow(unused_mut)]
+                Self::#vident(mut value) => value,
+              }
+            },
+            quote! {
+              match *self {
+                Self::#vident(ref value) => value,
+              }
+            },
+            quote! {
+              match *self {
+                Self::#vident(ref mut value) => value,
+              }
+            },
+          )
         } else {
           (
             quote! {
               match self {
-                Self::#vident(value) => value,
-                other => ::core::panic!("{}", Self::__vitrina_variant_name(&other)),
+                #[allow(unused_mut)]
+                Self::#vident(mut value) => value,
+                ref other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
               }
             },
             quote! {
-              match self {
-                Self::#vident(value) => value,
+              match *self {
+                Self::#vident(ref value) => value,
                 _ => ::core::panic!("{}", Self::__vitrina_variant_name(self)),
               }
             },
             quote! {
-              match self {
-                Self::#vident(value) => value,
-                other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
+              match *self {
+                Self::#vident(ref mut value) => value,
+                ref other => ::core::panic!("{}", Self::__vitrina_variant_name(other)),
               }
             },
           )
@@ -244,19 +268,48 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
           .map(ToTokens::to_token_stream)
           .collect();
 
-        let body = if single_variant {
-          quote! {
-            match self {
-              Self::#vident(value) => ::core::result::Result::Ok(value),
-            }
-          }
+        let (owned_body, ref_body, mut_body) = if single_variant {
+          (
+            quote! {
+              match self {
+                #[allow(unused_mut)]
+                Self::#vident(mut value) => ::core::result::Result::Ok(value),
+              }
+            },
+            quote! {
+              match *self {
+                Self::#vident(ref value) => ::core::result::Result::Ok(value),
+              }
+            },
+            quote! {
+              match *self {
+                Self::#vident(ref mut value) => ::core::result::Result::Ok(value),
+              }
+            },
+          )
         } else {
-          quote! {
-            match self {
-              Self::#vident(value) => ::core::result::Result::Ok(value),
-              other => ::core::result::Result::Err(other),
-            }
-          }
+          (
+            quote! {
+              match self {
+                #[allow(unused_mut)]
+                Self::#vident(mut value) => ::core::result::Result::Ok(value),
+                #[allow(unused_mut)]
+                mut other => ::core::result::Result::Err(other),
+              }
+            },
+            quote! {
+              match *self {
+                Self::#vident(ref value) => ::core::result::Result::Ok(value),
+                ref other => ::core::result::Result::Err(other),
+              }
+            },
+            quote! {
+              match *self {
+                Self::#vident(ref mut value) => ::core::result::Result::Ok(value),
+                ref mut other => ::core::result::Result::Err(other),
+              }
+            },
+          )
         };
 
         methods.push(
@@ -276,7 +329,7 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
             params: TokenStream::new(),
             ret: quote!(-> ::core::result::Result<#payload, Self>),
             predicates: predicates.clone(),
-            body: body.clone(),
+            body: owned_body,
           }
           .into_token_stream(),
         );
@@ -299,7 +352,7 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
             params: TokenStream::new(),
             ret: quote!(-> ::core::result::Result<&#payload, &Self>),
             predicates: predicates.clone(),
-            body: body.clone(),
+            body: ref_body,
           }
           .into_token_stream(),
         );
@@ -322,7 +375,7 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
             params: TokenStream::new(),
             ret: quote!(-> ::core::result::Result<&mut #payload, &mut Self>),
             predicates,
-            body,
+            body: mut_body,
           }
           .into_token_stream(),
         );
@@ -332,10 +385,14 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
 
   let as_str_ident = if let Some(spec) = model.as_str() {
     Some(emit_as_str(
-      model,
-      &variants,
+      &EnumCx {
+        model,
+        variants: &variants,
+        variant_cfgs: &variant_cfgs,
+        item_cfgs,
+        has_deprecated,
+      },
       spec,
-      has_deprecated,
       &mut registry,
       &mut methods,
     )?)
@@ -345,10 +402,14 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
 
   let parse_items = if let Some(spec) = model.parse() {
     emit_from_str(
-      model,
-      &variants,
+      &EnumCx {
+        model,
+        variants: &variants,
+        variant_cfgs: &variant_cfgs,
+        item_cfgs,
+        has_deprecated,
+      },
       spec,
-      has_deprecated,
       &mut registry,
       &mut methods,
     )?
@@ -359,8 +420,8 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
   if needs_variant_name {
     let helper = Ident::new("__vitrina_variant_name", Span::call_site());
     registry.take(&helper, Site::item(), &[])?;
-    let arms = variants.iter().map(|variant| {
-      let cfgs = variant.cfgs();
+    let arms = variants.iter().enumerate().map(|(index, variant)| {
+      let cfgs = &variant_cfgs[index];
       let vident = variant.ident();
       let pat = if variant.is_unit() {
         quote!(Self::#vident)
@@ -390,6 +451,7 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
 
   let inherent = (!methods.is_empty()).then(|| {
     quote! {
+      #(#item_cfgs)*
       #allow
       impl #impl_generics #ident #ty_generics #where_clause {
         #(#methods)*
@@ -412,6 +474,7 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
     let (d_impl_generics, d_ty_generics, d_where_clause) = display_generics.split_for_impl();
     let d_allow = lifetime_allows(&display_generics);
     quote! {
+      #(#item_cfgs)*
       #d_allow
       impl #d_impl_generics ::core::fmt::Display for #ident #d_ty_generics #d_where_clause {
         fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
@@ -430,15 +493,29 @@ pub(super) fn emit(model: &EnumModel) -> Result<TokenStream, ModelError> {
   })
 }
 
+/// Shared context for enum string-form emitters.
+struct EnumCx<'a> {
+  model: &'a EnumModel,
+  variants: &'a [VariantModel],
+  variant_cfgs: &'a [Vec<TokenStream>],
+  item_cfgs: &'a [TokenStream],
+  has_deprecated: bool,
+}
+
 /// Emits `as_str` into `methods` and returns its identifier.
 fn emit_as_str(
-  model: &EnumModel,
-  variants: &[VariantModel],
+  cx: &EnumCx<'_>,
   spec: &AsStrSpec,
-  has_deprecated: bool,
   registry: &mut Registry,
   methods: &mut Vec<TokenStream>,
 ) -> Result<Ident, ModelError> {
+  let EnumCx {
+    model,
+    variants,
+    variant_cfgs,
+    has_deprecated,
+    ..
+  } = *cx;
   let common = spec.common();
   let name = common
     .rename()
@@ -454,7 +531,7 @@ fn emit_as_str(
     quote!(match *self {})
   } else {
     let arms = variants.iter().enumerate().map(|(index, variant)| {
-      let cfgs = variant.cfgs();
+      let cfgs = &variant_cfgs[index];
       let vident = variant.ident();
       let lit = model.variant_string(index);
       quote! {
@@ -500,13 +577,18 @@ fn emit_as_str(
 /// Emits `try_from_str` into `methods`, plus the `Parse<Enum>Error<'a>` type, `FromStr` and
 /// optional `TryFrom<&str>`.
 fn emit_from_str(
-  model: &EnumModel,
-  variants: &[VariantModel],
+  cx: &EnumCx<'_>,
   spec: &FromStrSpec,
-  has_deprecated: bool,
   registry: &mut Registry,
   methods: &mut Vec<TokenStream>,
 ) -> Result<TokenStream, ModelError> {
+  let EnumCx {
+    model,
+    variants,
+    variant_cfgs,
+    item_cfgs,
+    has_deprecated,
+  } = *cx;
   let c = model.crate_path();
   let enum_ident = model.ident();
   let enum_name = unraw(enum_ident);
@@ -544,7 +626,7 @@ fn emit_from_str(
     match spec.mode() {
       FromStrMode::Strict => {
         let arms = variants.iter().enumerate().map(|(index, variant)| {
-          let cfgs = variant.cfgs();
+          let cfgs = &variant_cfgs[index];
           let vident = variant.ident();
           let canonical = model.variant_string(index);
           let mut forms = Vec::new();
@@ -574,7 +656,7 @@ fn emit_from_str(
         // `FromStrMode::IgnoreCase`: four word-joinings per value, matched via const ASCII
         // case folding with zero allocation.
         let checks = variants.iter().enumerate().map(|(index, variant)| {
-          let cfgs = variant.cfgs();
+          let cfgs = &variant_cfgs[index];
           let vident = variant.ident();
           let canonical = model.variant_string(index);
           let mut forms = Vec::new();
@@ -599,7 +681,8 @@ fn emit_from_str(
           }
         });
         quote! {
-          let bytes = <::core::primitive::str>::as_bytes(#input_expr);
+          #[allow(unused_mut)]
+          let mut bytes = <::core::primitive::str>::as_bytes(#input_expr);
           #(#checks)*
           #err_expr
         }
@@ -634,17 +717,19 @@ fn emit_from_str(
   methods.push(method.into_token_stream());
 
   let err_vis = model.vis();
-  let expected_entries = variants.iter().enumerate().map(|(index, variant)| {
-    let cfgs = variant.cfgs();
+  let expected_entries = variants.iter().enumerate().map(|(index, _)| {
+    let cfgs = &variant_cfgs[index];
     let lit = model.variant_string(index);
     quote!(#(#cfgs)* #lit,)
   });
   let err_doc = format!(" The error returned when parsing `{enum_name}` from a string fails.");
 
   let error_type = quote! {
+    #(#item_cfgs)*
     #[doc = #err_doc]
     #err_vis struct #err_ident<'a>(#c::__private::Cow<'a, str>);
 
+    #(#item_cfgs)*
     impl #err_ident<'_> {
       #[doc = " Returns the input that was rejected."]
       #err_vis const fn input(&self) -> &str {
@@ -657,6 +742,7 @@ fn emit_from_str(
       }
     }
 
+    #(#item_cfgs)*
     impl ::core::fmt::Debug for #err_ident<'_> {
       fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         let mut tuple = ::core::fmt::Formatter::debug_tuple(f, #err_name_str);
@@ -665,6 +751,7 @@ fn emit_from_str(
       }
     }
 
+    #(#item_cfgs)*
     #[automatically_derived]
     impl ::core::clone::Clone for #err_ident<'_> {
       fn clone(&self) -> Self {
@@ -672,6 +759,7 @@ fn emit_from_str(
       }
     }
 
+    #(#item_cfgs)*
     impl ::core::cmp::PartialEq for #err_ident<'_> {
       fn eq(&self, other: &Self) -> bool {
         ::core::cmp::PartialEq::eq(
@@ -681,8 +769,10 @@ fn emit_from_str(
       }
     }
 
+    #(#item_cfgs)*
     impl ::core::cmp::Eq for #err_ident<'_> {}
 
+    #(#item_cfgs)*
     impl ::core::fmt::Display for #err_ident<'_> {
       fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         #c::__private::fmt_parse_error(
@@ -694,6 +784,7 @@ fn emit_from_str(
       }
     }
 
+    #(#item_cfgs)*
     impl ::core::error::Error for #err_ident<'_> {}
   };
 
@@ -708,6 +799,7 @@ fn emit_from_str(
   let (impl_generics, ty_generics, where_clause) = parse_generics.split_for_impl();
 
   let from_str_impl = quote! {
+    #(#item_cfgs)*
     #allow
     impl #impl_generics ::core::str::FromStr for #enum_ident #ty_generics #where_clause {
       type Err = #err_ident<'static>;
@@ -731,6 +823,7 @@ fn emit_from_str(
     );
     let (try_impl_generics, _, _) = try_generics.split_for_impl();
     quote! {
+      #(#item_cfgs)*
       #allow
       impl #try_impl_generics ::core::convert::TryFrom<&'__vitrina str> for #enum_ident #ty_generics #where_clause {
         type Error = #err_ident<'__vitrina>;

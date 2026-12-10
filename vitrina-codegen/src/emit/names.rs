@@ -1,9 +1,8 @@
 //! The names of generated methods: the stem of a field, the default method of each role, and the
 //! registry that refuses two methods with one name.
 
-use proc_macro2::{Ident, Span};
-use quote::ToTokens;
-use syn::{Attribute, ext::IdentExt};
+use proc_macro2::{Ident, Span, TokenStream};
+use syn::ext::IdentExt;
 
 use crate::{ModelError, NameCollision, Rule, Site};
 
@@ -159,12 +158,12 @@ impl Registry {
     &mut self,
     name: &Ident,
     site: Site,
-    cfgs: &[Attribute],
+    cfgs: &[TokenStream],
   ) -> Result<(), ModelError> {
     let name = unraw(name);
     let cfgs = cfgs
       .iter()
-      .map(|attr| attr.to_token_stream().to_string())
+      .map(ToString::to_string)
       .collect::<Vec<_>>()
       .join(" ");
     if let Some(first) = self.taken.iter().find(|taken| {

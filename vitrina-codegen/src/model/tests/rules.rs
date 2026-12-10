@@ -799,6 +799,62 @@ fn string_collision_ignore_case() {
   );
   model.variants_mut()[1].set_str("user_posts".into());
   assert!(model.check().is_ok());
+
+  // Non-ASCII bytes compare verbatim under `ignore_case`, while ASCII letters still fold.
+  let mut model = unit_enum(&["Upper", "Lower"]).with_parse(ignore_case.clone());
+  model.variants_mut()[0].set_str("É".into());
+  model.variants_mut()[1].set_str("é".into());
+  assert!(model.check().is_ok());
+
+  let mut model = unit_enum(&["First", "Second"]).with_parse(ignore_case.clone());
+  model.variants_mut()[0].set_str("cafÉ".into());
+  model.variants_mut()[1].set_str("CAFÉ".into());
+  assert_eq!(
+    rule_of(model.check()),
+    Rule::StringCollision(StringCollision::new("cafÉ".into(), ident("First")))
+  );
+
+  let mut model = unit_enum(&["First", "Second"]).with_parse(ignore_case);
+  model.variants_mut()[0].set_str("cafÉ".into());
+  model.variants_mut()[1].set_str("café".into());
+  assert!(model.check().is_ok());
+}
+
+#[test]
+fn field_shape_mismatch() {
+  // Unit struct with a field.
+  let unit =
+    StructModel::new(ident("U"), StructShape::Unit).with_fields(vec![field("a", parse_quote!(u8))]);
+  let (site, rule) = refusal(unit.check());
+  assert_eq!(rule, Rule::FieldShapeMismatch);
+  assert_eq!(site, Site::field(0, Some(ident("a"))));
+
+  // Named struct with a tuple index.
+  let named = StructModel::new(ident("N"), StructShape::Named).with_fields(vec![FieldModel::new(
+    FieldIdent::Index(0),
+    parse_quote!(u8),
+  )]);
+  assert_eq!(rule_of(named.check()), Rule::FieldShapeMismatch);
+
+  // Tuple struct with a named field.
+  let tuple_named = StructModel::new(ident("T"), StructShape::Tuple)
+    .with_fields(vec![field("a", parse_quote!(u8))]);
+  assert_eq!(rule_of(tuple_named.check()), Rule::FieldShapeMismatch);
+
+  // Tuple struct with out-of-order or gapped indices.
+  let gapped = StructModel::new(ident("G"), StructShape::Tuple).with_fields(vec![
+    FieldModel::new(FieldIdent::Index(0), parse_quote!(u8)).with_rename(ident("a")),
+    FieldModel::new(FieldIdent::Index(2), parse_quote!(u16)).with_rename(ident("b")),
+  ]);
+  let (site, rule) = refusal(gapped.check());
+  assert_eq!(rule, Rule::FieldShapeMismatch);
+  assert_eq!(site, Site::field(1, None));
+
+  let swapped = StructModel::new(ident("W"), StructShape::Tuple).with_fields(vec![
+    FieldModel::new(FieldIdent::Index(1), parse_quote!(u8)).with_rename(ident("a")),
+    FieldModel::new(FieldIdent::Index(0), parse_quote!(u16)).with_rename(ident("b")),
+  ]);
+  assert_eq!(rule_of(swapped.check()), Rule::FieldShapeMismatch);
 }
 
 // ---- the rules a grammar refuses, by name and message ----

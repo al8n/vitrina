@@ -20,7 +20,11 @@ use crate::{
 };
 
 /// Emits `impl ::core::default::Default` for `model`, or nothing when `model.default()` is `None`.
-pub(super) fn emit(model: &StructModel, fields: &[FieldCx<'_>]) -> Result<TokenStream, ModelError> {
+pub(super) fn emit(
+  model: &StructModel,
+  fields: &[FieldCx<'_>],
+  item_cfgs: &[TokenStream],
+) -> Result<TokenStream, ModelError> {
   let Some(default_model) = model.default() else {
     return Ok(TokenStream::new());
   };
@@ -137,6 +141,7 @@ pub(super) fn emit(model: &StructModel, fields: &[FieldCx<'_>]) -> Result<TokenS
   let allow = lifetime_allows(&generics);
   let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
   Ok(quote! {
+    #(#item_cfgs)*
     #[automatically_derived]
     #allow
     impl #impl_generics ::core::default::Default for #ident #ty_generics #where_clause {

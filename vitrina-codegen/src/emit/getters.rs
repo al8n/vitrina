@@ -80,12 +80,6 @@ fn view_role(
   let c = cx.item.crate_path;
   let ty = cx.ty();
   let write = role.is_write();
-  let access = cx.access();
-  let place = if write {
-    quote!(&mut #access)
-  } else {
-    quote!(&#access)
-  };
 
   // Under `option`, the storage roles are `Option::as_ref` and `Option::as_mut`, which are `const`
   // for every inner type, unless the entry says otherwise.
@@ -110,10 +104,15 @@ fn view_role(
         None => trait_ret(c, ty, role),
       };
       if constness {
-        (ret, const_call(c, ty, role, &place))
+        (
+          ret,
+          cx.ref_body(write, None, |place| const_call(c, ty, role, &place)),
+        )
       } else {
         // The clause is for the field whose type names a parameter of the item, and for no other.
-        if cx.field.mentions_param(cx.item.generics) {
+        // A stated return type (`TraitAs`) omits the automatic clause so the concrete impl can
+        // normalise its associated view type; explicit user `bound` predicates still apply.
+        if stated.is_none() && cx.field.mentions_param(cx.item.generics) {
           let bound = if write {
             quote!(ViewableMut)
           } else {
@@ -121,7 +120,10 @@ fn view_role(
           };
           predicates.push(quote!(#ty: #c::#bound));
         }
-        (ret, runtime_call(c, ty, role, &place))
+        (
+          ret,
+          cx.ref_body(write, None, |place| runtime_call(c, ty, role, &place)),
+        )
       }
     }
     Resolved::ByRef => {
@@ -130,13 +132,13 @@ fn view_role(
       } else {
         quote!(&#ty)
       };
-      (ret, place)
+      (ret, cx.ref_body(write, None, |place| place))
     }
     Resolved::ByCopy => {
       if write {
-        (quote!(&mut #ty), place)
+        (quote!(&mut #ty), cx.ref_body(true, None, |place| place))
       } else {
-        (quote!(#ty), access)
+        (quote!(#ty), cx.copy_body())
       }
     }
     Resolved::AsRef => {
@@ -150,19 +152,29 @@ fn view_role(
         _ => (quote!(#c::Inner<#ty>), TokenStream::new()),
       };
       if write {
+        let call = cx.ref_body(
+          true,
+          None,
+          |place| quote!(::core::option::Option::as_mut(#place)),
+        );
         (
           quote!(::core::option::Option<&mut #inner>),
           quote! {
             #assertion
-            ::core::option::Option::as_mut(#place)
+            #call
           },
         )
       } else {
+        let call = cx.ref_body(
+          false,
+          None,
+          |place| quote!(::core::option::Option::as_ref(#place)),
+        );
         (
           quote!(::core::option::Option<&#inner>),
           quote! {
             #assertion
-            ::core::option::Option::as_ref(#place)
+            #call
           },
         )
       }
@@ -172,25 +184,18 @@ fn view_role(
       let func = pinned.func();
       if pinned.inside_option() {
         // `Option::as_deref` is not `const`, so the function is lifted over the `Option` by hand.
-        let inner = quote!(__vitrina_inner);
-        let assertion = assert_optional(c, ty);
         // The `match` is `Option::map` by hand, which clippy would suggest, and which is not
         // `const`.
         extra_attrs.push(quote!(#[allow(clippy::manual_map)]));
         (
           quote!(::core::option::Option<#pinned_ty>),
-          quote! {
-            #assertion
-            match #place {
-              ::core::option::Option::Some(#inner) => {
-                ::core::option::Option::Some(#func(#inner))
-              }
-              ::core::option::Option::None => ::core::option::Option::None,
-            }
-          },
+          cx.match_option_body(write, func, assert_optional(c, ty)),
         )
       } else {
-        (quote!(#pinned_ty), quote!(#func(#place)))
+        (
+          quote!(#pinned_ty),
+          cx.ref_body(write, Some(func), |place| quote!(#func(#place))),
+        )
       }
     }
   };
@@ -246,7 +251,7 @@ fn into(
       ret: quote!(-> #ty),
       predicates: Vec::new(),
       attrs: Vec::new(),
-      body: cx.access(),
+      body: cx.into_body(),
     },
   )
 }
@@ -318,7 +323,7 @@ pub(super) fn deprecated(cx: &FieldCx<'_>) -> Vec<TokenStream> {
     .filter(|attr| attr.path().is_ident("deprecated"))
     .map(ToTokens::to_token_stream)
     .collect();
-  if !attrs.is_empty() {
+  if !attrs.is_empty() || (cx.uses_tuple_pattern() && cx.item.has_deprecated_field) {
     attrs.push(quote!(#[allow(deprecated)]));
   }
   attrs

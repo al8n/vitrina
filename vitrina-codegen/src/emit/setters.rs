@@ -101,7 +101,6 @@ fn assign(
 ) -> Result<(), ModelError> {
   let c = cx.item.crate_path;
   let ty = cx.ty();
-  let access = cx.access();
   let constness = common.constness().unwrap_or(false);
   let (inner_ty, inner_stated) = option_inner(cx);
   let target_ty = if wrap_some { inner_ty } else { quote!(#ty) };
@@ -134,19 +133,20 @@ fn assign(
     TokenStream::new()
   };
 
-  let store = |value: TokenStream| {
-    if wrap_some {
-      quote!(#access = ::core::option::Option::Some(#value);)
+  let store = |avoid: Option<&syn::ExprPath>, value: TokenStream| {
+    let rhs = if wrap_some {
+      quote!(::core::option::Option::Some(#value))
     } else {
-      quote!(#access = #value;)
-    }
+      value
+    };
+    cx.assign_stmt(consuming, avoid, rhs)
   };
 
   let mut generics = TokenStream::new();
   let mut predicates = Vec::new();
   let (params, ret, body) = match conversion {
     Conversion::None => {
-      let assign = store(quote!(value));
+      let assign = store(None, quote!(value));
       (
         quote!(value: #target_ty),
         quote!(-> #ok_ty),
@@ -158,7 +158,10 @@ fn assign(
       )
     }
     Conversion::Into => {
-      let assign = store(quote!(::core::convert::Into::<#target_ty>::into(value)));
+      let assign = store(
+        None,
+        quote!(::core::convert::Into::<#target_ty>::into(value)),
+      );
       (
         quote!(value: impl ::core::convert::Into<#target_ty>),
         quote!(-> #ok_ty),
@@ -180,7 +183,7 @@ fn assign(
         }
         None => quote!(<__V as ::core::convert::TryInto<#target_ty>>::Error),
       };
-      let assign = store(quote!(value));
+      let assign = store(None, quote!(value));
       (
         quote!(value: __V),
         quote!(-> ::core::result::Result<#ok_ty, #err_ty>),
@@ -202,12 +205,14 @@ fn assign(
         let err_ty = fn_conv
           .error()
           .ok_or_else(|| ModelError::new(cx.site(), Rule::TryWithoutError))?;
-        let assign = store(quote!(value));
+        let assign = store(None, quote!(value));
         let converted = if constness {
           quote! {
             let value = match #func(value) {
-              ::core::result::Result::Ok(value) => value,
-              ::core::result::Result::Err(err) => return ::core::result::Result::Err(err),
+              #[allow(unused_mut)]
+              ::core::result::Result::Ok(mut value) => value,
+              #[allow(unused_mut)]
+              ::core::result::Result::Err(mut err) => return ::core::result::Result::Err(err),
             };
           }
         } else {
@@ -224,7 +229,7 @@ fn assign(
           },
         )
       } else {
-        let assign = store(quote!(#func(value)));
+        let assign = store(Some(func), quote!(#func(value)));
         (
           quote!(value: #param_ty),
           quote!(-> #ok_ty),
@@ -276,7 +281,6 @@ fn clear(
 ) -> Result<(), ModelError> {
   let c = cx.item.crate_path;
   let ty = cx.ty();
-  let access = cx.access();
   let constness = common.constness().unwrap_or(false);
   let mut predicates = Vec::new();
   let mut extra_attrs = Vec::new();
@@ -287,22 +291,30 @@ fn clear(
   let body = match cx.field.shape() {
     FieldShape::Option(_) => {
       let assertion = assert_optional(c, ty);
+      let assign = cx.assign_stmt(consuming, None, quote!(::core::option::Option::None));
       quote! {
         #assertion
-        #access = ::core::option::Option::None;
+        #assign
         self
       }
     }
-    FieldShape::Vec(_) => quote! {
-      <#ty as #c::Sequence>::truncate(&mut #access, 0);
-      self
-    },
+    FieldShape::Vec(_) => {
+      let truncate = cx.mutate_stmt(
+        consuming,
+        |place| quote!(<#ty as #c::Sequence>::truncate(#place, 0);),
+      );
+      quote! {
+        #truncate
+        self
+      }
+    }
     FieldShape::Plain => {
       if cx.field.mentions_param(cx.item.generics) {
         predicates.push(quote!(#ty: ::core::default::Default));
       }
+      let assign = cx.assign_stmt(consuming, None, quote!(::core::default::Default::default()));
       quote! {
-        #access = ::core::default::Default::default();
+        #assign
         self
       }
     }
@@ -356,9 +368,9 @@ fn update(
   common: &CommonOptions,
 ) -> Result<(), ModelError> {
   let ty = cx.ty();
-  let access = cx.access();
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = entry_name(cx, common, update_name)?;
+  let call = cx.mutate_stmt(false, |place| quote!(f(#place);));
 
   finish(
     cx,
@@ -376,7 +388,7 @@ fn update(
       predicates: Vec::new(),
       attrs: Vec::new(),
       body: quote! {
-        f(&mut #access);
+        #call
         self
       },
     },
@@ -393,7 +405,6 @@ fn maybe(
 ) -> Result<(), ModelError> {
   let c = cx.item.crate_path;
   let ty = cx.ty();
-  let access = cx.access();
   let (inner_ty, inner_stated) = option_inner(cx);
   let assertion = if inner_stated {
     assert_optional(c, ty)
@@ -420,6 +431,7 @@ fn maybe(
       maybe_set_name
     },
   )?;
+  let assign = cx.assign_stmt(consuming, None, quote!(value));
 
   finish(
     cx,
@@ -446,7 +458,7 @@ fn maybe(
       attrs: extra_attrs,
       body: quote! {
         #assertion
-        #access = value;
+        #assign
         self
       },
     },
@@ -461,7 +473,6 @@ fn take(
   common: &CommonOptions,
 ) -> Result<(), ModelError> {
   let ty = cx.ty();
-  let access = cx.access();
   let mut predicates = Vec::new();
   if cx.field.mentions_param(cx.item.generics) {
     predicates.push(quote!(#ty: ::core::default::Default));
@@ -484,7 +495,7 @@ fn take(
       ret: quote!(-> #ty),
       predicates,
       attrs: Vec::new(),
-      body: quote!(::core::mem::take(&mut #access)),
+      body: cx.ref_body(true, None, |place| quote!(::core::mem::take(#place))),
     },
   )
 }
@@ -496,9 +507,9 @@ fn toggle(
   out: &mut Vec<TokenStream>,
   common: &CommonOptions,
 ) -> Result<(), ModelError> {
-  let access = cx.access();
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = entry_name(cx, common, toggle_name)?;
+  let flip = cx.toggle_stmt();
 
   finish(
     cx,
@@ -517,8 +528,7 @@ fn toggle(
       attrs: Vec::new(),
       // Pin `bool` so integer fields fail to compile instead of flipping bits (F8).
       body: quote! {
-        let value: ::core::primitive::bool = #access;
-        #access = !value;
+        #flip
         self
       },
     },
@@ -533,7 +543,6 @@ fn flag_if(
   common: &CommonOptions,
   consuming: bool,
 ) -> Result<(), ModelError> {
-  let access = cx.access();
   let mut extra_attrs = Vec::new();
   if consuming {
     push_must_use(common, &mut extra_attrs);
@@ -549,6 +558,7 @@ fn flag_if(
     common,
     if consuming { with_if_name } else { set_if_name },
   )?;
+  let assign = cx.assign_stmt(consuming, None, quote!(true));
 
   finish(
     cx,
@@ -575,7 +585,7 @@ fn flag_if(
       attrs: extra_attrs,
       body: quote! {
         if cond {
-          #access = true;
+          #assign
         }
         self
       },
@@ -591,7 +601,6 @@ fn vec_rows(
 ) -> Result<(), ModelError> {
   let c = cx.item.crate_path;
   let ty = cx.ty();
-  let access = cx.access();
   let (singular, elem_ty) = match cx.field.shape() {
     FieldShape::Vec(shape) => (
       shape.singular().map(unraw),
@@ -629,28 +638,44 @@ fn vec_rows(
         Receiver::Ref,
         TokenStream::new(),
         quote!(-> usize),
-        quote!(<[#elem_ty]>::len(<#ty as #c::Sequence>::as_slice(&#access))),
+        cx.ref_body(
+          false,
+          None,
+          |place| quote!(<[#elem_ty]>::len(<#ty as #c::Sequence>::as_slice(#place))),
+        ),
         format!("Returns the number of items in `{label}`."),
       ),
       VecKey::IsEmpty => (
         Receiver::Ref,
         TokenStream::new(),
         quote!(-> bool),
-        quote!(<[#elem_ty]>::is_empty(<#ty as #c::Sequence>::as_slice(&#access))),
+        cx.ref_body(
+          false,
+          None,
+          |place| quote!(<[#elem_ty]>::is_empty(<#ty as #c::Sequence>::as_slice(#place))),
+        ),
         format!("Returns whether `{label}` is empty."),
       ),
       VecKey::At => (
         Receiver::Ref,
         quote!(index: usize),
         quote!(-> ::core::option::Option<&#elem_ty>),
-        quote!(<[#elem_ty]>::get(<#ty as #c::Sequence>::as_slice(&#access), index)),
+        cx.ref_body(
+          false,
+          None,
+          |place| quote!(<[#elem_ty]>::get(<#ty as #c::Sequence>::as_slice(#place), index)),
+        ),
         format!("Returns the item of `{label}` at `index`, if any."),
       ),
       VecKey::AtMut => (
         Receiver::Mut,
         quote!(index: usize),
         quote!(-> ::core::option::Option<&mut #elem_ty>),
-        quote!(<[#elem_ty]>::get_mut(<#ty as #c::Sequence>::as_mut_slice(&mut #access), index)),
+        cx.ref_body(
+          true,
+          None,
+          |place| quote!(<[#elem_ty]>::get_mut(<#ty as #c::Sequence>::as_mut_slice(#place), index)),
+        ),
         format!("Returns the item of `{label}` at `index`, mutably, if any."),
       ),
       VecKey::Contains => {
@@ -663,7 +688,11 @@ fn vec_rows(
           Receiver::Ref,
           quote!(value: &__I),
           quote!(-> bool),
-          quote!(<[__I]>::contains(<#ty as #c::Sequence>::as_slice(&#access), value)),
+          cx.ref_body(
+            false,
+            None,
+            |place| quote!(<[__I]>::contains(<#ty as #c::Sequence>::as_slice(#place), value)),
+          ),
           format!("Returns whether `{label}` contains `value`."),
         )
       }
@@ -671,93 +700,143 @@ fn vec_rows(
         Receiver::Ref,
         TokenStream::new(),
         quote!(-> ::core::slice::Iter<'_, #elem_ty>),
-        quote!(<[#elem_ty]>::iter(<#ty as #c::Sequence>::as_slice(&#access))),
+        cx.ref_body(
+          false,
+          None,
+          |place| quote!(<[#elem_ty]>::iter(<#ty as #c::Sequence>::as_slice(#place))),
+        ),
         format!("Returns an iterator over the items of `{label}`."),
       ),
       VecKey::IterMut => (
         Receiver::Mut,
         TokenStream::new(),
         quote!(-> ::core::slice::IterMut<'_, #elem_ty>),
-        quote!(<[#elem_ty]>::iter_mut(<#ty as #c::Sequence>::as_mut_slice(&mut #access))),
+        cx.ref_body(
+          true,
+          None,
+          |place| quote!(<[#elem_ty]>::iter_mut(<#ty as #c::Sequence>::as_mut_slice(#place))),
+        ),
         format!("Returns a mutable iterator over the items of `{label}`."),
       ),
-      VecKey::Push => (
-        Receiver::Mut,
-        quote!(value: #elem_ty),
-        quote!(-> &mut Self),
-        quote! {
-          <#ty as #c::Sequence>::push(&mut #access, value);
-          self
-        },
-        format!("Appends `value` to `{label}`."),
-      ),
+      VecKey::Push => {
+        let call = cx.mutate_stmt(
+          false,
+          |place| quote!(<#ty as #c::Sequence>::push(#place, value);),
+        );
+        (
+          Receiver::Mut,
+          quote!(value: #elem_ty),
+          quote!(-> &mut Self),
+          quote! {
+            #call
+            self
+          },
+          format!("Appends `value` to `{label}`."),
+        )
+      }
       VecKey::With => {
         push_must_use(common, &mut extra_attrs);
+        let call = cx.mutate_stmt(
+          true,
+          |place| quote!(<#ty as #c::Sequence>::push(#place, value);),
+        );
         (
           Receiver::MutValue,
           quote!(value: #elem_ty),
           quote!(-> Self),
           quote! {
-            <#ty as #c::Sequence>::push(&mut #access, value);
+            #call
             self
           },
           format!("Appends `value` to `{label}` and returns `self`."),
         )
       }
-      VecKey::Extend => (
-        Receiver::Mut,
-        quote!(iter: impl ::core::iter::IntoIterator<Item = #elem_ty>),
-        quote!(-> &mut Self),
-        quote! {
-          <#ty as #c::Sequence>::extend_from(&mut #access, iter);
-          self
-        },
-        format!("Appends every item of `iter` to `{label}`."),
-      ),
-      VecKey::Insert => (
-        Receiver::Mut,
-        quote!(index: usize, value: #elem_ty),
-        quote!(-> &mut Self),
-        quote! {
-          <#ty as #c::Sequence>::insert(&mut #access, index, value);
-          self
-        },
-        format!("Inserts `value` into `{label}` at `index`."),
-      ),
+      VecKey::Extend => {
+        let call = cx.mutate_stmt(
+          false,
+          |place| quote!(<#ty as #c::Sequence>::extend_from(#place, iter);),
+        );
+        (
+          Receiver::Mut,
+          quote!(iter: impl ::core::iter::IntoIterator<Item = #elem_ty>),
+          quote!(-> &mut Self),
+          quote! {
+            #call
+            self
+          },
+          format!("Appends every item of `iter` to `{label}`."),
+        )
+      }
+      VecKey::Insert => {
+        let call = cx.mutate_stmt(
+          false,
+          |place| quote!(<#ty as #c::Sequence>::insert(#place, index, value);),
+        );
+        (
+          Receiver::Mut,
+          quote!(index: usize, value: #elem_ty),
+          quote!(-> &mut Self),
+          quote! {
+            #call
+            self
+          },
+          format!("Inserts `value` into `{label}` at `index`."),
+        )
+      }
       VecKey::Remove => (
         Receiver::Mut,
         quote!(index: usize),
         quote!(-> #elem_ty),
-        quote!(<#ty as #c::Sequence>::remove(&mut #access, index)),
+        cx.ref_body(
+          true,
+          None,
+          |place| quote!(<#ty as #c::Sequence>::remove(#place, index)),
+        ),
         format!("Removes and returns the item of `{label}` at `index`."),
       ),
       VecKey::Pop => (
         Receiver::Mut,
         TokenStream::new(),
         quote!(-> ::core::option::Option<#elem_ty>),
-        quote!(<#ty as #c::Sequence>::pop(&mut #access)),
+        cx.ref_body(
+          true,
+          None,
+          |place| quote!(<#ty as #c::Sequence>::pop(#place)),
+        ),
         format!("Removes and returns the last item of `{label}`, if any."),
       ),
-      VecKey::Retain => (
-        Receiver::Mut,
-        quote!(f: impl ::core::ops::FnMut(&#elem_ty) -> bool),
-        quote!(-> &mut Self),
-        quote! {
-          <#ty as #c::Sequence>::retain(&mut #access, f);
-          self
-        },
-        format!("Keeps only the items of `{label}` for which `f` returns `true`."),
-      ),
-      VecKey::Truncate => (
-        Receiver::Mut,
-        quote!(len: usize),
-        quote!(-> &mut Self),
-        quote! {
-          <#ty as #c::Sequence>::truncate(&mut #access, len);
-          self
-        },
-        format!("Shortens `{label}` to at most `len` items."),
-      ),
+      VecKey::Retain => {
+        let call = cx.mutate_stmt(
+          false,
+          |place| quote!(<#ty as #c::Sequence>::retain(#place, f);),
+        );
+        (
+          Receiver::Mut,
+          quote!(f: impl ::core::ops::FnMut(&#elem_ty) -> bool),
+          quote!(-> &mut Self),
+          quote! {
+            #call
+            self
+          },
+          format!("Keeps only the items of `{label}` for which `f` returns `true`."),
+        )
+      }
+      VecKey::Truncate => {
+        let call = cx.mutate_stmt(
+          false,
+          |place| quote!(<#ty as #c::Sequence>::truncate(#place, len);),
+        );
+        (
+          Receiver::Mut,
+          quote!(len: usize),
+          quote!(-> &mut Self),
+          quote! {
+            #call
+            self
+          },
+          format!("Shortens `{label}` to at most `len` items."),
+        )
+      }
     };
 
     finish(

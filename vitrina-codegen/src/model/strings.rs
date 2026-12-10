@@ -191,18 +191,19 @@ pub(crate) fn variant_string(
 }
 
 /// The forms of `value` that `from_str` accepts, compared as they are listed: the string itself
-/// under `strict`, and under `ignore_case` the four joinings of its words, lowercased.
+/// under `strict`, and under `ignore_case` the four joinings of its words with ASCII case folding.
 ///
-/// The words are heck's: a string splits at every character that is not alphanumeric and at each
-/// change of case, so `UserPost`, `user_post` and `USER-POST` all give `user` and `post`. Heck
-/// lowercases with Unicode rules, which can only make two strings look more alike than ASCII case
-/// folding does, so a check that compares these forms errs towards refusing.
+/// Words split at non-alphanumeric separators and ASCII case transitions while preserving
+/// non-ASCII bytes verbatim, so `UserPost`, `user_post` and `USER-POST` all give `user` and
+/// `post`, whereas non-ASCII strings such as `"É"` and `"é"` stay distinct.
 pub(crate) fn accepted_forms(value: &str, mode: FromStrMode) -> Vec<String> {
   match mode {
     FromStrMode::Strict => vec![value.to_owned()],
     FromStrMode::IgnoreCase => {
-      let snake = heck::ToSnakeCase::to_snake_case(value);
-      let words: Vec<&str> = snake.split('_').collect();
+      let words = split_words_ascii(value);
+      if words.is_empty() {
+        return vec![value.to_ascii_lowercase()];
+      }
       let mut forms: Vec<String> = ["", "_", "-", " "]
         .into_iter()
         .map(|separator| words.join(separator))
@@ -211,4 +212,49 @@ pub(crate) fn accepted_forms(value: &str, mode: FromStrMode) -> Vec<String> {
       forms
     }
   }
+}
+
+/// Splits `value` into words on non-alphanumeric separators and ASCII case transitions,
+/// ASCII-lowercasing each word while preserving non-ASCII bytes verbatim.
+fn split_words_ascii(value: &str) -> Vec<String> {
+  #[derive(Clone, Copy, PartialEq, Eq)]
+  enum Mode {
+    Boundary,
+    Lower,
+    Upper,
+  }
+
+  let mut words = Vec::new();
+  for chunk in value.split(|ch: char| !ch.is_alphanumeric()) {
+    if chunk.is_empty() {
+      continue;
+    }
+    let mut mode = Mode::Boundary;
+    let mut word_start = 0;
+    let mut prev_index = 0;
+    for (index, ch) in chunk.char_indices() {
+      if ch.is_ascii_lowercase() {
+        if mode == Mode::Upper && prev_index > word_start {
+          words.push(chunk[word_start..prev_index].to_ascii_lowercase());
+          word_start = prev_index;
+        }
+        mode = Mode::Lower;
+      } else if ch.is_ascii_uppercase() {
+        if mode == Mode::Lower {
+          words.push(chunk[word_start..index].to_ascii_lowercase());
+          word_start = index;
+        }
+        mode = Mode::Upper;
+      } else if ch.is_ascii_digit() {
+        mode = Mode::Lower;
+      } else {
+        mode = Mode::Boundary;
+      }
+      prev_index = index;
+    }
+    if word_start < chunk.len() {
+      words.push(chunk[word_start..].to_ascii_lowercase());
+    }
+  }
+  words
 }

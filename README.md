@@ -24,10 +24,10 @@ and the emitters arrive in the development phases that follow.
 
 | Crate | Holds |
 | --- | --- |
-| [`vitrina`](crates/vitrina) | The runtime: the view traits and viewers, and the re-exported derive. The crate users depend on. |
-| [`vitrina-derive`](crates/vitrina-derive) | The proc-macro entry points only. Use it through `vitrina`. |
-| [`vitrina-grammar`](crates/vitrina-grammar) | The `#[vitrina(...)]` parser, whose output is the codegen model. Shared by the derive and by other proc-macros. |
-| [`vitrina-codegen`](crates/vitrina-codegen) | The model and the emitters: model in, tokens out, and nothing in it parses. Used by code generators. |
+| [`vitrina`](vitrina) | The runtime: the view traits and viewers, and the re-exported derive. The crate users depend on. |
+| [`vitrina-derive`](vitrina-derive) | The proc-macro entry points only. Use it through `vitrina`. |
+| [`vitrina-grammar`](vitrina-grammar) | The `#[vitrina(...)]` parser, whose output is the codegen model. Shared by the derive and by other proc-macros. |
+| [`vitrina-codegen`](vitrina-codegen) | The model and the emitters: model in, tokens out, and nothing in it parses. Used by code generators. |
 
 They are published in the order `vitrina-codegen`, `vitrina-grammar`, `vitrina-derive`, `vitrina`,
 at one version.

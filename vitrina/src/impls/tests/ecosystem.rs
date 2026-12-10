@@ -75,20 +75,42 @@ mod bytes {
 mod compact_str {
   use compact_str_0_10::CompactString;
 
-  use super::super::{runtime_view, runtime_view_mut};
+  use super::super::{const_view_mut, runtime_view, runtime_view_mut};
   use crate::{Viewable, ViewableMut};
+
+  const fn string_mut(string: &mut CompactString) -> &mut CompactString {
+    cview_mut!(CompactString, string)
+  }
+
+  const fn maybe_string_mut(string: &mut Option<CompactString>) -> Option<&mut CompactString> {
+    cview_mut!(Option<CompactString>, string)
+  }
 
   #[test]
   fn compact_str_0_10_views() {
-    runtime_only!(CompactString, Option<CompactString>);
+    const_in_the_mutable_roles!(CompactString, Option<CompactString>);
+
+    // A long static literal must not allocate or copy merely to take its mutable view (§19.8a).
+    let mut long = CompactString::const_new("a static compact string longer than inline capacity");
+    let before_ptr = long.as_ptr();
+    assert!(!long.is_heap_allocated());
+    let view: &mut CompactString = long.view_mut();
+    assert_eq!(view.as_ptr(), before_ptr);
+    assert!(!view.is_heap_allocated());
+    assert_eq!(string_mut(&mut long).as_ptr(), before_ptr);
+    assert!(!long.is_heap_allocated());
 
     let mut string = CompactString::new("ab");
     assert_eq!(string.view(), "ab");
-    string.view_mut().make_ascii_uppercase();
-    assert_eq!(string.view_ref().as_str(), "AB");
-    string.view_ref_mut().push('c');
-    assert_eq!(string.as_str(), "ABc");
-    assert_eq!(Some(string).view(), Some("ABc"));
+    assert_eq!(string.view_ref().as_str(), "ab");
+    string_mut(&mut string).push('c');
+    assert_eq!(string.as_str(), "abc");
+    string.view_ref_mut().push('d');
+    assert_eq!(string.as_str(), "abcd");
+
+    let mut maybe = Some(string);
+    assert_eq!(maybe_string_mut(&mut maybe).map(|s| s.len()), Some(4));
+    assert_eq!(maybe.view(), Some("abcd"));
   }
 }
 

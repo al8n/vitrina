@@ -100,10 +100,12 @@ impl<T: Copy> CopyViewer<T> {
 
 /// The viewer of `Option<T>` when `T`'s view is `&'a T`.
 ///
-/// `view` and `view_ref` both return `Option<&'a T>`.
-pub struct OptionRefViewer<T>(PhantomData<fn(&T)>);
+/// `view` and `view_ref` both return `Option<&'a T>`. `T` may be `?Sized` on the marker itself so
+/// dynamically sized types can name `OptionRefViewer<Self>` in `ConstOptionViewable`, while the
+/// methods that name `Option<T>` require `T: Sized`.
+pub struct OptionRefViewer<T: ?Sized>(PhantomData<fn(&T)>);
 
-viewer_traits!(OptionRefViewer, [T], T);
+viewer_traits!(OptionRefViewer, [T: ?Sized], T);
 
 impl<T> OptionRefViewer<T> {
   /// Returns the value as an `Option` of a reference.
@@ -119,10 +121,12 @@ impl<T> OptionRefViewer<T> {
 
 /// The mutable viewer of `Option<T>` when `T`'s mutable view is `&'a mut T`.
 ///
-/// `view_mut` and `view_ref_mut` both return `Option<&'a mut T>`.
-pub struct OptionRefMutViewer<T>(PhantomData<fn(&T)>);
+/// `view_mut` and `view_ref_mut` both return `Option<&'a mut T>`. `T` may be `?Sized` on the
+/// marker itself so dynamically sized types can name `OptionRefMutViewer<Self>` in
+/// `ConstOptionViewableMut`, while the methods that name `Option<T>` require `T: Sized`.
+pub struct OptionRefMutViewer<T: ?Sized>(PhantomData<fn(&T)>);
 
-viewer_traits!(OptionRefMutViewer, [T], T);
+viewer_traits!(OptionRefMutViewer, [T: ?Sized], T);
 
 impl<T> OptionRefMutViewer<T> {
   /// Returns the value as an `Option` of a mutable reference.

@@ -526,6 +526,107 @@ fn viewable_const_mut_writes_the_mutable_option_view_only() {
   runtime_only!(Option<Name>);
 }
 
+// Early `return` inside a projection stays inside the projection function and never turns a
+// present `Option` into `None`.
+struct MaybeByte(u8);
+
+crate::viewable! {
+  impl [] MaybeByte {
+    view(value) -> Option<u8> {
+      if value.0 == 0 {
+        return None;
+      }
+      Some(value.0)
+    }
+    view_ref(value) -> &'a MaybeByte { value }
+    view_mut(value) -> Option<&'a mut u8> {
+      if value.0 == 0 {
+        return None;
+      }
+      Some(&mut value.0)
+    }
+    view_ref_mut(value) -> &'a mut MaybeByte { value }
+  }
+}
+
+const PRESENT_ZERO: Option<Option<u8>> = cview!(Option<MaybeByte>, &Some(MaybeByte(0)));
+const PRESENT_SEVEN: Option<Option<u8>> = cview!(Option<MaybeByte>, &Some(MaybeByte(7)));
+
+const _: () = {
+  assert!(matches!(PRESENT_ZERO, Some(None)));
+  assert!(matches!(PRESENT_SEVEN, Some(Some(7))));
+};
+
+#[test]
+fn viewable_early_return_keeps_present_option() {
+  let mut zero = Some(MaybeByte(0));
+  assert_eq!(zero.view(), Some(None));
+  assert_eq!(PRESENT_ZERO, Some(None));
+  assert_eq!(PRESENT_SEVEN, Some(Some(7)));
+  assert!(matches!(zero.view_mut(), Some(None)));
+  assert!(matches!(
+    cview_mut!(Option<MaybeByte>, &mut zero),
+    Some(None)
+  ));
+  let mut seven = Some(MaybeByte(7));
+  if let Some(Some(n)) = cview_mut!(Option<MaybeByte>, &mut seven) {
+    *n = 9;
+  }
+  assert_eq!(cview!(Option<MaybeByte>, &seven), Some(Some(9)));
+}
+
+// An impl declaring `'a` can name another borrow lifetime `<'x>` without colliding with `'a`.
+struct Borrowed<'a>(&'a str);
+
+crate::viewable! {
+  impl ['a] Borrowed<'a> {
+    view<'x>(b) -> &'a str { b.0 }
+    view_ref<'x>(b) -> &'x Borrowed<'a> { b }
+    view_mut<'x>(b) -> &'x mut Borrowed<'a> { b }
+    view_ref_mut<'x>(b) -> &'x mut Borrowed<'a> { b }
+  }
+}
+
+const BORROWED_ITEM: Borrowed<'static> = Borrowed("hi");
+const BORROWED_VIEW: &str = cview!(Borrowed<'static>, &BORROWED_ITEM);
+const BORROWED_OPT: Option<&str> = cview!(Option<Borrowed<'static>>, &Some(BORROWED_ITEM));
+
+const _: () = {
+  assert!(BORROWED_VIEW.len() == 2);
+  assert!(BORROWED_OPT.is_some());
+};
+
+#[test]
+fn viewable_custom_borrow_lifetime_avoids_a_collision() {
+  let mut b = Borrowed("abc");
+  assert_eq!(b.view(), "abc");
+  assert_eq!(b.view_ref().0, "abc");
+  assert_eq!(cview!(Borrowed<'_>, &b), "abc");
+  cview_mut!(Borrowed<'_>, &mut b).0 = "xyz";
+  assert_eq!(b.view(), "xyz");
+  assert_eq!(BORROWED_VIEW, "hi");
+  assert_eq!(BORROWED_OPT, Some("hi"));
+}
+
+// Viewers are `Copy` markers, so generic `const fn`s can copy or borrow `T::VIEWER` without
+// tripping const drop checks (Ruling 1), and `OptionRefViewer<T: ?Sized>` accepts unsized types.
+const fn copy_viewers<T: ConstViewable + ConstViewableMut + ?Sized>() -> (T::Viewer, T::ViewerMut) {
+  let v = T::VIEWER;
+  let vm = T::VIEWER_MUT;
+  let _ = (v, v, vm, vm);
+  (v, vm)
+}
+
+const UNSIZED_OPT_VIEWER: crate::OptionRefViewer<str> = crate::OptionRefViewer::new();
+const UNSIZED_OPT_MUT_VIEWER: crate::OptionRefMutViewer<str> = crate::OptionRefMutViewer::new();
+
+const _: () = {
+  let _ = copy_viewers::<u8>();
+  let _ = copy_viewers::<str>();
+  let _ = copy_viewers::<Wrapper<u8>>();
+  let _ = (UNSIZED_OPT_VIEWER, UNSIZED_OPT_MUT_VIEWER);
+};
+
 #[cfg(any(feature = "std", feature = "alloc"))]
 mod heap {
   use std::{

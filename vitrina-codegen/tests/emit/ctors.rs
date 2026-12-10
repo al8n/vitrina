@@ -96,7 +96,7 @@ fn ctor_selector_overrides_general_role() {
     "pub fn from_parts(",
     "__vitrina_label: impl ::core::convert::Into<String>,",
     "__vitrina_timeout: Option<u64>,",
-    "label: ::core::convert::Into::<String>::into(__vitrina_label),",
+    "label: ::core::convert::Into::into(__vitrina_label),",
   ] {
     assert!(text.contains(part), "{part}");
   }
@@ -724,4 +724,21 @@ fn cfg_trailing_comma_normalized_before_composition() {
     "double comma in emitted output:\n{text}"
   );
   assert!(text.contains("all(first, any(not(cond), second))"));
+}
+
+#[test]
+fn ctor_into_infers_target_without_repeating_type() {
+  // Using `::core::convert::Into::into(__vitrina_bytes)` instead of repeating `Into::<[u8; width()]>`
+  // lets an explicit `args(width: u8)` coexist with a `const fn width() -> usize` in the field type.
+  let bytes = named("bytes", "[u8; width()]")
+    .with_ctor_role(CtorRole::new().with_conversion(Conversion::Into));
+  let tag =
+    named("tag", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(width))));
+  let s = model(vec![bytes, tag])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("width"), ty("u8"))));
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(text.contains("impl ::core::convert::Into<[u8; width()]>"));
+  assert!(text.contains("bytes: ::core::convert::Into::into(__vitrina_bytes),"));
+  assert!(!text.contains("Into::<[u8; width()]>"));
 }

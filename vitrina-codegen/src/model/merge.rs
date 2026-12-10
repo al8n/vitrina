@@ -372,7 +372,6 @@ impl EnumModel {
     }
 
     let reads_strings = self.as_str().is_some() || self.parse().is_some();
-    let string_forms = reads_strings || self.display();
     if self.rename_all().is_some() && !reads_strings {
       return Err(ModelError::new(
         Site::item().with_entry(EntrySite::new("rename_all", 0)),
@@ -382,8 +381,16 @@ impl EnumModel {
     for (index, variant) in self.variants().iter().enumerate() {
       let site = variant_site(index, variant);
       let own_strings = variant.str().is_some() || !variant.aliases().is_empty();
-      if !variant.is_unit() && (string_forms || own_strings) {
-        return Err(ModelError::new(site, Rule::StringFormOnNonUnitVariant));
+      if !variant.is_unit() {
+        let always_conflicts_with_as_str = self
+          .as_str()
+          .is_some_and(|spec| self.variant_always_active_under(variant, spec.common().attrs()));
+        let always_conflicts_with_parse = self
+          .parse()
+          .is_some_and(|spec| self.variant_always_active_under(variant, spec.common().attrs()));
+        if own_strings || always_conflicts_with_as_str || always_conflicts_with_parse {
+          return Err(ModelError::new(site, Rule::StringFormOnNonUnitVariant));
+        }
       }
       if variant.str().is_some() && !reads_strings {
         return Err(refuse(
@@ -412,22 +419,15 @@ impl EnumModel {
       // guaranteed active whenever `from_str` exists are refused here; collisions involving
       // variant-level `#[cfg]` gates are checked at compile time by cfg-gated `compile_error!`
       // assertions in `emit/enums.rs` so mutually-exclusive variants can share a spelling.
-      let parse_preds: Vec<String> =
-        crate::emit::existence_predicates(&[self.item_attrs(), parse.common().attrs()])
-          .into_iter()
-          .map(|p| p.to_string())
-          .collect();
       let variant_always_active: Vec<bool> = self
         .variants()
         .iter()
-        .map(|variant| {
-          let preds = crate::emit::existence_predicates(&[variant.cfgs(), variant.attrs()]);
-          preds.is_empty() || preds.iter().all(|p| parse_preds.contains(&p.to_string()))
-        })
+        .map(|variant| self.variant_always_active_under(variant, parse.common().attrs()))
         .collect();
-      // A unit variant occupies `Self::<Variant>` in the value namespace, hiding an inherent
-      // associated parser of the same name (`Self::<parse_fn>`). Refuse always-active collisions
-      // here; variant-cfg-dependent overlaps are checked by cfg-gated `compile_error!` guards.
+      // A unit or tuple variant occupies `Self::<Variant>` in the value namespace, hiding an
+      // inherent associated parser of the same name (`Self::<parse_fn>`). Refuse always-active
+      // collisions here; variant-cfg-dependent overlaps are checked by cfg-gated `compile_error!`
+      // guards.
       let parse_fn = parse
         .common()
         .rename()
@@ -444,6 +444,9 @@ impl EnumModel {
       }
       let mut seen: Vec<(String, usize)> = Vec::new();
       for (index, variant) in self.variants().iter().enumerate() {
+        if !variant.is_unit() {
+          continue;
+        }
         let own = self.variant_string(index);
         for value in
           core::iter::once(own.as_str()).chain(variant.aliases().iter().map(String::as_str))
@@ -471,6 +474,27 @@ impl EnumModel {
       }
     }
     Ok(())
+  }
+
+  /// Whether `variant` is guaranteed active in every configuration where an enum string helper
+  /// carrying `helper_attrs` exists.
+  fn variant_always_active_under(
+    &self,
+    variant: &VariantModel,
+    helper_attrs: &[syn::Attribute],
+  ) -> bool {
+    let variant_preds = crate::emit::existence_predicates(&[variant.cfgs(), variant.attrs()]);
+    if variant_preds.is_empty() {
+      return true;
+    }
+    let helper_preds: Vec<String> =
+      crate::emit::existence_predicates(&[self.item_attrs(), helper_attrs])
+        .into_iter()
+        .map(|p| p.to_string())
+        .collect();
+    variant_preds
+      .iter()
+      .all(|p| helper_preds.contains(&p.to_string()))
   }
 }
 

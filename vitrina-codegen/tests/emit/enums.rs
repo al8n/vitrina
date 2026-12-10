@@ -418,3 +418,32 @@ fn enum_from_str_matching_variant_is_diagnosed() {
   assert!(text.contains("pub const fn Label<'__vitrina>("));
   assert!(text.contains("::core::compile_error!"));
 }
+
+#[test]
+fn enum_cfg_disjoint_payload_variant_allows_string_helpers() {
+  // A `#[cfg(any())]` payload variant must not block `#[cfg(not(any()))]` string helpers;
+  // conditional overlaps emit cfg-gated `compile_error!` guards.
+  let model = enum_model(
+    "Mode",
+    vec![
+      VariantModel::new(ident("Known")),
+      VariantModel::new(ident("Custom"))
+        .with_payload(ty("String"))
+        .with_cfgs(vec![attr(quote!(#[cfg(any())]))]),
+    ],
+  )
+  .with_as_str(
+    AsStrSpec::new()
+      .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(not(any()))]))])),
+  )
+  .with_display(true)
+  .with_parse(
+    FromStrSpec::new()
+      .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(not(any()))]))])),
+  );
+  let text = super::common::pretty(model.emit_item().unwrap());
+  assert!(text.contains("pub const fn as_str(&self)"));
+  assert!(text.contains("pub const fn try_from_str<'__vitrina>("));
+  assert!(text.contains("Self::Custom(_) => ::core::unreachable!(),"));
+  assert_eq!(text.matches("::core::compile_error!").count(), 2);
+}

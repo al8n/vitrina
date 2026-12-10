@@ -256,7 +256,7 @@ fn emit_one(
             });
           }
           params.push(quote!(#(#cfgs)* #param: impl ::core::convert::Into<#ty>));
-          quote!(::core::convert::Into::<#ty>::into(#param))
+          quote!(::core::convert::Into::into(#param))
         }
         Conversion::Fn(fn_conv) => {
           let param_ty = fn_conv

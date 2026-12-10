@@ -403,8 +403,15 @@ pub(super) fn emit(
     has_deprecated,
   };
 
+  let mut extra_items = Vec::new();
   let as_str_helper = if let Some(spec) = model.as_str() {
-    emit_as_str(&enum_cx, spec, &mut registry, &mut methods)?
+    emit_as_str(
+      &enum_cx,
+      spec,
+      &mut registry,
+      &mut methods,
+      &mut extra_items,
+    )?
   } else {
     None
   };
@@ -495,6 +502,7 @@ pub(super) fn emit(
   };
 
   Ok(quote! {
+    #(#extra_items)*
     #inherent
     #display_impl
     #parse_items
@@ -518,6 +526,7 @@ fn emit_as_str(
   spec: &AsStrSpec,
   registry: &mut Registry,
   methods: &mut Vec<TokenStream>,
+  extra_items: &mut Vec<TokenStream>,
 ) -> Result<Option<Ident>, ModelError> {
   let EnumCx {
     model,
@@ -533,18 +542,39 @@ fn emit_as_str(
     .cloned()
     .unwrap_or_else(|| Ident::new("as_str", Span::call_site()));
   let reg_cfgs = existence_cfgs(&[common.attrs()]);
+  let as_str_cfgs = existence_cfgs(&[model.item_attrs(), common.attrs()]);
   let site = Site::item().with_entry(EntrySite::new("as_str", 0));
   registry.take(&name, site.clone(), &reg_cfgs)?;
 
-  let arms = variants.iter().enumerate().map(|(index, variant)| {
+  let mut arms = Vec::with_capacity(variants.len());
+  for (index, variant) in variants.iter().enumerate() {
     let cfgs = &variant_cfgs[index];
     let vident = variant.ident();
-    let lit = model.variant_string(index);
-    quote! {
-      #(#cfgs)*
-      Self::#vident => #lit,
+    if variant.is_unit() {
+      let lit = model.variant_string(index);
+      arms.push(quote! {
+        #(#cfgs)*
+        Self::#vident => #lit,
+      });
+    } else {
+      let mut guard_cfgs = Vec::new();
+      for cfg in as_str_cfgs.iter().chain(cfgs.iter()) {
+        push_unique_tokens(&mut guard_cfgs, cfg.clone());
+      }
+      let vname = unraw(vident);
+      let msg = format!("`as_str` cannot be used when non-unit variant `{vname}` is enabled");
+      extra_items.push(quote! {
+        #(#guard_cfgs)*
+        const _: () = {
+          ::core::compile_error!(#msg);
+        };
+      });
+      arms.push(quote! {
+        #(#cfgs)*
+        Self::#vident(_) => ::core::unreachable!(),
+      });
     }
-  });
+  }
   let match_body = quote! {
     match *self {
       #(#arms)*
@@ -642,7 +672,7 @@ fn emit_from_str(
     ))
   };
 
-  let body = if variants.is_empty() {
+  let body = if !variants.iter().any(VariantModel::is_unit) {
     err_expr
   } else {
     let input_expr = if spec.trim() {
@@ -652,7 +682,10 @@ fn emit_from_str(
     };
     match spec.mode() {
       FromStrMode::Strict => {
-        let arms = variants.iter().enumerate().map(|(index, variant)| {
+        let arms = variants.iter().enumerate().filter_map(|(index, variant)| {
+          if !variant.is_unit() {
+            return None;
+          }
           let cfgs = &variant_cfgs[index];
           let vident = variant.ident();
           let canonical = model.variant_string(index);
@@ -667,10 +700,10 @@ fn emit_from_str(
           let lits = forms
             .iter()
             .map(|form| LitByteStr::new(form.as_bytes(), Span::call_site()));
-          quote! {
+          Some(quote! {
             #(#cfgs)*
             #(#lits)|* => ::core::result::Result::Ok(Self::#vident),
-          }
+          })
         });
         quote! {
           match <::core::primitive::str>::as_bytes(#input_expr) {
@@ -682,7 +715,10 @@ fn emit_from_str(
       FromStrMode::IgnoreCase => {
         // `FromStrMode::IgnoreCase`: four word-joinings per value, matched via const ASCII
         // case folding with zero allocation.
-        let checks = variants.iter().enumerate().map(|(index, variant)| {
+        let checks = variants.iter().enumerate().filter_map(|(index, variant)| {
+          if !variant.is_unit() {
+            return None;
+          }
           let cfgs = &variant_cfgs[index];
           let vident = variant.ident();
           let canonical = model.variant_string(index);
@@ -700,12 +736,12 @@ fn emit_from_str(
             let lit = LitByteStr::new(form.as_bytes(), Span::call_site());
             quote!(#c::__private::eq_ignore_ascii_case(__vitrina_bytes, #lit))
           });
-          quote! {
+          Some(quote! {
             #(#cfgs)*
             if #(#conds)||* {
               return ::core::result::Result::Ok(Self::#vident);
             }
-          }
+          })
         });
         quote! {
           let __vitrina_bytes = <::core::primitive::str>::as_bytes(#input_expr);
@@ -743,10 +779,13 @@ fn emit_from_str(
   methods.push(method.into_token_stream());
 
   let err_vis = model.vis();
-  let expected_entries = variants.iter().enumerate().map(|(index, _)| {
+  let expected_entries = variants.iter().enumerate().filter_map(|(index, variant)| {
+    if !variant.is_unit() {
+      return None;
+    }
     let cfgs = &variant_cfgs[index];
     let lit = model.variant_string(index);
-    quote!(#(#cfgs)* #lit,)
+    Some(quote!(#(#cfgs)* #lit,))
   });
   let err_doc = format!(" The error returned when parsing `{enum_name}` from a string fails.");
   let parse_cfgs = existence_cfgs(&[model.item_attrs(), common.attrs()]);
@@ -881,6 +920,20 @@ fn emit_from_str(
   let mut collision_errors = Vec::new();
   let fn_raw = unraw(&fn_name);
   for (index, variant) in variants.iter().enumerate() {
+    if !variant.is_unit() {
+      let mut guard_cfgs = Vec::new();
+      for cfg in parse_cfgs.iter().chain(variant_cfgs[index].iter()) {
+        push_unique_tokens(&mut guard_cfgs, cfg.clone());
+      }
+      let vname = unraw(variant.ident());
+      let msg = format!("`from_str` cannot be used when non-unit variant `{vname}` is enabled");
+      collision_errors.push(quote! {
+        #(#guard_cfgs)*
+        const _: () = {
+          ::core::compile_error!(#msg);
+        };
+      });
+    }
     if unraw(variant.ident()) == fn_raw {
       let mut guard_cfgs = Vec::new();
       for cfg in parse_cfgs.iter().chain(variant_cfgs[index].iter()) {
@@ -898,6 +951,9 @@ fn emit_from_str(
   let mut seen_forms: Vec<(String, usize)> = Vec::new();
   let mut reported_pairs: Vec<(usize, usize)> = Vec::new();
   for (index, variant) in variants.iter().enumerate() {
+    if !variant.is_unit() {
+      continue;
+    }
     let own = model.variant_string(index);
     for value in core::iter::once(own.as_str()).chain(variant.aliases().iter().map(String::as_str))
     {

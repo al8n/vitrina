@@ -68,7 +68,11 @@ fn derived_type_views_as_ref_self() {
   ] {
     assert!(text.contains(part), "{part}");
   }
-  // The item itself is viewed in a field of another type.
+}
+
+#[test]
+fn derived_type_views_as_ref_self_in_a_field() {
+  // The item itself is viewed in a field of another type, `const`.
   let holder = model(vec![named("one", "Option<S>"), named("many", "Vec<S>")])
     .with_ident(ident("Holder"))
     .with_defaults(Families::new().with_getters(vec![getter(constant())]));
@@ -96,6 +100,10 @@ fn view_copy_is_a_copy_through_copy_viewer() {
   ] {
     assert!(text.contains(part), "{part}");
   }
+}
+
+#[test]
+fn view_copy_is_a_copy_through_copy_viewer_in_a_field() {
   let holder = model(vec![
     named("length", "Meters"),
     named("reach", "Option<Meters>"),

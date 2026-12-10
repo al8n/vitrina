@@ -273,37 +273,35 @@ pub(crate) struct TupleShift {
   base: usize,
   /// Distinct preceding existence predicates paired with how many preceding fields carry each.
   gated: Vec<(TokenStream, usize)>,
-  /// Shared base-8 dispatch plan when the struct emits struct-wide tuple index macros.
+  /// Shared base-4 column dispatch plan when the struct emits struct-wide tuple index macros.
   shared: Option<SharedTupleShift>,
 }
 
-/// Per-field argument vector for a struct-wide shared base-8 tuple index dispatch macro.
+/// Per-field argument vector for a struct-wide shared base-4 column tuple index dispatch macro.
 struct SharedTupleShift {
   width: usize,
   counts: Vec<usize>,
 }
 
-/// Struct-wide shared base-8 `macro_rules!` table for `cfg`-shifted tuple fields when direct
-/// `match ()` tables would grow too large by predicate count or field count.
+/// Struct-wide shared base-4 column-wise carry-save `macro_rules!` table for `cfg`-shifted tuple
+/// fields when direct `match ()` tables would grow too large by predicate count or field count.
 struct TupleDispatch {
   max_index: usize,
   width: usize,
   preds: Vec<TokenStream>,
-  used_digits: [bool; 8],
-  has_multi_digit: bool,
 }
 
 impl TupleDispatch {
   /// Maximum total direct-match arms allowed across all shifted fields before switching the
-  /// struct to shared base-8 dispatch.
+  /// struct to shared base-4 column dispatch.
   const DIRECT_ARM_BUDGET: usize = 128;
 
-  /// Number of `cfg` predicates evaluated per gate macro step (`2^4 = 16` mutually-exclusive
-  /// `#[cfg]` definitions per chunk, keeping macro recursion depth shallow for dozens of gates).
-  const GATE_CHUNK: usize = 4;
+  /// Number of `cfg` predicates evaluated per gate macro step (`2^3 = 8` mutually-exclusive
+  /// `#[cfg]` definitions per chunk, keeping both token volume and macro recursion depth small).
+  const GATE_CHUNK: usize = 3;
 
-  /// Decides whether `shifts` should use shared base-8 dispatch; when so, attaches per-field
-  /// gate-count vectors to every shifted field that switches to shared dispatch.
+  /// Decides whether `shifts` should use shared base-4 column dispatch; when so, attaches
+  /// per-field gate-count vectors to every shifted field that switches to shared dispatch.
   fn attach(shifts: &mut [Option<TupleShift>]) -> Option<Self> {
     let needs_for_k = shifts
       .iter()
@@ -343,10 +341,8 @@ impl TupleDispatch {
         }
       }
     }
-    let width = base8_width(max_index);
+    let width = base4_width(max_index);
     let gate_count = preds.len();
-    let mut used_digits = [false; 8];
-    let mut has_multi_digit = false;
     for shift in shifts.iter_mut().flatten() {
       if !use_shared_for_all && shift.gated.len() <= TupleShift::DIRECT_MATCH_LIMIT {
         continue;
@@ -358,140 +354,118 @@ impl TupleDispatch {
           counts[pos] += *count;
         }
       }
-      for &count in &counts {
-        if count >= 8 {
-          has_multi_digit = true;
-          used_digits[7] = true;
-          let rem = count % 7;
-          if rem > 0 {
-            used_digits[rem] = true;
-          }
-        } else if count > 0 {
-          used_digits[count] = true;
-        }
-      }
       shift.shared = Some(SharedTupleShift { width, counts });
     }
     Some(Self {
       max_index,
       width,
       preds,
-      used_digits,
-      has_multi_digit,
     })
   }
 
-  /// Emits the struct-wide base-8 tuple index lookup and chunked `#[cfg]` gate macros once.
+  /// Emits the struct-wide base-4 column-wise tuple index lookup and chunked `#[cfg]` gate macros
+  /// once.
   fn emit_macros(&self) -> TokenStream {
     let at_arms = (0..=self.max_index).map(|idx| {
-      let digits = base8_digits(idx, self.width);
+      let digits: Vec<Literal> = base4_digits(idx, self.width)
+        .into_iter()
+        .map(Literal::usize_unsuffixed)
+        .collect();
       let pos = Index::from(idx);
       quote! {
-        (@at $kind:ident $this:expr; #(#digits)*) => {
-          __vitrina_tuple!(@proj $kind $this; #pos)
+        (@at $k:ident $t:expr; #(#digits)*) => {
+          __vitrina_tuple!(@p $k $t; #pos)
         };
       }
     });
 
-    let mut eval_arms = Vec::new();
-    let push_delta = |arms: &mut Vec<TokenStream>, pat: TokenStream, delta: usize| {
-      for d0 in 0usize..8 {
-        let total = d0 + delta;
-        let d0_lit = Literal::usize_unsuffixed(d0);
-        if total < 8 {
-          let sum_lit = Literal::usize_unsuffixed(total);
-          arms.push(quote! {
-            (@eval $kind:ident $this:expr; (#d0_lit $($tail:tt)*); #pat $($rest:tt)*) => {
-              __vitrina_tuple!(@eval $kind $this; (#sum_lit $($tail)*); $($rest)*)
+    let mut col_arms = Vec::new();
+    col_arms.push(quote! {
+      (@c $k:ident $t:expr; ($($d:tt)*); $a:tt; ();) => {
+        __vitrina_tuple!(@at $k $t; $($d)* $a)
+      };
+    });
+    if self.width > 1 {
+      col_arms.push(quote! {
+        (@c $k:ident $t:expr; ($($d:tt)*); $a:tt; (); ($($n:tt)*) $($m:tt)*) => {
+          __vitrina_tuple!(@c $k $t; ($($d)* $a); 0; ($($n)*); $($m)*)
+        };
+      });
+      for digit in 1usize..4 {
+        let lit = Literal::usize_unsuffixed(digit);
+        col_arms.push(quote! {
+          (@c $k:ident $t:expr; ($($d:tt)*); $a:tt; (#lit #lit #lit #lit $($r:tt)*); ($($n:tt)*) $($m:tt)*) => {
+            __vitrina_tuple!(@c $k $t; ($($d)*); $a; ($($r)*); ($($n)* #lit) $($m)*)
+          };
+        });
+      }
+    }
+    for acc in 0usize..4 {
+      let acc_lit = Literal::usize_unsuffixed(acc);
+      for x in 1usize..4 {
+        let x_lit = Literal::usize_unsuffixed(x);
+        for y in 1usize..4 {
+          let y_lit = Literal::usize_unsuffixed(y);
+          let total = acc + x + y;
+          let rem_lit = Literal::usize_unsuffixed(total % 4);
+          let carry = total / 4;
+          if carry == 0 {
+            col_arms.push(quote! {
+              (@c $k:ident $t:expr; ($($d:tt)*); #acc_lit; (#x_lit #y_lit $($r:tt)*); $($m:tt)*) => {
+                __vitrina_tuple!(@c $k $t; ($($d)*); #rem_lit; ($($r)*); $($m)*)
+              };
+            });
+          } else if self.width > 1 {
+            let carry_lit = Literal::usize_unsuffixed(carry);
+            col_arms.push(quote! {
+              (@c $k:ident $t:expr; ($($d:tt)*); #acc_lit; (#x_lit #y_lit $($r:tt)*); ($($n:tt)*) $($m:tt)*) => {
+                __vitrina_tuple!(@c $k $t; ($($d)*); #rem_lit; ($($r)*); ($($n)* #carry_lit) $($m)*)
+              };
+            });
+          }
+        }
+      }
+    }
+    for acc in 0usize..4 {
+      let acc_lit = Literal::usize_unsuffixed(acc);
+      for x in 1usize..4 {
+        let x_lit = Literal::usize_unsuffixed(x);
+        let total = acc + x;
+        let rem_lit = Literal::usize_unsuffixed(total % 4);
+        let carry = total / 4;
+        if carry == 0 {
+          col_arms.push(quote! {
+            (@c $k:ident $t:expr; ($($d:tt)*); #acc_lit; (#x_lit $($r:tt)*); $($m:tt)*) => {
+              __vitrina_tuple!(@c $k $t; ($($d)*); #rem_lit; ($($r)*); $($m)*)
             };
           });
         } else if self.width > 1 {
-          let rem_lit = Literal::usize_unsuffixed(total - 8);
-          arms.push(quote! {
-            (@eval $kind:ident $this:expr; (#d0_lit $($tail:tt)*); #pat $($rest:tt)*) => {
-              __vitrina_tuple!(@carry $kind $this; (#rem_lit) ($($tail)*); $($rest)*)
+          col_arms.push(quote! {
+            (@c $k:ident $t:expr; ($($d:tt)*); #acc_lit; (#x_lit $($r:tt)*); ($($n:tt)*) $($m:tt)*) => {
+              __vitrina_tuple!(@c $k $t; ($($d)*); #rem_lit; ($($r)*); ($($n)* 1) $($m)*)
             };
           });
         }
       }
-    };
-    if self.used_digits[1] {
-      push_delta(&mut eval_arms, quote!(1 1 1 1 1 1 1), 7);
-      push_delta(&mut eval_arms, quote!(1 1 1 1), 4);
-      push_delta(&mut eval_arms, quote!(1 1), 2);
-      push_delta(&mut eval_arms, quote!(1), 1);
-    }
-    if self.used_digits[2] {
-      push_delta(&mut eval_arms, quote!(2 2 2), 6);
-      push_delta(&mut eval_arms, quote!(2 2), 4);
-      push_delta(&mut eval_arms, quote!(2), 2);
-    }
-    if self.used_digits[3] {
-      push_delta(&mut eval_arms, quote!(3 3), 6);
-      push_delta(&mut eval_arms, quote!(3), 3);
-    }
-    for (digit, &used) in self.used_digits.iter().enumerate().skip(4) {
-      if used {
-        let lit = Literal::usize_unsuffixed(digit);
-        push_delta(&mut eval_arms, quote!(#lit), digit);
-      }
-    }
-
-    let mut carry_arms = Vec::new();
-    if self.width > 1 && self.used_digits[1..].iter().any(|&used| used) {
-      for d in 0usize..7 {
-        let d_lit = Literal::usize_unsuffixed(d);
-        let next_lit = Literal::usize_unsuffixed(d + 1);
-        carry_arms.push(quote! {
-          (@carry $kind:ident $this:expr; ($($lo:tt)*) (#d_lit $($hi:tt)*); $($rest:tt)*) => {
-            __vitrina_tuple!(@eval $kind $this; ($($lo)* #next_lit $($hi)*); $($rest)*)
-          };
-        });
-      }
-      carry_arms.push(quote! {
-        (@carry $kind:ident $this:expr; ($($lo:tt)*) (7 $($hi:tt)*); $($rest:tt)*) => {
-          __vitrina_tuple!(@carry $kind $this; ($($lo)* 0) ($($hi)*); $($rest)*)
-        };
-      });
-    }
-
-    if self.has_multi_digit {
-      eval_arms.push(quote! {
-        (@eval $kind:ident $this:expr; ($($acc:tt)*); ($($a:tt)+) ($($b:tt)+) ($($c:tt)+) ($($d:tt)+) $($rest:tt)*) => {
-          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($a)+ $($b)+ $($c)+ $($d)+ $($rest)*)
-        };
-        (@eval $kind:ident $this:expr; ($($acc:tt)*); ($($inner:tt)+) $($rest:tt)*) => {
-          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($inner)+ $($rest)*)
-        };
-      });
     }
 
     let tuple_def = quote! {
       #[allow(unused_macros)]
       macro_rules! __vitrina_tuple {
-        (@proj ref $this:expr; $idx:tt) => { &$this.$idx };
-        (@proj mut $this:expr; $idx:tt) => { &mut $this.$idx };
-        (@proj move $this:expr; $idx:tt) => { $this.$idx };
+        (@p ref $t:expr; $i:tt) => { &$t.$i };
+        (@p mut $t:expr; $i:tt) => { &mut $t.$i };
+        (@p move $t:expr; $i:tt) => { $t.$i };
         #(#at_arms)*
-        (@eval $kind:ident $this:expr; ($($acc:tt)*);) => {
-          __vitrina_tuple!(@at $kind $this; $($acc)*)
-        };
-        (@eval $kind:ident $this:expr; ($($acc:tt)*); () () () () () () () () $($rest:tt)*) => {
-          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($rest)*)
-        };
-        (@eval $kind:ident $this:expr; ($($acc:tt)*); () () () () $($rest:tt)*) => {
-          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($rest)*)
-        };
-        (@eval $kind:ident $this:expr; ($($acc:tt)*); () () $($rest:tt)*) => {
-          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($rest)*)
-        };
-        (@eval $kind:ident $this:expr; ($($acc:tt)*); () $($rest:tt)*) => {
-          __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($rest)*)
-        };
-        #(#eval_arms)*
-        #(#carry_arms)*
+        #(#col_arms)*
       }
     };
+
+    let col_acc_pats: Vec<TokenStream> = (0..self.width)
+      .map(|col| {
+        let c_var = Ident::new(&format!("c{col}"), Span::call_site());
+        quote!(($($#c_var:tt)*))
+      })
+      .collect();
 
     let chunks: Vec<&[TokenStream]> = self.preds.chunks(Self::GATE_CHUNK).collect();
     let num_chunks = chunks.len();
@@ -501,18 +475,23 @@ impl TupleDispatch {
       let chunk = chunks[c];
       let m = chunk.len();
       let is_last = c + 1 == num_chunks;
-      let slot_idents: Vec<Ident> = (0..m)
-        .map(|i| Ident::new(&format!("s{i}"), Span::call_site()))
+      let slot_pats: Vec<TokenStream> = (0..m)
+        .map(|j| {
+          let col_pats = (0..self.width).map(|col| {
+            let v = Ident::new(&format!("s{j}_{col}"), Span::call_site());
+            quote!(($($#v:tt)*))
+          });
+          quote!((#(#col_pats)*))
+        })
         .collect();
       let mut defs = Vec::with_capacity(1usize << m);
       for mask in 0usize..(1usize << m) {
         let mut terms = Vec::with_capacity(m);
-        let mut active_slots = Vec::with_capacity(m);
+        let mut active_bits = Vec::with_capacity(m);
         for (bit, pred) in chunk.iter().enumerate() {
           if (mask & (1usize << bit)) != 0 {
             terms.push(pred.clone());
-            let slot = &slot_idents[bit];
-            active_slots.push(quote!($#slot));
+            active_bits.push(bit);
           } else {
             terms.push(quote!(not(#pred)));
           }
@@ -522,18 +501,29 @@ impl TupleDispatch {
         } else {
           quote!(all(#(#terms),*))
         };
-        let slot_pats = slot_idents.iter().map(|slot| quote!($#slot:tt));
+        let col_outs: Vec<TokenStream> = (0..self.width)
+          .map(|col| {
+            let c_var = Ident::new(&format!("c{col}"), Span::call_site());
+            let active_vars = active_bits.iter().map(|&j| {
+              let v = Ident::new(&format!("s{j}_{col}"), Span::call_site());
+              quote!($($#v)*)
+            });
+            quote!(($($#c_var)* #(#active_vars)*))
+          })
+          .collect();
         let rule = if is_last {
+          let first_col = &col_outs[0];
+          let rest_cols = &col_outs[1..];
           quote! {
-            ($kind:ident $this:expr; ($($acc:tt)*); [$($act:tt)*] #(#slot_pats)*) => {
-              __vitrina_tuple!(@eval $kind $this; ($($acc)*); $($act)* #(#active_slots)*)
+            ($k:ident $t:expr; #(#col_acc_pats)*; #(#slot_pats)*) => {
+              __vitrina_tuple!(@c $k $t; (); 0; #first_col; #(#rest_cols)*)
             };
           }
         } else {
           let next = Ident::new(&format!("__vitrina_g{}", c + 1), Span::call_site());
           quote! {
-            ($kind:ident $this:expr; ($($acc:tt)*); [$($act:tt)*] #(#slot_pats)* $($rest:tt)*) => {
-              #next!($kind $this; ($($acc)*); [$($act)* #(#active_slots)*] $($rest)*)
+            ($k:ident $t:expr; #(#col_acc_pats)*; #(#slot_pats)* $($r:tt)*) => {
+              #next!($k $t; #(#col_outs)*; $($r)*)
             };
           }
         };
@@ -555,25 +545,44 @@ impl TupleDispatch {
   }
 }
 
-/// Number of base-8 digits needed to represent indices `0..=max_index`.
-fn base8_width(max_index: usize) -> usize {
+/// Number of base-4 digits needed to represent indices `0..=max_index`.
+fn base4_width(max_index: usize) -> usize {
   let mut width = 1usize;
-  let mut cap = 8usize;
+  let mut cap = 4usize;
   while cap <= max_index {
     width += 1;
-    cap = cap.saturating_mul(8);
+    match cap.checked_mul(4) {
+      Some(next) => cap = next,
+      None => break,
+    }
   }
   width
 }
 
-/// Encodes `value` in LSB-first base-8 digits padded to `width`.
-fn base8_digits(mut value: usize, width: usize) -> Vec<Literal> {
+/// Encodes `value` in LSB-first base-4 digits padded to `width`.
+fn base4_digits(mut value: usize, width: usize) -> Vec<usize> {
   let mut digits = Vec::with_capacity(width);
   for _ in 0..width {
-    digits.push(Literal::usize_unsuffixed(value % 8));
-    value /= 8;
+    digits.push(value % 4);
+    value /= 4;
   }
   digits
+}
+
+/// Encodes `value` as `width` base-4 digit columns where zero digits are `()` and non-zero digits
+/// are `(d)`.
+fn base4_col_tokens(value: usize, width: usize) -> Vec<TokenStream> {
+  base4_digits(value, width)
+    .into_iter()
+    .map(|d| {
+      if d == 0 {
+        quote!(())
+      } else {
+        let lit = Literal::usize_unsuffixed(d);
+        quote!((#lit))
+      }
+    })
+    .collect()
 }
 
 #[derive(Clone, Copy)]
@@ -680,7 +689,8 @@ impl TupleShift {
     }
   }
 
-  /// Invokes the struct-wide shared base-8 dispatch macro for this field's active tuple index.
+  /// Invokes the struct-wide shared base-4 column dispatch macro for this field's active tuple
+  /// index.
   fn macro_expr(&self, kind: TupleAccess) -> TokenStream {
     let shared = self
       .shared
@@ -691,27 +701,12 @@ impl TupleShift {
       TupleAccess::Mut => quote!(mut),
       TupleAccess::Move => quote!(move),
     };
-    let base_digits = base8_digits(self.base, shared.width);
+    let base_cols = base4_col_tokens(self.base, shared.width);
     let gate_args = shared.counts.iter().map(|&count| {
-      if count == 0 {
-        quote!(())
-      } else if count < 8 {
-        let lit = Literal::usize_unsuffixed(count);
-        quote!(#lit)
-      } else {
-        let mut parts = Vec::with_capacity(count / 7 + 1);
-        let mut rem = count;
-        while rem >= 7 {
-          parts.push(Literal::usize_unsuffixed(7));
-          rem -= 7;
-        }
-        if rem > 0 {
-          parts.push(Literal::usize_unsuffixed(rem));
-        }
-        quote!((#(#parts)*))
-      }
+      let cols = base4_col_tokens(count, shared.width);
+      quote!((#(#cols)*))
     });
-    quote!(__vitrina_g0!(#kind_tok self; (#(#base_digits)*); [] #(#gate_args)*))
+    quote!(__vitrina_g0!(#kind_tok self; #(#base_cols)*; #(#gate_args)*))
   }
 }
 
@@ -956,29 +951,30 @@ impl FieldCx<'_> {
     }
   }
 
-  /// Emits a statement that verifies the field is `bool` and flips it in place.
+  /// Emits a statement that reads the field by value as `bool` (preventing deref coercion and
+  /// unaligned references on packed structs) and writes its boolean negation back in place (F8).
   pub(crate) fn toggle_stmt(&self) -> TokenStream {
     match &self.tuple_shift {
       None => {
         let access = self.access();
         quote! {
-          let _: &::core::primitive::bool = &#access;
-          #access = !#access;
+          let __vitrina_prev: ::core::primitive::bool = #access;
+          #access = !__vitrina_prev;
         }
       }
       Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| {
         quote! {
           {
-            let _: &::core::primitive::bool = &#access;
-            #access = !#access;
+            let __vitrina_prev: ::core::primitive::bool = #access;
+            #access = !__vitrina_prev;
           }
         }
       }),
       Some(shift) => {
         let place = shift.macro_expr(TupleAccess::Move);
         quote! {
-          let _: ::core::primitive::bool = #place;
-          #place = !#place;
+          let __vitrina_prev: ::core::primitive::bool = #place;
+          #place = !__vitrina_prev;
         }
       }
     }
@@ -995,6 +991,19 @@ fn preds_to_cfgs(preds: &[TokenStream]) -> Vec<TokenStream> {
 /// (recursively).
 pub(crate) fn existence_cfgs(slices: &[&[Attribute]]) -> Vec<TokenStream> {
   preds_to_cfgs(&existence_predicates(slices))
+}
+
+/// Combines `base_cfgs` (e.g. a field's or variant's existence `cfg`s) with any existence `cfg`s
+/// declared on a method or helper entry in `attrs`.
+pub(crate) fn combined_cfgs(base_cfgs: &[TokenStream], attrs: &[Attribute]) -> Vec<TokenStream> {
+  let extra = existence_cfgs(&[attrs]);
+  if extra.is_empty() {
+    return base_cfgs.to_vec();
+  }
+  let mut all = Vec::with_capacity(base_cfgs.len() + extra.len());
+  all.extend(base_cfgs.iter().cloned());
+  all.extend(extra);
+  all
 }
 
 /// Extracts the raw `cfg` predicates governing whether an item, field or variant exists.

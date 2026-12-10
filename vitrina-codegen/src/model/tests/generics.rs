@@ -88,4 +88,22 @@ fn the_generated_params() {
     assert!(param.is_declared_in(&generics), "{param:?}");
     assert!(!param.is_declared_in(&parse_quote!(<'a, T>)), "{param:?}");
   }
+  let raw_generics: Generics = parse_quote!(<'r#__vitrina, r#__V, const r#__I: usize>);
+  for param in GeneratedParam::ALL {
+    assert!(param.is_declared_in(&raw_generics), "{param:?}");
+  }
+}
+
+#[test]
+fn raw_identifier_generics_match_unraw_spellings() {
+  let raw_decl: Generics = parse_quote!(<r#T, const r#N: usize>);
+  assert!(field("x", parse_quote!(T)).is_bare_generic(&raw_decl));
+  assert!(field("x", parse_quote!(r#T)).is_bare_generic(&raw_decl));
+  assert!(field("x", parse_quote!(Vec<T>)).mentions_param(&raw_decl));
+  assert!(field("x", parse_quote!([u8; N])).mentions_param(&raw_decl));
+
+  let plain_decl: Generics = parse_quote!(<T, const N: usize>);
+  assert!(field("x", parse_quote!(r#T)).is_bare_generic(&plain_decl));
+  assert!(field("x", parse_quote!(Vec<r#T>)).mentions_param(&plain_decl));
+  assert!(field("x", parse_quote!([u8; r#N])).mentions_param(&plain_decl));
 }

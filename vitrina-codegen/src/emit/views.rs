@@ -8,7 +8,7 @@
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
-use syn::{Generics, Path, parse_quote};
+use syn::{Generics, Path, ext::IdentExt, parse_quote};
 
 use crate::model::ViewImpl;
 
@@ -137,7 +137,7 @@ fn fresh_lifetime(generics: &Generics) -> syn::Lifetime {
   let mut name = String::from("a");
   while generics
     .lifetimes()
-    .any(|param| param.lifetime.ident == name)
+    .any(|param| param.lifetime.ident.unraw() == name)
   {
     name.push('_');
   }

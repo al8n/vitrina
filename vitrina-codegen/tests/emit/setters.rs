@@ -42,11 +42,11 @@ fn set_with_plain() {
   });
   let text = golden("set_with_plain", &model(vec![port, name]));
   for part in [
-    "pub const fn set_port(&mut self, value: u16) -> &mut Self",
-    "pub(crate) fn set_port_plus(&mut self, value: u16) -> &mut Self",
-    "#[must_use]\n    pub const fn with_port(mut self, value: u16) -> Self",
-    "pub fn set_name(&mut self, value: String) -> &mut Self",
-    "#[must_use]\n    #[inline]\n    pub fn named(mut self, value: String) -> Self",
+    "pub const fn set_port(&mut self, __vitrina_value: u16) -> &mut Self",
+    "pub(crate) fn set_port_plus(&mut self, __vitrina_value: u16) -> &mut Self",
+    "#[must_use]\n    pub const fn with_port(mut self, __vitrina_value: u16) -> Self",
+    "pub fn set_name(&mut self, __vitrina_value: String) -> &mut Self",
+    "#[must_use]\n    #[inline]\n    pub fn named(mut self, __vitrina_value: String) -> Self",
   ] {
     assert!(text.contains(part), "{part}");
   }
@@ -90,13 +90,13 @@ fn option_set_takes_inner() {
   );
   assert!(!text.contains("Optional"), "no `Optional` clause: {text}");
   for part in [
-    "pub fn set_item(&mut self, value: ::vitrina::Inner<Option<T>>) -> &mut Self",
-    "self.item = ::core::option::Option::Some(value);",
+    "pub fn set_item(&mut self, __vitrina_value: ::vitrina::Inner<Option<T>>) -> &mut Self",
+    "self.item = ::core::option::Option::Some(__vitrina_value);",
     "impl ::core::convert::Into<::vitrina::Inner<Option<String>>>",
     "::vitrina::__private::__assert_optional::<Option<String>>();",
-    "let value = parse_nick(value)?;",
-    "self.nick = ::core::option::Option::Some(value);",
-    "pub const fn set_port(&mut self, value: u16) -> &mut Self",
+    "let __vitrina_value = parse_nick(__vitrina_value)?;",
+    "self.nick = ::core::option::Option::Some(__vitrina_value);",
+    "pub const fn set_port(&mut self, __vitrina_value: u16) -> &mut Self",
     "::vitrina::__private::__assert_optional::<Option<u16>>();",
   ] {
     assert!(text.contains(part), "{part}");
@@ -162,10 +162,10 @@ fn bool_toggle_set_if_with_if_clear() {
   let text = golden("bool_toggle_set_if_with_if_clear", &model(vec![flag]));
   for part in [
     "pub const fn toggle_tls(&mut self) -> &mut Self",
-    "let _: &::core::primitive::bool = &self.tls;",
-    "self.tls = !self.tls;",
+    "let __vitrina_prev: ::core::primitive::bool = self.tls;",
+    "self.tls = !__vitrina_prev;",
     "pub const fn set_tls_if(",
-    "cond: ::core::primitive::bool",
+    "__vitrina_cond: ::core::primitive::bool",
     "pub const fn with_tls_if(",
     "pub fn clear_tls(&mut self) -> &mut Self",
     "self.tls = ::core::default::Default::default();",
@@ -228,10 +228,10 @@ fn into_try_into_fn_try() {
     "PortError: ::core::convert::From<<__V as ::core::convert::TryInto<u16>>::Error>,",
     "pub fn set_port_str(",
     "pub const fn set_port_const(",
-    "match check_port(value) {",
+    "match check_port(__vitrina_value) {",
     "pub fn with_port<__V: ::core::convert::TryInto<u16>>(",
     "pub fn set_name(",
-    "value: impl ::core::convert::Into<String>",
+    "__vitrina_value: impl ::core::convert::Into<String>",
   ] {
     assert!(text.contains(part), "{part}");
   }
@@ -287,24 +287,24 @@ fn vec_table_and_singular() {
 
   let text = golden("vec_table_and_singular", &model(vec![items, tags, nodes]));
   for part in [
-    "pub fn with_items(mut self, value: Vec<u32>) -> Self",
+    "pub fn with_items(mut self, __vitrina_value: Vec<u32>) -> Self",
     "pub fn clear_items(&mut self) -> &mut Self {\n        <Vec<u32> as ::vitrina::Sequence>::truncate(&mut self.items, 0);",
-    "pub fn items_push(&mut self, value: ::vitrina::Item<Vec<u32>>) -> &mut Self",
+    "pub fn items_push(&mut self, __vitrina_value: ::vitrina::Item<Vec<u32>>) -> &mut Self",
     "pub fn items_extend(",
-    "<Vec<u32> as ::vitrina::Sequence>::extend_from(&mut self.items, iter);",
+    "<Vec<u32> as ::vitrina::Sequence>::extend_from(&mut self.items, __vitrina_iter);",
     "pub fn take_items(&mut self) -> Vec<u32>",
     "pub fn tags_len(&self) -> ::core::primitive::usize",
     "pub fn tag_at(",
     "::core::option::Option<&::vitrina::Item<Vec<String>>>",
-    "pub fn contains_tag<__I>(&self, value: &__I) -> ::core::primitive::bool",
+    "pub fn contains_tag<__I>(&self, __vitrina_value: &__I) -> ::core::primitive::bool",
     "Vec<String>: ::vitrina::Sequence<Item = __I>,",
     "__I: ::core::cmp::PartialEq,",
     "pub fn add_tag(",
     "#[must_use]\n    pub fn with_tag(",
     "pub fn pop_tag(",
     "::core::option::Option<::vitrina::Item<Vec<String>>>",
-    "pub fn push_node(&mut self, value: Opaque) -> &mut Self",
-    "pub fn contains_node<__I>(&self, value: &__I) -> ::core::primitive::bool",
+    "pub fn push_node(&mut self, __vitrina_value: Opaque) -> &mut Self",
+    "pub fn contains_node<__I>(&self, __vitrina_value: &__I) -> ::core::primitive::bool",
   ] {
     assert!(text.contains(part), "{part}");
   }

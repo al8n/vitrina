@@ -9,7 +9,7 @@
 
 use proc_macro2::TokenStream;
 use quote::{ToTokens, quote};
-use syn::parse_quote;
+use syn::{ext::IdentExt, parse_quote};
 
 use super::{
   ConditionalBounds, FieldCx, ctors::ctor_default_bounds, deprecated_allow, existence_cfgs,
@@ -52,10 +52,11 @@ pub(super) fn emit(
   match default_model.mode() {
     DefaultMode::Fields => emit_fields_default(&cx, item_cfgs),
     DefaultMode::Delegate(name) => {
+      let raw_name = name.unraw();
       let ctor = model
         .ctors()
         .iter()
-        .find(|ctor| ctor.name() == name)
+        .find(|ctor| ctor.name().unraw() == raw_name)
         .expect("`check` ensures the delegate constructor exists");
       let mut delegate_cfgs = existence_cfgs(&[model.item_attrs(), ctor.common().attrs()]);
       let mut param_errors = Vec::new();
@@ -321,7 +322,11 @@ enum AutoPlan<'a> {
 /// Determines whether `DefaultMode::Auto` delegates to `new()` unconditionally, never, or under a
 /// configuration-dependent `#[cfg]` condition (F16).
 fn auto_plan<'a>(model: &'a StructModel, fields: &[FieldCx<'_>]) -> AutoPlan<'a> {
-  let Some(ctor) = model.ctors().iter().find(|ctor| ctor.name() == "new") else {
+  let Some(ctor) = model
+    .ctors()
+    .iter()
+    .find(|ctor| ctor.name().unraw() == "new")
+  else {
     return AutoPlan::FieldsOnly;
   };
   if ctor.is_fallible() || !ctor.args().is_empty() {

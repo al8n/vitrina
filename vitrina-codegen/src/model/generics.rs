@@ -6,7 +6,9 @@
 
 use proc_macro2::{Ident, TokenStream, TokenTree};
 use quote::ToTokens;
-use syn::{GenericArgument, Generics, Path, PathArguments, ReturnType, Type, TypeParamBound};
+use syn::{
+  GenericArgument, Generics, Path, PathArguments, ReturnType, Type, TypeParamBound, ext::IdentExt,
+};
 
 /// A generic parameter that a generated method declares, which the item's own generics must not
 /// declare too.
@@ -42,12 +44,16 @@ impl GeneratedParam {
     match self {
       Self::Value | Self::Item => {
         let name = self.name();
-        generics.type_params().any(|param| param.ident == name)
-          || generics.const_params().any(|param| param.ident == name)
+        generics
+          .type_params()
+          .any(|param| param.ident.unraw() == name)
+          || generics
+            .const_params()
+            .any(|param| param.ident.unraw() == name)
       }
       Self::Lifetime => generics
         .lifetimes()
-        .any(|param| param.lifetime.ident == "__vitrina"),
+        .any(|param| param.lifetime.ident.unraw() == "__vitrina"),
     }
   }
 }
@@ -58,31 +64,34 @@ pub(crate) fn is_bare_param(ty: &Type, generics: &Generics) -> bool {
   match ty {
     Type::Group(group) => is_bare_param(&group.elem, generics),
     Type::Paren(paren) => is_bare_param(&paren.elem, generics),
-    Type::Path(path) if path.qself.is_none() => path
-      .path
-      .get_ident()
-      .is_some_and(|ident| generics.type_params().any(|param| param.ident == *ident)),
+    Type::Path(path) if path.qself.is_none() => path.path.get_ident().is_some_and(|ident| {
+      let raw = ident.unraw();
+      generics
+        .type_params()
+        .any(|param| param.ident.unraw() == raw)
+    }),
     _ => false,
   }
 }
 
 /// Whether `ty` mentions a type or const parameter of `generics`.
 pub(crate) fn mentions_param(ty: &Type, generics: &Generics) -> bool {
-  let params: Vec<&Ident> = generics
+  let params: Vec<Ident> = generics
     .type_params()
-    .map(|param| &param.ident)
-    .chain(generics.const_params().map(|param| &param.ident))
+    .map(|param| param.ident.unraw())
+    .chain(generics.const_params().map(|param| param.ident.unraw()))
     .collect();
   !params.is_empty() && Finder { params: &params }.ty(ty)
 }
 
 struct Finder<'a> {
-  params: &'a [&'a Ident],
+  params: &'a [Ident],
 }
 
 impl Finder<'_> {
   fn is_param(&self, ident: &Ident) -> bool {
-    self.params.contains(&ident)
+    let raw = ident.unraw();
+    self.params.contains(&raw)
   }
 
   fn ty(&self, ty: &Type) -> bool {

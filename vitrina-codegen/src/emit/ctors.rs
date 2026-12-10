@@ -109,11 +109,10 @@ fn emit_one(
     has_deprecated,
   } = *ctor_cx;
   let ctor_site = Site::item().with_entry(EntrySite::new("new", ctor_index));
-  names.take(ctor.name(), ctor_site, &[])?;
-
   let common = ctor.common();
   let constness = common.constness().unwrap_or(false);
   let ctor_cfgs = existence_cfgs(&[common.attrs()]);
+  names.take(ctor.name(), ctor_site, &ctor_cfgs)?;
   let ctor_bounds: Vec<TokenStream> = common
     .bounds()
     .iter()
@@ -187,10 +186,9 @@ fn emit_one(
   for param in resolved_params.iter().flatten() {
     all_param_names.push(unraw(param));
   }
+  let has_params = !all_param_names.is_empty();
 
-  let shadowed_by_arg = |path: &ExprPath| -> bool {
-    single_segment_ident(path).is_some_and(|name| arg_names.iter().any(|arg| *arg == name))
-  };
+  let shadowed_by_param = |path: &ExprPath| -> bool { path_captures_any(path, &all_param_names) };
 
   for (field_idx, cx) in fields.iter().enumerate() {
     let field = cx.field;
@@ -210,11 +208,13 @@ fn emit_one(
       let conversion = role.map(CtorRole::conversion).unwrap_or(&Conversion::None);
       match conversion {
         Conversion::None => {
-          params.push(quote!(#(#cfgs)* #param: #ty));
+          params.push(quote!(#(#cfgs)* #[allow(unused_mut)] mut #param: #ty));
           (quote!(#param), Some(param))
         }
         Conversion::Into => {
-          params.push(quote!(#(#cfgs)* #param: impl ::core::convert::Into<#ty>));
+          params.push(
+            quote!(#(#cfgs)* #[allow(unused_mut)] mut #param: impl ::core::convert::Into<#ty>),
+          );
           (quote!(::core::convert::Into::<#ty>::into(#param)), None)
         }
         Conversion::Fn(fn_conv) => {
@@ -222,9 +222,9 @@ fn emit_one(
             .ty()
             .map(ToTokens::to_token_stream)
             .unwrap_or_else(|| quote!(#ty));
-          params.push(quote!(#(#cfgs)* #param: #param_ty));
+          params.push(quote!(#(#cfgs)* #[allow(unused_mut)] mut #param: #param_ty));
           let func = fn_conv.func();
-          let expr = if shadowed_by_arg(func) {
+          let expr = if shadowed_by_param(func) {
             let h_cfgs = helper_cfgs();
             let helper = names.fresh_hidden(
               &format!("__vitrina_ctor_{ctor_index}_{field_idx}"),
@@ -315,7 +315,7 @@ fn emit_one(
       }
     } else if let Some(init) = role.and_then(CtorRole::init) {
       let expr = match init {
-        Init::Path(path) if shadowed_by_arg(path) => {
+        Init::Path(path) if shadowed_by_param(path) => {
           let h_cfgs = helper_cfgs();
           let helper = names.fresh_hidden(
             &format!("__vitrina_ctor_{ctor_index}_{field_idx}"),
@@ -345,7 +345,7 @@ fn emit_one(
       (expr, None)
     } else if let Some(default) = field.default() {
       let init = options::default_init(cx, default, constness)?;
-      let expr = if init.needs_param_isolation && tokens_mention_any(&init.expr, &all_param_names) {
+      let expr = if has_params && init.needs_param_isolation {
         let h_cfgs = helper_cfgs();
         let helper = names.fresh_hidden(
           &format!("__vitrina_ctor_{ctor_index}_{field_idx}"),
@@ -400,7 +400,7 @@ fn emit_one(
     param_names.take(arg.name(), args_site.clone(), &[])?;
     let name = arg.name();
     let ty = arg.ty();
-    params.push(quote!(#name: #ty));
+    params.push(quote!(#[allow(unused_mut)] mut #name: #ty));
   }
 
   let construct = match model.shape() {
@@ -506,22 +506,42 @@ fn emit_one(
   Ok(())
 }
 
-/// Returns whether `tokens` contains any identifier (at any nesting depth) whose unraw name is in
-/// `names`.
-fn tokens_mention_any(tokens: &TokenStream, names: &[String]) -> bool {
+/// Returns whether `path` can resolve any identifier (directly as a single-segment callee, or
+/// inside a `qself` or generic/const argument, including any macro invocation there) against a
+/// local parameter in `names`.
+fn path_captures_any(path: &ExprPath, names: &[String]) -> bool {
   if names.is_empty() {
     return false;
   }
+  if single_segment_ident(path).is_some_and(|name| names.contains(&name)) {
+    return true;
+  }
+  if path
+    .qself
+    .as_ref()
+    .is_some_and(|qself| tokens_mention_any_or_macro(&qself.ty.to_token_stream(), names))
+  {
+    return true;
+  }
+  path.path.segments.iter().any(|seg| {
+    !matches!(seg.arguments, syn::PathArguments::None)
+      && tokens_mention_any_or_macro(&seg.arguments.to_token_stream(), names)
+  })
+}
+
+/// Returns whether `tokens` contains any identifier whose unraw name is in `names` or any macro
+/// bang (`!`) that could expand to one.
+fn tokens_mention_any_or_macro(tokens: &TokenStream, names: &[String]) -> bool {
   for tt in tokens.clone() {
     match tt {
       TokenTree::Ident(ident) => {
-        let raw = unraw(&ident);
-        if names.iter().any(|name| *name == raw) {
+        if names.contains(&unraw(&ident)) {
           return true;
         }
       }
+      TokenTree::Punct(punct) if punct.as_char() == '!' => return true,
       TokenTree::Group(group) => {
-        if tokens_mention_any(&group.stream(), names) {
+        if tokens_mention_any_or_macro(&group.stream(), names) {
           return true;
         }
       }

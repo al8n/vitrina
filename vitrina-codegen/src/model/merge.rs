@@ -14,7 +14,7 @@
 //!   reaches it.
 
 use proc_macro2::Ident;
-use syn::Generics;
+use syn::{Generics, ext::IdentExt};
 
 use super::{
   Conversion, CtorModel, CtorRole, DefaultMode, EnumModel, Families, Family, FieldIdent,
@@ -160,9 +160,10 @@ impl StructModel {
     let ctors = self.ctors();
     for (index, ctor) in ctors.iter().enumerate() {
       let at = EntrySite::new("new", index);
+      let ctor_name = ctor.name().unraw();
       if ctors[..index]
         .iter()
-        .any(|other| other.name() == ctor.name())
+        .any(|other| other.name().unraw() == ctor_name)
       {
         return Err(ModelError::new(
           Site::item().with_entry(at),
@@ -183,7 +184,8 @@ impl StructModel {
       for (position, role) in roles.iter().enumerate() {
         let at = EntrySite::new("new", position);
         if let Some(name) = role.ctor() {
-          if !ctors.iter().any(|ctor| ctor.name() == name) {
+          let raw_name = name.unraw();
+          if !ctors.iter().any(|ctor| ctor.name().unraw() == raw_name) {
             return Err(refuse(
               &site,
               at.with_option("ctor"),
@@ -191,9 +193,10 @@ impl StructModel {
             ));
           }
         }
+        let role_ctor = role.ctor().map(IdentExt::unraw);
         if roles[..position]
           .iter()
-          .any(|other| other.ctor() == role.ctor())
+          .any(|other| other.ctor().map(IdentExt::unraw) == role_ctor)
         {
           return Err(refuse(
             &site,
@@ -203,9 +206,14 @@ impl StructModel {
         }
         // The constructors this entry applies to: its own, or every one without an entry of its
         // own on this field.
-        let mut applies = ctors.iter().filter(|ctor| match role.ctor() {
-          Some(name) => ctor.name() == name,
-          None => !roles.iter().any(|other| other.ctor() == Some(ctor.name())),
+        let mut applies = ctors.iter().filter(|ctor| match &role_ctor {
+          Some(name) => ctor.name().unraw() == *name,
+          None => {
+            let ctor_raw = ctor.name().unraw();
+            !roles
+              .iter()
+              .any(|other| other.ctor().is_some_and(|c| c.unraw() == ctor_raw))
+          }
         });
         match role.conversion() {
           Conversion::TryInto(_) => {
@@ -240,7 +248,8 @@ impl StructModel {
     if let Some(default) = self.default() {
       if let DefaultMode::Delegate(name) = default.mode() {
         let at = Site::item().with_entry(EntrySite::new("default", 0).with_option("new"));
-        match ctors.iter().find(|ctor| ctor.name() == name) {
+        let raw_name = name.unraw();
+        match ctors.iter().find(|ctor| ctor.name().unraw() == raw_name) {
           None => return Err(ModelError::new(at, Rule::UnknownCtor(name.clone()))),
           Some(ctor) if ctor.is_fallible() => {
             return Err(ModelError::new(
@@ -1004,9 +1013,10 @@ fn check_field_default(field: &FieldModel, site: &Site) -> Result<(), ModelError
 /// The entry of `field` for the constructor `ctor`: its own, or the one for every constructor.
 pub(crate) fn role_for<'a>(field: &'a FieldModel, ctor: &Ident) -> Option<&'a CtorRole> {
   let roles = field.ctor_roles();
+  let raw_ctor = ctor.unraw();
   roles
     .iter()
-    .find(|role| role.ctor() == Some(ctor))
+    .find(|role| role.ctor().is_some_and(|c| c.unraw() == raw_ctor))
     .or_else(|| roles.iter().find(|role| role.ctor().is_none()))
 }
 

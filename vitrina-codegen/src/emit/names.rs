@@ -161,11 +161,10 @@ impl Registry {
     cfgs: &[TokenStream],
   ) -> Result<(), ModelError> {
     let name = unraw(name);
-    let cfgs = cfgs
-      .iter()
-      .map(ToString::to_string)
-      .collect::<Vec<_>>()
-      .join(" ");
+    let mut cfg_parts: Vec<String> = cfgs.iter().map(ToString::to_string).collect();
+    cfg_parts.sort();
+    cfg_parts.dedup();
+    let cfgs = cfg_parts.join(" ");
     if let Some(first) = self.taken.iter().find(|taken| {
       taken.name == name && (taken.cfgs.is_empty() || cfgs.is_empty() || taken.cfgs == cfgs)
     }) {

@@ -15,8 +15,8 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, LifetimeParam, LitByteStr};
 
 use super::{
-  borrow_target, deprecated_allow, deprecation_attrs, existence_cfgs, has_deprecated_attr,
-  lifetime_allows,
+  borrow_target, combined_cfgs, deprecated_allow, deprecation_attrs, existence_cfgs,
+  has_deprecated_attr, lifetime_allows,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
 };
@@ -59,7 +59,8 @@ pub(super) fn emit(
         (Some(name), _) | (None, Some(name)) => name.clone(),
         (None, None) => method_ident(&format!("is_{stem}"), span),
       };
-      registry.take(&name, site.clone(), cfgs)?;
+      let reg_cfgs = combined_cfgs(cfgs, common.attrs());
+      registry.take(&name, site.clone(), &reg_cfgs)?;
 
       let mut attrs = v_dep.clone();
       let body = if single_variant {
@@ -113,9 +114,10 @@ pub(super) fn emit(
         let owned_stem = unraw(&owned_name);
         let ref_name = method_ident(&format!("{owned_stem}_ref"), span);
         let mut_name = method_ident(&format!("{owned_stem}_mut"), span);
-        registry.take(&owned_name, site.clone(), cfgs)?;
-        registry.take(&ref_name, site.clone(), cfgs)?;
-        registry.take(&mut_name, site.clone(), cfgs)?;
+        let reg_cfgs = combined_cfgs(cfgs, common.attrs());
+        registry.take(&owned_name, site.clone(), &reg_cfgs)?;
+        registry.take(&ref_name, site.clone(), &reg_cfgs)?;
+        registry.take(&mut_name, site.clone(), &reg_cfgs)?;
 
         if !single_variant {
           needs_variant_name = true;
@@ -253,9 +255,10 @@ pub(super) fn emit(
         let owned_stem = unraw(&owned_name);
         let ref_name = method_ident(&format!("{owned_stem}_ref"), span);
         let mut_name = method_ident(&format!("{owned_stem}_mut"), span);
-        registry.take(&owned_name, site.clone(), cfgs)?;
-        registry.take(&ref_name, site.clone(), cfgs)?;
-        registry.take(&mut_name, site.clone(), cfgs)?;
+        let reg_cfgs = combined_cfgs(cfgs, common.attrs());
+        registry.take(&owned_name, site.clone(), &reg_cfgs)?;
+        registry.take(&ref_name, site.clone(), &reg_cfgs)?;
+        registry.take(&mut_name, site.clone(), &reg_cfgs)?;
 
         let mut base_attrs = v_dep.clone();
         if has_cfgs {
@@ -423,6 +426,7 @@ pub(super) fn emit(
     });
     let allow = has_deprecated.then(|| quote!(#[allow(deprecated)]));
     methods.push(quote! {
+      #[allow(dead_code)]
       #allow
       const fn #helper(&self) -> &'static ::core::primitive::str {
         match *self {
@@ -470,8 +474,8 @@ pub(super) fn emit(
       #d_dep_allow
       #d_allow
       impl #d_impl_generics ::core::fmt::Display for #ident #d_ty_generics #d_where_clause {
-        fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-          ::core::fmt::Formatter::write_str(f, Self::#as_str_name(self))
+        fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+          ::core::fmt::Formatter::write_str(__vitrina_f, Self::#as_str_name(self))
         }
       }
     }
@@ -514,10 +518,11 @@ fn emit_as_str(
     .rename()
     .cloned()
     .unwrap_or_else(|| Ident::new("as_str", Span::call_site()));
+  let reg_cfgs = existence_cfgs(&[common.attrs()]);
   registry.take(
     &name,
     Site::item().with_entry(EntrySite::new("as_str", 0)),
-    &[],
+    &reg_cfgs,
   )?;
 
   let arms = variants.iter().enumerate().map(|(index, variant)| {
@@ -586,10 +591,11 @@ fn emit_from_str(
     .rename()
     .cloned()
     .unwrap_or_else(|| Ident::new("try_from_str", Span::call_site()));
+  let reg_cfgs = existence_cfgs(&[common.attrs()]);
   registry.take(
     &fn_name,
     Site::item().with_entry(EntrySite::new("from_str", 0)),
-    &[],
+    &reg_cfgs,
   )?;
 
   let err_ident = spec
@@ -600,7 +606,7 @@ fn emit_from_str(
 
   let err_expr = quote! {
     ::core::result::Result::Err(#err_ident(
-      #c::__private::Cow::<'__vitrina, ::core::primitive::str>::from_ref(s),
+      #c::__private::Cow::<'__vitrina, ::core::primitive::str>::from_ref(__vitrina_s),
     ))
   };
 
@@ -608,9 +614,9 @@ fn emit_from_str(
     err_expr
   } else {
     let input_expr = if spec.trim() {
-      quote!(<::core::primitive::str>::trim_ascii(s))
+      quote!(<::core::primitive::str>::trim_ascii(__vitrina_s))
     } else {
-      quote!(s)
+      quote!(__vitrina_s)
     };
     match spec.mode() {
       FromStrMode::Strict => {
@@ -693,7 +699,7 @@ fn emit_from_str(
     name: fn_name.clone(),
     generics: quote!(<'__vitrina>),
     receiver: Receiver::None,
-    params: quote!(s: &'__vitrina ::core::primitive::str),
+    params: quote!(__vitrina_s: &'__vitrina ::core::primitive::str),
     ret: quote!(-> ::core::result::Result<Self, #err_ident<'__vitrina>>),
     predicates: common
       .bounds()
@@ -733,9 +739,9 @@ fn emit_from_str(
 
     #(#parse_cfgs)*
     impl ::core::fmt::Debug for #err_ident<'_> {
-      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+      fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         ::core::fmt::DebugTuple::finish(::core::fmt::DebugTuple::field(
-          &mut ::core::fmt::Formatter::debug_tuple(f, #err_name_str),
+          &mut ::core::fmt::Formatter::debug_tuple(__vitrina_f, #err_name_str),
           &#c::__private::cow_as_str(&self.0),
         ))
       }
@@ -751,10 +757,10 @@ fn emit_from_str(
 
     #(#parse_cfgs)*
     impl ::core::cmp::PartialEq for #err_ident<'_> {
-      fn eq(&self, other: &Self) -> ::core::primitive::bool {
+      fn eq(&self, __vitrina_other: &Self) -> ::core::primitive::bool {
         ::core::cmp::PartialEq::eq(
           #c::__private::cow_as_str(&self.0),
-          #c::__private::cow_as_str(&other.0),
+          #c::__private::cow_as_str(&__vitrina_other.0),
         )
       }
     }
@@ -764,9 +770,9 @@ fn emit_from_str(
 
     #(#parse_cfgs)*
     impl ::core::fmt::Display for #err_ident<'_> {
-      fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+      fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         #c::__private::fmt_parse_error(
-          f,
+          __vitrina_f,
           #enum_name,
           #c::__private::cow_as_str(&self.0),
           &[#(#expected_entries)*],
@@ -797,9 +803,9 @@ fn emit_from_str(
       type Err = #err_ident<'static>;
 
       fn from_str(
-        s: &::core::primitive::str,
+        __vitrina_s: &::core::primitive::str,
       ) -> ::core::result::Result<Self, <Self as ::core::str::FromStr>::Err> {
-        ::core::result::Result::map_err(Self::#fn_name(s), #err_ident::into_owned)
+        ::core::result::Result::map_err(Self::#fn_name(__vitrina_s), #err_ident::into_owned)
       }
     }
   };
@@ -822,12 +828,12 @@ fn emit_from_str(
         type Error = #err_ident<'__vitrina>;
 
         fn try_from(
-          s: &'__vitrina ::core::primitive::str,
+          __vitrina_s: &'__vitrina ::core::primitive::str,
         ) -> ::core::result::Result<
           Self,
           <Self as ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>>::Error,
         > {
-          Self::#fn_name(s)
+          Self::#fn_name(__vitrina_s)
         }
       }
     }

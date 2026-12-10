@@ -641,7 +641,7 @@ fn tuple_cfg_field_many_gates() {
   assert!(text.contains("__vitrina_g0!(ref self;"));
   assert!(
     !text.contains("@ @"),
-    "shared base-8 dispatch emits no unary `@ @` tokens"
+    "shared base-4 dispatch emits no unary `@ @` tokens"
   );
 }
 
@@ -781,7 +781,7 @@ fn cfg_attr_deprecated_forwards_to_getter() {
 #[test]
 fn tuple_cfg_field_large_stays_compact() {
   // A 64-field tuple cycling through 5 distinct `cfg` predicates uses the struct-wide shared
-  // base-8 dispatch once rather than quadratic per-getter unary tables.
+  // base-4 column dispatch once rather than quadratic per-getter unary tables.
   let gates = [
     quote!(#[cfg(all(any(), debug_assertions))]),
     quote!(#[cfg(all(any(), test))]),
@@ -806,7 +806,7 @@ fn tuple_cfg_field_large_stays_compact() {
   assert!(!text.contains("@ @"));
   assert!(
     text.len() < 40_000,
-    "expected compact shared base-8 output, got {} bytes",
+    "expected compact shared base-4 output, got {} bytes",
     text.len()
   );
 }
@@ -872,6 +872,34 @@ fn tuple_cfg_field_24_gates_all_active() {
     .with_ctor(CtorModel::new(ident("new")).with_common(constant()));
   let text = golden("tuple_cfg_field_24_gates_all_active", &s);
   assert!(text.contains("macro_rules! __vitrina_g0"));
-  assert!(text.contains("macro_rules! __vitrina_g5"));
-  assert!(!text.contains("macro_rules! __vitrina_g6"));
+  assert!(text.contains("macro_rules! __vitrina_g7"));
+  assert!(!text.contains("macro_rules! __vitrina_g8"));
+}
+
+#[test]
+fn complementary_method_cfgs_do_not_collide() {
+  // Two always-present fields exposing the same getter name under complementary method-level
+  // `#[cfg]` predicates must not fail with `NameCollision`.
+  let a = with_families(named("unix_key", "u8"), |f| {
+    f.with_getters(vec![
+      GetterSpec::new().with_common(
+        CommonOptions::new()
+          .with_rename(ident("key"))
+          .with_attrs(vec![attr(quote!(#[cfg(all())]))]),
+      ),
+    ])
+  });
+  let b = with_families(named("other_key", "u16"), |f| {
+    f.with_getters(vec![
+      GetterSpec::new().with_common(
+        CommonOptions::new()
+          .with_rename(ident("key"))
+          .with_attrs(vec![attr(quote!(#[cfg(not(all()))]))]),
+      ),
+    ])
+  });
+  let text = super::common::pretty(model(vec![a, b]).emit_item().unwrap());
+  assert!(text.contains("#[cfg(all())]"));
+  assert!(text.contains("#[cfg(not(all()))]"));
+  assert_eq!(text.matches("pub fn key(").count(), 2);
 }

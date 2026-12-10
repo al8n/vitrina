@@ -128,7 +128,7 @@ fn enum_string_forms_strict() {
     "Self::UserPost => \"USER_POST\",",
     "Self::Admin => \"SUPER\",",
     "pub const fn try_from_str<'__vitrina>(",
-    "s: &'__vitrina ::core::primitive::str,",
+    "__vitrina_s: &'__vitrina ::core::primitive::str,",
     "-> ::core::result::Result<Self, ParseRoleError<'__vitrina>>",
     "::vitrina::__private::Cow::<'__vitrina, ::core::primitive::str>::from_ref(",
     "pub struct ParseRoleError<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);",
@@ -165,7 +165,7 @@ fn enum_string_forms_ignore_case_trim_custom_error() {
   let text = golden_enum("enum_string_forms_ignore_case_trim_custom_error", &model);
   for part in [
     "pub struct BadKind<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);",
-    "<::core::primitive::str>::trim_ascii(s)",
+    "<::core::primitive::str>::trim_ascii(__vitrina_s)",
     "::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b\"user_post\")",
     "::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b\"user-post\")",
     "::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b\"user post\")",

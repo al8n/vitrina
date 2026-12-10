@@ -16,7 +16,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
 
 use super::{
-  FieldCx, borrow_target, fresh_param_ident,
+  FieldCx, borrow_target, combined_cfgs, fresh_param_ident,
   getters::{assert_optional, deprecated},
   method::{Method, Receiver, method_docs},
   names::{
@@ -146,9 +146,9 @@ fn assign(
   let mut predicates = Vec::new();
   let (params, ret, body) = match conversion {
     Conversion::None => {
-      let assign = store(quote!(value));
+      let assign = store(quote!(__vitrina_value));
       (
-        quote!(value: #target_ty),
+        quote!(__vitrina_value: #target_ty),
         quote!(-> #ok_ty),
         quote! {
           #assertion
@@ -158,9 +158,9 @@ fn assign(
       )
     }
     Conversion::Into => {
-      let assign = store(quote!(::core::convert::Into::<#target_ty>::into(value)));
+      let assign = store(quote!(::core::convert::Into::<#target_ty>::into(__vitrina_value)));
       (
-        quote!(value: impl ::core::convert::Into<#target_ty>),
+        quote!(__vitrina_value: impl ::core::convert::Into<#target_ty>),
         quote!(-> #ok_ty),
         quote! {
           #assertion
@@ -180,13 +180,13 @@ fn assign(
         }
         None => quote!(<__V as ::core::convert::TryInto<#target_ty>>::Error),
       };
-      let assign = store(quote!(value));
+      let assign = store(quote!(__vitrina_value));
       (
-        quote!(value: __V),
+        quote!(__vitrina_value: __V),
         quote!(-> ::core::result::Result<#ok_ty, #err_ty>),
         quote! {
           #assertion
-          let value = <__V as ::core::convert::TryInto<#target_ty>>::try_into(value)?;
+          let __vitrina_value = <__V as ::core::convert::TryInto<#target_ty>>::try_into(__vitrina_value)?;
           #assign
           ::core::result::Result::Ok(self)
         },
@@ -198,7 +198,11 @@ fn assign(
         .map(ToTokens::to_token_stream)
         .unwrap_or_else(|| target_ty.clone());
       let func = fn_conv.func();
-      let param = fresh_param_ident(&Ident::new("value", Span::call_site()), &[func], &[]);
+      let param = fresh_param_ident(
+        &Ident::new("__vitrina_value", Span::call_site()),
+        &[func],
+        &[],
+      );
       if fn_conv.fallible() {
         let err_ty = fn_conv
           .error()
@@ -368,7 +372,7 @@ fn update(
   let ty_ref = borrow_target(ty);
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = entry_name(cx, common, update_name)?;
-  let call = cx.mutate_stmt(|place| quote!(f(#place);));
+  let call = cx.mutate_stmt(|place| quote!(__vitrina_f(#place);));
 
   finish(
     cx,
@@ -381,7 +385,7 @@ fn update(
       constness: false,
       generics: TokenStream::new(),
       receiver: Receiver::Mut,
-      params: quote!(f: impl ::core::ops::FnOnce(&mut #ty_ref)),
+      params: quote!(__vitrina_f: impl ::core::ops::FnOnce(&mut #ty_ref)),
       ret: quote!(-> &mut Self),
       predicates: Vec::new(),
       attrs: Vec::new(),
@@ -429,7 +433,7 @@ fn maybe(
       maybe_set_name
     },
   )?;
-  let assign = cx.assign_stmt(quote!(value));
+  let assign = cx.assign_stmt(quote!(__vitrina_value));
 
   finish(
     cx,
@@ -446,7 +450,7 @@ fn maybe(
       } else {
         Receiver::Mut
       },
-      params: quote!(value: ::core::option::Option<#inner_ty>),
+      params: quote!(__vitrina_value: ::core::option::Option<#inner_ty>),
       ret: if consuming {
         quote!(-> Self)
       } else {
@@ -573,7 +577,7 @@ fn flag_if(
       } else {
         Receiver::Mut
       },
-      params: quote!(cond: ::core::primitive::bool),
+      params: quote!(__vitrina_cond: ::core::primitive::bool),
       ret: if consuming {
         quote!(-> Self)
       } else {
@@ -582,7 +586,7 @@ fn flag_if(
       predicates: Vec::new(),
       attrs: extra_attrs,
       body: quote! {
-        if cond {
+        if __vitrina_cond {
           #assign
         }
         self
@@ -658,21 +662,21 @@ fn vec_rows(
       ),
       VecKey::At => (
         Receiver::Ref,
-        quote!(index: ::core::primitive::usize),
+        quote!(__vitrina_index: ::core::primitive::usize),
         quote!(-> ::core::option::Option<&#elem_ref>),
         cx.ref_body(
           false,
-          |place| quote!(<[#elem_ty]>::get(<#ty as #c::Sequence>::as_slice(#place), index)),
+          |place| quote!(<[#elem_ty]>::get(<#ty as #c::Sequence>::as_slice(#place), __vitrina_index)),
         ),
         format!("Returns the item of `{label}` at `index`, if any."),
       ),
       VecKey::AtMut => (
         Receiver::Mut,
-        quote!(index: ::core::primitive::usize),
+        quote!(__vitrina_index: ::core::primitive::usize),
         quote!(-> ::core::option::Option<&mut #elem_ref>),
         cx.ref_body(
           true,
-          |place| quote!(<[#elem_ty]>::get_mut(<#ty as #c::Sequence>::as_mut_slice(#place), index)),
+          |place| quote!(<[#elem_ty]>::get_mut(<#ty as #c::Sequence>::as_mut_slice(#place), __vitrina_index)),
         ),
         format!("Returns the item of `{label}` at `index`, mutably, if any."),
       ),
@@ -684,11 +688,11 @@ fn vec_rows(
         predicates.push(quote!(__I: ::core::cmp::PartialEq));
         (
           Receiver::Ref,
-          quote!(value: &__I),
+          quote!(__vitrina_value: &__I),
           quote!(-> ::core::primitive::bool),
           cx.ref_body(
             false,
-            |place| quote!(<[__I]>::contains(<#ty as #c::Sequence>::as_slice(#place), value)),
+            |place| quote!(<[__I]>::contains(<#ty as #c::Sequence>::as_slice(#place), __vitrina_value)),
           ),
           format!("Returns whether `{label}` contains `value`."),
         )
@@ -714,10 +718,10 @@ fn vec_rows(
         format!("Returns a mutable iterator over the items of `{label}`."),
       ),
       VecKey::Push => {
-        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::push(#place, value);));
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::push(#place, __vitrina_value);));
         (
           Receiver::Mut,
-          quote!(value: #elem_ty),
+          quote!(__vitrina_value: #elem_ty),
           quote!(-> &mut Self),
           quote! {
             #call
@@ -728,10 +732,10 @@ fn vec_rows(
       }
       VecKey::With => {
         push_must_use(common, &mut extra_attrs);
-        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::push(#place, value);));
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::push(#place, __vitrina_value);));
         (
           Receiver::MutValue,
-          quote!(value: #elem_ty),
+          quote!(__vitrina_value: #elem_ty),
           quote!(-> Self),
           quote! {
             #call
@@ -742,10 +746,10 @@ fn vec_rows(
       }
       VecKey::Extend => {
         let call =
-          cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::extend_from(#place, iter);));
+          cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::extend_from(#place, __vitrina_iter);));
         (
           Receiver::Mut,
-          quote!(iter: impl ::core::iter::IntoIterator<Item = #elem_ty>),
+          quote!(__vitrina_iter: impl ::core::iter::IntoIterator<Item = #elem_ty>),
           quote!(-> &mut Self),
           quote! {
             #call
@@ -755,11 +759,12 @@ fn vec_rows(
         )
       }
       VecKey::Insert => {
-        let call =
-          cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::insert(#place, index, value);));
+        let call = cx.mutate_stmt(|place| {
+          quote!(<#ty as #c::Sequence>::insert(#place, __vitrina_index, __vitrina_value);)
+        });
         (
           Receiver::Mut,
-          quote!(index: ::core::primitive::usize, value: #elem_ty),
+          quote!(__vitrina_index: ::core::primitive::usize, __vitrina_value: #elem_ty),
           quote!(-> &mut Self),
           quote! {
             #call
@@ -770,11 +775,11 @@ fn vec_rows(
       }
       VecKey::Remove => (
         Receiver::Mut,
-        quote!(index: ::core::primitive::usize),
+        quote!(__vitrina_index: ::core::primitive::usize),
         quote!(-> #elem_ty),
         cx.ref_body(
           true,
-          |place| quote!(<#ty as #c::Sequence>::remove(#place, index)),
+          |place| quote!(<#ty as #c::Sequence>::remove(#place, __vitrina_index)),
         ),
         format!("Removes and returns the item of `{label}` at `index`."),
       ),
@@ -786,10 +791,10 @@ fn vec_rows(
         format!("Removes and returns the last item of `{label}`, if any."),
       ),
       VecKey::Retain => {
-        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::retain(#place, f);));
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::retain(#place, __vitrina_f);));
         (
           Receiver::Mut,
-          quote!(f: impl ::core::ops::FnMut(&#elem_ref) -> ::core::primitive::bool),
+          quote!(__vitrina_f: impl ::core::ops::FnMut(&#elem_ref) -> ::core::primitive::bool),
           quote!(-> &mut Self),
           quote! {
             #call
@@ -799,10 +804,10 @@ fn vec_rows(
         )
       }
       VecKey::Truncate => {
-        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::truncate(#place, len);));
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::truncate(#place, __vitrina_len);));
         (
           Receiver::Mut,
-          quote!(len: ::core::primitive::usize),
+          quote!(__vitrina_len: ::core::primitive::usize),
           quote!(-> &mut Self),
           quote! {
             #call
@@ -906,7 +911,8 @@ fn finish(
     attrs: extra_attrs,
     body,
   } = built;
-  names.take(&name, cx.site(), cx.cfgs())?;
+  let reg_cfgs = combined_cfgs(cx.cfgs(), common.attrs());
+  names.take(&name, cx.site(), &reg_cfgs)?;
 
   predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));
   let mut attrs = deprecated(cx);

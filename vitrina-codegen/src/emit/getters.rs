@@ -20,7 +20,7 @@ use quote::{ToTokens, quote};
 use syn::{Path, Type};
 
 use super::{
-  FieldCx, borrow_target, deprecation_attrs,
+  FieldCx, borrow_target, combined_cfgs, deprecation_attrs,
   method::{Method, Receiver, method_docs},
   names::{Registry, Role, into_name, method_ident},
 };
@@ -284,7 +284,8 @@ fn finish(
     attrs: extra_attrs,
     body,
   } = built;
-  names.take(&name, cx.site(), cx.cfgs())?;
+  let reg_cfgs = combined_cfgs(cx.cfgs(), common.attrs());
+  names.take(&name, cx.site(), &reg_cfgs)?;
 
   predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));
   let mut attrs = deprecated(cx);

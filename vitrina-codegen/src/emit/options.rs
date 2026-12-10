@@ -9,7 +9,8 @@ use quote::{ToTokens, quote};
 use syn::Visibility;
 
 use super::{
-  ConditionalBounds, FieldCx, deprecation_attrs, existence_predicates, has_deprecated_attr,
+  ConditionalBounds, FieldCx, combined_cfgs, deprecation_attrs, existence_predicates,
+  has_deprecated_attr,
   method::{Method, Receiver, doc_attrs, method_docs},
   names::{Registry, default_const_name, default_fn_name, method_ident},
 };
@@ -35,7 +36,8 @@ pub(super) fn emit(
 
   let const_info = if let Some(spec) = default.constant() {
     let name = const_name(cx, spec)?;
-    names.take(&name, cx.site(), cx.cfgs())?;
+    let reg_cfgs = combined_cfgs(cx.cfgs(), spec.common().attrs());
+    names.take(&name, cx.site(), &reg_cfgs)?;
     let common = spec.common();
     let cfgs = cx.cfgs();
     let docs = doc_attrs(&method_docs(
@@ -63,7 +65,8 @@ pub(super) fn emit(
 
   if let Some(spec) = default.func() {
     let name = fn_name(cx, spec)?;
-    names.take(&name, cx.site(), cx.cfgs())?;
+    let reg_cfgs = combined_cfgs(cx.cfgs(), spec.common().attrs());
+    names.take(&name, cx.site(), &reg_cfgs)?;
     let common = spec.common();
     // F13: the default function is private by default; `vis = …` overrides it.
     let private = Visibility::Inherited;
@@ -185,10 +188,11 @@ pub(super) fn default_init(
   let ty = cx.ty();
   let mentions_param = cx.field.mentions_param(cx.item.generics);
   let raw_needs_default = matches!(default.source(), DefaultSource::Default) && mentions_param;
-  let raw_is_user_expr = matches!(
-    default.source(),
-    DefaultSource::Path(_) | DefaultSource::Value(_)
-  );
+  let raw_needs_isolation = match default.source() {
+    DefaultSource::Default => false,
+    DefaultSource::Value(expr) => !is_pure_literal(expr),
+    DefaultSource::Path(path) => !is_param_safe_path(path),
+  };
   let raw_expr = source_expr(default.source());
   let default_pred = || quote!(#ty: ::core::default::Default);
 
@@ -282,7 +286,7 @@ pub(super) fn default_init(
     return Ok(DefaultInit {
       expr: raw_expr,
       gated_bounds,
-      needs_param_isolation: raw_is_user_expr,
+      needs_param_isolation: raw_needs_isolation,
     });
   }
 
@@ -360,8 +364,9 @@ pub(super) fn default_init(
 
   // Record minimal gated bounds:
   // - `raw_needs_default` applies whenever `DEFAULT_X` is absent (`!const_on`).
-  // - `f_explicit` applies whenever `Self::default_x()` or the raw fallback is selected
-  //   (`!const_on` in `const` context; `fn_on || !const_on` in runtime context).
+  // - `f_explicit` applies ONLY in configurations that actually call `Self::default_x()`
+  //   (`!const_on && fn_on` in `const` context; `fn_on` in runtime context), never on raw
+  //   fallbacks where `default_x()` is disabled.
   let mut gated_bounds = Vec::new();
   if raw_needs_default {
     match &const_info {
@@ -375,43 +380,72 @@ pub(super) fn default_init(
   if let Some((_, f_pred_opt, f_explicit)) = &func_info {
     if !f_explicit.is_empty() {
       if in_const {
-        match &const_info {
-          None => gated_bounds.push((Vec::new(), f_explicit.clone())),
-          Some((_, Some(c_pred))) => {
-            gated_bounds.push((vec![quote!(not(#c_pred))], f_explicit.clone()));
-          }
-          Some((_, None)) => {}
-        }
-      } else {
         match (&const_info, f_pred_opt) {
-          (None, _) => gated_bounds.push((Vec::new(), f_explicit.clone())),
-          (Some((_, None)), Some(f_pred)) => {
+          (None, Some(f_pred)) => {
             gated_bounds.push((vec![f_pred.clone()], f_explicit.clone()));
           }
+          (None, None) => {
+            gated_bounds.push((Vec::new(), f_explicit.clone()));
+          }
+          (Some((_, Some(c_pred))), None) => {
+            gated_bounds.push((vec![quote!(not(#c_pred))], f_explicit.clone()));
+          }
           (Some((_, Some(c_pred))), Some(f_pred)) => {
-            if c_pred.to_string() == f_pred.to_string() {
-              gated_bounds.push((Vec::new(), f_explicit.clone()));
-            } else {
-              gated_bounds.push((vec![quote!(any(#f_pred, not(#c_pred)))], f_explicit.clone()));
+            if c_pred.to_string() != f_pred.to_string() {
+              gated_bounds.push((
+                vec![quote!(not(#c_pred)), f_pred.clone()],
+                f_explicit.clone(),
+              ));
             }
           }
-          (Some(_), None) => gated_bounds.push((Vec::new(), f_explicit.clone())),
+          (Some((_, None)), _) => {}
+        }
+      } else {
+        match f_pred_opt {
+          Some(f_pred) => gated_bounds.push((vec![f_pred.clone()], f_explicit.clone())),
+          None => gated_bounds.push((Vec::new(), f_explicit.clone())),
         }
       }
     }
   }
 
   let expr = quote! {
-    #[allow(clippy::match_single_binding)]
-    match () {
-      #(#arms)*
+    {
+      #[allow(clippy::match_single_binding)]
+      match () {
+        #(#arms)*
+      }
     }
   };
   Ok(DefaultInit {
     expr,
     gated_bounds,
-    needs_param_isolation: used_raw && raw_is_user_expr,
+    needs_param_isolation: used_raw && raw_needs_isolation,
   })
+}
+
+/// Returns whether `expr` is a plain literal token with no attributes or macro expansion, which
+/// cannot reference or capture constructor parameters.
+fn is_pure_literal(expr: &syn::Expr) -> bool {
+  matches!(
+    expr,
+    syn::Expr::Lit(lit)
+      if lit.attrs.is_empty() && !matches!(lit.lit, syn::Lit::Verbatim(_))
+  )
+}
+
+/// Returns whether `path` is a multi-segment path without `qself`, generic/const arguments, or
+/// attributes (e.g. `Vec::new`), whose segments resolve only in type/module namespaces and cannot
+/// capture a local value parameter.
+fn is_param_safe_path(path: &syn::ExprPath) -> bool {
+  path.attrs.is_empty()
+    && path.qself.is_none()
+    && path.path.segments.len() >= 2
+    && path
+      .path
+      .segments
+      .iter()
+      .all(|seg| matches!(seg.arguments, syn::PathArguments::None))
 }
 
 fn combine_preds(preds: &[TokenStream]) -> Option<TokenStream> {

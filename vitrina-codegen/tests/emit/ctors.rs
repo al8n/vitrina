@@ -58,8 +58,9 @@ fn pool_example_from_spec() {
 
   let text = golden("pool_example_from_spec", &pool);
   for part in [
-    "pub const fn new(name: Name, retries: u32) -> Self",
-    "pub fn with_capacity(name: Name, retries: u32, cap: usize) -> Self",
+    "pub const fn new(\n        #[allow(unused_mut)]\n        mut name: Name,\n        #[allow(unused_mut)]\n        mut retries: u32,\n    ) -> Self",
+    "pub fn with_capacity(",
+    "mut cap: usize",
     "pub fn try_new(",
     "-> ::core::result::Result<Self, ConfigError>",
     "name: parse_name(name)?,",
@@ -90,11 +91,11 @@ fn ctor_selector_overrides_general_role() {
 
   let text = golden("ctor_selector_overrides_general_role", &s);
   for part in [
-    "pub fn new(timeout: Option<u64>) -> Self",
+    "pub fn new(#[allow(unused_mut)] mut timeout: Option<u64>) -> Self",
     "label: String::from(\"default\"),",
     "pub fn from_parts(",
-    "label: impl ::core::convert::Into<String>,",
-    "timeout: Option<u64>,",
+    "mut label: impl ::core::convert::Into<String>,",
+    "mut timeout: Option<u64>,",
     "label: ::core::convert::Into::<String>::into(label),",
   ] {
     assert!(text.contains(part), "{part}");
@@ -144,9 +145,9 @@ fn const_try_new_uses_match() {
     );
 
   let text = golden("const_try_new_uses_match", &s);
-  assert!(
-    text.contains("pub const fn try_new(port: u16) -> ::core::result::Result<Self, PortError>")
-  );
+  assert!(text.contains(
+    "pub const fn try_new(\n        #[allow(unused_mut)]\n        mut port: u16,\n    ) -> ::core::result::Result<Self, PortError>"
+  ));
   assert!(text.contains("match validate_port(port) {"));
   assert!(!text.contains('?'), "const try_new never uses `?`: {text}");
 }
@@ -475,7 +476,9 @@ fn ctor_isolated_helper_carries_sibling_default_bounds() {
 #[test]
 fn cfg_gated_default_fn_keeps_bounds() {
   // A `#[cfg(all())]`-gated `default_x()` helper is selected under its cfg predicate and
-  // propagates its `T: Make` bound to both `new` and `Default` (with fallback bounds when off).
+  // propagates its `T: Make` bound ONLY to the branches calling `Self::default_x()`, while a
+  // `#[cfg(any())]`-gated helper whose trait is also gated never leaks its bound onto the raw
+  // literal fallback.
   let x = named("x", "T").with_default(
     FieldDefault::new(DefaultSource::Path(path("T::make"))).with_func(
       DefaultFnSpec::new().with_common(
@@ -485,8 +488,17 @@ fn cfg_gated_default_fn_keeps_bounds() {
       ),
     ),
   );
+  let y = named("y", "u8").with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(0))).with_func(
+      DefaultFnSpec::new().with_common(
+        CommonOptions::new()
+          .with_attrs(vec![attr(quote!(#[cfg(any())]))])
+          .with_bound(parse_quote!(T: DisabledTrait)),
+      ),
+    ),
+  );
   let generics: Generics = parse_quote!(<T>);
-  let s = model(vec![x])
+  let s = model(vec![x, y])
     .with_generics(generics)
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")))
@@ -495,11 +507,26 @@ fn cfg_gated_default_fn_keeps_bounds() {
   let text = golden("cfg_gated_default_fn_keeps_bounds", &s);
   assert!(text.contains("() => Self::default_x(),"));
   assert!(text.contains("() => T::make(),"));
-  assert_eq!(
-    text.matches("T: Make").count(),
-    3,
-    "default_x, new, and impl Default all carry T: Make"
+  assert!(text.contains("() => Self::default_y(),"));
+  assert!(text.contains("() => 0,"));
+  assert!(text.contains("x: {\n                #[allow(clippy::match_single_binding)]"));
+  assert!(text.contains("#[cfg(all(all(), not(any())))]"));
+}
+
+#[test]
+fn ctor_macro_default_value_is_isolated() {
+  // A macro-expanded `default(value = my_default!())` is always evaluated in a parameter-free
+  // helper whenever the constructor has parameters, even when the macro tokens do not textually
+  // mention the parameter identifier.
+  let x = named("x", "u8").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(
+    my_default!()
+  ))));
+  let s = model(vec![x]).with_defaults(no_getters()).with_ctor(
+    CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("seed"), ty("fn() -> u8"))),
   );
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(text.contains("fn __vitrina_ctor_0_0() -> u8"));
+  assert!(text.contains("x: Self::__vitrina_ctor_0_0(),"));
 }
 
 #[test]

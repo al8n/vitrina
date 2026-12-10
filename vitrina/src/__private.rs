@@ -26,7 +26,7 @@ pub const fn eq_ignore_ascii_case(a: &[u8], b: &[u8]) -> bool {
 
   let mut index = 0;
   while index < a.len() {
-    if a[index].to_ascii_lowercase() != b[index].to_ascii_lowercase() {
+    if !a[index].eq_ignore_ascii_case(&b[index]) {
       return false;
     }
     index += 1;

@@ -1,8 +1,11 @@
 use super::{__assert_optional, eq_ignore_ascii_case};
 
-// The helpers are `const fn`s that a generated body calls in a `const fn` too.
-const EQUAL: bool = eq_ignore_ascii_case(b"Member", b"MEMBER");
-const DIFFERENT: bool = eq_ignore_ascii_case(b"Member", b"Admin");
+// The helpers are `const fn`s that a generated body calls in a `const fn` too. A constant that
+// fails to hold is a compile error.
+const _: () = {
+  assert!(eq_ignore_ascii_case(b"Member", b"MEMBER"));
+  assert!(!eq_ignore_ascii_case(b"Member", b"Admin"));
+};
 const _: () = __assert_optional::<Option<u8>>();
 
 #[cfg(any(feature = "std", feature = "alloc"))]
@@ -11,12 +14,6 @@ const _: () = super::__assert_sequence::<std::vec::Vec<u8>>();
 const _: () = super::__assert_sequence::<smallvec_1::SmallVec<[u8; 4]>>();
 #[cfg(feature = "arrayvec_0_7")]
 const _: () = super::__assert_sequence::<arrayvec_0_7::ArrayVec<u8, 4>>();
-
-#[test]
-fn the_const_forms_agree() {
-  assert!(EQUAL);
-  assert!(!DIFFERENT);
-}
 
 #[test]
 fn equal_bytes_are_equal() {

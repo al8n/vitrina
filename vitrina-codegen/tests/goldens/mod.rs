@@ -462,9 +462,13 @@ mod a_hostile_scope_cannot_change_what_the_code_means {
       fn default() -> u8 {
         0
       }
+      // The names the generated code calls by path; by value on purpose, since a by-value method
+      // is what method syntax would pick first.
+      #[allow(clippy::wrong_self_convention)]
       fn as_ref(self) -> u8 {
         0
       }
+      #[allow(clippy::wrong_self_convention)]
       fn as_mut(self) -> u8 {
         0
       }

@@ -70,7 +70,7 @@ to the dependencies that have a `std` feature, but only to those already on. The
 | `bytes_1` | `bytes` | 1.12.2 | 1.57 | `Bytes`: `&[u8]`, `&mut Bytes`. `BytesMut`: `&[u8]`, `&mut [u8]` | `Bytes`: the mutable views. `BytesMut`: none |
 | `smol_str_0_3` | `smol_str` | 0.3.7 | 1.89 | `SmolStr`: `&str`, `&mut SmolStr` | the mutable views |
 | `hipstr_0_8` | `hipstr` | 0.8.2 | 1.84 | `HipStr` and `LocalHipStr`, any backend: `&str`, `&mut HipStr` | all |
-| `hipstr_0_9` | `hipstr` | 0.9.0 | 1.100 | `HipStr` and `LocalHipStr`, any backend: `&str`, `&mut str` (copy-on-write) | the read views |
+| `hipstr_0_9` | `hipstr` | 0.9.0 | 1.100 | `HipStr` and `LocalHipStr`, any backend: `&str`, `&mut HipStr` | all |
 | `smallvec_1` | `smallvec` | 1.16.6 | none declared | `SmallVec<A>`: `&[A::Item]`, `&mut [A::Item]` | none |
 | `arrayvec_0_7` | `arrayvec` | 0.7.9 | 1.51 | `ArrayVec<T, N>`: `&[T]`, `&mut [T]`. `ArrayString<N>`: `&str`, `&mut str` | none |
 | `compact_str_0_10` | `compact_str` | 0.10.0 | 1.71 | `CompactString`: `&str`, `&mut str` | none |

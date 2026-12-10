@@ -38,9 +38,6 @@
 ///
 /// - none: all four traits, the viewers, and the `Option` traits. Every role is available in a
 ///   `const fn`.
-/// - `const_read`: `Viewable`, `ViewableMut`, `ConstViewable` and `ConstOptionViewable`. Only the
-///   read roles are available in a `const fn`, and the mutable roles may use code that is not
-///   `const`, such as a `DerefMut` impl.
 /// - `const_mut`: `Viewable`, `ViewableMut`, `ConstViewableMut` and `ConstOptionViewableMut`. Only
 ///   the mutable roles are available in a `const fn`, and the read roles may use code that is not
 ///   `const`, such as a `Deref` impl.
@@ -85,13 +82,6 @@ macro_rules! viewable {
       $crate::viewable!(@runtime impl $($input)*);
       $crate::viewable!(@viewer impl $($input)*);
       $crate::viewable!(@viewer_mut impl $($input)*);
-    };
-  };
-  (const_read impl $($input:tt)*) => {
-    #[allow(dead_code, unreachable_pub, single_use_lifetimes, clippy::manual_map)]
-    const _: () = {
-      $crate::viewable!(@runtime impl $($input)*);
-      $crate::viewable!(@viewer impl $($input)*);
     };
   };
   (const_mut impl $($input:tt)*) => {
@@ -259,7 +249,7 @@ macro_rules! viewable {
   };
   ($($input:tt)*) => {
     compile_error!(
-      "`viewable!` expects `[const_read | const_mut | runtime] impl [<generics>] Type [where [<predicates>]] \
+      "`viewable!` expects `[const_mut | runtime] impl [<generics>] Type [where [<predicates>]] \
        { view(v) -> View { expr } view_ref(r) -> Ref { expr } view_mut(m) -> ViewMut { expr } \
        view_ref_mut(rm) -> RefMut { expr } }`"
     );

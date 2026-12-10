@@ -484,37 +484,6 @@ fn viewable_runtime_writes_the_runtime_impls() {
   runtime_view_mut::<Name>();
 }
 
-struct Meter(u8);
-
-crate::viewable! {
-  const_read impl [] Meter {
-    view(meter) -> u8 { meter.0 }
-    view_ref(meter) -> &'a Meter { meter }
-    view_mut(meter) -> &'a mut u8 { &mut meter.0 }
-    view_ref_mut(meter) -> &'a mut Meter { meter }
-  }
-}
-
-const METER: Meter = Meter(7);
-const METER_VIEW: u8 = cview!(Meter, &METER);
-const SOME_METER: Option<u8> = cview!(Option<Meter>, &Some(METER));
-
-const _: () = assert!(METER_VIEW == 7 && SOME_METER.is_some());
-
-#[test]
-fn viewable_const_read_has_a_const_read_view_only() {
-  const_view::<Meter>();
-  const_view::<Option<Meter>>();
-  runtime_view_mut::<Meter>();
-  runtime_view_mut::<Option<Meter>>();
-  let mut meter = Meter(1);
-  *meter.view_mut() += 1;
-  assert_eq!(meter.view(), 2);
-  assert_eq!(meter.view_ref_mut().0, 2);
-  assert_eq!(METER_VIEW, 7);
-  assert_eq!(SOME_METER, Some(7));
-}
-
 const SOME_PAIR: Option<(u8, u8)> = cview!(Option<Pair<u8>>, &Some(Pair(1, 2)));
 
 const _: () = assert!(SOME_PAIR.is_some());

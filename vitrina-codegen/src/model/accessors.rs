@@ -3,8 +3,8 @@
 // The model follows the rule it implements: each part of a model type gets what vitrina would
 // generate for its shape with every family on.
 //
-// - A part read by reference (`ref`, `str`) or by copy (`copy`) gets its getter, `_mut`, `set_`
-//   and `with_`.
+// - A part read by reference (`ref`) or by copy (`copy`) gets its getter, `_mut`, `set_` and
+//   `with_`.
 // - An optional part (`option`, `option_copy`, `option_str`) gets those, with `set_` and `with_`
 //   taking the inner value and wrapping it in `Some`, and the `option` families: `maybe_set_`,
 //   `maybe_with_`, `clear_`, `without_` and `take_`.
@@ -12,8 +12,10 @@
 //   table that are on by default, under its singular: `push_`, the append builder `with_`,
 //   `_extend`, `insert_`, `remove_`, `pop_`, `_retain`, `_truncate` and `take_`.
 //
-// The in-place mutators return `&mut Self`, as vitrina's do under `chain`. The getters are
-// `const fn`. Every method name is spelled out at the call, so that a text search finds it.
+// As under vitrina's `chain`, `set_` and the `vec` rows that return nothing otherwise (`push_`,
+// `_extend`, `insert_`, `_retain` and `_truncate`) return `&mut Self`, and `maybe_set_` and `clear_`
+// return `()`. The getters are `const fn`. Every method name is spelled out at the call, so that a
+// text search finds it.
 macro_rules! accessors {
   () => {};
 
@@ -78,40 +80,6 @@ macro_rules! accessors {
     #[doc = concat!("Sets ", $what, ", and returns `self`.")]
     #[must_use]
     pub fn $with_x(mut self, value: $ty) -> Self {
-      self.$field = value;
-      self
-    }
-
-    accessors!($($rest)*);
-  };
-
-  // A `String` part read as `&str`.
-  (
-    $(#[$doc:meta])*
-    str $field:ident, $what:literal => $x_mut:ident, $set_x:ident, $with_x:ident;
-    $($rest:tt)*
-  ) => {
-    #[doc = concat!("Returns ", $what, ".")]
-    #[doc = ""]
-    $(#[$doc])*
-    pub const fn $field(&self) -> &str {
-      self.$field.as_str()
-    }
-
-    #[doc = concat!("Returns ", $what, ", mutably.")]
-    pub const fn $x_mut(&mut self) -> &mut str {
-      self.$field.as_mut_str()
-    }
-
-    #[doc = concat!("Sets ", $what, ".")]
-    pub fn $set_x(&mut self, value: String) -> &mut Self {
-      self.$field = value;
-      self
-    }
-
-    #[doc = concat!("Sets ", $what, ", and returns `self`.")]
-    #[must_use]
-    pub fn $with_x(mut self, value: String) -> Self {
       self.$field = value;
       self
     }
@@ -317,9 +285,8 @@ macro_rules! accessors {
     }
 
     #[doc = concat!("Sets ", $what, " to `value`, which may be `None`.")]
-    pub fn $maybe_set_x(&mut self, value: Option<$ty>) -> &mut Self {
+    pub fn $maybe_set_x(&mut self, value: Option<$ty>) {
       self.$field = value;
-      self
     }
 
     #[doc = concat!("Sets ", $what, " to `value`, which may be `None`, and returns `self`.")]
@@ -330,9 +297,8 @@ macro_rules! accessors {
     }
 
     #[doc = concat!("Sets ", $what, " to `None`.")]
-    pub fn $clear_x(&mut self) -> &mut Self {
+    pub fn $clear_x(&mut self) {
       self.$field = None;
-      self
     }
 
     #[doc = concat!("Sets ", $what, " to `None`, and returns `self`.")]

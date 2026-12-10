@@ -230,7 +230,10 @@ impl Default for VecShape {
 /// A family is on for a field when the field has an unnamed entry of it. Otherwise it is on when
 /// the type has an entry of it and does not skip it, or, failing both, when it is on by default:
 /// `get` always, the storage roles under `option`, and `take` under `vec`. `skip` on the field
-/// switches a family off, and an entry of a family the field skips is refused.
+/// switches a family off, and an entry of a family the field skips is refused. A family that needs
+/// a shape word (`maybe_set`, `maybe_with` and the rows of the `vec` table) is refused on a field
+/// without the word when the field asks for it, and a type-level entry of it reaches only the
+/// fields with the word.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Families {
   skip_all: bool,

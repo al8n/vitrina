@@ -1,0 +1,182 @@
+//! The accessors of a few model types: each kind of part, as the model writes it.
+
+use syn::{Attribute, ExprPath, Path, Type, Visibility, parse_quote};
+
+use super::{field, ident};
+use crate::{
+  CommonOptions, CtorModel, DebugOut, Family, FieldShape, PinnedView, StructModel, StructShape,
+  VecKey, VecMethodSpec, VecShape, VecTable, ViewImpl, ViewSpec,
+};
+
+#[test]
+fn an_optional_part() {
+  let mut options = CommonOptions::new();
+  assert!(options.is_empty());
+  assert_eq!(options.name(), None);
+
+  options.set_name(ident("n"));
+  assert_eq!(options.name(), Some(&ident("n")));
+  *options.name_mut().unwrap() = ident("m");
+  assert_eq!(options.take_name(), Some(ident("m")));
+  assert_eq!(options.name(), None);
+
+  options.maybe_set_rename(Some(ident("r")));
+  assert_eq!(options.rename(), Some(&ident("r")));
+  options.clear_rename();
+  assert_eq!(options.rename(), None);
+
+  let options = options
+    .with_rename(ident("r"))
+    .without_rename()
+    .maybe_with_name(None)
+    .with_vis(parse_quote!(pub(crate)));
+  assert_eq!(options.rename(), None);
+  let restricted: Visibility = parse_quote!(pub(crate));
+  assert_eq!(options.vis(), Some(&restricted));
+  assert!(!options.is_empty());
+}
+
+#[test]
+fn an_optional_copy_part_and_an_optional_string() {
+  let mut options = CommonOptions::new().with_constness(true);
+  assert_eq!(options.constness(), Some(true));
+  if let Some(constness) = options.constness_mut() {
+    *constness = false;
+  }
+  assert_eq!(options.take_constness(), Some(false));
+  assert_eq!(options.constness(), None);
+
+  let mut options = options.with_doc("Returns the port.".to_owned());
+  assert_eq!(options.doc(), Some("Returns the port."));
+  options.doc_mut().unwrap().make_ascii_uppercase();
+  assert_eq!(options.doc(), Some("RETURNS THE PORT."));
+  assert_eq!(options.take_doc().as_deref(), Some("RETURNS THE PORT."));
+}
+
+#[test]
+fn a_list_part() {
+  let inline: Attribute = parse_quote!(#[inline]);
+  let cold: Attribute = parse_quote!(#[cold]);
+  let track: Attribute = parse_quote!(#[track_caller]);
+
+  let mut options = CommonOptions::new()
+    .with_attr(inline.clone())
+    .with_attr(cold.clone());
+  assert_eq!(options.attrs(), [inline.clone(), cold.clone()]);
+
+  options
+    .insert_attr(1, track.clone())
+    .push_attr(inline.clone());
+  assert_eq!(
+    options.attrs(),
+    [inline.clone(), track.clone(), cold.clone(), inline.clone()]
+  );
+  assert_eq!(options.remove_attr(1), track);
+  assert_eq!(options.pop_attr(), Some(inline.clone()));
+
+  options.attrs_extend([track.clone(), track.clone()]);
+  options.attrs_retain(|attr| *attr != track);
+  assert_eq!(options.attrs(), [inline.clone(), cold.clone()]);
+  options.attrs_truncate(1);
+  assert_eq!(options.attrs(), [inline.clone()]);
+  options.attrs_mut()[0] = cold.clone();
+  assert_eq!(options.take_attrs(), vec![cold.clone()]);
+  assert!(options.attrs().is_empty());
+
+  let options = options.with_attrs(vec![inline.clone()]);
+  assert_eq!(options.attrs(), [inline]);
+}
+
+#[test]
+fn parts_by_reference_and_by_copy() {
+  let mut model = StructModel::new(ident("Server"), StructShape::Named);
+  assert_eq!(model.ident(), &ident("Server"));
+  let runtime: Path = parse_quote!(::vitrina);
+  assert_eq!(model.crate_path(), &runtime);
+  let private: Visibility = parse_quote!();
+  assert_eq!(model.vis(), &private);
+  assert_eq!(model.shape(), StructShape::Named);
+  assert_eq!(model.view_impl(), ViewImpl::ByRef);
+
+  *model.ident_mut() = ident("Client");
+  model
+    .set_crate_path(parse_quote!(my::vitrina))
+    .set_view_impl(ViewImpl::ByCopy)
+    .set_debug(DebugOut::Stderr);
+  *model.shape_mut() = StructShape::Tuple;
+  assert_eq!(model.ident(), &ident("Client"));
+  let reexport: Path = parse_quote!(my::vitrina);
+  assert_eq!(model.crate_path(), &reexport);
+  assert_eq!(model.view_impl(), ViewImpl::ByCopy);
+  assert_eq!(model.debug(), Some(&DebugOut::Stderr));
+  assert_eq!(model.shape(), StructShape::Tuple);
+
+  let model = model
+    .with_vis(parse_quote!(pub))
+    .with_field(field("port", parse_quote!(u16)))
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_doc("A client.".to_owned());
+  let public: Visibility = parse_quote!(pub);
+  assert_eq!(model.vis(), &public);
+  assert_eq!(model.fields().len(), 1);
+  assert_eq!(model.ctors()[0].name(), &ident("new"));
+  assert!(!model.ctors()[0].is_fallible());
+  assert_eq!(model.docs(), ["A client."]);
+}
+
+#[test]
+fn a_field_and_its_families() {
+  let mut port = field("tags", parse_quote!(Vec<String>))
+    .with_shape(FieldShape::Vec(VecShape::new().with_singular(ident("tag"))))
+    .with_rename(ident("labels"))
+    .with_cfg(parse_quote!(#[cfg(feature = "tags")]));
+  port.families_mut().push_skip(Family::Take);
+  let ty: Type = parse_quote!(Vec<String>);
+  assert_eq!(port.ty(), &ty);
+  assert_eq!(port.rename(), Some(&ident("labels")));
+  assert_eq!(port.cfgs().len(), 1);
+  assert!(port.families().skips_family(Family::Take));
+  assert!(!port.families().skips_family(Family::Get));
+  match port.shape() {
+    FieldShape::Vec(shape) => assert_eq!(shape.singular(), Some(&ident("tag"))),
+    shape => panic!("{shape:?}"),
+  }
+}
+
+#[test]
+fn the_vec_table_by_key() {
+  let mut table = VecTable::new();
+  for key in VecKey::ALL {
+    assert_eq!(table.row(key), &VecMethodSpec::new());
+  }
+  table.row_mut(VecKey::Len).set_enabled(true);
+  table.set_row(VecKey::Pop, VecMethodSpec::new().with_enabled(false));
+  let table = table.with_row(
+    VecKey::Push,
+    VecMethodSpec::new().with_common(CommonOptions::new().with_rename(ident("add_tag"))),
+  );
+  assert_eq!(table.row(VecKey::Len).enabled(), Some(true));
+  assert_eq!(table.row(VecKey::Pop).enabled(), Some(false));
+  assert_eq!(
+    table.row(VecKey::Push).common().rename(),
+    Some(&ident("add_tag"))
+  );
+  assert_eq!(
+    table.row(VecKey::IsEmpty).enabled(),
+    None,
+    "rows are distinct"
+  );
+}
+
+#[test]
+fn a_pinned_view() {
+  let pinned = PinnedView::new(parse_quote!(&[u8]), parse_quote!(<[u8]>::as_ref));
+  assert!(!pinned.inside_option());
+  let pinned = pinned.with_inside_option(true);
+  assert!(pinned.inside_option());
+  let func: ExprPath = parse_quote!(<[u8]>::as_ref);
+  assert_eq!(pinned.func(), &func);
+  let view = ViewSpec::Pinned(pinned);
+  let ty: Type = parse_quote!(&[u8]);
+  assert!(matches!(view, ViewSpec::Pinned(ref pinned) if *pinned.ty() == ty));
+}

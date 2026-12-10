@@ -41,3 +41,6 @@ pub use strings::{AsStrSpec, FromStrMode, FromStrSpec, RenameRule};
 pub use variant::{IsSpec, TryUnwrapSpec, UnwrapSpec, VariantFamilies, VariantModel};
 pub use vec::{VecMethodSpec, VecTable};
 pub use words::{Family, ShapeWord, VariantFamily, VecKey};
+
+#[cfg(test)]
+mod tests;

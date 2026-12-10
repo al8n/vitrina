@@ -21,3 +21,5 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   `compact_str_0_10` and `uuid_1`, which implement the view traits for the types of those crates.
   `smol_str_0_3` and `uuid_1` need Rust 1.89. The cargo-hack powerset in CI is bounded with
   `--depth 2`.
+- The workspace is on syn 3 and prettyplease 0.3, at the minimums of `proc-macro2` and `quote` that
+  syn 3 declares.

@@ -18,10 +18,14 @@ vitrina-grammar = { path = "vitrina-grammar", version = "0.0.0" }
 
 # `full` and `extra-traits`: the model carries `syn::Type`, `Expr`, `WherePredicate` and the rest,
 # which are only complete under `full`, and the grammar and the tests compare and print them.
-syn = { version = "2", features = ["full", "extra-traits"] }
-quote = "1"
-proc-macro2 = "1"
-prettyplease = "0.2"
+#
+# syn 3, as the macros of serde and clap already are. Its minimums for `proc-macro2` and `quote` are
+# the floors here. The model carries `syn` types in its public API, so a later move between majors
+# would be a breaking release of `vitrina-codegen` and `vitrina-grammar`.
+syn = { version = "3", features = ["full", "extra-traits"] }
+quote = "1.0.35"
+proc-macro2 = "1.0.91"
+prettyplease = "0.3"
 trybuild = "1"
 
 # The tiers are in `vitrina/Cargo.toml`. Lints are inherited by each member with

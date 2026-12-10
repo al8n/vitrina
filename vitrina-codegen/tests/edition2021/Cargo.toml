@@ -1,0 +1,16 @@
+[package]
+name = "vitrina-codegen-edition2021"
+version.workspace = true
+edition = "2021"
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Compiles the goldens of vitrina-codegen in edition 2021, the edition of a user who has not moved to 2024."
+publish = false
+
+[dev-dependencies]
+# The real runtime, with no default features: `derive` would link the codegen back in.
+vitrina = { path = "../../../vitrina", default-features = false, features = ["std"] }
+
+[lints]
+workspace = true

@@ -43,4 +43,4 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   roles are `const` for every inner type. The impls of the view traits for the item itself, for
   structs and enums, are written from `ViewImpl`. Generated code has no method-call syntax on the
   runtime and no relative path. The goldens are files that the tests compare and that two test
-  targets, one in edition 2021, compile against the real runtime.
+  packages, one of them in edition 2021, compile against the real runtime.

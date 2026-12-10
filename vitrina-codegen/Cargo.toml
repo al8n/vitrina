@@ -31,12 +31,6 @@ prettyplease.workspace = true
 # runtime (`tests/compiled.rs`). No default features: `derive` would link this crate back in.
 vitrina = { path = "../vitrina", default-features = false, features = ["std"] }
 
-# The same goldens, compiled in the edition of a user who has not moved to 2024: generated code is
-# compiled in the user's edition.
-[[test]]
-name = "compiled_2021"
-edition = "2021"
-
 [lints]
 workspace = true
 

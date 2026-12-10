@@ -2,6 +2,6 @@
 //! what it defines, against the real runtime. A golden that reads well and does not compile is the
 //! failure this target exists to catch.
 //!
-//! The same modules are compiled in edition 2021 by `compiled_2021.rs`.
+//! The same modules are compiled in edition 2021 by `tests/edition2021`, a package of its own.
 
 mod goldens;

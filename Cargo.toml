@@ -1,5 +1,12 @@
 [workspace]
-members = ["vitrina", "vitrina-codegen", "vitrina-derive", "vitrina-grammar"]
+members = [
+  "vitrina",
+  "vitrina-codegen",
+  "vitrina-derive",
+  "vitrina-grammar",
+  # Compiles the goldens of `vitrina-codegen` in edition 2021; it is never published.
+  "vitrina-codegen/tests/edition2021",
+]
 resolver = "3"
 
 [workspace.package]

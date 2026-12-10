@@ -1,0 +1,43 @@
+//! The model: plain values that describe an item and the methods vitrina generates for it.
+//!
+//! Every model type keeps its parts private and has, for each part, what vitrina itself would
+//! generate for it with every family on: the getter, `_mut`, `set_` and `with_`; the `option`
+//! families for an optional part; the default rows of the `vec` table for a list part. A model is
+//! built before inheritance, and [`StructModel::merge_field`] and [`EnumModel::merge_variant`]
+//! merge the type-level entries in.
+
+#[macro_use]
+mod accessors;
+
+mod common;
+mod ctor;
+mod default;
+mod field;
+mod generics;
+mod item;
+mod merge;
+mod options;
+mod spec;
+mod strings;
+mod variant;
+mod vec;
+mod words;
+
+pub use common::CommonOptions;
+pub use ctor::{CtorArg, CtorModel, CtorRole, Init};
+pub use default::{
+  DefaultConstSpec, DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, FieldDefault,
+};
+pub use field::{Families, FieldIdent, FieldModel, FieldShape, OptionShape, VecShape};
+pub use generics::GeneratedParam;
+pub use item::{DebugOut, EnumModel, ItemModel, StructModel, StructShape, ViewImpl};
+pub use options::OptionsSpec;
+pub use spec::{
+  ClearSpec, Conversion, FnConversion, GetterSpec, IntoSpec, MaybeSetSpec, MaybeWithSpec, MutSpec,
+  PinnedView, RefMutSpec, RefSpec, SetIfSpec, SetterSpec, TakeSpec, ToggleSpec, TryIntoConversion,
+  UpdateSpec, ViewSpec, WithIfSpec, WithSpec, WithoutSpec,
+};
+pub use strings::{AsStrSpec, FromStrMode, FromStrSpec, RenameRule};
+pub use variant::{IsSpec, TryUnwrapSpec, UnwrapSpec, VariantFamilies, VariantModel};
+pub use vec::{VecMethodSpec, VecTable};
+pub use words::{Family, ShapeWord, VariantFamily, VecKey};

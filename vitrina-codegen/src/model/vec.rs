@@ -1,0 +1,109 @@
+//! The `vec` table: the switch and the options of each row.
+
+use super::{CommonOptions, VecKey};
+
+/// One row of the `vec` table: its switch, and the options of its method.
+///
+/// A row takes `vis`, `attrs`, `doc` and `rename`, as `vec(push(rename = add_tag))` writes them,
+/// and appends `bound`. `name` and `const` are refused: a row has one method, and no row is
+/// `const`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VecMethodSpec {
+  enabled: Option<bool>,
+  common: CommonOptions,
+}
+
+impl VecMethodSpec {
+  /// Creates a row that sets nothing.
+  pub const fn new() -> Self {
+    Self {
+      enabled: None,
+      common: CommonOptions::new(),
+    }
+  }
+
+  accessors! {
+    /// `Some(true)` is the key written alone or with options, `Some(false)` is `key = false`,
+    /// and `None` inherits: from the type-level `vec(...)`, then the row's default.
+    option_copy enabled: bool, "whether the row is switched on" =>
+      enabled_mut, set_enabled, with_enabled,
+      maybe_set_enabled, maybe_with_enabled, clear_enabled, without_enabled, take_enabled;
+
+    ref common: CommonOptions, "the options of the row's method" =>
+      common_mut, set_common, with_common;
+  }
+
+  /// Returns whether the row is written at all: switched either way, or given an option.
+  pub(crate) fn is_written(&self) -> bool {
+    self.enabled.is_some() || !self.common.is_empty()
+  }
+}
+
+impl Default for VecMethodSpec {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
+/// The `vec` table: one row per [`VecKey`], and the return convention of its mutators.
+///
+/// It applies to a field with the `vec` word. At type level it gives switch defaults for every
+/// `vec` field and nothing else: a row there takes no option, and `item` is refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VecTable {
+  rows: Box<[VecMethodSpec; VecKey::COUNT]>,
+  chain: Option<bool>,
+}
+
+impl VecTable {
+  /// Creates a table that sets nothing.
+  pub fn new() -> Self {
+    Self {
+      rows: Box::new([const { VecMethodSpec::new() }; VecKey::COUNT]),
+      chain: None,
+    }
+  }
+
+  /// Returns the row of `key`.
+  pub fn row(&self, key: VecKey) -> &VecMethodSpec {
+    &self.rows[key.index()]
+  }
+
+  /// Returns the row of `key`, mutably.
+  pub fn row_mut(&mut self, key: VecKey) -> &mut VecMethodSpec {
+    &mut self.rows[key.index()]
+  }
+
+  /// Sets the row of `key`.
+  pub fn set_row(&mut self, key: VecKey, row: VecMethodSpec) -> &mut Self {
+    self.rows[key.index()] = row;
+    self
+  }
+
+  /// Sets the row of `key`, and returns `self`.
+  #[must_use]
+  pub fn with_row(mut self, key: VecKey, row: VecMethodSpec) -> Self {
+    self.rows[key.index()] = row;
+    self
+  }
+
+  /// Returns whether a row is written, or `chain` is set.
+  pub(crate) fn is_written(&self) -> bool {
+    self.chain.is_some() || self.rows.iter().any(VecMethodSpec::is_written)
+  }
+
+  accessors! {
+    /// The mutators that return `()` otherwise (`push`, `extend`, `insert`, `retain` and
+    /// `truncate`) return `&mut Self` under it, as `set_x` does under `chain`. `None` follows the
+    /// field's `set` entry, then the type-level one.
+    option_copy chain: bool, "whether the table's mutators return `&mut Self`" =>
+      chain_mut, set_chain, with_chain,
+      maybe_set_chain, maybe_with_chain, clear_chain, without_chain, take_chain;
+  }
+}
+
+impl Default for VecTable {
+  fn default() -> Self {
+    Self::new()
+  }
+}

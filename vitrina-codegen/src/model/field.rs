@@ -1,0 +1,389 @@
+//! The field model, its shape, and the families of methods a field or a type asks for.
+
+use proc_macro2::Ident;
+use syn::{Attribute, Generics, Type};
+
+use super::{
+  ClearSpec, CtorRole, Family, FieldDefault, GetterSpec, IntoSpec, MaybeSetSpec, MaybeWithSpec,
+  MutSpec, OptionsSpec, RefMutSpec, RefSpec, SetIfSpec, SetterSpec, ShapeWord, TakeSpec,
+  ToggleSpec, UpdateSpec, VecTable, WithIfSpec, WithSpec, WithoutSpec, generics,
+};
+
+/// A field: what identifies it, its type and shape, what the generated item keeps on it, and the
+/// methods it asks for.
+///
+/// The model is built before inheritance: [`families`](FieldModel::families) holds the field's own
+/// entries, and [`StructModel::merge_field`](super::StructModel::merge_field) merges the
+/// type-level entries into them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldModel {
+  ident: FieldIdent,
+  rename: Option<Ident>,
+  ty: Type,
+  cfgs: Vec<Attribute>,
+  docs: Vec<String>,
+  attrs: Vec<Attribute>,
+  shape: FieldShape,
+  families: Families,
+  ctor_roles: Vec<CtorRole>,
+  default: Option<FieldDefault>,
+  options: OptionsSpec,
+}
+
+impl FieldModel {
+  /// Creates the field `ident` of type `ty`, plain, with no entry of its own.
+  pub fn new(ident: FieldIdent, ty: Type) -> Self {
+    Self {
+      ident,
+      rename: None,
+      ty,
+      cfgs: Vec::new(),
+      docs: Vec::new(),
+      attrs: Vec::new(),
+      shape: FieldShape::Plain,
+      families: Families::new(),
+      ctor_roles: Vec::new(),
+      default: None,
+      options: OptionsSpec::new(),
+    }
+  }
+
+  accessors! {
+    ref ident: FieldIdent, "what identifies the field" => ident_mut, set_ident, with_ident;
+
+    /// The field's `rename = …`: the stem of its method names and of its constructor parameter,
+    /// in place of its name. A field of a tuple struct with several fields needs one.
+    option rename: Ident, "the stem of the field's method names" =>
+      rename_mut, set_rename, with_rename,
+      maybe_set_rename, maybe_with_rename, clear_rename, without_rename, take_rename;
+
+    ref ty: Type, "the field's type" => ty_mut, set_ty, with_ty;
+
+    /// Each is a whole `#[cfg(...)]` attribute. Every method generated for the field carries
+    /// them, as do its constructor parameters and initialisers.
+    list cfgs: Attribute, "the field's `cfg` attributes" =>
+      cfgs_mut, set_cfgs, with_cfgs,
+      push_cfg, with_cfg, cfgs_extend, insert_cfg, remove_cfg, pop_cfg,
+      cfgs_retain, cfgs_truncate, take_cfgs;
+
+    /// One string per line, as `///` gives them. They open the docs of the field's methods, and
+    /// the whole item keeps them on the field.
+    list docs: String, "the field's documentation" =>
+      docs_mut, set_docs, with_docs,
+      push_doc, with_doc, docs_extend, insert_doc, remove_doc, pop_doc,
+      docs_retain, docs_truncate, take_docs;
+
+    /// The attributes the whole item keeps on the field, such as `#[serde(...)]`, apart from its
+    /// docs and its `cfg`s.
+    list attrs: Attribute, "the field's other attributes" =>
+      attrs_mut, set_attrs, with_attrs,
+      push_attr, with_attr, attrs_extend, insert_attr, remove_attr, pop_attr,
+      attrs_retain, attrs_truncate, take_attrs;
+
+    ref shape: FieldShape, "the field's shape" => shape_mut, set_shape, with_shape;
+
+    ref families: Families, "the methods the field asks for" =>
+      families_mut, set_families, with_families;
+
+    /// Each says how the field takes part in one constructor, or in every one.
+    list ctor_roles: CtorRole, "the field's constructor entries" =>
+      ctor_roles_mut, set_ctor_roles, with_ctor_roles,
+      push_ctor_role, with_ctor_role, ctor_roles_extend, insert_ctor_role, remove_ctor_role,
+      pop_ctor_role, ctor_roles_retain, ctor_roles_truncate, take_ctor_roles;
+
+    /// The field's `default`: its own default value, and the function and constant generated
+    /// from it.
+    option default: FieldDefault, "the field's default" =>
+      default_mut, set_default, with_default,
+      maybe_set_default, maybe_with_default, clear_default, without_default, take_default;
+
+    ref options: OptionsSpec, "the serde and clap attributes of the field" =>
+      options_mut, set_options, with_options;
+  }
+
+  /// Returns whether the field's type *is* a type parameter of `generics`, the item's generics,
+  /// as `T` is in `any: T`.
+  ///
+  /// Such a field has no const view through the traits: `<T as ConstViewable>::Viewer` cannot
+  /// normalise. A field whose type merely contains a parameter, such as `Vec<T>`, is not one.
+  pub fn is_bare_generic(&self, generics: &Generics) -> bool {
+    generics::is_bare_param(&self.ty, generics)
+  }
+
+  /// Returns whether the field's type mentions a type or const parameter of `generics`, the
+  /// item's generics: the fields whose getters through the traits carry a where-clause on their
+  /// type.
+  ///
+  /// Lifetime parameters do not count. The answer errs towards `true` for a type it cannot see
+  /// into, a macro or a const expression that names an identifier of a parameter, which costs
+  /// only a clause that holds anyway.
+  pub fn mentions_param(&self, generics: &Generics) -> bool {
+    generics::mentions_param(&self.ty, generics)
+  }
+}
+
+/// What identifies a field: its name, or its position in a tuple struct.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FieldIdent {
+  /// A named field.
+  Named(Ident),
+  /// A field of a tuple struct, by its position. Its methods are named after the field's
+  /// `rename`, or `inner` for the only field of a newtype.
+  Index(u32),
+}
+
+/// What a field states about its type, through a shape word.
+///
+/// The macro cannot tell an `Option` or a list from a type's spelling, so a field says it. A
+/// stated inner or element type is written in the signatures; the body stays the path call, and
+/// the compiler checks that the two agree.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FieldShape {
+  /// No shape word.
+  Plain,
+  /// `option`: the field is an `Option`.
+  Option(OptionShape),
+  /// `vec`, or `vec(item = …)`: the field is a `vitrina::Sequence`.
+  Vec(VecShape),
+}
+
+impl FieldShape {
+  /// Returns the shape word, or `None` for a plain field.
+  pub const fn word(&self) -> Option<ShapeWord> {
+    match self {
+      Self::Plain => None,
+      Self::Option(_) => Some(ShapeWord::Option),
+      Self::Vec(_) => Some(ShapeWord::Vec),
+    }
+  }
+}
+
+/// The `option` shape.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OptionShape {
+  inner: Option<Type>,
+}
+
+impl OptionShape {
+  /// Creates the shape, with the inner type left to `vitrina::Inner<F>`.
+  pub const fn new() -> Self {
+    Self { inner: None }
+  }
+
+  accessors! {
+    /// Without it, signatures name `vitrina::Inner<F>`.
+    option inner: Type, "the type inside the `Option`" =>
+      inner_mut, set_inner, with_inner,
+      maybe_set_inner, maybe_with_inner, clear_inner, without_inner, take_inner;
+  }
+}
+
+impl Default for OptionShape {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
+/// The `vec` shape.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VecShape {
+  singular: Option<Ident>,
+  element: Option<Type>,
+}
+
+impl VecShape {
+  /// Creates the shape, with no singular and the element type left to `vitrina::Item<F>`.
+  pub const fn new() -> Self {
+    Self {
+      singular: None,
+      element: None,
+    }
+  }
+
+  accessors! {
+    /// `item = tag`: the singular slots are named after it (`push_tag`, `tag_at`), and the
+    /// append builder `with_tag` exists only with it.
+    option singular: Ident, "the singular name of an element" =>
+      singular_mut, set_singular, with_singular,
+      maybe_set_singular, maybe_with_singular, clear_singular, without_singular, take_singular;
+
+    /// Without it, signatures name `vitrina::Item<F>`.
+    option element: Type, "the element type" =>
+      element_mut, set_element, with_element,
+      maybe_set_element, maybe_with_element, clear_element, without_element, take_element;
+  }
+}
+
+impl Default for VecShape {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
+/// The method families a field asks for, or, at type level, the defaults every field inherits.
+///
+/// Each list holds a family's entries: the one without a `name` configures the family's default
+/// method, and each named one adds a method. At type level a family has at most one entry, and it
+/// has no `name`.
+///
+/// A family is on for a field when the field has an unnamed entry of it. Otherwise it is on when
+/// the type has an entry of it and does not skip it, or, failing both, when it is on by default:
+/// `get` always, the storage roles under `option`, and `take` under `vec`. `skip` on the field
+/// switches a family off, and an entry of a family the field skips is refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Families {
+  skip_all: bool,
+  skips: Vec<Family>,
+  getters: Vec<GetterSpec>,
+  muts: Vec<MutSpec>,
+  refs: Vec<RefSpec>,
+  ref_muts: Vec<RefMutSpec>,
+  intos: Vec<IntoSpec>,
+  setters: Vec<SetterSpec>,
+  withs: Vec<WithSpec>,
+  clears: Vec<ClearSpec>,
+  updates: Vec<UpdateSpec>,
+  maybe_sets: Vec<MaybeSetSpec>,
+  maybe_withs: Vec<MaybeWithSpec>,
+  withouts: Vec<WithoutSpec>,
+  takes: Vec<TakeSpec>,
+  toggles: Vec<ToggleSpec>,
+  set_ifs: Vec<SetIfSpec>,
+  with_ifs: Vec<WithIfSpec>,
+  vec: VecTable,
+}
+
+impl Families {
+  /// Creates a set with no entry and no skip.
+  pub fn new() -> Self {
+    Self {
+      skip_all: false,
+      skips: Vec::new(),
+      getters: Vec::new(),
+      muts: Vec::new(),
+      refs: Vec::new(),
+      ref_muts: Vec::new(),
+      intos: Vec::new(),
+      setters: Vec::new(),
+      withs: Vec::new(),
+      clears: Vec::new(),
+      updates: Vec::new(),
+      maybe_sets: Vec::new(),
+      maybe_withs: Vec::new(),
+      withouts: Vec::new(),
+      takes: Vec::new(),
+      toggles: Vec::new(),
+      set_ifs: Vec::new(),
+      with_ifs: Vec::new(),
+      vec: VecTable::new(),
+    }
+  }
+
+  /// Returns whether `skip` switches `family` off here: alone, or by naming it.
+  pub fn skips_family(&self, family: Family) -> bool {
+    self.skip_all || self.skips.contains(&family)
+  }
+
+  accessors! {
+    /// `skip` alone: every family is off, and an entry of any family is refused.
+    copy skip_all: bool, "whether `skip` switches every family off" =>
+      skip_all_mut, set_skip_all, with_skip_all;
+
+    /// `skip(set, with)`: those families are off.
+    list skips: Family, "the families that `skip(...)` switches off" =>
+      skips_mut, set_skips, with_skips,
+      push_skip, with_skip, skips_extend, insert_skip, remove_skip, pop_skip,
+      skips_retain, skips_truncate, take_skips;
+
+    list getters: GetterSpec, "the `get` entries" =>
+      getters_mut, set_getters, with_getters,
+      push_getter, with_getter, getters_extend, insert_getter, remove_getter, pop_getter,
+      getters_retain, getters_truncate, take_getters;
+
+    list muts: MutSpec, "the `mut` entries" =>
+      muts_mut, set_muts, with_muts,
+      push_mut, with_mut, muts_extend, insert_mut, remove_mut, pop_mut,
+      muts_retain, muts_truncate, take_muts;
+
+    list refs: RefSpec, "the `ref` entries" =>
+      refs_mut, set_refs, with_refs,
+      push_ref, with_ref, refs_extend, insert_ref, remove_ref, pop_ref,
+      refs_retain, refs_truncate, take_refs;
+
+    list ref_muts: RefMutSpec, "the `ref_mut` entries" =>
+      ref_muts_mut, set_ref_muts, with_ref_muts,
+      push_ref_mut, with_ref_mut, ref_muts_extend, insert_ref_mut, remove_ref_mut, pop_ref_mut,
+      ref_muts_retain, ref_muts_truncate, take_ref_muts;
+
+    list intos: IntoSpec, "the `into` entries" =>
+      intos_mut, set_intos, with_intos,
+      push_into, with_into, intos_extend, insert_into, remove_into, pop_into,
+      intos_retain, intos_truncate, take_intos;
+
+    list setters: SetterSpec, "the `set` entries" =>
+      setters_mut, set_setters, with_setters,
+      push_setter, with_setter, setters_extend, insert_setter, remove_setter, pop_setter,
+      setters_retain, setters_truncate, take_setters;
+
+    list withs: WithSpec, "the `with` entries" =>
+      withs_mut, set_withs, with_withs,
+      push_with, with_with, withs_extend, insert_with, remove_with, pop_with,
+      withs_retain, withs_truncate, take_withs;
+
+    list clears: ClearSpec, "the `clear` entries" =>
+      clears_mut, set_clears, with_clears,
+      push_clear, with_clear, clears_extend, insert_clear, remove_clear, pop_clear,
+      clears_retain, clears_truncate, take_clears;
+
+    list updates: UpdateSpec, "the `update` entries" =>
+      updates_mut, set_updates, with_updates,
+      push_update, with_update, updates_extend, insert_update, remove_update, pop_update,
+      updates_retain, updates_truncate, take_updates;
+
+    list maybe_sets: MaybeSetSpec, "the `maybe_set` entries" =>
+      maybe_sets_mut, set_maybe_sets, with_maybe_sets,
+      push_maybe_set, with_maybe_set, maybe_sets_extend, insert_maybe_set, remove_maybe_set,
+      pop_maybe_set, maybe_sets_retain, maybe_sets_truncate, take_maybe_sets;
+
+    list maybe_withs: MaybeWithSpec, "the `maybe_with` entries" =>
+      maybe_withs_mut, set_maybe_withs, with_maybe_withs,
+      push_maybe_with, with_maybe_with, maybe_withs_extend, insert_maybe_with,
+      remove_maybe_with, pop_maybe_with, maybe_withs_retain, maybe_withs_truncate,
+      take_maybe_withs;
+
+    list withouts: WithoutSpec, "the `without` entries" =>
+      withouts_mut, set_withouts, with_withouts,
+      push_without, with_without, withouts_extend, insert_without, remove_without,
+      pop_without, withouts_retain, withouts_truncate, take_withouts;
+
+    list takes: TakeSpec, "the `take` entries" =>
+      takes_mut, set_takes, with_takes,
+      push_take, with_take, takes_extend, insert_take, remove_take, pop_take,
+      takes_retain, takes_truncate, take_takes;
+
+    list toggles: ToggleSpec, "the `toggle` entries" =>
+      toggles_mut, set_toggles, with_toggles,
+      push_toggle, with_toggle, toggles_extend, insert_toggle, remove_toggle, pop_toggle,
+      toggles_retain, toggles_truncate, take_toggles;
+
+    list set_ifs: SetIfSpec, "the `set_if` entries" =>
+      set_ifs_mut, set_set_ifs, with_set_ifs,
+      push_set_if, with_set_if, set_ifs_extend, insert_set_if, remove_set_if, pop_set_if,
+      set_ifs_retain, set_ifs_truncate, take_set_ifs;
+
+    list with_ifs: WithIfSpec, "the `with_if` entries" =>
+      with_ifs_mut, set_with_ifs, with_with_ifs,
+      push_with_if, with_with_if, with_ifs_extend, insert_with_if, remove_with_if, pop_with_if,
+      with_ifs_retain, with_ifs_truncate, take_with_ifs;
+
+    /// It applies to a field with the `vec` word; at type level it holds switch defaults only.
+    ref vec: VecTable, "the `vec` table" => vec_mut, set_vec, with_vec;
+  }
+}
+
+impl Default for Families {
+  fn default() -> Self {
+    Self::new()
+  }
+}

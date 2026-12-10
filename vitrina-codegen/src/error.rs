@@ -1,0 +1,577 @@
+//! The refusals: the rule a model breaks, and where it breaks it.
+
+use core::fmt;
+
+use proc_macro2::Ident;
+
+use crate::model::GeneratedParam;
+
+/// A refusal: the rule a model breaks, and the site where it breaks it.
+///
+/// It carries no span. A grammar maps the site back to the attribute it parsed and puts the caret
+/// on the token there; a code generator maps it to its own source, such as a schema position.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelError {
+  inner: Box<Inner>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Inner {
+  site: Site,
+  rule: Rule,
+}
+
+impl ModelError {
+  /// Creates the refusal of `rule` at `site`.
+  pub fn new(site: Site, rule: Rule) -> Self {
+    Self {
+      inner: Box::new(Inner { site, rule }),
+    }
+  }
+
+  /// Returns where the rule is broken.
+  pub fn site(&self) -> &Site {
+    &self.inner.site
+  }
+
+  /// Returns the rule that is broken.
+  pub fn rule(&self) -> &Rule {
+    &self.inner.rule
+  }
+
+  /// Returns the site and the rule.
+  pub fn into_parts(self) -> (Site, Rule) {
+    let Inner { site, rule } = *self.inner;
+    (site, rule)
+  }
+}
+
+impl fmt::Display for ModelError {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "{}: {}", self.inner.site, self.inner.rule)
+  }
+}
+
+impl std::error::Error for ModelError {}
+
+/// Where a rule is broken: the item, a field or a variant, and the attribute entry in it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Site {
+  target: Target,
+  entry: Option<EntrySite>,
+}
+
+impl Site {
+  /// Creates the site of `target`, with no entry.
+  pub const fn new(target: Target) -> Self {
+    Self {
+      target,
+      entry: None,
+    }
+  }
+
+  /// The item itself: its type-level entries.
+  pub const fn item() -> Self {
+    Self::new(Target::Item)
+  }
+
+  /// The field at `index`, named `name` unless it is a field of a tuple struct.
+  pub const fn field(index: usize, name: Option<Ident>) -> Self {
+    Self::new(Target::Field(FieldSite::new(index, name)))
+  }
+
+  /// The variant at `index`, named `name`.
+  pub const fn variant(index: usize, name: Ident) -> Self {
+    Self::new(Target::Variant(VariantSite::new(index, name)))
+  }
+
+  /// Returns the item, field or variant.
+  pub const fn target(&self) -> &Target {
+    &self.target
+  }
+
+  /// Returns the attribute entry, if the rule is broken by one entry.
+  pub const fn entry(&self) -> Option<&EntrySite> {
+    self.entry.as_ref()
+  }
+
+  /// Sets the attribute entry, and returns `self`.
+  #[must_use]
+  pub fn with_entry(mut self, entry: EntrySite) -> Self {
+    self.entry = Some(entry);
+    self
+  }
+}
+
+impl fmt::Display for Site {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match &self.target {
+      Target::Item => f.write_str("the item")?,
+      Target::Field(field) => match field.name() {
+        Some(name) => write!(f, "field `{name}`")?,
+        None => write!(f, "field {}", field.index())?,
+      },
+      Target::Variant(variant) => write!(f, "variant `{}`", variant.name())?,
+    }
+    if let Some(entry) = &self.entry {
+      write!(f, ", `{}` entry {}", entry.word(), entry.index())?;
+      if let Some(option) = entry.option() {
+        write!(f, ", option `{option}`")?;
+      }
+    }
+    Ok(())
+  }
+}
+
+/// The part of an item that breaks a rule.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Target {
+  /// The item itself: its type-level entries, its constructors or its string forms.
+  Item,
+  /// A field.
+  Field(FieldSite),
+  /// A variant.
+  Variant(VariantSite),
+}
+
+/// A field, by its position and, unless it is a field of a tuple struct, its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldSite {
+  index: usize,
+  name: Option<Ident>,
+}
+
+impl FieldSite {
+  /// Creates the site of the field at `index`, named `name`.
+  pub const fn new(index: usize, name: Option<Ident>) -> Self {
+    Self { index, name }
+  }
+
+  /// Returns the position of the field among the item's fields.
+  pub const fn index(&self) -> usize {
+    self.index
+  }
+
+  /// Returns the name of the field, or `None` for a field of a tuple struct.
+  pub const fn name(&self) -> Option<&Ident> {
+    self.name.as_ref()
+  }
+}
+
+/// A variant, by its position and its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VariantSite {
+  index: usize,
+  name: Ident,
+}
+
+impl VariantSite {
+  /// Creates the site of the variant at `index`, named `name`.
+  pub const fn new(index: usize, name: Ident) -> Self {
+    Self { index, name }
+  }
+
+  /// Returns the position of the variant among the enum's variants.
+  pub const fn index(&self) -> usize {
+    self.index
+  }
+
+  /// Returns the name of the variant.
+  pub const fn name(&self) -> &Ident {
+    &self.name
+  }
+}
+
+/// One attribute entry: its word, its position among the entries of that word, and the option
+/// in it that breaks the rule.
+///
+/// The word is the attribute's own, such as `set`, `vec` or `new`; a row of the `vec` table is
+/// named by its key, such as `push`. The position counts the entries of that word on the item,
+/// field or variant, from 0, in the order the model holds them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EntrySite {
+  word: &'static str,
+  index: usize,
+  option: Option<&'static str>,
+}
+
+impl EntrySite {
+  /// Creates the site of entry `index` of `word`, with no option.
+  pub const fn new(word: &'static str, index: usize) -> Self {
+    Self {
+      word,
+      index,
+      option: None,
+    }
+  }
+
+  /// Returns the entry's word.
+  pub const fn word(&self) -> &'static str {
+    self.word
+  }
+
+  /// Returns the entry's position among the entries of its word.
+  pub const fn index(&self) -> usize {
+    self.index
+  }
+
+  /// Returns the option that breaks the rule, if one does.
+  pub const fn option(&self) -> Option<&'static str> {
+    self.option
+  }
+
+  /// Sets the option that breaks the rule, and returns `self`.
+  #[must_use]
+  pub const fn with_option(mut self, option: &'static str) -> Self {
+    self.option = Some(option);
+    self
+  }
+}
+
+/// A rule of the model, the grammar or the emitters: each refusal has one name and one message.
+///
+/// Some rules can only be broken in a grammar, because the model cannot represent what they
+/// refuse (an unknown word, `option` beside `vec`, a struct-shaped variant). They are here so
+/// that a grammar reports them with the same names and messages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Rule {
+  // ---- words and levels ----
+  /// A word the attribute does not know (grammar).
+  UnknownWord(String),
+  /// An option given twice in one entry (grammar).
+  DuplicateOption(&'static str),
+  /// An option that is refused at type level: `name`, `rename`, `type`, `fn`, `doc`, `error` or
+  /// `ctor`.
+  NotAtTypeLevel(&'static str),
+  /// An option that the entry does not take.
+  OptionNotAllowed(&'static str),
+  /// `skip` switches a family off, and an entry of that family asks for it.
+  SkipWithEntry(&'static str),
+  /// Two unnamed entries of one family: a family has one default method.
+  DuplicateEntry(&'static str),
+  /// A word that does not apply to this kind of item, such as `unwrap` on a struct (grammar).
+  WrongItemKind(&'static str),
+  /// The derive on a union (grammar).
+  Union,
+  /// A field family on a unit struct, which has no fields.
+  FamilyOnUnitStruct(&'static str),
+  /// A field of a tuple struct with several fields that generates something without a `rename`.
+  TupleFieldNeedsRename,
+  /// Two generated methods with one name.
+  NameCollision(NameCollision),
+  /// The item declares a generic parameter that a generated method declares too.
+  GeneratedParamTaken(GeneratedParam),
+
+  // ---- getters ----
+  /// A `const` view role on a field whose type is a type parameter of the item.
+  ConstOnBareGeneric,
+  /// A getter with `fn` and no `type` (grammar).
+  FnWithoutType,
+  /// A view marked as reading inside the `Option` on a field without the `option` word.
+  InsideOptionWithoutOption,
+
+  // ---- setters and the other mutators ----
+  /// `const` with `into` or `try_into`.
+  ConstWithInto,
+  /// `chain` with a fallible conversion.
+  ChainWithTry,
+  /// `try` on `set` or `with` without `error = E`.
+  TryWithoutError,
+  /// `error = E` without `try` or `try_into`.
+  ErrorWithoutTry,
+  /// `type` on `set` or `with` without `fn` (grammar).
+  TypeWithoutFn,
+  /// `update(const)`.
+  ConstUpdate,
+  /// `clear(const)` or `without(const)` on a field without the `option` word.
+  ConstClear(&'static str),
+  /// `take(const)`.
+  ConstTake,
+
+  // ---- the shape words ----
+  /// `option` and `vec` on one field (grammar).
+  OptionWithVec,
+  /// A family that needs the `option` word, on a field without it.
+  NeedsOption(&'static str),
+  /// The `Some` wrapping on a field without the `option` word.
+  WrapWithoutOption,
+  /// A row of the `vec` table on a field without the `vec` word.
+  NeedsVec(&'static str),
+  /// A key that the `vec` table does not have (grammar).
+  UnknownVecKey(String),
+  /// An option of `vec(...)` at type level, which takes switches only; `item` among them.
+  VecOptionAtTypeLevel(&'static str),
+  /// `const` on a row of the `vec` table.
+  ConstVecMethod(&'static str),
+  /// The append builder on a field whose `vec` has no `item`.
+  AppendWithoutItem,
+
+  // ---- constructors and `Default` ----
+  /// `try_new` without `error = E` (grammar).
+  TryNewWithoutError,
+  /// Two constructors with one name.
+  DuplicateCtor(Ident),
+  /// A constructor entry or a `default(new = …)` that names no constructor.
+  UnknownCtor(Ident),
+  /// Two entries of one field for one constructor; `None` names the entry for every constructor.
+  DuplicateCtorRole(Option<Ident>),
+  /// `try` in a field's entry for a constructor that is not fallible.
+  TryOutsideTryNew,
+  /// `try_into` in a field's constructor entry.
+  TryIntoInCtorRole,
+  /// `default(new = …)` that names a constructor with parameters.
+  DelegateToCtorWithParams(Ident),
+  /// `default(new = …)` that names a fallible constructor.
+  DelegateToFallibleCtor(Ident),
+
+  // ---- enums ----
+  /// A variant with named fields or with several fields (grammar).
+  StructVariant,
+  /// `unwrap` or `try_unwrap` written on a unit variant.
+  UnwrapOnUnitVariant(&'static str),
+  /// A string form on an enum with a variant that is not a unit variant.
+  StringFormOnNonUnitVariant,
+  /// `display` without `as_str`.
+  DisplayWithoutAsStr,
+  /// `alias` without `from_str`.
+  AliasWithoutFromStr,
+  /// `str` or `rename_all` without `as_str` and without `from_str`.
+  StrWithoutStringForm,
+  /// One string accepted by two variants.
+  StringCollision(StringCollision),
+
+  // ---- `check(serde, clap)` ----
+  /// `serde(default)` on a field with no vitrina `default` (grammar).
+  SerdeDefaultOnRequiredField,
+  /// `serde(default = …)` that names another function than vitrina's (grammar).
+  SerdeDefaultElsewhere,
+  /// A clap default that does not use vitrina's constant or function (grammar).
+  ClapDefaultElsewhere,
+  /// A container-level `serde(default)` on a type with a field that has no vitrina `default`
+  /// (grammar).
+  SerdeContainerDefault,
+}
+
+impl fmt::Display for Rule {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      Self::UnknownWord(word) => write!(f, "`{word}` is not a vitrina word"),
+      Self::DuplicateOption(option) => write!(f, "`{option}` is given twice in one entry"),
+      Self::NotAtTypeLevel(option) => write!(
+        f,
+        "`{option}` is not allowed at type level: it belongs to one field or variant"
+      ),
+      Self::OptionNotAllowed(option) => write!(f, "`{option}` is not allowed in this entry"),
+      Self::SkipWithEntry(word) => write!(
+        f,
+        "`skip` switches `{word}` off, and an entry of `{word}` asks for it: remove one of the two"
+      ),
+      Self::DuplicateEntry(word) => write!(
+        f,
+        "two unnamed `{word}` entries: a family has one default method, so its options go in \
+         one entry, and each extra method takes a `name`"
+      ),
+      Self::WrongItemKind(word) => write!(f, "`{word}` does not apply to this kind of item"),
+      Self::Union => f.write_str("vitrina generates for structs and enums, not for unions"),
+      Self::FamilyOnUnitStruct(word) => write!(
+        f,
+        "a unit struct has no fields for `{word}` to act on: it takes only `new` and `default`"
+      ),
+      Self::TupleFieldNeedsRename => f.write_str(
+        "a field of a tuple struct with several fields needs `rename = ...` to name its methods",
+      ),
+      Self::NameCollision(collision) => write!(
+        f,
+        "two generated methods are named `{}`; the other one comes from {}",
+        collision.name(),
+        collision.other()
+      ),
+      Self::GeneratedParamTaken(param) => write!(
+        f,
+        "the item declares a generic parameter `{}`, which a generated method declares too: \
+         rename the item's parameter",
+        param.name()
+      ),
+      Self::ConstOnBareGeneric => f.write_str(
+        "a field whose type is a type parameter of the item has no const view: write \
+         `const = false` on this field",
+      ),
+      Self::FnWithoutType => f.write_str("a getter's `fn` needs `type`, the type it returns"),
+      Self::InsideOptionWithoutOption => {
+        f.write_str("a view that reads inside the `Option` needs the `option` word on the field")
+      }
+      Self::ConstWithInto => f.write_str(
+        "`into` and `try_into` call a trait method, which a `const fn` cannot: write \
+         `const = false`",
+      ),
+      Self::ChainWithTry => f.write_str(
+        "`chain` returns `&mut Self`, and a fallible conversion returns a `Result`: remove one \
+         of the two",
+      ),
+      Self::TryWithoutError => {
+        f.write_str("`try` on `set` or `with` needs `error = E`, the error type the method returns")
+      }
+      Self::ErrorWithoutTry => f.write_str("`error` needs `try` or `try_into`"),
+      Self::TypeWithoutFn => {
+        f.write_str("`type` on `set` or `with` needs `fn`, the function that converts it")
+      }
+      Self::ConstUpdate => {
+        f.write_str("`update` calls a closure, which a `const fn` cannot: remove `const`")
+      }
+      Self::ConstClear(word) => write!(
+        f,
+        "`{word}` is const only on an `option` field: elsewhere it assigns \
+         `Default::default()` or truncates a list, which a `const fn` cannot"
+      ),
+      Self::ConstTake => {
+        f.write_str("`take` calls `core::mem::take`, which a `const fn` cannot: remove `const`")
+      }
+      Self::OptionWithVec => f.write_str(
+        "`option` and `vec` on one field: a nullable list is `option`-shaped, and its elements \
+         are reached through `x_ref_mut()` or `update`",
+      ),
+      Self::NeedsOption(word) => write!(f, "`{word}` needs the `option` word on the field"),
+      Self::WrapWithoutOption => {
+        f.write_str("wrapping the value in `Some` needs the `option` word on the field")
+      }
+      Self::NeedsVec(key) => write!(f, "`{key}` is a `vec` method: write `vec` on the field"),
+      Self::UnknownVecKey(key) => write!(
+        f,
+        "`{key}` is not a `vec` key; the keys are `len`, `is_empty`, `at`, `at_mut`, \
+         `contains`, `iter`, `iter_mut`, `push`, `with`, `extend`, `insert`, `remove`, `pop`, \
+         `retain`, `truncate` and `take`"
+      ),
+      Self::VecOptionAtTypeLevel(option) => write!(
+        f,
+        "at type level `vec(...)` takes switches only, such as `len` or `remove = false`: \
+         `{option}` belongs on a field"
+      ),
+      Self::ConstVecMethod(key) => write!(
+        f,
+        "the `vec` methods are never const, and `{key}` asks for `const`: the const reads are \
+         `x()` and `x_mut()`"
+      ),
+      Self::AppendWithoutItem => f.write_str(
+        "the append builder `with_<item>` needs a singular name: write `vec(item = ...)`",
+      ),
+      Self::TryNewWithoutError => f.write_str("`try_new` needs `error = E`"),
+      Self::DuplicateCtor(name) => write!(f, "two constructors are named `{name}`"),
+      Self::UnknownCtor(name) => write!(f, "no constructor is named `{name}`"),
+      Self::DuplicateCtorRole(Some(name)) => {
+        write!(f, "two entries of this field for constructor `{name}`")
+      }
+      Self::DuplicateCtorRole(None) => {
+        f.write_str("two entries of this field for every constructor")
+      }
+      Self::TryOutsideTryNew => f.write_str(
+        "`try` in a field's constructor entry needs a fallible constructor, one declared by \
+         `try_new`",
+      ),
+      Self::TryIntoInCtorRole => {
+        f.write_str("a constructor parameter takes `into`, or `type` with `fn`, but not `try_into`")
+      }
+      Self::DelegateToCtorWithParams(name) => write!(
+        f,
+        "`default` delegates to `{name}`, which takes parameters: write `default(fields)`"
+      ),
+      Self::DelegateToFallibleCtor(name) => write!(
+        f,
+        "`default` delegates to `{name}`, which is fallible: write `default(fields)`"
+      ),
+      Self::StructVariant => f.write_str(
+        "a variant with named fields or with several fields has no payload type to return: \
+         move its fields into a struct and wrap that",
+      ),
+      Self::UnwrapOnUnitVariant(word) => {
+        write!(
+          f,
+          "`{word}` on a unit variant, which has no payload to return"
+        )
+      }
+      Self::StringFormOnNonUnitVariant => f.write_str(
+        "the string forms (`as_str`, `display`, `from_str`, `str` and `alias`) need every \
+         variant to be a unit variant",
+      ),
+      Self::DisplayWithoutAsStr => f.write_str("`display` writes `as_str()`: switch `as_str` on"),
+      Self::AliasWithoutFromStr => {
+        f.write_str("`alias` is read only by `from_str`: switch `from_str` on")
+      }
+      Self::StrWithoutStringForm => f.write_str(
+        "`str` and `rename_all` are read only by `as_str` and `from_str`: switch one of them on",
+      ),
+      Self::StringCollision(collision) => write!(
+        f,
+        "\"{}\" is accepted by variant `{}` and by this variant",
+        collision.value(),
+        collision.other()
+      ),
+      Self::SerdeDefaultOnRequiredField => f.write_str(
+        "`serde(default)` on a field with no vitrina `default` turns missing input into a silent \
+         default",
+      ),
+      Self::SerdeDefaultElsewhere => f.write_str(
+        "`serde(default = ...)` must name the function vitrina generates, \
+         `<Type>::default_<field>`",
+      ),
+      Self::ClapDefaultElsewhere => f.write_str(
+        "a clap default must use the constant or the function vitrina generates for the field",
+      ),
+      Self::SerdeContainerDefault => f.write_str(
+        "a container-level `serde(default)` defaults the fields that have no vitrina `default`",
+      ),
+    }
+  }
+}
+
+/// Two generated methods with one name: the name, and the site of the other method.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NameCollision {
+  name: Ident,
+  other: Box<Site>,
+}
+
+impl NameCollision {
+  /// Creates the collision of `name` with the method generated at `other`.
+  pub fn new(name: Ident, other: Site) -> Self {
+    Self {
+      name,
+      other: Box::new(other),
+    }
+  }
+
+  /// Returns the name the two methods share.
+  pub const fn name(&self) -> &Ident {
+    &self.name
+  }
+
+  /// Returns the site of the other method.
+  pub fn other(&self) -> &Site {
+    &self.other
+  }
+}
+
+/// One string accepted by two variants: the string, and the other variant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StringCollision {
+  value: String,
+  other: Ident,
+}
+
+impl StringCollision {
+  /// Creates the collision of `value`, which the variant `other` accepts too.
+  pub const fn new(value: String, other: Ident) -> Self {
+    Self { value, other }
+  }
+
+  /// Returns the string the two variants accept.
+  pub const fn value(&self) -> &str {
+    self.value.as_str()
+  }
+
+  /// Returns the name of the other variant.
+  pub const fn other(&self) -> &Ident {
+    &self.other
+  }
+}

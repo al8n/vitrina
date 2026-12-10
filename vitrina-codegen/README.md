@@ -11,7 +11,8 @@ The model is plain values, with `syn` types only where Rust syntax must be carri
 turn a model into the impls of a type, or into the whole item. The attribute grammar, the derive and
 code generators such as smear-codegen, which build the model directly, all use it.
 
-For now the crate is a skeleton and exports nothing.
+For now the crate holds the model, its merge of type-level entries into fields and variants, and
+the rules a model can break; the emitters come next.
 
 ## Feature flags
 

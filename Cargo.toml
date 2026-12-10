@@ -26,6 +26,8 @@ syn = { version = "3", features = ["full", "extra-traits"] }
 quote = "1.0.35"
 proc-macro2 = "1.0.91"
 prettyplease = "0.3"
+# Splits a variant's string into words, for the forms `from_str(ignore_case)` accepts.
+heck = "0.5"
 trybuild = "1"
 
 # The tiers are in `vitrina/Cargo.toml`. Lints are inherited by each member with

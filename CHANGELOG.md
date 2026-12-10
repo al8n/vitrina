@@ -23,3 +23,7 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   powerset in CI is bounded with `--depth 2`.
 - The workspace is on syn 3 and prettyplease 0.3, at the minimums of `proc-macro2` and `quote` that
   syn 3 declares.
+- The `vitrina-codegen` model: `StructModel` and `EnumModel` with their fields and variants, one spec
+  per method family with the common options, the shape words `option` and `vec` with the `vec`
+  table, the conversions and views, constructors, `Default` and the enum string forms; the merge of
+  type-level entries; and `ModelError`, which names the rule and the site. It depends on heck.

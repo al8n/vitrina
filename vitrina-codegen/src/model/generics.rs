@@ -1,0 +1,157 @@
+//! What the model computes from an item's generics: whether a field's type is or mentions a
+//! parameter, and the parameters that generated methods declare.
+//!
+//! Reading a `syn::Type` that the model already holds is not parsing. The only syntactic facts
+//! used are the item's own parameter list and the paths in the type.
+
+use proc_macro2::{Ident, TokenStream, TokenTree};
+use quote::ToTokens;
+use syn::{GenericArgument, Generics, Path, PathArguments, ReturnType, Type, TypeParamBound};
+
+/// A type parameter that a generated method declares, which the item's own generics must not
+/// declare too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum GeneratedParam {
+  /// `__V`: the parameter of a `try_into` conversion in `set` and `with`,
+  /// `fn set_x<__V: TryInto<F>>(&mut self, v: __V)`.
+  Value,
+  /// `__I`: the element of the `vec` row `contains`,
+  /// `fn items_contains<__I>(&self, v: &__I) -> bool where F: Sequence<Item = __I>`.
+  Item,
+}
+
+impl GeneratedParam {
+  /// Every generated type parameter.
+  pub const ALL: [Self; 2] = [Self::Value, Self::Item];
+
+  /// Returns the parameter's name.
+  pub const fn name(self) -> &'static str {
+    match self {
+      Self::Value => "__V",
+      Self::Item => "__I",
+    }
+  }
+
+  /// Returns whether `generics` declares a type or const parameter of this name.
+  pub fn is_declared_in(self, generics: &Generics) -> bool {
+    let name = self.name();
+    generics.type_params().any(|param| param.ident == name)
+      || generics.const_params().any(|param| param.ident == name)
+  }
+}
+
+/// Whether `ty` is exactly one type parameter of `generics`, through invisible groups and
+/// parentheses.
+pub(crate) fn is_bare_param(ty: &Type, generics: &Generics) -> bool {
+  match ty {
+    Type::Group(group) => is_bare_param(&group.elem, generics),
+    Type::Paren(paren) => is_bare_param(&paren.elem, generics),
+    Type::Path(path) if path.qself.is_none() => path
+      .path
+      .get_ident()
+      .is_some_and(|ident| generics.type_params().any(|param| param.ident == *ident)),
+    _ => false,
+  }
+}
+
+/// Whether `ty` mentions a type or const parameter of `generics`.
+pub(crate) fn mentions_param(ty: &Type, generics: &Generics) -> bool {
+  let params: Vec<&Ident> = generics
+    .type_params()
+    .map(|param| &param.ident)
+    .chain(generics.const_params().map(|param| &param.ident))
+    .collect();
+  !params.is_empty() && Finder { params: &params }.ty(ty)
+}
+
+struct Finder<'a> {
+  params: &'a [&'a Ident],
+}
+
+impl Finder<'_> {
+  fn is_param(&self, ident: &Ident) -> bool {
+    self.params.iter().any(|param| *param == ident)
+  }
+
+  fn ty(&self, ty: &Type) -> bool {
+    match ty {
+      Type::Array(array) => self.ty(&array.elem) || self.tokens(array.len.to_token_stream()),
+      Type::FnPtr(fn_ptr) => {
+        fn_ptr.inputs.iter().any(|arg| self.ty(&arg.ty)) || self.output(&fn_ptr.output)
+      }
+      Type::Group(group) => self.ty(&group.elem),
+      Type::ImplTrait(impl_trait) => impl_trait.bounds.iter().any(|bound| self.bound(bound)),
+      Type::Infer(_) | Type::Never(_) => false,
+      Type::Paren(paren) => self.ty(&paren.elem),
+      Type::Path(path) => {
+        path.qself.as_ref().is_some_and(|qself| self.ty(&qself.ty)) || self.path(&path.path)
+      }
+      Type::Ptr(ptr) => self.ty(&ptr.elem),
+      Type::Reference(reference) => self.ty(&reference.elem),
+      Type::Slice(slice) => self.ty(&slice.elem),
+      Type::TraitObject(object) => object.bounds.iter().any(|bound| self.bound(bound)),
+      Type::Tuple(tuple) => tuple.elems.iter().any(|elem| self.ty(elem)),
+      // A macro, verbatim tokens, or a kind of type that syn adds later: what is inside cannot be
+      // read as a type, so any identifier of a parameter counts.
+      other => self.tokens(other.to_token_stream()),
+    }
+  }
+
+  fn path(&self, path: &Path) -> bool {
+    let first = path
+      .segments
+      .first()
+      .is_some_and(|segment| path.leading_colon.is_none() && self.is_param(&segment.ident));
+    first
+      || path
+        .segments
+        .iter()
+        .any(|segment| match &segment.arguments {
+          PathArguments::None => false,
+          PathArguments::AngleBracketed(arguments) => arguments
+            .args
+            .iter()
+            .any(|argument| self.argument(argument)),
+          PathArguments::Parenthesized(arguments) => {
+            arguments.inputs.iter().any(|arg| self.ty(&arg.ty)) || self.output(&arguments.output)
+          }
+        })
+  }
+
+  fn argument(&self, argument: &GenericArgument) -> bool {
+    match argument {
+      GenericArgument::Lifetime(_) => false,
+      GenericArgument::Type(ty) => self.ty(ty),
+      GenericArgument::AssocType(assoc) => self.ty(&assoc.ty),
+      GenericArgument::Constraint(constraint) => {
+        constraint.bounds.iter().any(|bound| self.bound(bound))
+      }
+      // A const expression, an associated const, or a kind that syn adds later.
+      other => self.tokens(other.to_token_stream()),
+    }
+  }
+
+  fn bound(&self, bound: &TypeParamBound) -> bool {
+    match bound {
+      TypeParamBound::Trait(bound) => self.path(&bound.path),
+      TypeParamBound::Lifetime(_) => false,
+      other => self.tokens(other.to_token_stream()),
+    }
+  }
+
+  fn output(&self, output: &ReturnType) -> bool {
+    match output {
+      ReturnType::Default => false,
+      ReturnType::Type(_, ty) => self.ty(ty),
+    }
+  }
+
+  fn tokens(&self, tokens: TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+      TokenTree::Ident(ident) => self.is_param(&ident),
+      TokenTree::Group(group) => self.tokens(group.stream()),
+      TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+    })
+  }
+}

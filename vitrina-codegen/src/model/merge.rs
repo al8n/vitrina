@@ -1,0 +1,1073 @@
+//! Inheritance, and the checks of the rules the model can see.
+//!
+//! A field's or a variant's entries merge into the type-level entries of their family, option by
+//! option:
+//!
+//! - a flag is an `Option<bool>`, and `None` inherits;
+//! - a list (`attrs`, `bound`) is appended to the inherited one;
+//! - a single value (`vis`, a view, a conversion) replaces the inherited one, a conversion or a
+//!   view as a whole;
+//! - an extra method, an entry with a `name`, inherits only the visibility of the type-level
+//!   entry;
+//! - a type-level `vec(...)` gives the rows' switch defaults only;
+//! - a family that a shape word switches on merges like any other, so a type-level `skip(...)`
+//!   reaches it.
+
+use proc_macro2::Ident;
+use syn::Generics;
+
+use super::{
+  Conversion, CtorModel, CtorRole, DefaultMode, EnumModel, Families, Family, FieldIdent,
+  FieldModel, FieldShape, GeneratedParam, StructModel, StructShape, VariantFamilies, VariantFamily,
+  VariantModel, VecKey, VecTable, ViewSpec,
+  spec::{FamilySpec, ViewRole},
+  strings,
+};
+use crate::{EntrySite, ModelError, Rule, Site, StringCollision};
+
+impl StructModel {
+  /// Merges the type-level entries into the field at `index`, and returns the field with the
+  /// methods to generate.
+  ///
+  /// In the result each family's list holds exactly the methods to generate, the default one
+  /// first, and `skip` is spent. Each row of the `vec` table is switched on or off, and its
+  /// `chain` is set. Each `set` and `with` states whether it wraps the value in `Some`.
+  ///
+  /// # Errors
+  ///
+  /// The first rule that the type-level entries, the field's entries or their merge break.
+  ///
+  /// # Panics
+  ///
+  /// If `index` is out of bounds.
+  pub fn merge_field(&self, index: usize) -> Result<FieldModel, ModelError> {
+    check_type_level(self.defaults())?;
+    let field = &self.fields()[index];
+    merge_field(
+      self.defaults(),
+      self.generics(),
+      field,
+      &field_site(index, field),
+    )
+  }
+
+  /// Merges the type-level entries into every field; see [`merge_field`](Self::merge_field).
+  ///
+  /// # Errors
+  ///
+  /// The first rule that the type-level entries, a field's entries or their merge break.
+  pub fn merge_fields(&self) -> Result<Vec<FieldModel>, ModelError> {
+    check_type_level(self.defaults())?;
+    self
+      .fields()
+      .iter()
+      .enumerate()
+      .map(|(index, field)| {
+        merge_field(
+          self.defaults(),
+          self.generics(),
+          field,
+          &field_site(index, field),
+        )
+      })
+      .collect()
+  }
+
+  /// Checks the struct against every rule the model can see: the merge of each field, the
+  /// families of a unit struct, the `rename` of a tuple struct's fields, the generated type
+  /// parameters, the constructors and `Default`.
+  ///
+  /// # Errors
+  ///
+  /// The first rule the struct breaks.
+  pub fn check(&self) -> Result<(), ModelError> {
+    let merged = self.merge_fields()?;
+
+    if self.shape() == StructShape::Unit {
+      if let Some(word) = first_written_family(self.defaults()) {
+        return Err(ModelError::new(
+          Site::item().with_entry(EntrySite::new(word, 0)),
+          Rule::FamilyOnUnitStruct(word),
+        ));
+      }
+    }
+
+    for (index, (field, merged)) in self.fields().iter().zip(&merged).enumerate() {
+      let site = field_site(index, field);
+      if self.shape() == StructShape::Tuple
+        && self.fields().len() > 1
+        && field.rename().is_none()
+        && (generates_any(merged.families()) || self.is_a_parameter(field))
+      {
+        return Err(ModelError::new(site, Rule::TupleFieldNeedsRename));
+      }
+      check_generated_params(self.generics(), merged, &site)?;
+      check_field_default(field, &site)?;
+    }
+
+    self.check_ctors()
+  }
+
+  /// Returns whether the constructor `ctor` takes a parameter: an extra argument, or a field
+  /// without an initialiser for it.
+  pub(crate) fn ctor_takes_params(&self, ctor: &CtorModel) -> bool {
+    !ctor.args().is_empty()
+      || self
+        .fields()
+        .iter()
+        .any(|field| is_parameter(field, role_for(field, ctor.name())))
+  }
+
+  /// Returns whether `field` is a parameter of any constructor.
+  fn is_a_parameter(&self, field: &FieldModel) -> bool {
+    self
+      .ctors()
+      .iter()
+      .any(|ctor| is_parameter(field, role_for(field, ctor.name())))
+  }
+
+  fn check_ctors(&self) -> Result<(), ModelError> {
+    let ctors = self.ctors();
+    for (index, ctor) in ctors.iter().enumerate() {
+      let at = EntrySite::new("new", index);
+      if ctors[..index]
+        .iter()
+        .any(|other| other.name() == ctor.name())
+      {
+        return Err(ModelError::new(
+          Site::item().with_entry(at),
+          Rule::DuplicateCtor(ctor.name().clone()),
+        ));
+      }
+      if let Some(option) = name_or_rename(ctor.common()) {
+        return Err(ModelError::new(
+          Site::item().with_entry(at.with_option(option)),
+          Rule::OptionNotAllowed(option),
+        ));
+      }
+    }
+
+    for (index, field) in self.fields().iter().enumerate() {
+      let site = field_site(index, field);
+      let roles = field.ctor_roles();
+      for (position, role) in roles.iter().enumerate() {
+        let at = EntrySite::new("new", position);
+        if let Some(name) = role.ctor() {
+          if !ctors.iter().any(|ctor| ctor.name() == name) {
+            return Err(refuse(
+              &site,
+              at.with_option("ctor"),
+              Rule::UnknownCtor(name.clone()),
+            ));
+          }
+        }
+        if roles[..position]
+          .iter()
+          .any(|other| other.ctor() == role.ctor())
+        {
+          return Err(refuse(
+            &site,
+            at,
+            Rule::DuplicateCtorRole(role.ctor().cloned()),
+          ));
+        }
+        // The constructors this entry applies to: its own, or every one without an entry of its
+        // own on this field.
+        let mut applies = ctors.iter().filter(|ctor| match role.ctor() {
+          Some(name) => ctor.name() == name,
+          None => !roles.iter().any(|other| other.ctor() == Some(ctor.name())),
+        });
+        match role.conversion() {
+          Conversion::TryInto(_) => {
+            return Err(refuse(
+              &site,
+              at.with_option("try_into"),
+              Rule::TryIntoInCtorRole,
+            ));
+          }
+          Conversion::Fn(conversion) => {
+            if conversion.error().is_some() {
+              return Err(refuse(
+                &site,
+                at.with_option("error"),
+                Rule::OptionNotAllowed("error"),
+              ));
+            }
+            if conversion.fallible() && applies.any(|ctor| !ctor.is_fallible()) {
+              return Err(refuse(&site, at.with_option("try"), Rule::TryOutsideTryNew));
+            }
+          }
+          Conversion::Into => {
+            if applies.any(|ctor| ctor.common().constness() == Some(true)) {
+              return Err(refuse(&site, at.with_option("into"), Rule::ConstWithInto));
+            }
+          }
+          Conversion::None => {}
+        }
+      }
+    }
+
+    if let Some(default) = self.default() {
+      if let DefaultMode::Delegate(name) = default.mode() {
+        let at = Site::item().with_entry(EntrySite::new("default", 0).with_option("new"));
+        match ctors.iter().find(|ctor| ctor.name() == name) {
+          None => return Err(ModelError::new(at, Rule::UnknownCtor(name.clone()))),
+          Some(ctor) if ctor.is_fallible() => {
+            return Err(ModelError::new(
+              at,
+              Rule::DelegateToFallibleCtor(name.clone()),
+            ));
+          }
+          Some(ctor) if self.ctor_takes_params(ctor) => {
+            return Err(ModelError::new(
+              at,
+              Rule::DelegateToCtorWithParams(name.clone()),
+            ));
+          }
+          Some(_) => {}
+        }
+      }
+    }
+    Ok(())
+  }
+}
+
+impl EnumModel {
+  /// Merges the type-level entries into the variant at `index`, and returns the variant with the
+  /// methods to generate.
+  ///
+  /// In the result each family's list holds exactly the methods to generate, the default one
+  /// first, and `skip` is spent. A unit variant has no `unwrap` or `try_unwrap`.
+  ///
+  /// # Errors
+  ///
+  /// The first rule that the type-level entries, the variant's entries or their merge break.
+  ///
+  /// # Panics
+  ///
+  /// If `index` is out of bounds.
+  pub fn merge_variant(&self, index: usize) -> Result<VariantModel, ModelError> {
+    check_variant_type_level(self.defaults())?;
+    let variant = &self.variants()[index];
+    merge_variant(self.defaults(), variant, &variant_site(index, variant))
+  }
+
+  /// Merges the type-level entries into every variant; see
+  /// [`merge_variant`](Self::merge_variant).
+  ///
+  /// # Errors
+  ///
+  /// The first rule that the type-level entries, a variant's entries or their merge break.
+  pub fn merge_variants(&self) -> Result<Vec<VariantModel>, ModelError> {
+    check_variant_type_level(self.defaults())?;
+    self
+      .variants()
+      .iter()
+      .enumerate()
+      .map(|(index, variant)| {
+        merge_variant(self.defaults(), variant, &variant_site(index, variant))
+      })
+      .collect()
+  }
+
+  /// Checks the enum against every rule the model can see: the merge of each variant and the
+  /// string forms.
+  ///
+  /// # Errors
+  ///
+  /// The first rule the enum breaks.
+  pub fn check(&self) -> Result<(), ModelError> {
+    self.merge_variants()?;
+
+    if self.display() && self.as_str().is_none() {
+      return Err(ModelError::new(
+        Site::item().with_entry(EntrySite::new("display", 0)),
+        Rule::DisplayWithoutAsStr,
+      ));
+    }
+    for (option, common) in [
+      ("as_str", self.as_str().map(|spec| spec.common())),
+      ("from_str", self.parse().map(|spec| spec.common())),
+    ] {
+      if common.is_some_and(|common| common.name().is_some()) {
+        return Err(ModelError::new(
+          Site::item().with_entry(EntrySite::new(option, 0).with_option("name")),
+          Rule::OptionNotAllowed("name"),
+        ));
+      }
+    }
+
+    let reads_strings = self.as_str().is_some() || self.parse().is_some();
+    let string_forms = reads_strings || self.display();
+    if self.rename_all().is_some() && !reads_strings {
+      return Err(ModelError::new(
+        Site::item().with_entry(EntrySite::new("rename_all", 0)),
+        Rule::StrWithoutStringForm,
+      ));
+    }
+    for (index, variant) in self.variants().iter().enumerate() {
+      let site = variant_site(index, variant);
+      let own_strings = variant.str().is_some() || !variant.aliases().is_empty();
+      if !variant.is_unit() && (string_forms || own_strings) {
+        return Err(ModelError::new(site, Rule::StringFormOnNonUnitVariant));
+      }
+      if variant.str().is_some() && !reads_strings {
+        return Err(refuse(
+          &site,
+          EntrySite::new("str", 0),
+          Rule::StrWithoutStringForm,
+        ));
+      }
+      if !variant.aliases().is_empty() && self.parse().is_none() {
+        return Err(refuse(
+          &site,
+          EntrySite::new("alias", 0),
+          Rule::AliasWithoutFromStr,
+        ));
+      }
+    }
+
+    if let Some(parse) = self.parse() {
+      // Each accepted form, with the variant that accepts it.
+      let mut seen: Vec<(String, usize)> = Vec::new();
+      for (index, variant) in self.variants().iter().enumerate() {
+        let own = self.variant_string(index);
+        for value in
+          core::iter::once(own.as_str()).chain(variant.aliases().iter().map(String::as_str))
+        {
+          for form in strings::accepted_forms(value, parse.mode()) {
+            match seen
+              .iter()
+              .find(|(other, owner)| *other == form && *owner != index)
+            {
+              Some((_, owner)) => {
+                let other = self.variants()[*owner].ident().clone();
+                return Err(ModelError::new(
+                  variant_site(index, variant),
+                  Rule::StringCollision(StringCollision::new(form, other)),
+                ));
+              }
+              None => seen.push((form, index)),
+            }
+          }
+        }
+      }
+    }
+    Ok(())
+  }
+}
+
+/// The facts about a field that its merge reads.
+struct FieldCx<'a> {
+  site: &'a Site,
+  is_option: bool,
+  is_vec: bool,
+  bare_generic: bool,
+}
+
+/// A merged entry, with the position of the field's own entry it comes from, if any.
+struct Merged<S> {
+  origin: Option<usize>,
+  spec: S,
+}
+
+impl<S> Merged<S> {
+  fn entry(&self, word: &'static str) -> Option<EntrySite> {
+    self.origin.map(|index| EntrySite::new(word, index))
+  }
+}
+
+fn merge_field(
+  defaults: &Families,
+  generics: &Generics,
+  field: &FieldModel,
+  site: &Site,
+) -> Result<FieldModel, ModelError> {
+  let own = field.families();
+  let cx = FieldCx {
+    site,
+    is_option: matches!(field.shape(), FieldShape::Option(_)),
+    is_vec: matches!(field.shape(), FieldShape::Vec(_)),
+    bare_generic: field.is_bare_generic(generics),
+  };
+  let skips = |family: Family| (defaults.skips_family(family), own.skips_family(family));
+  macro_rules! family {
+    ($family:expr, $list:ident, $on_by_default:expr) => {{
+      let (type_skips, field_skips) = skips($family);
+      merge_family(
+        defaults.$list(),
+        own.$list(),
+        type_skips,
+        field_skips,
+        $on_by_default,
+        site,
+      )?
+    }};
+  }
+
+  let getters = family!(Family::Get, getters, true);
+  check_roles(&getters, &cx)?;
+  let muts = family!(Family::Mut, muts, false);
+  check_roles(&muts, &cx)?;
+  let refs = family!(Family::Ref, refs, cx.is_option);
+  check_roles(&refs, &cx)?;
+  let ref_muts = family!(Family::RefMut, ref_muts, cx.is_option);
+  check_roles(&ref_muts, &cx)?;
+  let intos = family!(Family::Into, intos, false);
+
+  // `set` and `with` state the wrapping: unset, it follows the shape.
+  let mut setters = family!(Family::Set, setters, false);
+  for merged in &mut setters {
+    let at = merged.entry(Family::Set.word());
+    let spec = &mut merged.spec;
+    let wrap_some = spec.wrap_some().unwrap_or(cx.is_option);
+    spec.set_wrap_some(wrap_some);
+    check_conversion(
+      spec.conversion(),
+      spec.common().constness(),
+      wrap_some,
+      &cx,
+      at,
+    )?;
+    if spec.chain() == Some(true) && spec.conversion().is_some_and(Conversion::is_fallible) {
+      return Err(refuse_at(site, at, "chain", Rule::ChainWithTry));
+    }
+  }
+  let mut withs = family!(Family::With, withs, false);
+  for merged in &mut withs {
+    let at = merged.entry(Family::With.word());
+    let spec = &mut merged.spec;
+    let wrap_some = spec.wrap_some().unwrap_or(cx.is_option);
+    spec.set_wrap_some(wrap_some);
+    check_conversion(
+      spec.conversion(),
+      spec.common().constness(),
+      wrap_some,
+      &cx,
+      at,
+    )?;
+  }
+
+  let clears = family!(Family::Clear, clears, false);
+  let updates = family!(Family::Update, updates, false);
+  let mut maybe_sets = family!(Family::MaybeSet, maybe_sets, false);
+  let mut maybe_withs = family!(Family::MaybeWith, maybe_withs, false);
+  let withouts = family!(Family::Without, withouts, false);
+  let takes = family!(Family::Take, takes, cx.is_vec);
+  let toggles = family!(Family::Toggle, toggles, false);
+  let set_ifs = family!(Family::SetIf, set_ifs, false);
+  let with_ifs = family!(Family::WithIf, with_ifs, false);
+
+  refuse_const(&updates, site, Rule::ConstUpdate)?;
+  refuse_const(&takes, site, Rule::ConstTake)?;
+  if !cx.is_option {
+    refuse_const(&clears, site, Rule::ConstClear(Family::Clear.word()))?;
+    refuse_const(&withouts, site, Rule::ConstClear(Family::Without.word()))?;
+    // A family that needs the word: refused where the field asks for it, and off where only
+    // the type does, as a type-level entry reaches only the fields it applies to.
+    needs_option(&mut maybe_sets, site)?;
+    needs_option(&mut maybe_withs, site)?;
+  }
+
+  let vec = merge_vec(defaults, field, &cx)?;
+
+  let mut families = Families::new();
+  families
+    .set_getters(specs(getters))
+    .set_muts(specs(muts))
+    .set_refs(specs(refs))
+    .set_ref_muts(specs(ref_muts))
+    .set_intos(specs(intos))
+    .set_setters(specs(setters))
+    .set_withs(specs(withs))
+    .set_clears(specs(clears))
+    .set_updates(specs(updates))
+    .set_maybe_sets(specs(maybe_sets))
+    .set_maybe_withs(specs(maybe_withs))
+    .set_withouts(specs(withouts))
+    .set_takes(specs(takes))
+    .set_toggles(specs(toggles))
+    .set_set_ifs(specs(set_ifs))
+    .set_with_ifs(specs(with_ifs))
+    .set_vec(vec);
+  Ok(field.clone().with_families(families))
+}
+
+/// Merges the entries of one family: the field's own, and the type's at most one.
+fn merge_family<S: FamilySpec>(
+  type_entries: &[S],
+  entries: &[S],
+  type_skips: bool,
+  field_skips: bool,
+  on_by_default: bool,
+  site: &Site,
+) -> Result<Vec<Merged<S>>, ModelError> {
+  let word = S::WORD;
+  let mut unnamed = entries
+    .iter()
+    .enumerate()
+    .filter(|(_, entry)| entry.spec_common().name().is_none());
+  let default_entry = unnamed.next();
+  if let Some((index, _)) = unnamed.next() {
+    return Err(refuse(
+      site,
+      EntrySite::new(word, index),
+      Rule::DuplicateEntry(word),
+    ));
+  }
+  if field_skips {
+    if !entries.is_empty() {
+      return Err(refuse(
+        site,
+        EntrySite::new(word, 0),
+        Rule::SkipWithEntry(word),
+      ));
+    }
+    return Ok(Vec::new());
+  }
+
+  let inherited = type_entries.first();
+  let on = default_entry.is_some() || (!type_skips && (inherited.is_some() || on_by_default));
+  let mut merged = Vec::with_capacity(entries.len() + 1);
+  if on {
+    let (origin, mut spec) = match default_entry {
+      Some((index, entry)) => (Some(index), entry.clone()),
+      None => (None, S::fresh()),
+    };
+    if let Some(type_level) = inherited {
+      spec.spec_common_mut().inherit(type_level.spec_common());
+      spec.inherit_family(type_level);
+    }
+    merged.push(Merged { origin, spec });
+  }
+  for (index, entry) in entries.iter().enumerate() {
+    if entry.spec_common().name().is_some() {
+      let mut spec = entry.clone();
+      if let Some(type_level) = inherited {
+        spec.spec_common_mut().inherit_vis(type_level.spec_common());
+      }
+      merged.push(Merged {
+        origin: Some(index),
+        spec,
+      });
+    }
+  }
+  Ok(merged)
+}
+
+/// The view roles: no const view through the traits for a bare type parameter, and a view
+/// inside the `Option` only under the word.
+fn check_roles<S: ViewRole>(merged: &[Merged<S>], cx: &FieldCx<'_>) -> Result<(), ModelError> {
+  for entry in merged {
+    let at = entry.entry(S::WORD);
+    let view = entry.spec.role_view();
+    let through_traits = matches!(view, None | Some(ViewSpec::Trait | ViewSpec::TraitAs(_)));
+    if cx.bare_generic && through_traits && entry.spec.spec_common().constness() == Some(true) {
+      return Err(refuse_at(cx.site, at, "const", Rule::ConstOnBareGeneric));
+    }
+    if let Some(ViewSpec::Pinned(pinned)) = view {
+      if pinned.inside_option() && !cx.is_option {
+        return Err(refuse_at(
+          cx.site,
+          at,
+          "fn",
+          Rule::InsideOptionWithoutOption,
+        ));
+      }
+    }
+  }
+  Ok(())
+}
+
+/// The conversion of a `set` or `with`, with its merged `const` and wrapping.
+fn check_conversion(
+  conversion: Option<&Conversion>,
+  constness: Option<bool>,
+  wrap_some: bool,
+  cx: &FieldCx<'_>,
+  at: Option<EntrySite>,
+) -> Result<(), ModelError> {
+  if let Some(conversion) = conversion {
+    if constness == Some(true) && conversion.is_trait_call() {
+      return Err(refuse_at(cx.site, at, "const", Rule::ConstWithInto));
+    }
+    if let Conversion::Fn(conversion) = conversion {
+      if conversion.fallible() && conversion.error().is_none() {
+        return Err(refuse_at(cx.site, at, "try", Rule::TryWithoutError));
+      }
+      if !conversion.fallible() && conversion.error().is_some() {
+        return Err(refuse_at(cx.site, at, "error", Rule::ErrorWithoutTry));
+      }
+    }
+  }
+  if wrap_some && !cx.is_option {
+    return Err(refuse_entry(cx.site, at, Rule::WrapWithoutOption));
+  }
+  Ok(())
+}
+
+/// Refuses `const` on a merged entry of a family that is never `const` here.
+fn refuse_const<S: FamilySpec>(
+  merged: &[Merged<S>],
+  site: &Site,
+  rule: Rule,
+) -> Result<(), ModelError> {
+  match merged
+    .iter()
+    .find(|entry| entry.spec.spec_common().constness() == Some(true))
+  {
+    Some(entry) => Err(refuse_at(site, entry.entry(S::WORD), "const", rule)),
+    None => Ok(()),
+  }
+}
+
+/// A family that needs the `option` word, on a field without it: the field's own entries are
+/// refused, and an inherited entry is dropped.
+fn needs_option<S: FamilySpec>(merged: &mut Vec<Merged<S>>, site: &Site) -> Result<(), ModelError> {
+  if let Some(entry) = merged.iter().find(|entry| entry.origin.is_some()) {
+    return Err(refuse_entry(
+      site,
+      entry.entry(S::WORD),
+      Rule::NeedsOption(S::WORD),
+    ));
+  }
+  merged.clear();
+  Ok(())
+}
+
+/// Merges the `vec` table: each row's switch, and the mutators' `chain`.
+fn merge_vec(
+  defaults: &Families,
+  field: &FieldModel,
+  cx: &FieldCx<'_>,
+) -> Result<VecTable, ModelError> {
+  let own = field.families();
+  let singular = match field.shape() {
+    FieldShape::Vec(shape) => shape.singular(),
+    _ => None,
+  };
+  let mut table = VecTable::new();
+  for key in VecKey::ALL {
+    let row = own.vec().row(key);
+    let word = key.key();
+    let at = EntrySite::new(word, 0);
+    if !cx.is_vec {
+      if row.is_written() {
+        return Err(refuse(cx.site, at, Rule::NeedsVec(word)));
+      }
+      table.row_mut(key).set_enabled(false);
+      continue;
+    }
+    if row.common().name().is_some() {
+      return Err(refuse(
+        cx.site,
+        at.with_option("name"),
+        Rule::OptionNotAllowed("name"),
+      ));
+    }
+    if row.common().constness() == Some(true) {
+      return Err(refuse(
+        cx.site,
+        at.with_option("const"),
+        Rule::ConstVecMethod(word),
+      ));
+    }
+    let family = Family::Vec(key);
+    let field_skips = own.skips_family(family);
+    if field_skips && row.enabled() == Some(true) {
+      return Err(refuse(cx.site, at, Rule::SkipWithEntry(word)));
+    }
+    let mut enabled = if field_skips {
+      false
+    } else if let Some(enabled) = row.enabled() {
+      enabled
+    } else if defaults.skips_family(family) {
+      false
+    } else if let Some(enabled) = defaults.vec().row(key).enabled() {
+      enabled
+    } else {
+      key.on_by_default()
+    };
+    if key.needs_singular() && singular.is_none() {
+      if row.enabled() == Some(true) {
+        return Err(refuse(cx.site, at, Rule::AppendWithoutItem));
+      }
+      enabled = false;
+    }
+    let mut merged = row.clone();
+    merged.set_enabled(enabled);
+    table.set_row(key, merged);
+  }
+
+  // The mutators follow `chain`: the table's own, then the field's `set` entry, then the type's.
+  let set_chain = |setters: &[super::SetterSpec]| {
+    setters
+      .iter()
+      .find(|spec| spec.common().name().is_none())
+      .and_then(super::SetterSpec::chain)
+  };
+  let chain = own
+    .vec()
+    .chain()
+    .or_else(|| set_chain(own.setters()))
+    .or_else(|| set_chain(defaults.setters()))
+    .unwrap_or(false);
+  table.set_chain(chain);
+  Ok(table)
+}
+
+fn merge_variant(
+  defaults: &VariantFamilies,
+  variant: &VariantModel,
+  site: &Site,
+) -> Result<VariantModel, ModelError> {
+  let own = variant.families();
+  let skips = |family: VariantFamily| (defaults.skips_family(family), own.skips_family(family));
+
+  let (type_skips, field_skips) = skips(VariantFamily::Is);
+  let predicates = merge_family(
+    defaults.predicates(),
+    own.predicates(),
+    type_skips,
+    field_skips,
+    true,
+    site,
+  )?;
+  let (type_skips, field_skips) = skips(VariantFamily::Unwrap);
+  let mut unwraps = merge_family(
+    defaults.unwraps(),
+    own.unwraps(),
+    type_skips,
+    field_skips,
+    false,
+    site,
+  )?;
+  let (type_skips, field_skips) = skips(VariantFamily::TryUnwrap);
+  let mut try_unwraps = merge_family(
+    defaults.try_unwraps(),
+    own.try_unwraps(),
+    type_skips,
+    field_skips,
+    false,
+    site,
+  )?;
+
+  if variant.is_unit() {
+    needs_payload(&mut unwraps, site)?;
+    needs_payload(&mut try_unwraps, site)?;
+  }
+
+  let mut families = VariantFamilies::new();
+  families
+    .set_predicates(specs(predicates))
+    .set_unwraps(specs(unwraps))
+    .set_try_unwraps(specs(try_unwraps));
+  Ok(variant.clone().with_families(families))
+}
+
+/// A family that needs a payload, on a unit variant: the variant's own entries are refused, and
+/// an inherited entry is dropped.
+fn needs_payload<S: FamilySpec>(
+  merged: &mut Vec<Merged<S>>,
+  site: &Site,
+) -> Result<(), ModelError> {
+  if let Some(entry) = merged.iter().find(|entry| entry.origin.is_some()) {
+    return Err(refuse_entry(
+      site,
+      entry.entry(S::WORD),
+      Rule::UnwrapOnUnitVariant(S::WORD),
+    ));
+  }
+  merged.clear();
+  Ok(())
+}
+
+/// The type-level entries of a struct: at most one per family, no option that belongs to one
+/// field, no family both skipped and asked for, and switches only in `vec(...)`.
+fn check_type_level(defaults: &Families) -> Result<(), ModelError> {
+  type_level_family(defaults.getters(), defaults.skips_family(Family::Get))?;
+  type_level_family(defaults.muts(), defaults.skips_family(Family::Mut))?;
+  type_level_family(defaults.refs(), defaults.skips_family(Family::Ref))?;
+  type_level_family(defaults.ref_muts(), defaults.skips_family(Family::RefMut))?;
+  type_level_family(defaults.intos(), defaults.skips_family(Family::Into))?;
+  type_level_family(defaults.setters(), defaults.skips_family(Family::Set))?;
+  type_level_family(defaults.withs(), defaults.skips_family(Family::With))?;
+  type_level_family(defaults.clears(), defaults.skips_family(Family::Clear))?;
+  type_level_family(defaults.updates(), defaults.skips_family(Family::Update))?;
+  type_level_family(
+    defaults.maybe_sets(),
+    defaults.skips_family(Family::MaybeSet),
+  )?;
+  type_level_family(
+    defaults.maybe_withs(),
+    defaults.skips_family(Family::MaybeWith),
+  )?;
+  type_level_family(defaults.withouts(), defaults.skips_family(Family::Without))?;
+  type_level_family(defaults.takes(), defaults.skips_family(Family::Take))?;
+  type_level_family(defaults.toggles(), defaults.skips_family(Family::Toggle))?;
+  type_level_family(defaults.set_ifs(), defaults.skips_family(Family::SetIf))?;
+  type_level_family(defaults.with_ifs(), defaults.skips_family(Family::WithIf))?;
+
+  for key in VecKey::ALL {
+    let row = defaults.vec().row(key);
+    let at = EntrySite::new(key.key(), 0);
+    if let Some(option) = row.common().first_set() {
+      return Err(ModelError::new(
+        Site::item().with_entry(at.with_option(option)),
+        Rule::VecOptionAtTypeLevel(option),
+      ));
+    }
+    if row.enabled() == Some(true) && defaults.skips_family(Family::Vec(key)) {
+      return Err(ModelError::new(
+        Site::item().with_entry(at),
+        Rule::SkipWithEntry(key.key()),
+      ));
+    }
+  }
+  if defaults.vec().chain().is_some() {
+    return Err(ModelError::new(
+      Site::item().with_entry(EntrySite::new("vec", 0).with_option("chain")),
+      Rule::VecOptionAtTypeLevel("chain"),
+    ));
+  }
+  Ok(())
+}
+
+/// The type-level entries of an enum.
+fn check_variant_type_level(defaults: &VariantFamilies) -> Result<(), ModelError> {
+  type_level_family(
+    defaults.predicates(),
+    defaults.skips_family(VariantFamily::Is),
+  )?;
+  type_level_family(
+    defaults.unwraps(),
+    defaults.skips_family(VariantFamily::Unwrap),
+  )?;
+  type_level_family(
+    defaults.try_unwraps(),
+    defaults.skips_family(VariantFamily::TryUnwrap),
+  )
+}
+
+fn type_level_family<S: FamilySpec>(entries: &[S], skipped: bool) -> Result<(), ModelError> {
+  let word = S::WORD;
+  for (index, entry) in entries.iter().enumerate() {
+    let at = EntrySite::new(word, index);
+    let refused = entry
+      .spec_common()
+      .type_level_refusal()
+      .or_else(|| entry.family_type_level_refusal());
+    if let Some(option) = refused {
+      return Err(ModelError::new(
+        Site::item().with_entry(at.with_option(option)),
+        Rule::NotAtTypeLevel(option),
+      ));
+    }
+    if index > 0 {
+      return Err(ModelError::new(
+        Site::item().with_entry(at),
+        Rule::DuplicateEntry(word),
+      ));
+    }
+    if skipped {
+      return Err(ModelError::new(
+        Site::item().with_entry(at),
+        Rule::SkipWithEntry(word),
+      ));
+    }
+  }
+  Ok(())
+}
+
+/// The generated type parameters that a merged field's methods declare, against the item's own.
+fn check_generated_params(
+  generics: &Generics,
+  merged: &FieldModel,
+  site: &Site,
+) -> Result<(), ModelError> {
+  let families = merged.families();
+  let is_try_into =
+    |conversion: Option<&Conversion>| matches!(conversion, Some(Conversion::TryInto(_)));
+  if GeneratedParam::Value.is_declared_in(generics) {
+    let setter = families
+      .setters()
+      .iter()
+      .position(|spec| is_try_into(spec.conversion()))
+      .map(|index| EntrySite::new(Family::Set.word(), index));
+    let with = families
+      .withs()
+      .iter()
+      .position(|spec| is_try_into(spec.conversion()))
+      .map(|index| EntrySite::new(Family::With.word(), index));
+    if let Some(at) = setter.or(with) {
+      return Err(refuse(
+        site,
+        at,
+        Rule::GeneratedParamTaken(GeneratedParam::Value),
+      ));
+    }
+  }
+  if GeneratedParam::Item.is_declared_in(generics)
+    && families.vec().row(VecKey::Contains).enabled() == Some(true)
+  {
+    return Err(refuse(
+      site,
+      EntrySite::new(VecKey::Contains.key(), 0),
+      Rule::GeneratedParamTaken(GeneratedParam::Item),
+    ));
+  }
+  Ok(())
+}
+
+/// The function and the constant generated from a field's default have one name each, and the
+/// constant is no `const fn`.
+fn check_field_default(field: &FieldModel, site: &Site) -> Result<(), ModelError> {
+  let Some(default) = field.default() else {
+    return Ok(());
+  };
+  if let Some(func) = default.func() {
+    if func.common().rename().is_some() {
+      let at = EntrySite::new("default", 0).with_option("rename");
+      return Err(refuse(site, at, Rule::OptionNotAllowed("rename")));
+    }
+  }
+  if let Some(constant) = default.constant() {
+    let refused = if constant.common().rename().is_some() {
+      Some("rename")
+    } else if constant.common().constness().is_some() {
+      Some("const")
+    } else {
+      None
+    };
+    if let Some(option) = refused {
+      let at = EntrySite::new("default", 0).with_option(option);
+      return Err(refuse(site, at, Rule::OptionNotAllowed(option)));
+    }
+  }
+  Ok(())
+}
+
+/// The entry of `field` for the constructor `ctor`: its own, or the one for every constructor.
+fn role_for<'a>(field: &'a FieldModel, ctor: &Ident) -> Option<&'a CtorRole> {
+  let roles = field.ctor_roles();
+  roles
+    .iter()
+    .find(|role| role.ctor() == Some(ctor))
+    .or_else(|| roles.iter().find(|role| role.ctor().is_none()))
+}
+
+/// Whether `field` is a parameter of a constructor in which its entry is `role`.
+///
+/// `arg` makes it one, and an initialiser makes it none. Otherwise its own default makes it none,
+/// unless the entry converts the parameter, since a conversion needs a parameter to convert.
+fn is_parameter(field: &FieldModel, role: Option<&CtorRole>) -> bool {
+  match role {
+    Some(role) if role.arg() => true,
+    Some(role) if role.init().is_some() => false,
+    Some(role) => field.default().is_none() || !matches!(role.conversion(), Conversion::None),
+    None => field.default().is_none(),
+  }
+}
+
+/// Whether a merged field generates any method.
+fn generates_any(families: &Families) -> bool {
+  let empty = [
+    families.getters().is_empty(),
+    families.muts().is_empty(),
+    families.refs().is_empty(),
+    families.ref_muts().is_empty(),
+    families.intos().is_empty(),
+    families.setters().is_empty(),
+    families.withs().is_empty(),
+    families.clears().is_empty(),
+    families.updates().is_empty(),
+    families.maybe_sets().is_empty(),
+    families.maybe_withs().is_empty(),
+    families.withouts().is_empty(),
+    families.takes().is_empty(),
+    families.toggles().is_empty(),
+    families.set_ifs().is_empty(),
+    families.with_ifs().is_empty(),
+  ];
+  empty.into_iter().any(|empty| !empty)
+    || VecKey::ALL
+      .into_iter()
+      .any(|key| families.vec().row(key).enabled() == Some(true))
+}
+
+/// The word of the first family that a set of type-level entries asks for: an entry, or a row of
+/// the `vec` table.
+fn first_written_family(defaults: &Families) -> Option<&'static str> {
+  let written = [
+    (!defaults.getters().is_empty(), Family::Get),
+    (!defaults.muts().is_empty(), Family::Mut),
+    (!defaults.refs().is_empty(), Family::Ref),
+    (!defaults.ref_muts().is_empty(), Family::RefMut),
+    (!defaults.intos().is_empty(), Family::Into),
+    (!defaults.setters().is_empty(), Family::Set),
+    (!defaults.withs().is_empty(), Family::With),
+    (!defaults.clears().is_empty(), Family::Clear),
+    (!defaults.updates().is_empty(), Family::Update),
+    (!defaults.maybe_sets().is_empty(), Family::MaybeSet),
+    (!defaults.maybe_withs().is_empty(), Family::MaybeWith),
+    (!defaults.withouts().is_empty(), Family::Without),
+    (!defaults.takes().is_empty(), Family::Take),
+    (!defaults.toggles().is_empty(), Family::Toggle),
+    (!defaults.set_ifs().is_empty(), Family::SetIf),
+    (!defaults.with_ifs().is_empty(), Family::WithIf),
+  ];
+  written
+    .into_iter()
+    .find_map(|(written, family)| written.then_some(family.word()))
+    .or_else(|| defaults.vec().is_written().then_some("vec"))
+}
+
+/// The `name` or the `rename` of an entry whose method has a name of its own.
+fn name_or_rename(common: &super::CommonOptions) -> Option<&'static str> {
+  if common.name().is_some() {
+    Some("name")
+  } else if common.rename().is_some() {
+    Some("rename")
+  } else {
+    None
+  }
+}
+
+fn specs<S>(merged: Vec<Merged<S>>) -> Vec<S> {
+  merged.into_iter().map(|merged| merged.spec).collect()
+}
+
+fn field_site(index: usize, field: &FieldModel) -> Site {
+  let name = match field.ident() {
+    FieldIdent::Named(name) => Some(name.clone()),
+    FieldIdent::Index(_) => None,
+  };
+  Site::field(index, name)
+}
+
+fn variant_site(index: usize, variant: &VariantModel) -> Site {
+  Site::variant(index, variant.ident().clone())
+}
+
+/// The refusal of `rule` at `entry` of `site`.
+fn refuse(site: &Site, entry: EntrySite, rule: Rule) -> ModelError {
+  ModelError::new(site.clone().with_entry(entry), rule)
+}
+
+/// The refusal of `rule` at `site`, at the entry if one is known.
+fn refuse_entry(site: &Site, entry: Option<EntrySite>, rule: Rule) -> ModelError {
+  match entry {
+    Some(entry) => refuse(site, entry, rule),
+    None => ModelError::new(site.clone(), rule),
+  }
+}
+
+/// The refusal of `rule` at `option` of the entry, if one is known, or at `site`.
+fn refuse_at(
+  site: &Site,
+  entry: Option<EntrySite>,
+  option: &'static str,
+  rule: Rule,
+) -> ModelError {
+  refuse_entry(site, entry.map(|entry| entry.with_option(option)), rule)
+}

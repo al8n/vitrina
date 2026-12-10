@@ -608,6 +608,67 @@ fn viewable_custom_borrow_lifetime_avoids_a_collision() {
   assert_eq!(BORROWED_OPT, Some("hi"));
 }
 
+mod viewable_caller_helpers {
+  use crate::{Viewable, ViewableMut};
+
+  struct ByteWrap(u8);
+
+  const fn __view(w: &ByteWrap) -> u8 {
+    w.0
+  }
+
+  const fn __view_ref(w: &ByteWrap) -> &ByteWrap {
+    w
+  }
+
+  const fn __view_mut(w: &mut ByteWrap) -> &mut u8 {
+    &mut w.0
+  }
+
+  const fn __view_ref_mut(w: &mut ByteWrap) -> &mut ByteWrap {
+    w
+  }
+
+  #[allow(non_snake_case, dead_code)]
+  const fn __Viewer(v: u8) -> u8 {
+    v
+  }
+
+  crate::viewable! {
+    impl [] ByteWrap {
+      view(w) -> u8 { __Viewer(__view(w)) }
+      view_ref(w) -> &'a ByteWrap { __view_ref(w) }
+      view_mut(w) -> &'a mut u8 { __view_mut(w) }
+      view_ref_mut(w) -> &'a mut ByteWrap { __view_ref_mut(w) }
+    }
+  }
+
+  const CONST_VAL: u8 = <<ByteWrap as crate::ConstViewable>::Viewer>::view(
+    &<ByteWrap as crate::ConstViewable>::VIEWER,
+    &ByteWrap(42),
+  );
+  const CONST_OPT: Option<u8> = <<Option<ByteWrap> as crate::ConstViewable>::Viewer>::view(
+    &<Option<ByteWrap> as crate::ConstViewable>::VIEWER,
+    &Some(ByteWrap(7)),
+  );
+
+  const _: () = {
+    assert!(CONST_VAL == 42);
+    assert!(matches!(CONST_OPT, Some(7)));
+  };
+
+  #[test]
+  fn caller_functions_named_like_helpers_do_not_recurse() {
+    let mut w = ByteWrap(11);
+    assert_eq!(w.view(), 11);
+    assert_eq!(w.view_ref().0, 11);
+    *w.view_mut() = 22;
+    assert_eq!(w.view_ref_mut().0, 22);
+    assert_eq!(CONST_VAL, 42);
+    assert_eq!(CONST_OPT, Some(7));
+  }
+}
+
 // Viewers are `Copy` markers, so generic `const fn`s can copy or borrow `T::VIEWER` without
 // tripping const drop checks (Ruling 1), and `OptionRefViewer<T: ?Sized>` accepts unsized types.
 const fn copy_viewers<T: ConstViewable + ConstViewableMut + ?Sized>() -> (T::Viewer, T::ViewerMut) {

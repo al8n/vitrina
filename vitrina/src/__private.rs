@@ -55,7 +55,7 @@ pub fn into_owned_str(value: Cow<'_, str>) -> Cow<'static, str> {
   #[cfg(not(any(feature = "std", feature = "alloc")))]
   {
     match value.into_repr() {
-      cower::CowRepr::Owned(text) => Cow::<'static, str>::from_static(text),
+      cower::CowRepr::Owned(text) => Cow::<'static, str>::Owned(text),
       cower::CowRepr::Borrowed(_) => Cow::<'static, str>::from_static(""),
     }
   }

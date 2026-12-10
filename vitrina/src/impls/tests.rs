@@ -629,9 +629,37 @@ mod viewable_caller_helpers {
     w
   }
 
+  #[allow(non_upper_case_globals, dead_code)]
+  const inner: u8 = 0;
+
+  #[allow(non_upper_case_globals, dead_code)]
+  const value: u8 = 0;
+
   #[allow(non_snake_case, dead_code)]
   const fn __Viewer(v: u8) -> u8 {
     v
+  }
+
+  struct __VitrinaProject(u8);
+
+  crate::viewable! {
+    runtime impl [] __VitrinaProject {
+      view(w) -> u8 { w.0 }
+      view_ref(w) -> &'a __VitrinaProject { w }
+      view_mut(w) -> &'a mut u8 { &mut w.0 }
+      view_ref_mut(w) -> &'a mut __VitrinaProject { w }
+    }
+  }
+
+  struct __ViewerType(u8);
+
+  crate::viewable! {
+    const_mut impl [] __ViewerType {
+      view(w) -> u8 { w.0 }
+      view_ref(w) -> &'a __ViewerType { w }
+      view_mut(w) -> &'a mut u8 { &mut w.0 }
+      view_ref_mut(w) -> &'a mut __ViewerType { w }
+    }
   }
 
   crate::viewable! {
@@ -666,6 +694,25 @@ mod viewable_caller_helpers {
     assert_eq!(w.view_ref_mut().0, 22);
     assert_eq!(CONST_VAL, 42);
     assert_eq!(CONST_OPT, Some(7));
+
+    let mut opt = Some(ByteWrap(3));
+    if let Some(m) = <<Option<ByteWrap> as crate::ConstViewableMut>::ViewerMut>::view_mut(
+      &<Option<ByteWrap> as crate::ConstViewableMut>::VIEWER_MUT,
+      &mut opt,
+    ) {
+      *m = 9;
+    }
+    assert_eq!(opt.as_ref().map(|x| x.0), Some(9));
+
+    let mut p = __VitrinaProject(5);
+    assert_eq!(p.view(), 5);
+    *p.view_mut() = 6;
+    assert_eq!(p.view_ref().0, 6);
+
+    let mut cm = __ViewerType(8);
+    assert_eq!(cm.view(), 8);
+    *cm.view_mut() = 10;
+    assert_eq!(cm.view_ref().0, 10);
   }
 }
 

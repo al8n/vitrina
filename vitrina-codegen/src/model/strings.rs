@@ -214,8 +214,8 @@ pub(crate) fn accepted_forms(value: &str, mode: FromStrMode) -> Vec<String> {
   }
 }
 
-/// Splits `value` into words on ASCII non-alphanumeric separators and `heck`-compatible ASCII case
-/// transitions, ASCII-lowercasing each word while preserving all non-ASCII bytes verbatim.
+/// Splits `value` into words on ASCII non-alphanumeric separators and `heck`-compatible Unicode
+/// case transitions, ASCII-lowercasing each word while preserving all non-ASCII bytes verbatim.
 fn split_words_ascii(value: &str) -> Vec<String> {
   #[derive(Clone, Copy, PartialEq, Eq)]
   enum WordMode {
@@ -235,24 +235,21 @@ fn split_words_ascii(value: &str) -> Vec<String> {
 
     while let Some((index, ch)) = char_indices.next() {
       if let Some(&(next_index, next)) = char_indices.peek() {
-        let next_mode = if ch.is_ascii_lowercase() {
+        let next_mode = if ch.is_lowercase() {
           WordMode::Lowercase
-        } else if ch.is_ascii_uppercase() {
+        } else if ch.is_uppercase() {
           WordMode::Uppercase
-        } else if ch.is_ascii_digit() {
+        } else if ch.is_numeric() {
           mode
         } else {
           WordMode::Boundary
         };
 
-        if next_mode == WordMode::Lowercase && next.is_ascii_uppercase() {
+        if next_mode == WordMode::Lowercase && next.is_uppercase() {
           words.push(chunk[init..next_index].to_ascii_lowercase());
           init = next_index;
           mode = WordMode::Boundary;
-        } else if mode == WordMode::Uppercase
-          && ch.is_ascii_uppercase()
-          && next.is_ascii_lowercase()
-        {
+        } else if mode == WordMode::Uppercase && ch.is_uppercase() && next.is_lowercase() {
           words.push(chunk[init..index].to_ascii_lowercase());
           init = index;
           mode = WordMode::Boundary;

@@ -357,3 +357,58 @@ fn deprecated_item_allows_deny_deprecated() {
   // Inherent + Default + 6 view trait impls = 8 `#[allow(deprecated)]`.
   assert_eq!(text.matches("#[allow(deprecated)]").count(), 8);
 }
+
+#[test]
+fn ctor_arg_does_not_shadow_fn() {
+  // An extra constructor arg named `convert` must not shadow a field's `fn = convert` conversion.
+  let x = named("x", "u8").with_ctor_role(
+    CtorRole::new().with_conversion(Conversion::from(FnConversion::new(path("convert")))),
+  );
+  let y = named("y", "u8")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(convert(1)))));
+  let s = model(vec![x, y]).with_defaults(no_getters()).with_ctor(
+    CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("convert"), ty("fn(u8) -> u8"))),
+  );
+
+  let text = golden("ctor_arg_does_not_shadow_fn", &s);
+  assert!(text.contains("fn __vitrina_ctor_0_0(__vitrina_arg: u8) -> u8"));
+  assert!(text.contains("x: Self::__vitrina_ctor_0_0(x),"));
+  assert!(text.contains("y: convert(1),"));
+}
+
+#[test]
+fn auto_default_delegates_when_cfg_param_off() {
+  // When a constructor's only parameter is `#[cfg(any())]`, `Auto` Default delegates to `new()`
+  // under `#[cfg(not(any()))]` so `default().x == new().x == 7`, and builds field-by-field under
+  // `#[cfg(any())]`.
+  let x = named("x", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(7))));
+  let extra = named("extra", "u8").with_cfgs(vec![attr(quote!(#[cfg(any())]))]);
+  let s = model(vec![x, extra])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new());
+
+  let text = golden("auto_default_delegates_when_cfg_param_off", &s);
+  assert!(text.contains("#[cfg(not(any()))]"));
+  assert!(text.contains("Self::new()"));
+  assert!(text.contains("#[cfg(any())]"));
+}
+
+#[test]
+fn auto_default_falls_back_when_new_cfg_off() {
+  // When `new()` itself carries `#[cfg(any())]`, `Auto` Default falls back to field-by-field
+  // initialisation under `#[cfg(not(any()))]` rather than calling a stripped `Self::new()`.
+  let x = named("x", "u8").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(7))));
+  let s = model(vec![x])
+    .with_defaults(no_getters())
+    .with_ctor(
+      CtorModel::new(ident("new"))
+        .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(any())]))])),
+    )
+    .with_default(DefaultModel::new());
+
+  let text = golden("auto_default_falls_back_when_new_cfg_off", &s);
+  assert!(text.contains("#[cfg(any())]"));
+  assert!(text.contains("#[cfg(not(any()))]"));
+  assert!(text.contains("x: 7,"));
+}

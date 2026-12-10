@@ -570,7 +570,7 @@ fn merge_family<S: FamilySpec>(
         if let Err(option) = acc.spec_common_mut().merge_unnamed(entry.spec_common()) {
           return Err(refuse_at(
             site,
-            EntrySite::new(word, index),
+            Some(EntrySite::new(word, index)),
             option,
             Rule::DuplicateOption(option),
           ));
@@ -578,7 +578,7 @@ fn merge_family<S: FamilySpec>(
         if let Err(option) = acc.merge_unnamed_family(entry) {
           return Err(refuse_at(
             site,
-            EntrySite::new(word, index),
+            Some(EntrySite::new(word, index)),
             option,
             Rule::DuplicateOption(option),
           ));

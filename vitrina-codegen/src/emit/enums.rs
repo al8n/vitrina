@@ -15,7 +15,8 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, LifetimeParam, LitByteStr};
 
 use super::{
-  borrow_target, deprecated_allow, existence_cfgs, has_deprecated_attr, lifetime_allows,
+  borrow_target, deprecated_allow, deprecation_attrs, existence_cfgs, has_deprecated_attr,
+  lifetime_allows,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
 };
@@ -387,7 +388,6 @@ pub(super) fn emit(
     model,
     variants: &variants,
     variant_cfgs: &variant_cfgs,
-    item_cfgs,
     item_deprecated,
     has_deprecated,
   };
@@ -464,8 +464,9 @@ pub(super) fn emit(
     let d_allow = lifetime_allows(&display_generics);
     let d_dep_allow =
       deprecated_allow(item_deprecated || has_deprecated_attr(as_str_spec.common().attrs()));
+    let display_cfgs = existence_cfgs(&[model.item_attrs(), as_str_spec.common().attrs()]);
     quote! {
-      #(#item_cfgs)*
+      #(#display_cfgs)*
       #d_dep_allow
       #d_allow
       impl #d_impl_generics ::core::fmt::Display for #ident #d_ty_generics #d_where_clause {
@@ -490,7 +491,6 @@ struct EnumCx<'a> {
   model: &'a EnumModel,
   variants: &'a [VariantModel],
   variant_cfgs: &'a [Vec<TokenStream>],
-  item_cfgs: &'a [TokenStream],
   item_deprecated: bool,
   has_deprecated: bool,
 }
@@ -575,7 +575,6 @@ fn emit_from_str(
     model,
     variants,
     variant_cfgs,
-    item_cfgs,
     item_deprecated,
     has_deprecated,
   } = *cx;
@@ -712,13 +711,14 @@ fn emit_from_str(
     quote!(#(#cfgs)* #lit,)
   });
   let err_doc = format!(" The error returned when parsing `{enum_name}` from a string fails.");
+  let parse_cfgs = existence_cfgs(&[model.item_attrs(), common.attrs()]);
 
   let error_type = quote! {
-    #(#item_cfgs)*
+    #(#parse_cfgs)*
     #[doc = #err_doc]
     #err_vis struct #err_ident<'a>(#c::__private::Cow<'a, ::core::primitive::str>);
 
-    #(#item_cfgs)*
+    #(#parse_cfgs)*
     impl #err_ident<'_> {
       #[doc = " Returns the input that was rejected."]
       #err_vis const fn input(&self) -> &::core::primitive::str {
@@ -731,7 +731,7 @@ fn emit_from_str(
       }
     }
 
-    #(#item_cfgs)*
+    #(#parse_cfgs)*
     impl ::core::fmt::Debug for #err_ident<'_> {
       fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         ::core::fmt::DebugTuple::finish(::core::fmt::DebugTuple::field(
@@ -741,7 +741,7 @@ fn emit_from_str(
       }
     }
 
-    #(#item_cfgs)*
+    #(#parse_cfgs)*
     #[automatically_derived]
     impl ::core::clone::Clone for #err_ident<'_> {
       fn clone(&self) -> Self {
@@ -749,7 +749,7 @@ fn emit_from_str(
       }
     }
 
-    #(#item_cfgs)*
+    #(#parse_cfgs)*
     impl ::core::cmp::PartialEq for #err_ident<'_> {
       fn eq(&self, other: &Self) -> ::core::primitive::bool {
         ::core::cmp::PartialEq::eq(
@@ -759,10 +759,10 @@ fn emit_from_str(
       }
     }
 
-    #(#item_cfgs)*
+    #(#parse_cfgs)*
     impl ::core::cmp::Eq for #err_ident<'_> {}
 
-    #(#item_cfgs)*
+    #(#parse_cfgs)*
     impl ::core::fmt::Display for #err_ident<'_> {
       fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         #c::__private::fmt_parse_error(
@@ -774,7 +774,7 @@ fn emit_from_str(
       }
     }
 
-    #(#item_cfgs)*
+    #(#parse_cfgs)*
     impl ::core::error::Error for #err_ident<'_> {}
   };
 
@@ -790,7 +790,7 @@ fn emit_from_str(
   let (impl_generics, ty_generics, where_clause) = parse_generics.split_for_impl();
 
   let from_str_impl = quote! {
-    #(#item_cfgs)*
+    #(#parse_cfgs)*
     #dep_allow
     #allow
     impl #impl_generics ::core::str::FromStr for #enum_ident #ty_generics #where_clause {
@@ -815,7 +815,7 @@ fn emit_from_str(
     );
     let (try_impl_generics, _, _) = try_generics.split_for_impl();
     quote! {
-      #(#item_cfgs)*
+      #(#parse_cfgs)*
       #dep_allow
       #allow
       impl #try_impl_generics ::core::convert::TryFrom<&'__vitrina ::core::primitive::str> for #enum_ident #ty_generics #where_clause {
@@ -853,13 +853,8 @@ fn variant_stem(variant: &VariantModel) -> String {
 /// The variant's `#[deprecated]` attributes, plus `#[allow(deprecated)]` so generated bodies can
 /// match it cleanly.
 fn variant_deprecated(variant: &VariantModel) -> Vec<TokenStream> {
-  let mut attrs: Vec<TokenStream> = variant
-    .attrs()
-    .iter()
-    .filter(|attr| attr.path().is_ident("deprecated"))
-    .map(ToTokens::to_token_stream)
-    .collect();
-  if has_deprecated_attr(variant.attrs()) {
+  let mut attrs = deprecation_attrs(variant.attrs());
+  if !attrs.is_empty() {
     attrs.push(quote!(#[allow(deprecated)]));
   }
   attrs

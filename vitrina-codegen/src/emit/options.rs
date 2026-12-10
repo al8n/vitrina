@@ -6,10 +6,10 @@
 
 use proc_macro2::{Ident, TokenStream};
 use quote::{ToTokens, quote};
-use syn::Visibility;
+use syn::{ExprPath, Visibility};
 
 use super::{
-  FieldCx, has_deprecated_attr,
+  FieldCx, deprecation_attrs, existence_predicates, has_deprecated_attr,
   method::{Method, Receiver, doc_attrs, method_docs},
   names::{Registry, default_const_name, default_fn_name, method_ident},
 };
@@ -31,13 +31,7 @@ pub(super) fn emit(
 
   let ty = cx.ty();
   let label = cx.stem.as_deref().unwrap_or("this field");
-  let field_deprecated: Vec<TokenStream> = cx
-    .field
-    .attrs()
-    .iter()
-    .filter(|attr| attr.path().is_ident("deprecated"))
-    .map(ToTokens::to_token_stream)
-    .collect();
+  let field_deprecated = deprecation_attrs(cx.field.attrs());
 
   let const_ident = if let Some(spec) = default.constant() {
     let name = const_name(cx, spec)?;
@@ -59,7 +53,11 @@ pub(super) fn emit(
       #(#attrs)*
       #vis const #name: #ty = #value;
     });
-    Some(name)
+    // Only reuse `Self::DEFAULT_X` from `default_x()` when the constant has no extra `#[cfg]`
+    // predicates of its own beyond the field's existence `cfg`.
+    existence_predicates(&[common.attrs()])
+      .is_empty()
+      .then_some(name)
   } else {
     None
   };
@@ -75,7 +73,7 @@ pub(super) fn emit(
       .constant()
       .is_some_and(|c| has_deprecated_attr(c.common().attrs()));
     let mut attrs = field_deprecated;
-    if (has_deprecated_attr(cx.field.attrs()) || const_deprecated) && const_ident.is_some() {
+    if (!attrs.is_empty() || const_deprecated) && const_ident.is_some() {
       attrs.push(quote!(#[allow(deprecated)]));
     }
     attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
@@ -129,6 +127,9 @@ pub(super) struct DefaultInit {
 
 /// Returns the expression and required `where` predicates for initialising a field from `default`
 /// inside a constructor or `Default::default()` (F13).
+///
+/// Helpers carrying their own existence `#[cfg]` predicates in `common().attrs()` are not called
+/// from unconditionally-emitted initialisers so disabling the helper's cfg never breaks callers.
 pub(super) fn default_init(
   cx: &FieldCx<'_>,
   default: &FieldDefault,
@@ -136,20 +137,25 @@ pub(super) fn default_init(
 ) -> Result<DefaultInit, ModelError> {
   let ty = cx.ty();
   let mentions_param = cx.field.mentions_param(cx.item.generics);
-  let trait_bound = (matches!(default.source(), DefaultSource::Default)
-    && default.constant().is_none()
-    && mentions_param)
-    .then(|| quote!(#ty: ::core::default::Default));
+  let const_spec = default
+    .constant()
+    .filter(|spec| existence_predicates(&[spec.common().attrs()]).is_empty());
+  let func_spec = default
+    .func()
+    .filter(|spec| existence_predicates(&[spec.common().attrs()]).is_empty());
+  let trait_bound =
+    (matches!(default.source(), DefaultSource::Default) && const_spec.is_none() && mentions_param)
+      .then(|| quote!(#ty: ::core::default::Default));
 
   if in_const {
-    if let Some(spec) = default.constant() {
+    if let Some(spec) = const_spec {
       let name = const_name(cx, spec)?;
       return Ok(DefaultInit {
         expr: quote!(Self::#name),
         bounds: Vec::new(),
       });
     }
-    if let Some(spec) = default.func() {
+    if let Some(spec) = func_spec {
       let name = fn_name(cx, spec)?;
       let mut bounds: Vec<TokenStream> = trait_bound.into_iter().collect();
       bounds.extend(spec.common().bounds().iter().map(ToTokens::to_token_stream));
@@ -159,7 +165,7 @@ pub(super) fn default_init(
       });
     }
   } else {
-    if let Some(spec) = default.func() {
+    if let Some(spec) = func_spec {
       let name = fn_name(cx, spec)?;
       let mut bounds: Vec<TokenStream> = trait_bound.into_iter().collect();
       bounds.extend(spec.common().bounds().iter().map(ToTokens::to_token_stream));
@@ -168,7 +174,7 @@ pub(super) fn default_init(
         bounds,
       });
     }
-    if let Some(spec) = default.constant() {
+    if let Some(spec) = const_spec {
       let name = const_name(cx, spec)?;
       return Ok(DefaultInit {
         expr: quote!(Self::#name),
@@ -185,6 +191,24 @@ pub(super) fn default_init(
     expr: source_expr(default.source()),
     bounds,
   })
+}
+
+/// Returns the bare callee path if `default_init` will emit a direct `#path()` call rather than
+/// calling a generated `Self::DEFAULT_X` or `Self::default_x()` helper.
+pub(super) fn raw_default_path(default: &FieldDefault) -> Option<&ExprPath> {
+  let has_uncond_const = default
+    .constant()
+    .is_some_and(|spec| existence_predicates(&[spec.common().attrs()]).is_empty());
+  let has_uncond_func = default
+    .func()
+    .is_some_and(|spec| existence_predicates(&[spec.common().attrs()]).is_empty());
+  if has_uncond_const || has_uncond_func {
+    return None;
+  }
+  match default.source() {
+    DefaultSource::Path(path) => Some(path),
+    _ => None,
+  }
 }
 
 /// Evaluates `source` directly as an expression.

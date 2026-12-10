@@ -198,7 +198,7 @@ fn assign(
         .map(ToTokens::to_token_stream)
         .unwrap_or_else(|| target_ty.clone());
       let func = fn_conv.func();
-      let param = fresh_param_ident(&Ident::new("value", Span::call_site()), &[func]);
+      let param = fresh_param_ident(&Ident::new("value", Span::call_site()), &[func], &[]);
       if fn_conv.fallible() {
         let err_ty = fn_conv
           .error()

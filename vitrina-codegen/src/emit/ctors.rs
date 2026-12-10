@@ -5,21 +5,21 @@
 //! carries its `#[cfg]` onto both its parameter and its struct-literal initialiser (F23), and any
 //! `where` predicate it implies is gated by the same condition.
 
-use proc_macro2::TokenStream;
+use proc_macro2::{Ident, TokenStream};
 use quote::{ToTokens, quote};
 use syn::ExprPath;
 
 use super::{
-  ConditionalBounds, FieldCx, deprecated_allow, fresh_param_ident, has_deprecated_attr,
-  lifetime_allows,
+  ConditionalBounds, FieldCx, deprecated_allow, existence_cfgs, fresh_param_ident,
+  has_deprecated_attr, lifetime_allows,
   method::{Method, Receiver},
-  names::{Registry, method_ident},
-  options, push_unique_tokens,
+  names::{Registry, method_ident, unraw},
+  options, push_unique_tokens, single_segment_ident,
 };
 use crate::{
   EntrySite, ModelError, Rule, Site,
   model::{
-    Conversion, CtorModel, CtorRole, DefaultSource, FieldIdent, Init, StructModel, StructShape,
+    Conversion, CtorModel, CtorRole, FieldIdent, Init, StructModel, StructShape,
     merge::{is_parameter, role_for},
   },
 };
@@ -113,10 +113,30 @@ fn emit_one(
 
   let common = ctor.common();
   let constness = common.constness().unwrap_or(false);
+  let ctor_cfgs = existence_cfgs(&[common.attrs()]);
+  let ctor_bounds: Vec<TokenStream> = common
+    .bounds()
+    .iter()
+    .map(ToTokens::to_token_stream)
+    .collect();
   let mut param_names = Registry::default();
   let mut params = Vec::new();
   let mut field_inits = Vec::new();
   let mut default_bounds = ConditionalBounds::default();
+
+  let arg_names: Vec<String> = ctor.args().iter().map(|arg| unraw(arg.name())).collect();
+  let field_param_names: Vec<Option<String>> = fields
+    .iter()
+    .map(|cx| {
+      let role = role_for(cx.field, ctor.name());
+      if is_parameter(cx.field, role) {
+        Ok(Some(unraw(&method_ident(cx.stem()?, cx.span()))))
+      } else {
+        Ok(None)
+      }
+    })
+    .collect::<Result<_, ModelError>>()?;
+  let mut renamed_params: Vec<String> = Vec::new();
 
   // Single-segment callee paths referenced anywhere in this constructor body must not be shadowed
   // by generated parameter identifiers.
@@ -132,31 +152,44 @@ fn emit_one(
       } else if let Some(Init::Path(path)) = role.and_then(CtorRole::init) {
         Some(path)
       } else if role.and_then(CtorRole::init).is_none() {
-        let default = cx.field.default()?;
-        if default.constant().is_none() && default.func().is_none() {
-          match default.source() {
-            DefaultSource::Path(path) => Some(path),
-            _ => None,
-          }
-        } else {
-          None
-        }
+        options::raw_default_path(cx.field.default()?)
       } else {
         None
       }
     })
     .collect();
 
-  for cx in fields {
+  let shadowed_by_arg = |path: &ExprPath| -> bool {
+    single_segment_ident(path).is_some_and(|name| arg_names.iter().any(|arg| *arg == name))
+  };
+
+  for (field_idx, cx) in fields.iter().enumerate() {
     let field = cx.field;
     let cfgs = cx.cfgs();
     let ty = cx.ty();
     let role = role_for(field, ctor.name());
+    let helper_cfgs = || -> Vec<TokenStream> {
+      let mut all = ctor_cfgs.clone();
+      all.extend(cfgs.iter().cloned());
+      all
+    };
 
     let (init_expr, shorthand_param) = if is_parameter(field, role) {
       let base_param = method_ident(cx.stem()?, cx.span());
-      let param = fresh_param_ident(&base_param, &avoid_paths);
-      param_names.take(&param, cx.site(), cfgs)?;
+      param_names.take(&base_param, cx.site(), cfgs)?;
+      let mut avoid_names = arg_names.clone();
+      for name in field_param_names
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, name)| (idx != field_idx).then_some(name.as_deref()).flatten())
+      {
+        avoid_names.push(name.to_owned());
+      }
+      avoid_names.extend(renamed_params.iter().cloned());
+      let param = fresh_param_ident(&base_param, &avoid_paths, &avoid_names);
+      if param != base_param {
+        renamed_params.push(unraw(&param));
+      }
       let conversion = role.map(CtorRole::conversion).unwrap_or(&Conversion::None);
       match conversion {
         Conversion::None => {
@@ -174,7 +207,66 @@ fn emit_one(
             .unwrap_or_else(|| quote!(#ty));
           params.push(quote!(#(#cfgs)* #param: #param_ty));
           let func = fn_conv.func();
-          let expr = if fn_conv.fallible() {
+          let expr = if shadowed_by_arg(func) {
+            let h_cfgs = helper_cfgs();
+            let helper = names.fresh_hidden(
+              &format!("__vitrina_ctor_{ctor_index}_{field_idx}"),
+              cx.site(),
+              &h_cfgs,
+            );
+            if fn_conv.fallible() {
+              let err_ty = ctor
+                .error()
+                .ok_or_else(|| ModelError::new(cx.site(), Rule::TryWithoutError))?;
+              let h_body = if constness {
+                quote!(#func(__vitrina_arg))
+              } else {
+                quote!(::core::result::Result::map_err(#func(__vitrina_arg), ::core::convert::From::from))
+              };
+              emit_ctor_helper(
+                &CtorHelper {
+                  cfgs: &h_cfgs,
+                  constness,
+                  has_deprecated,
+                  name: &helper,
+                  params: quote!(__vitrina_arg: #param_ty),
+                  ret_ty: quote!(::core::result::Result<#ty, #err_ty>),
+                  bounds: &ctor_bounds,
+                  body: h_body,
+                },
+                out,
+              );
+              if constness {
+                quote! {
+                  match Self::#helper(#param) {
+                    #[allow(unused_mut)]
+                    ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
+                    #[allow(unused_mut)]
+                    ::core::result::Result::Err(mut __vitrina_err) => {
+                      return ::core::result::Result::Err(__vitrina_err);
+                    }
+                  }
+                }
+              } else {
+                quote!(Self::#helper(#param)?)
+              }
+            } else {
+              emit_ctor_helper(
+                &CtorHelper {
+                  cfgs: &h_cfgs,
+                  constness,
+                  has_deprecated,
+                  name: &helper,
+                  params: quote!(__vitrina_arg: #param_ty),
+                  ret_ty: quote!(#ty),
+                  bounds: &ctor_bounds,
+                  body: quote!(#func(__vitrina_arg)),
+                },
+                out,
+              );
+              quote!(Self::#helper(#param))
+            }
+          } else if fn_conv.fallible() {
             if constness {
               quote! {
                 match #func(#param) {
@@ -200,6 +292,28 @@ fn emit_one(
       }
     } else if let Some(init) = role.and_then(CtorRole::init) {
       let expr = match init {
+        Init::Path(path) if shadowed_by_arg(path) => {
+          let h_cfgs = helper_cfgs();
+          let helper = names.fresh_hidden(
+            &format!("__vitrina_ctor_{ctor_index}_{field_idx}"),
+            cx.site(),
+            &h_cfgs,
+          );
+          emit_ctor_helper(
+            &CtorHelper {
+              cfgs: &h_cfgs,
+              constness,
+              has_deprecated,
+              name: &helper,
+              params: TokenStream::new(),
+              ret_ty: quote!(#ty),
+              bounds: &ctor_bounds,
+              body: quote!(#path()),
+            },
+            out,
+          );
+          quote!(Self::#helper())
+        }
         Init::Path(path) => quote!(#path()),
         Init::Value(expr) => quote!(#expr),
       };
@@ -207,7 +321,32 @@ fn emit_one(
     } else if let Some(default) = field.default() {
       let init = options::default_init(cx, default, constness)?;
       default_bounds.push(cx.raw_preds(), init.bounds);
-      (init.expr, None)
+      let expr = match options::raw_default_path(default) {
+        Some(path) if shadowed_by_arg(path) => {
+          let h_cfgs = helper_cfgs();
+          let helper = names.fresh_hidden(
+            &format!("__vitrina_ctor_{ctor_index}_{field_idx}"),
+            cx.site(),
+            &h_cfgs,
+          );
+          emit_ctor_helper(
+            &CtorHelper {
+              cfgs: &h_cfgs,
+              constness,
+              has_deprecated,
+              name: &helper,
+              params: TokenStream::new(),
+              ret_ty: quote!(#ty),
+              bounds: &ctor_bounds,
+              body: quote!(#path()),
+            },
+            out,
+          );
+          quote!(Self::#helper())
+        }
+        _ => init.expr,
+      };
+      (expr, None)
     } else {
       if field.mentions_param(model.generics()) {
         default_bounds.push(cx.raw_preds(), [quote!(#ty: ::core::default::Default)]);
@@ -348,4 +487,42 @@ fn emit_one(
     ));
   }
   Ok(())
+}
+
+/// Parameters for emitting a private associated helper that isolates a single-segment callee path
+/// from the constructor's `args(...)` parameter scope.
+struct CtorHelper<'a> {
+  cfgs: &'a [TokenStream],
+  constness: bool,
+  has_deprecated: bool,
+  name: &'a Ident,
+  params: TokenStream,
+  ret_ty: TokenStream,
+  bounds: &'a [TokenStream],
+  body: TokenStream,
+}
+
+fn emit_ctor_helper(spec: &CtorHelper<'_>, out: &mut Vec<TokenStream>) {
+  let CtorHelper {
+    cfgs,
+    constness,
+    has_deprecated,
+    name,
+    params,
+    ret_ty,
+    bounds,
+    body,
+  } = spec;
+  let const_kw = constness.then(|| quote!(const));
+  let dep_allow = deprecated_allow(*has_deprecated);
+  let where_clause = (!bounds.is_empty()).then(|| quote!(where #(#bounds),*));
+  out.push(quote! {
+    #(#cfgs)*
+    #[inline(always)]
+    #[allow(dead_code)]
+    #dep_allow
+    #const_kw fn #name(#params) -> #ret_ty #where_clause {
+      #body
+    }
+  });
 }

@@ -180,4 +180,21 @@ impl Registry {
     self.taken.push(Taken { name, site, cfgs });
     Ok(())
   }
+
+  /// Reserves and returns a fresh hidden identifier starting with `base` that does not collide
+  /// with any name already registered.
+  pub(crate) fn fresh_hidden(&mut self, base: &str, site: Site, cfgs: &[TokenStream]) -> Ident {
+    let mut name = base.to_owned();
+    while self.taken.iter().any(|taken| taken.name == name) {
+      name.push('_');
+    }
+    let ident = Ident::new(&name, Span::call_site());
+    let cfgs = cfgs
+      .iter()
+      .map(ToString::to_string)
+      .collect::<Vec<_>>()
+      .join(" ");
+    self.taken.push(Taken { name, site, cfgs });
+    ident
+  }
 }

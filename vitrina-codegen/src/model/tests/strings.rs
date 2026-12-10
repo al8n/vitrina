@@ -106,10 +106,20 @@ fn accepted_forms_preserves_non_ascii_bytes_and_folds_ascii_only() {
     accepted_forms("É", FromStrMode::IgnoreCase),
     accepted_forms("é", FromStrMode::IgnoreCase)
   );
-  assert_eq!(accepted_forms("cafÉ", FromStrMode::IgnoreCase), ["cafÉ"]);
+  assert_eq!(
+    accepted_forms("cafÉ", FromStrMode::IgnoreCase),
+    ["cafÉ", "caf_É", "caf-É", "caf É"]
+  );
   assert_eq!(accepted_forms("CAFÉ", FromStrMode::IgnoreCase), ["cafÉ"]);
   assert_eq!(accepted_forms("café", FromStrMode::IgnoreCase), ["café"]);
-  assert_eq!(accepted_forms("CAFé", FromStrMode::IgnoreCase), ["café"]);
+  assert_eq!(
+    accepted_forms("CAFé", FromStrMode::IgnoreCase),
+    ["café", "ca_fé", "ca-fé", "ca fé"]
+  );
+  assert_eq!(
+    accepted_forms("CaféOrder", FromStrMode::IgnoreCase),
+    ["caféorder", "café_order", "café-order", "café order"]
+  );
   assert_eq!(
     accepted_forms("É_Post", FromStrMode::IgnoreCase),
     ["Épost", "É_post", "É-post", "É post"]

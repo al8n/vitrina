@@ -637,8 +637,12 @@ fn tuple_cfg_field_many_gates() {
       .with_shape(StructShape::Tuple)
       .with_ctor(CtorModel::new(ident("new")).with_common(constant())),
   );
-  assert!(text.contains("macro_rules! __vitrina_at"));
-  assert!(text.contains("__vitrina_s0!(self;)"));
+  assert!(text.contains("macro_rules! __vitrina_tuple"));
+  assert!(text.contains("__vitrina_g0!(ref self;"));
+  assert!(
+    !text.contains('@'),
+    "shared base-4 dispatch emits no unary `@` tokens"
+  );
 }
 
 #[test]
@@ -757,4 +761,52 @@ fn by_ref_trait_object_parens() {
   let text = golden("by_ref_trait_object_parens", &model(vec![head, tail]));
   assert!(text.contains("pub const fn tail(&self) -> &(dyn Tag + Send)"));
   assert!(text.contains("pub const fn tail_mut(&mut self) -> &mut (dyn Tag + Send)"));
+}
+
+#[test]
+fn cfg_attr_deprecated_forwards_to_getter() {
+  // Conditional `#[cfg_attr(..., deprecated = ...)]` on a field is forwarded with its original
+  // condition to generated getters, alongside `#[allow(deprecated)]` for internal field reads.
+  let legacy = named("legacy", "u32").with_attrs(vec![attr(
+    quote!(#[cfg_attr(all(), allow(dead_code), deprecated = "use `fresh`")]),
+  )]);
+  let text = golden(
+    "cfg_attr_deprecated_forwards_to_getter",
+    &model(vec![legacy]),
+  );
+  assert!(text.contains("#[cfg_attr(all(), deprecated = \"use `fresh`\")]"));
+  assert!(text.contains("#[allow(deprecated)]"));
+}
+
+#[test]
+fn tuple_cfg_field_large_stays_compact() {
+  // A 64-field tuple cycling through 5 distinct `cfg` predicates uses the struct-wide shared
+  // base-4 dispatch once rather than quadratic per-getter unary tables.
+  let gates = [
+    quote!(#[cfg(all(any(), debug_assertions))]),
+    quote!(#[cfg(all(any(), test))]),
+    quote!(#[cfg(all(any(), unix))]),
+    quote!(#[cfg(all(any(), windows))]),
+    quote!(#[cfg(all(any(), doctest))]),
+  ];
+  let fields: Vec<FieldModel> = (0..64)
+    .map(|i| {
+      let mut f =
+        FieldModel::new(FieldIdent::Index(i), ty("u8")).with_rename(ident(&format!("f{i}")));
+      if i < 63 {
+        f = f.with_cfgs(vec![attr(gates[i % gates.len()].clone())]);
+      }
+      f
+    })
+    .collect();
+  let s = model(fields).with_shape(StructShape::Tuple);
+  let tokens = s.emit_item().expect("large cfg-gated tuple emits cleanly");
+  let text = tokens.to_string();
+  assert!(text.contains("macro_rules ! __vitrina_tuple"));
+  assert!(!text.contains('@'));
+  assert!(
+    text.len() < 40_000,
+    "expected compact shared base-4 output, got {} bytes",
+    text.len()
+  );
 }

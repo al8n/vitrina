@@ -276,6 +276,7 @@ fn enum_ignore_case_digits_and_non_ascii_punct() {
     vec![
       VariantModel::new(ident("HTTP2XXResponse")),
       VariantModel::new(ident("Range")).with_str("A—B".to_owned()),
+      VariantModel::new(ident("CafeOrder")).with_str("CaféOrder".to_owned()),
     ],
   )
   .with_derives(vec![
@@ -293,6 +294,10 @@ fn enum_ignore_case_digits_and_non_ascii_punct() {
   assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"http2xx response\")"));
   assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"http2xxresponse\")"));
   assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"a\\xE2\\x80\\x94b\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9_order\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9-order\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9 order\")"));
+  assert!(text.contains("eq_ignore_ascii_case(__vitrina_bytes, b\"caf\\xC3\\xA9order\")"));
 }
 
 #[test]
@@ -312,4 +317,29 @@ fn deprecated_enum_allows_deny_deprecated() {
   let text = golden_enum("deprecated_enum_allows_deny_deprecated", &model);
   // Inherent + Display + FromStr + TryFrom + 6 view trait impls = 10 `#[allow(deprecated)]`.
   assert_eq!(text.matches("#[allow(deprecated)]").count(), 10);
+}
+
+#[test]
+fn enum_cfg_gated_string_helpers() {
+  // Helper-level `#[cfg(any())]` on `as_str` propagates to `Display`, and on `from_str`
+  // propagates to `Parse<Enum>Error`, `FromStr`, and `TryFrom`.
+  let model = enum_model(
+    "CfgText",
+    vec![
+      VariantModel::new(ident("On")),
+      VariantModel::new(ident("Off")),
+    ],
+  )
+  .with_as_str(
+    AsStrSpec::new()
+      .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(any())]))])),
+  )
+  .with_display(true)
+  .with_parse(
+    FromStrSpec::new()
+      .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(any())]))])),
+  );
+  let text = golden_enum("enum_cfg_gated_string_helpers", &model);
+  // as_str (1) + Display (1) + try_from_str (1) + error struct + 7 error impls (8) + FromStr (1) + TryFrom (1) = 13
+  assert_eq!(text.matches("#[cfg(any())]").count(), 13);
 }

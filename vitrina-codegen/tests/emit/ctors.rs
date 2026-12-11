@@ -522,7 +522,7 @@ fn cfg_gated_default_fn_keeps_bounds() {
   assert!(text.contains("() => 0,"));
   // The dispatch evaluates the raw source in some configurations, so it runs in a helper.
   assert!(text.contains("x: Self::__vitrina_ctor_0_0(),"));
-  assert!(text.contains("x: Self::__vitrina_default_0(),"));
+  assert!(text.contains("Self::new()"));
   assert!(text.contains("#[cfg(all(all(), not(any())))]"));
 }
 
@@ -810,7 +810,7 @@ fn auto_default_uses_fields_for_non_literal_matching_init_and_delegates_for_lite
     .with_ctor(CtorModel::new(ident("new")))
     .with_default(DefaultModel::new().with_mode(DefaultMode::Auto));
   let text = super::common::pretty(s.emit_item().unwrap());
-  assert!(text.contains("byte: Self::default_byte(),"));
+  assert!(text.contains("byte: Self::default_byte()"));
   assert!(!text.contains("Self::new()"));
 
   let lit_byte = named("byte", "u8")

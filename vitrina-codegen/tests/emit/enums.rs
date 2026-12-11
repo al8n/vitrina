@@ -455,7 +455,14 @@ fn enum_from_str_error_matching_const_param_uses_type_path_constructor() {
   let text = super::common::pretty(model.emit_item().unwrap());
   assert!(text.contains("impl<'a> N<'a>"));
   assert!(text.contains("const fn __vitrina_new("));
-  assert!(text.contains("<N<'__vitrina>>::__vitrina_new("));
+  // The type path `<N<'__vitrina>>::__vitrina_new`, which a const parameter `N` cannot take.
+  let tokens: String = model
+    .emit_item()
+    .unwrap()
+    .to_string()
+    .split_whitespace()
+    .collect();
+  assert!(tokens.contains("<N<'__vitrina>>::__vitrina_new("));
   assert!(!text.contains("::core::result::Result::Err(N("));
 }
 

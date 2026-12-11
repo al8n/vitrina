@@ -92,9 +92,8 @@ const _: () = {
         [Missing3 < 'a, T > : ::core::default::Default,] [Missing4 < 'a, T > :
         ::core::default::Default,] [#[allow(single_use_lifetimes,
         clippy::needless_lifetimes)] impl < 'a, T > S < 'a, T >] [#[doc =
-        " Creates a new instance."] pub fn new(__vitrina_marker :
-        ::core::marker::PhantomData < & 'a T >) -> Self] [{ Self { marker :
-        __vitrina_marker, #[cfg(all(all(), not(any())))] g0 :
+        " Creates a new instance."] pub fn new(marker : ::core::marker::PhantomData < &
+        'a T >) -> Self] [{ Self { marker, #[cfg(all(all(), not(any())))] g0 :
         ::core::default::Default::default(), #[cfg(all(any(), debug_assertions))] g1 :
         ::core::default::Default::default(), #[cfg(all(any(), unix))] g2 :
         ::core::default::Default::default(), #[cfg(all(any(), windows))] g3 :

@@ -31,7 +31,7 @@ use super::{
   evaluation_attrs, existence_cfgs, has_deprecated_attr, is_builtin,
   lifetimes::{Elision, Single, fill_elided, same as same_lifetime},
   method::{Method, Receiver},
-  names::{Registry, method_ident, unraw},
+  names::{Registry, unraw},
   options, presence, push_unique_tokens, sized_bound_of,
 };
 use crate::{
@@ -665,19 +665,14 @@ fn param_names(
   Ok(names)
 }
 
-/// The name of a field's constructor parameter: its `rename` or its own name as written, a raw
-/// one included, so that `r#type` and `type_` stay apart, or `inner` for a newtype's field. A bare
-/// keyword that the model holds takes `_`.
+/// The name of a field's constructor parameter: its `rename` or its own name as written, with its
+/// span and so its edition, a raw one included, so that `r#type` and `type_`, or `gen` and `gen_`
+/// in edition 2021, stay apart; or `inner` for a newtype's field. No keyword is rewritten.
 fn param_ident(cx: &FieldCx<'_>) -> Result<Ident, ModelError> {
-  let ident = match (cx.field.rename(), cx.field.ident()) {
-    (Some(rename), _) => rename,
-    (None, FieldIdent::Named(name)) => name,
-    (None, FieldIdent::Index(_)) => return Ok(method_ident(cx.stem()?, cx.span())),
-  };
-  if ident.to_string() == unraw(ident) {
-    Ok(method_ident(&unraw(ident), ident.span()))
-  } else {
-    Ok(ident.clone())
+  match (cx.field.rename(), cx.field.ident()) {
+    (Some(rename), _) => Ok(rename.clone()),
+    (None, FieldIdent::Named(name)) => Ok(name.clone()),
+    (None, FieldIdent::Index(_)) => Ok(Ident::new(cx.stem()?, cx.span())),
   }
 }
 

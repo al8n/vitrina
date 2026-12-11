@@ -15,15 +15,18 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, LitByteStr};
 
 use super::{
-  ImplItem, borrow_target, combined_cfgs, deprecated_allow, deprecation_attrs, emit_impl_item,
-  existence_cfgs, has_deprecated_attr,
+  ImplItem, borrow_target, combined_cfgs, deprecated_allow, emit_impl_item, existence_cfgs,
+  has_deprecated_attr, inherited_deprecation,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
   push_unique_tokens,
 };
 use crate::{
   EntrySite, ModelError, Site,
-  model::{AsStrSpec, CommonOptions, EnumModel, FromStrMode, FromStrSpec, VariantModel, strings},
+  model::{
+    AsStrSpec, CommonOptions, EnumModel, FromStrMode, FromStrSpec, VariantModel, VariantShape,
+    strings,
+  },
 };
 
 /// Emits the inherent impl (variant helpers, `as_str`, `try_from_str`), `Display`, and the
@@ -57,7 +60,6 @@ pub(super) fn emit(
     let stem = variant_stem(variant);
     let span = vident.span();
     let cfgs = &variant_cfgs[index];
-    let v_dep = variant_deprecated(variant);
     let label = unraw(vident);
 
     for spec in variant.families().predicates() {
@@ -69,18 +71,14 @@ pub(super) fn emit(
       let reg_cfgs = combined_cfgs(cfgs, common.attrs());
       registry.take(&name, site.clone(), &reg_cfgs)?;
 
-      let mut attrs = v_dep.clone();
+      let mut attrs = variant_deprecated(variant, common.attrs());
       let body = if single_variant {
         quote!(true)
       } else {
         if has_cfgs {
           attrs.push(quote!(#[allow(unreachable_patterns)]));
         }
-        let pat = if variant.is_unit() {
-          quote!(Self::#vident)
-        } else {
-          quote!(Self::#vident(_))
-        };
+        let pat = variant_pattern(variant);
         quote!(::core::matches!(self, #pat))
       };
       attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
@@ -129,7 +127,7 @@ pub(super) fn emit(
         if !single_variant {
           needs_variant_name = true;
         }
-        let mut base_attrs = v_dep.clone();
+        let mut base_attrs = variant_deprecated(variant, common.attrs());
         if has_cfgs {
           base_attrs.push(quote!(#[allow(unreachable_patterns)]));
         }
@@ -267,7 +265,7 @@ pub(super) fn emit(
         registry.take(&ref_name, site.clone(), &reg_cfgs)?;
         registry.take(&mut_name, site.clone(), &reg_cfgs)?;
 
-        let mut base_attrs = v_dep.clone();
+        let mut base_attrs = variant_deprecated(variant, common.attrs());
         if has_cfgs {
           base_attrs.push(quote!(#[allow(unreachable_patterns)]));
         }
@@ -427,11 +425,7 @@ pub(super) fn emit(
     let arms = variants.iter().enumerate().map(|(index, variant)| {
       let cfgs = &variant_cfgs[index];
       let vident = variant.ident();
-      let pat = if variant.is_unit() {
-        quote!(Self::#vident)
-      } else {
-        quote!(Self::#vident(_))
-      };
+      let pat = variant_pattern(variant);
       let sentence = format!("unexpected variant `{}`", unraw(vident));
       quote! {
         #(#cfgs)*
@@ -567,9 +561,10 @@ fn emit_as_str(
           ::core::compile_error!(#msg);
         };
       });
+      let pat = variant_pattern(variant);
       arms.push(quote! {
         #(#cfgs)*
-        Self::#vident(_) => ::core::unreachable!(),
+        #pat => ::core::unreachable!(),
       });
     }
   }
@@ -1037,6 +1032,17 @@ fn emit_from_str(
   })
 }
 
+/// The pattern that matches the variant whatever it holds: `Self::V`, `Self::V(..)` or
+/// `Self::V { .. }`.
+fn variant_pattern(variant: &VariantModel) -> TokenStream {
+  let vident = variant.ident();
+  match variant.shape() {
+    VariantShape::Unit => quote!(Self::#vident),
+    VariantShape::Tuple(_) => quote!(Self::#vident(..)),
+    VariantShape::Named(_) => quote!(Self::#vident { .. }),
+  }
+}
+
 /// The stem of a variant's method names: its `rename`, or its name in snake case.
 fn variant_stem(variant: &VariantModel) -> String {
   match variant.rename() {
@@ -1045,11 +1051,11 @@ fn variant_stem(variant: &VariantModel) -> String {
   }
 }
 
-/// The variant's `#[deprecated]` attributes, plus `#[allow(deprecated)]` so generated bodies can
-/// match it cleanly.
-fn variant_deprecated(variant: &VariantModel) -> Vec<TokenStream> {
-  let mut attrs = deprecation_attrs(variant.attrs());
-  if !attrs.is_empty() {
+/// The `#[deprecated]` a helper of the variant inherits beside its own attributes `own`, plus
+/// `#[allow(deprecated)]` so generated bodies can match it cleanly.
+fn variant_deprecated(variant: &VariantModel, own: &[syn::Attribute]) -> Vec<TokenStream> {
+  let mut attrs = inherited_deprecation(variant.attrs(), own);
+  if has_deprecated_attr(variant.attrs()) {
     attrs.push(quote!(#[allow(deprecated)]));
   }
   attrs

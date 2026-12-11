@@ -47,6 +47,6 @@ pub use model::{
   MaybeSetSpec, MaybeWithSpec, MutSpec, OptionShape, PinnedView, RefMutSpec, RefSpec, RenameRule,
   SetIfSpec, SetterSpec, ShapeWord, StructModel, StructShape, TakeSpec, ToggleSpec,
   TryIntoConversion, TryUnwrapSpec, UnwrapSpec, UpdateSpec, VariantFamilies, VariantFamily,
-  VariantModel, VecKey, VecMethodSpec, VecShape, VecTable, ViewImpl, ViewSpec, WithIfSpec,
-  WithSpec, WithoutSpec,
+  VariantModel, VariantShape, VecKey, VecMethodSpec, VecShape, VecTable, ViewImpl, ViewSpec,
+  WithIfSpec, WithSpec, WithoutSpec,
 };

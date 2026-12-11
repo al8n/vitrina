@@ -330,6 +330,25 @@ pub(crate) fn first_existence_cfg_span(attrs: &[Attribute]) -> Option<Span> {
   None
 }
 
+/// Extracts canonicalized existence `cfg` predicate strings from top-level `#[cfg(...)]`
+/// attributes (ignoring `#[cfg_attr(...)]`).
+pub(crate) fn direct_cfg_keys(attrs: &[Attribute]) -> Vec<String> {
+  let mut out = Vec::new();
+  for attr in attrs {
+    let Meta::List(list) = &attr.meta else {
+      continue;
+    };
+    if path_is_ident_unraw(&list.path, "cfg") {
+      if let Some(pred) = normalize_cfg_predicate(&list.tokens) {
+        out.push(pred);
+      }
+    }
+  }
+  out.sort();
+  out.dedup();
+  out
+}
+
 /// Extracts canonicalized existence `cfg` predicate strings from direct `#[cfg(...)]` attributes
 /// and any `cfg(...)` nested inside `#[cfg_attr(...)]` (recursively).
 pub(crate) fn existence_cfg_keys(slices: &[&[Attribute]]) -> Vec<String> {

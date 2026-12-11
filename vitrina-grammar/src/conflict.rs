@@ -6,7 +6,7 @@
 //! messages naming both sites.
 
 use proc_macro2::{Ident, Span};
-use syn::ext::IdentExt;
+use syn::{Fields, Token, Variant, ext::IdentExt, punctuated::Punctuated};
 use vitrina_codegen::{
   CommonOptions, Conversion, CtorRole, EntrySite, EnumModel, Family, FieldIdent, FieldModel,
   FieldShape, ModelError, NameCollision, Rule, Site, StructModel, StructShape, VariantFamily,
@@ -96,15 +96,18 @@ impl Registry {
   }
 
   fn take(&mut self, name: &Ident, site: Site, cfgs: Vec<String>, span: Span) -> syn::Result<()> {
+    if value::cfg_groups_contradict(&[&self.item_cfgs, &cfgs]) {
+      return Ok(());
+    }
     let raw_name = unraw(name);
     if let Some(first) = self.taken.iter().find(|taken| {
       taken.raw_name == raw_name
+        && !value::cfg_groups_contradict(&[&self.item_cfgs, &taken.cfgs, &cfgs])
         && (taken.cfgs.is_empty()
           || cfgs.is_empty()
           || taken.cfgs == cfgs
-          || (!value::cfg_groups_contradict(&[&self.item_cfgs, &taken.cfgs, &cfgs])
-            && (value::cfg_groups_imply(&[&self.item_cfgs, &cfgs], &taken.cfgs)
-              || value::cfg_groups_imply(&[&self.item_cfgs, &taken.cfgs], &cfgs))))
+          || value::cfg_groups_imply(&[&self.item_cfgs, &cfgs], &taken.cfgs)
+          || value::cfg_groups_imply(&[&self.item_cfgs, &taken.cfgs], &cfgs))
     }) {
       let err = ModelError::new(
         site,
@@ -157,10 +160,16 @@ fn resolve_name(common: &CommonOptions, default_name: &str, fallback_span: Span)
 
 /// Checks every generated method, associated constant, and constructor parameter name on a struct
 /// for collisions.
-pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<()> {
+pub(crate) fn check_struct(
+  model: &StructModel,
+  syn_fields: &Fields,
+  spans: &SpanMap,
+) -> syn::Result<()> {
   let merged_fields = model
     .merge_fields()
     .map_err(|err| spans.map_struct_error(&err, model))?;
+  let syn_field_attrs: Vec<&[syn::Attribute]> =
+    syn_fields.iter().map(|f| f.attrs.as_slice()).collect();
   let field_count = merged_fields.len();
   let shape = model.shape();
   let item_cfgs = value::existence_cfg_keys(&[model.item_attrs()]);
@@ -175,6 +184,7 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
     let site = field_site(index, field);
     let fallback_span = spans.target_span(target);
     let stem = field_stem(field, shape, field_count);
+    let orig_attrs = syn_field_attrs.get(index).copied().unwrap_or(&[]);
 
     if let Some(const_spec) = default.constant() {
       let name = match const_spec.common().name() {
@@ -190,8 +200,7 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
         .map(Ident::span)
         .or_else(|| spans.lookup(target, "default", 0, Some("const")))
         .unwrap_or(fallback_span);
-      let cfgs =
-        value::existence_cfg_keys(&[field.cfgs(), field.attrs(), const_spec.common().attrs()]);
+      let cfgs = value::existence_cfg_keys(&[orig_attrs, const_spec.common().attrs()]);
       registry.take(&name, site.clone(), cfgs, span)?;
     }
     if let Some(fn_spec) = default.func() {
@@ -208,13 +217,19 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
         .map(Ident::span)
         .or_else(|| spans.lookup(target, "default", 0, Some("fn")))
         .unwrap_or(fallback_span);
-      let cfgs =
-        value::existence_cfg_keys(&[field.cfgs(), field.attrs(), fn_spec.common().attrs()]);
+      let cfgs = value::existence_cfg_keys(&[orig_attrs, fn_spec.common().attrs()]);
       registry.take(&name, site, cfgs, span)?;
     }
   }
 
   // 2. Constructors and their parameter names (`ctors::emit`).
+  let ctor_ctx = CtorCheckCtx {
+    model,
+    fields: &merged_fields,
+    syn_field_attrs: &syn_field_attrs,
+    item_cfgs: &item_cfgs,
+    spans,
+  };
   for (ctor_index, ctor) in model.ctors().iter().enumerate() {
     let ctor_site = Site::item().with_entry(EntrySite::new("new", ctor_index));
     let ctor_cfgs = value::existence_cfg_keys(&[ctor.common().attrs()]);
@@ -224,15 +239,7 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
       .unwrap_or_else(|| ctor.name().span());
     registry.take(ctor.name(), ctor_site, ctor_cfgs.clone(), ctor_span)?;
 
-    check_ctor_params(
-      model,
-      &merged_fields,
-      ctor_index,
-      ctor,
-      &item_cfgs,
-      &ctor_cfgs,
-      spans,
-    )?;
+    check_ctor_params(&ctor_ctx, ctor_index, ctor, &ctor_cfgs)?;
   }
 
   // 3. Field accessors, mutators, and `vec` rows.
@@ -242,6 +249,7 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
     let fallback_span = spans.target_span(target);
     let stem = field_stem(field, shape, field_count);
     let families = field.families();
+    let orig_attrs = syn_field_attrs.get(index).copied().unwrap_or(&[]);
 
     let mut take_family = |common: &CommonOptions,
                            word: &'static str,
@@ -255,7 +263,7 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
         }
       };
       let span = method_span(common, spans, target, word, field.rename());
-      let cfgs = value::existence_cfg_keys(&[field.cfgs(), field.attrs(), common.attrs()]);
+      let cfgs = value::existence_cfg_keys(&[orig_attrs, common.attrs()]);
       registry.take(&name, site.clone(), cfgs, span)
     };
 
@@ -390,68 +398,110 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
   Ok(())
 }
 
+struct CtorCheckCtx<'a> {
+  model: &'a StructModel,
+  fields: &'a [FieldModel],
+  syn_field_attrs: &'a [&'a [syn::Attribute]],
+  item_cfgs: &'a [String],
+  spans: &'a SpanMap,
+}
+
 fn check_ctor_params(
-  model: &StructModel,
-  fields: &[FieldModel],
+  ctx: &CtorCheckCtx<'_>,
   ctor_index: usize,
   ctor: &vitrina_codegen::CtorModel,
-  item_cfgs: &[String],
   ctor_cfgs: &[String],
-  spans: &SpanMap,
 ) -> syn::Result<()> {
+  let item_cfgs = ctx.item_cfgs;
   if value::cfg_groups_contradict(&[item_cfgs, ctor_cfgs]) {
     return Ok(());
   }
 
-  let mut seen: Vec<(String, Site, Vec<String>)> = Vec::new();
-  let const_params: Vec<(String, Vec<String>)> = model
+  struct SeenParam {
+    raw_name: String,
+    site: Site,
+    direct_cfgs: Vec<String>,
+    attr_cfgs: Vec<String>,
+  }
+
+  let mut seen: Vec<SeenParam> = Vec::new();
+  let const_params: Vec<(String, Vec<String>)> = ctx
+    .model
     .generics()
     .const_params()
     .map(|cp| (unraw(&cp.ident), value::existence_cfg_keys(&[&cp.attrs])))
     .collect();
-  let shape = model.shape();
-  let field_count = fields.len();
+  let shape = ctx.model.shape();
+  let field_count = ctx.fields.len();
 
-  let always_active = |cfgs: &[String]| value::cfg_groups_imply(&[item_cfgs, ctor_cfgs], cfgs);
-
-  let const_param_conflicts = |name: &str, cfgs: &[String]| {
-    always_active(cfgs)
-      && const_params
-        .iter()
-        .any(|(cp_name, cp_cfgs)| cp_name == name && always_active(cp_cfgs))
+  let const_param_conflicts = |name: &str, direct_cfgs: &[String], attr_cfgs: &[String]| {
+    const_params.iter().any(|(cp_name, cp_cfgs)| {
+      cp_name == name
+        && !value::cfg_groups_contradict(&[item_cfgs, ctor_cfgs, direct_cfgs, attr_cfgs, cp_cfgs])
+        && value::cfg_groups_imply(&[item_cfgs, ctor_cfgs, direct_cfgs], attr_cfgs)
+        && value::cfg_groups_imply(&[item_cfgs, ctor_cfgs, direct_cfgs], cp_cfgs)
+    })
   };
 
-  let mut record_param =
-    |ident: &Ident, site: Site, cfgs: Vec<String>, span: Span| -> syn::Result<()> {
-      let raw_name = unraw(ident);
-      let cur_always = always_active(&cfgs);
-      if const_param_conflicts(&raw_name, &cfgs) {
-        return Err(syn::Error::new(
-          span,
-          format!(
-            "{site}: constructor parameter `{raw_name}` in `{}` conflicts with const generic \
-             parameter `{raw_name}`",
-            ctor.name()
-          ),
-        ));
-      }
-      if let Some((_, first_site, _)) = seen.iter().find(|(prev_name, _, prev_cfgs)| {
-        *prev_name == raw_name && cur_always && always_active(prev_cfgs)
-      }) {
-        return Err(syn::Error::new(
-          span,
-          format!(
-            "{site}: duplicate constructor parameter `{raw_name}` in `{}`; the other one comes \
-             from {first_site}",
-            ctor.name()
-          ),
-        ));
-      }
-      seen.push((raw_name, site, cfgs));
-      Ok(())
-    };
+  let mut record_param = |ident: &Ident,
+                          site: Site,
+                          direct_cfgs: Vec<String>,
+                          attr_cfgs: Vec<String>,
+                          span: Span|
+   -> syn::Result<()> {
+    if value::cfg_groups_contradict(&[item_cfgs, ctor_cfgs, &direct_cfgs, &attr_cfgs]) {
+      return Ok(());
+    }
+    let raw_name = unraw(ident);
+    if const_param_conflicts(&raw_name, &direct_cfgs, &attr_cfgs) {
+      return Err(syn::Error::new(
+        span,
+        format!(
+          "{site}: constructor parameter `{raw_name}` in `{}` conflicts with const generic \
+           parameter `{raw_name}`",
+          ctor.name()
+        ),
+      ));
+    }
+    if let Some(first) = seen.iter().find(|prev| {
+      prev.raw_name == raw_name
+        && !value::cfg_groups_contradict(&[
+          item_cfgs,
+          ctor_cfgs,
+          &prev.direct_cfgs,
+          &prev.attr_cfgs,
+          &direct_cfgs,
+          &attr_cfgs,
+        ])
+        && value::cfg_groups_imply(
+          &[item_cfgs, ctor_cfgs, &prev.direct_cfgs, &direct_cfgs],
+          &attr_cfgs,
+        )
+        && value::cfg_groups_imply(
+          &[item_cfgs, ctor_cfgs, &prev.direct_cfgs, &direct_cfgs],
+          &prev.attr_cfgs,
+        )
+    }) {
+      return Err(syn::Error::new(
+        span,
+        format!(
+          "{site}: duplicate constructor parameter `{raw_name}` in `{}`; the other one comes \
+           from {}",
+          ctor.name(),
+          first.site
+        ),
+      ));
+    }
+    seen.push(SeenParam {
+      raw_name,
+      site,
+      direct_cfgs,
+      attr_cfgs,
+    });
+    Ok(())
+  };
 
-  for (index, field) in fields.iter().enumerate() {
+  for (index, field) in ctx.fields.iter().enumerate() {
     let role = role_for(field, ctor.name());
     if !is_parameter(field, role) {
       continue;
@@ -463,16 +513,24 @@ fn check_ctor_params(
     let span = field
       .rename()
       .map(Ident::span)
-      .unwrap_or_else(|| spans.target_span(target));
+      .unwrap_or_else(|| ctx.spans.target_span(target));
     let param_ident = method_ident(&stem, span);
-    let cfgs = value::existence_cfg_keys(&[field.cfgs(), field.attrs()]);
+    let orig_attrs = ctx.syn_field_attrs.get(index).copied().unwrap_or(&[]);
+    let direct_cfgs = value::direct_cfg_keys(orig_attrs);
+    let attr_cfgs = value::existence_cfg_keys(&[field.attrs()]);
     let site = field_site(index, field);
-    record_param(&param_ident, site, cfgs, span)?;
+    record_param(&param_ident, site, direct_cfgs, attr_cfgs, span)?;
   }
 
   let args_site = Site::item().with_entry(EntrySite::new("new", ctor_index).with_option("args"));
   for arg in ctor.args() {
-    record_param(arg.name(), args_site.clone(), Vec::new(), arg.name().span())?;
+    record_param(
+      arg.name(),
+      args_site.clone(),
+      Vec::new(),
+      Vec::new(),
+      arg.name().span(),
+    )?;
   }
 
   Ok(())
@@ -497,10 +555,16 @@ fn is_parameter(field: &FieldModel, role: Option<&CtorRole>) -> bool {
 }
 
 /// Checks every generated method name on an enum for collisions.
-pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> {
+pub(crate) fn check_enum(
+  model: &EnumModel,
+  syn_variants: &Punctuated<Variant, Token![,]>,
+  spans: &SpanMap,
+) -> syn::Result<()> {
   let merged_variants = model
     .merge_variants()
     .map_err(|err| spans.map_enum_error(&err, model))?;
+  let syn_variant_attrs: Vec<&[syn::Attribute]> =
+    syn_variants.iter().map(|v| v.attrs.as_slice()).collect();
   let item_cfgs = value::existence_cfg_keys(&[model.item_attrs()]);
   let mut registry = Registry::new(item_cfgs.clone());
 
@@ -509,6 +573,7 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
     let site = Site::variant(index, variant.ident().clone());
     let fallback_span = spans.target_span(target);
     let stem = variant_stem(variant);
+    let orig_attrs = syn_variant_attrs.get(index).copied().unwrap_or(&[]);
 
     for spec in variant.families().predicates() {
       let common = spec.common();
@@ -520,7 +585,7 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
         VariantFamily::Is.word(),
         variant.rename(),
       );
-      let cfgs = value::existence_cfg_keys(&[variant.cfgs(), variant.attrs(), common.attrs()]);
+      let cfgs = value::existence_cfg_keys(&[orig_attrs, common.attrs()]);
       registry.take(&name, site.clone(), cfgs, span)?;
     }
 
@@ -538,7 +603,7 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
           VariantFamily::Unwrap.word(),
           variant.rename(),
         );
-        let cfgs = value::existence_cfg_keys(&[variant.cfgs(), variant.attrs(), common.attrs()]);
+        let cfgs = value::existence_cfg_keys(&[orig_attrs, common.attrs()]);
         registry.take(&owned_name, site.clone(), cfgs.clone(), span)?;
         registry.take(&ref_name, site.clone(), cfgs.clone(), span)?;
         registry.take(&mut_name, site.clone(), cfgs, span)?;
@@ -557,7 +622,7 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
           VariantFamily::TryUnwrap.word(),
           variant.rename(),
         );
-        let cfgs = value::existence_cfg_keys(&[variant.cfgs(), variant.attrs(), common.attrs()]);
+        let cfgs = value::existence_cfg_keys(&[orig_attrs, common.attrs()]);
         registry.take(&owned_name, site.clone(), cfgs.clone(), span)?;
         registry.take(&ref_name, site.clone(), cfgs.clone(), span)?;
         registry.take(&mut_name, site.clone(), cfgs, span)?;

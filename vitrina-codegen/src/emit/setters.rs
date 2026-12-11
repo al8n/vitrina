@@ -278,9 +278,15 @@ fn assign(
   };
 
   // The value moves in by value, as does a conversion's input: each such type is sized.
+  let mut scoped_tys = cx.item.ungated_field_tys.clone();
+  if !cx.raw_preds().is_empty() {
+    scoped_tys.push(cx.ty());
+  }
   if wrap_some {
     if let Ok(target) = syn::parse2::<syn::Type>(target_ty.clone()) {
-      if let Some(bound) = sized_bound_of_input(&target, cx.item.generics) {
+      if let Some(bound) =
+        sized_bound_of_input(&target, cx.item.generics, common.bounds(), &scoped_tys)
+      {
         push_unique_tokens(&mut predicates, bound);
       }
     }
@@ -290,7 +296,7 @@ fn assign(
   if let Conversion::Fn(fn_conv) = conversion {
     if let Some(bound) = fn_conv
       .ty()
-      .and_then(|input| sized_bound_of_input(input, cx.item.generics))
+      .and_then(|input| sized_bound_of_input(input, cx.item.generics, common.bounds(), &scoped_tys))
     {
       push_unique_tokens(&mut predicates, bound);
     }

@@ -2757,3 +2757,96 @@ mod ctor_witness_avoids_builder_collision_and_handles_macro_and_projection {
     assert_eq!(via_proj.witness_1, 4);
   }
 }
+
+mod qualified_projection_inputs_keep_sized_bounds {
+  pub trait Source {
+    type Arg: ?Sized;
+
+    fn len(arg: &Self::Arg) -> usize;
+
+    fn into_len(arg: Self::Arg) -> usize
+    where
+      Self::Arg: Sized,
+    {
+      Self::len(&arg)
+    }
+  }
+
+  pub struct BytesSource;
+
+  impl Source for BytesSource {
+    type Arg = [u8; 3];
+
+    fn len(arg: &Self::Arg) -> usize {
+      arg.len()
+    }
+  }
+
+  pub struct UnsizedSource;
+
+  impl Source for UnsizedSource {
+    type Arg = str;
+
+    fn len(arg: &Self::Arg) -> usize {
+      arg.len()
+    }
+  }
+
+  include!("qualified_projection_inputs_keep_sized_bounds.rs");
+
+  fn build_generic<T: Source>(a: <T as Source>::Arg, b: <T as Source>::Arg) -> usize
+  where
+    <T as Source>::Arg: Sized,
+  {
+    let mut s = S::<T>::from_extra(a);
+    s.set_len(b);
+    s.len
+  }
+
+  #[test]
+  fn qualified_projection_inputs_compile_for_sized_and_allow_unsized_struct_type() {
+    let a = S::<BytesSource>::from_extra([1, 2, 3]);
+    let b = S::<BytesSource>::from_conv([4, 5, 6]);
+    assert_eq!((a.len, b.len), (3, 3));
+    assert_eq!(build_generic::<BytesSource>([1, 2, 3], [7, 8, 9]), 3);
+    // `S<UnsizedSource>` itself remains a well-formed type even though `UnsizedSource::Arg` is `str`.
+    let _: Option<S<UnsizedSource>> = None;
+  }
+}
+
+#[allow(unknown_lints, elided_lifetimes_in_paths, mismatched_lifetime_syntaxes)]
+#[forbid(dead_code)]
+mod ctor_helper_preserves_macro_error_and_hrtb_hidden_lifetime {
+  pub struct Input<'b>(pub &'b str);
+
+  pub trait Op<'a, T> {}
+
+  struct Noop;
+
+  impl Op<'_, Input<'_>> for Noop {}
+
+  macro_rules! err {
+    ($lt:lifetime) => {
+      &$lt str
+    };
+  }
+
+  fn parse_u8(value: u8) -> Result<u8, &'static str> {
+    (value != 0).then_some(value).ok_or("zero")
+  }
+
+  include!("ctor_helper_preserves_macro_error_and_hrtb_hidden_lifetime.rs");
+
+  #[test]
+  fn macro_error_and_hrtb_hidden_lifetime_compile_and_preserve_errors() {
+    let local = String::from("ctx");
+    assert_eq!(S::try_err(7, local.as_str()).unwrap().n, 7);
+    assert_eq!(S::try_err(0, local.as_str()).err(), Some("zero"));
+
+    let op = Noop;
+    let cb: *const dyn for<'a> Op<'a, Input<'_>> = &op;
+    let _ = Input(local.as_str()).0;
+    assert_eq!(S::try_hrtb(9, cb).unwrap().n, 9);
+    assert_eq!(S::try_hrtb(0, cb).err(), Some("zero"));
+  }
+}

@@ -1606,3 +1606,93 @@ fn ctor_witness_avoids_builder_collision_and_handles_macro_and_projection() {
   assert!(!text.contains("T::Arg<Input>: ::core::marker::Sized"));
   assert!(!text.contains("allow(dead_code)"));
 }
+
+#[test]
+fn qualified_projection_inputs_keep_sized_bounds() {
+  // When `T: Source` is established by the item's generics, `<T as Source>::Arg` contains no
+  // elided lifetime, so extra constructor arguments, conversion inputs, and setter conversion
+  // inputs preserve `where <T as Source>::Arg: ::core::marker::Sized`.
+  let conv =
+    || Conversion::from(FnConversion::new(path("T::into_len")).with_ty(ty("<T as Source>::Arg")));
+  let len = named("len", "usize")
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_extra"))
+        .with_init(Init::Value(parse_quote!(T::len(&extra)))),
+    )
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_conv"))
+        .with_conversion(conv()),
+    )
+    .with_families(Families::new().with_setters(vec![SetterSpec::new().with_conversion(conv())]));
+  let marker = named("marker", "::core::marker::PhantomData<T>").with_ctor_role(
+    CtorRole::new().with_init(Init::Value(parse_quote!(::core::marker::PhantomData))),
+  );
+  let s = model(vec![len, marker])
+    .with_generics(parse_quote!(<T: Source>))
+    .with_defaults(no_getters())
+    .with_ctor(
+      CtorModel::new(ident("from_extra"))
+        .with_arg(CtorArg::new(ident("extra"), ty("<T as Source>::Arg"))),
+    )
+    .with_ctor(CtorModel::new(ident("from_conv")));
+  let text = golden("qualified_projection_inputs_keep_sized_bounds", &s);
+  assert_eq!(
+    text
+      .matches("<T as Source>::Arg: ::core::marker::Sized,")
+      .count(),
+    6
+  );
+}
+
+#[test]
+fn ctor_helper_preserves_macro_error_and_hrtb_hidden_lifetime() {
+  // 1. A macro-produced error (`err!('_)`) cannot be inspected before expansion, so the isolated
+  //    conversion helper retains lifetime-bearing inputs (`&str`) via phantom witnesses.
+  // 2. A higher-ranked trait bound (`*const dyn for<'a> Op<'a, Input>`) inspects nested type
+  //    arguments for hidden lifetimes (`Input`) while excluding `'a` bound by `for<'a>`.
+  // 3. A function pointer containing a type macro (`fn(hook_arg!()) -> u8`) traverses `Type::FnPtr`
+  //    in `holds_type_macro` and captures `witness(&arg)`.
+  let n = named("n", "u8").with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
+    FnConversion::new(path("parse_u8")).with_fallible(true),
+  )));
+  let s = model(vec![n.clone()])
+    .with_defaults(no_getters())
+    .with_ctor(
+      CtorModel::new(ident("try_err"))
+        .with_error(ty("err!('_)"))
+        .with_arg(CtorArg::new(ident("_src"), ty("&str"))),
+    )
+    .with_ctor(
+      CtorModel::new(ident("try_hrtb"))
+        .with_error(ty("&str"))
+        .with_arg(CtorArg::new(
+          ident("_cb"),
+          ty("*const dyn for<'a> Op<'a, Input>"),
+        )),
+    );
+  let text = golden(
+    "ctor_helper_preserves_macro_error_and_hrtb_hidden_lifetime",
+    &s,
+  );
+  assert!(text.contains("_: ::core::marker::PhantomData<*const &str>,"));
+  assert!(text.contains(") -> ::core::result::Result<u8, err!('_)> {"));
+  assert!(
+    text.contains("_: ::core::marker::PhantomData<*const *const dyn for<'a> Op<'a, Input>>,")
+  );
+
+  let fn_ptr_macro = model(vec![n]).with_defaults(no_getters()).with_ctor(
+    CtorModel::new(ident("try_hook"))
+      .with_error(ty("&str"))
+      .with_arg(CtorArg::new(
+        ident("_hook"),
+        ty("(fn(hook_arg!()) -> u8, Input)"),
+      )),
+  );
+  let hook_text = super::common::pretty(fn_ptr_macro.emit_item().unwrap());
+  assert!(
+    hook_text.contains("let __vitrina_witness_1 = ::vitrina::__private::witness(&_hook);"),
+    "{hook_text}"
+  );
+}

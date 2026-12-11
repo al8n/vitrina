@@ -99,8 +99,17 @@ pub(super) fn ctor_field_bounds(
   in_const: bool,
 ) -> Result<ConditionalBounds, ModelError> {
   let mut bounds = ConditionalBounds::default();
+  let ungated_field_tys: Vec<&Type> = fields
+    .iter()
+    .filter(|cx| cx.raw_preds().is_empty())
+    .map(FieldCx::ty)
+    .collect();
+  let extra_bounds = ctor.common().bounds();
   for arg in ctor.args() {
-    bounds.push(&[], sized_bound_of_input(arg.ty(), model.generics()));
+    bounds.push(
+      &[],
+      sized_bound_of_input(arg.ty(), model.generics(), extra_bounds, &ungated_field_tys),
+    );
   }
   for cx in fields {
     bounds.push(cx.raw_preds(), cx.sized_bound());
@@ -110,9 +119,13 @@ pub(super) fn ctor_field_bounds(
     if is_parameter(field, role) {
       if let Some(Conversion::Fn(fn_conv)) = role.map(CtorRole::conversion) {
         if let Some(input) = fn_conv.ty() {
+          let mut scoped_tys = ungated_field_tys.clone();
+          if !cx.raw_preds().is_empty() {
+            scoped_tys.push(cx.ty());
+          }
           bounds.push(
             cx.raw_preds(),
-            sized_bound_of_input(input, model.generics()),
+            sized_bound_of_input(input, model.generics(), extra_bounds, &scoped_tys),
           );
         }
       }
@@ -417,7 +430,8 @@ fn emit_one(
                     ::core::result::Result::Ok(__vitrina_value)
                   }
                 };
-                let needs_witnesses = Elision::of(err_ty).elided > 0
+                let err_has_macro = holds_type_macro(err_ty);
+                let needs_witnesses = (Elision::of(err_ty).elided > 0
                   && elisions.iter().any(|param| {
                     param.field_idx != Some(field_idx)
                       && param.elision.is_empty()
@@ -425,7 +439,14 @@ fn emit_one(
                         .witness_ty
                         .as_ref()
                         .is_some_and(|wty| may_hide_lifetime(wty, model.generics()))
-                  });
+                  }))
+                  || (err_has_macro
+                    && elisions.iter().any(|param| {
+                      param.field_idx != Some(field_idx)
+                        && param.witness_ty.as_ref().is_some_and(|wty| {
+                          !param.elision.is_empty() || may_hide_lifetime(wty, model.generics())
+                        })
+                    }));
                 let (helper_attrs, helper_params, sigs, call_args) = if needs_witnesses {
                   let mut h_params = vec![quote!(__vitrina_value: #param_ty)];
                   let mut c_args = vec![quote!(#binding)];

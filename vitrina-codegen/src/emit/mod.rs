@@ -33,7 +33,9 @@ mod views;
 
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::quote;
-use syn::{Attribute, ExprPath, Generics, Index, Meta, Path, Type, Visibility, parse_quote};
+use syn::{
+  Attribute, ExprPath, Generics, Index, Meta, Path, Type, Visibility, WherePredicate, parse_quote,
+};
 
 use crate::{
   ModelError, Rule, Site,
@@ -81,11 +83,17 @@ impl StructModel {
     let fields = self.merge_fields()?;
     let item_cfgs = existence_cfgs(&[self.item_attrs()]);
     let item_deprecated = has_deprecated_attr(self.item_attrs());
+    let ungated_field_tys: Vec<&Type> = fields
+      .iter()
+      .filter(|field| existence_predicates(&[field.cfgs(), field.attrs()]).is_empty())
+      .map(FieldModel::ty)
+      .collect();
     let item = ItemCx {
       crate_path: self.crate_path(),
       generics: self.generics(),
       vis: self.vis(),
       generic: !self.generics().params.is_empty(),
+      ungated_field_tys,
     };
     let field_cxs: Vec<FieldCx<'_>> = fields
       .iter()
@@ -243,6 +251,9 @@ pub(crate) struct ItemCx<'a> {
   /// carries `Field: Sized` when the field's type mentions a parameter. Each exists for the sized
   /// instances.
   pub generic: bool,
+  /// Stored field types that exist in every configuration of the item, establishing lifetime-free
+  /// paths in the item's lexical scope.
+  pub ungated_field_tys: Vec<&'a Type>,
 }
 
 /// What every method of a field reads from the field: the merged field, its existence `cfg`s, and
@@ -738,20 +749,26 @@ pub(crate) fn presence(attrs: &[Attribute], wanted: &dyn Fn(&Meta) -> bool) -> P
 /// reference, `Option<&T>` or `Box<T>`, and is never copied into a predicate, where an elided
 /// lifetime would not be allowed (E0637); nor is a projection that elides one.
 pub(crate) fn sized_bound_of(ty: &Type, generics: &Generics) -> Option<TokenStream> {
-  sized_bound_inner(ty, generics, false)
+  sized_bound_inner(ty, generics, None)
 }
 
 /// Like [`sized_bound_of`], for a function-only input type (a conversion input, extra constructor
 /// argument, or stated `option(inner = …)`), where a path argument inside a projection such as
-/// `T::Arg<Input>` may also hide an elided input lifetime (E0106 in a `where` clause).
-pub(crate) fn sized_bound_of_input(ty: &Type, generics: &Generics) -> Option<TokenStream> {
-  sized_bound_inner(ty, generics, true)
+/// `T::Arg<Input>` may also hide an elided input lifetime (E0106 in a `where` clause), while
+/// lifetime-free projections established by the item's or method's bounds keep `: Sized`.
+pub(crate) fn sized_bound_of_input(
+  ty: &Type,
+  generics: &Generics,
+  extra_bounds: &[WherePredicate],
+  field_tys: &[&Type],
+) -> Option<TokenStream> {
+  sized_bound_inner(ty, generics, Some((extra_bounds, field_tys)))
 }
 
 fn sized_bound_inner(
   ty: &Type,
   generics: &Generics,
-  check_hidden_lifetimes: bool,
+  input_scope: Option<(&[WherePredicate], &[&Type])>,
 ) -> Option<TokenStream> {
   let mut form = ty;
   loop {
@@ -763,7 +780,9 @@ fn sized_bound_inner(
   }
   let may_be_unsized = crate::model::is_bare_param(form, generics) || is_projection(form, generics);
   let has_elided = lifetimes::Elision::of(form).elided > 0
-    || (check_hidden_lifetimes && lifetimes::may_hide_lifetime(form, generics));
+    || input_scope.is_some_and(|(extra_bounds, field_tys)| {
+      lifetimes::input_may_hide_lifetime(form, generics, extra_bounds, field_tys)
+    });
   (may_be_unsized && !has_elided).then(|| quote!(#form: ::core::marker::Sized))
 }
 

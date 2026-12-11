@@ -164,6 +164,41 @@ vitrina::viewable! {
   }
 }
 
+// A result type may say `Self`, as the trait impl reads it: the hidden function that holds a body
+// returns the trait's associated type, in each mode.
+struct Itself(u8);
+
+vitrina::viewable! {
+  impl [] Itself {
+    view(v) -> &'a Self { v }
+    view_ref(r) -> &'a Self { r }
+    view_mut(m) -> &'a mut Self { m }
+    view_ref_mut(rm) -> &'a mut Self { rm }
+  }
+}
+
+struct ItselfConstMut(u8);
+
+vitrina::viewable! {
+  const_mut impl [] ItselfConstMut {
+    view(v) -> &'a Self { v }
+    view_ref(r) -> &'a Self { r }
+    view_mut(m) -> &'a mut Self { m }
+    view_ref_mut(rm) -> &'a mut Self { rm }
+  }
+}
+
+struct ItselfRuntime(u8);
+
+vitrina::viewable! {
+  runtime impl [] ItselfRuntime {
+    view(v) -> &'a Self { v }
+    view_ref(r) -> &'a Self { r }
+    view_mut(m) -> &'a mut Self { m }
+    view_ref_mut(rm) -> &'a mut Self { rm }
+  }
+}
+
 // The getters, written as generated code writes them: by path, with no method syntax and no bound
 // on a field type that mentions a type parameter.
 struct Post<T> {
@@ -274,6 +309,19 @@ fn a_viewable_type_inside_an_option_is_read_in_a_const_fn() {
   assert_eq!(post.label(), Some("second"));
   post.label = None;
   assert_eq!(post.label(), None);
+}
+
+#[test]
+fn a_projection_may_return_self() {
+  let mut itself = Itself(1);
+  <Itself as ViewableMut>::view_mut(&mut itself).0 = 2;
+  assert_eq!(<Itself as Viewable>::view(&itself).0, 2);
+  let mut halfway = ItselfConstMut(3);
+  <ItselfConstMut as ViewableMut>::view_ref_mut(&mut halfway).0 = 4;
+  assert_eq!(<ItselfConstMut as Viewable>::view_ref(&halfway).0, 4);
+  let mut anywhere = ItselfRuntime(5);
+  <ItselfRuntime as ViewableMut>::view_mut(&mut anywhere).0 = 6;
+  assert_eq!(<ItselfRuntime as Viewable>::view(&anywhere).0, 6);
 }
 
 // The viewers' constructors are `const`, so that an associated constant can be written in a crate

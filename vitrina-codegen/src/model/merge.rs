@@ -1423,9 +1423,9 @@ fn check_reserved_syntax(syntax: Vec<(Site, TokenStream)>) -> Result<(), ModelEr
 }
 
 /// The suffix of the first string literal in `tokens` that has one, `"abc"oops`, outside the
-/// tokens of a macro call: Rust reads it as one literal, and its value would drop the suffix
-/// (§22.2).
-fn first_string_suffix(tokens: TokenStream) -> Option<String> {
+/// tokens of a macro call, with the literal's span: Rust reads it as one literal, and its value
+/// would drop the suffix (§22.2).
+fn first_string_suffix(tokens: TokenStream) -> Option<Ident> {
   let mut tokens = tokens.into_iter().peekable();
   let mut after_name = false;
   while let Some(token) = tokens.next() {
@@ -1445,14 +1445,16 @@ fn first_string_suffix(tokens: TokenStream) -> Option<String> {
         }
       }
       TokenTree::Literal(literal) => {
+        let span = literal.span();
         let suffix = match syn::Lit::new(literal) {
           syn::Lit::Str(lit) => lit.suffix().to_owned(),
           syn::Lit::ByteStr(lit) => lit.suffix().to_owned(),
           syn::Lit::CStr(lit) => lit.suffix().to_owned(),
           _ => String::new(),
         };
+        // A suffix is lexed as an identifier, never a raw one.
         if !suffix.is_empty() {
-          return Some(suffix);
+          return Some(Ident::new(&suffix, span));
         }
       }
       TokenTree::Punct(_) => {}

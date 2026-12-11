@@ -1323,7 +1323,7 @@ fn a_suffixed_string_literal_in_a_value_is_refused() {
     (
       Site::field(0, Some(ident("a")))
         .with_entry(EntrySite::new("default", 0).with_option("value")),
-      Rule::LiteralSuffix("tag".to_owned())
+      Rule::LiteralSuffix(ident("tag"))
     )
   );
   let initialised = field("a", parse_quote!(&'static str))
@@ -1334,7 +1334,7 @@ fn a_suffixed_string_literal_in_a_value_is_refused() {
         .with_ctor(CtorModel::new(ident("new")))
         .check()
     ),
-    Rule::LiteralSuffix("y".to_owned())
+    Rule::LiteralSuffix(ident("y"))
   );
   // A suffix inside a macro's tokens is the macro's, and a number's suffix is Rust's own.
   let fine = field("a", parse_quote!(u8)).with_default(FieldDefault::new(DefaultSource::Value(

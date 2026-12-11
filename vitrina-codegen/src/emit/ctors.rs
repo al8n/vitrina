@@ -24,10 +24,7 @@
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
-use syn::{
-  GenericArgument, Lifetime, Path, PathArguments, Token, Type, TypeParamBound,
-  punctuated::Punctuated,
-};
+use syn::{Lifetime, Type};
 
 use super::{
   ChainMethod, ConditionalBounds, FieldCx, Presence, cfg_all, cfg_any, deprecated_allow,

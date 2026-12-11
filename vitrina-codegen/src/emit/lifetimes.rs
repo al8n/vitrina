@@ -176,10 +176,8 @@ impl Walk<'_> {
           self.path(&mut bound.path);
           self.binders.truncate(depth);
         }
-        TypeParamBound::Lifetime(lifetime) => {
-          if self.free(lifetime) {
-            (self.f)(Slot::Lifetime(lifetime));
-          }
+        TypeParamBound::Lifetime(lifetime) if self.free(lifetime) => {
+          (self.f)(Slot::Lifetime(lifetime));
         }
         _ => {}
       }

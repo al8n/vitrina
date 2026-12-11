@@ -2316,7 +2316,7 @@ mod take_requires_default_for_a_self_projection {
 mod a_try_into_setter_names_its_receivers_lifetime {
   pub struct Failure<'a>(&'a str);
 
-  impl<'a> From<::core::num::TryFromIntError> for Failure<'a> {
+  impl From<::core::num::TryFromIntError> for Failure<'_> {
     fn from(_: ::core::num::TryFromIntError) -> Self {
       Failure("out of range")
     }

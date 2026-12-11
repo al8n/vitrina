@@ -8,9 +8,9 @@ impl S {
         __vitrina_value: __VitrinaV,
     ) -> ::core::result::Result<&'__vitrina mut Self, Failure<'__vitrina>>
     where
-        Failure<'__vitrina>: ::core::convert::From<
-            <__VitrinaV as ::core::convert::TryInto<u16>>::Error,
-        >,
+        Failure<
+            '__vitrina,
+        >: ::core::convert::From<<__VitrinaV as ::core::convert::TryInto<u16>>::Error>,
     {
         let __vitrina_value = <__VitrinaV as ::core::convert::TryInto<
             u16,

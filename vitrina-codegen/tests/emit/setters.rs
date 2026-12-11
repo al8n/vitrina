@@ -525,7 +525,7 @@ fn a_try_into_setter_names_its_receivers_lifetime() {
     &model(vec![port]),
   );
   assert!(text.contains("&'__vitrina mut self,"));
-  assert!(!text.contains("'_"));
+  assert!(!text.replace("'__vitrina", "").contains("'_"));
 }
 
 #[test]

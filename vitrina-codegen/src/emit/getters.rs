@@ -20,7 +20,7 @@ use quote::{ToTokens, quote};
 use syn::{Path, Type};
 
 use super::{
-  FieldCx, borrow_target, combined_cfgs, deprecation_attrs,
+  FieldCx, borrow_target, combined_cfgs, has_deprecated_attr, inherited_deprecation,
   method::{Method, Receiver, method_docs},
   names::{Registry, Role, into_name, method_ident},
 };
@@ -293,7 +293,7 @@ fn finish(
     predicates.push(quote!(Self: ::core::marker::Sized));
   }
   predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));
-  let mut attrs = deprecated(cx);
+  let mut attrs = deprecated(cx, common.attrs());
   attrs.extend(extra_attrs);
   attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
@@ -318,9 +318,9 @@ fn finish(
 /// The field's `#[deprecated]` attributes (including conditional `#[cfg_attr(..., deprecated)]`),
 /// which its methods carry, and the `allow` that lets their bodies read it. A field without one
 /// gives nothing.
-pub(super) fn deprecated(cx: &FieldCx<'_>) -> Vec<TokenStream> {
-  let mut attrs = deprecation_attrs(cx.field.attrs());
-  if !attrs.is_empty() {
+pub(super) fn deprecated(cx: &FieldCx<'_>, own: &[syn::Attribute]) -> Vec<TokenStream> {
+  let mut attrs = inherited_deprecation(cx.field.attrs(), own);
+  if has_deprecated_attr(cx.field.attrs()) {
     attrs.push(quote!(#[allow(deprecated)]));
   }
   attrs

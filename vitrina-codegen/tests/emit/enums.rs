@@ -6,7 +6,7 @@ use quote::quote;
 use syn::parse_quote;
 use vitrina_codegen::{
   AsStrSpec, CommonOptions, EnumModel, FromStrMode, FromStrSpec, RenameRule, Rule, TryUnwrapSpec,
-  UnwrapSpec, VariantFamilies, VariantModel, ViewImpl,
+  UnwrapSpec, VariantFamilies, VariantModel, VariantShape, ViewImpl,
 };
 
 use super::common::{attr, constant, golden_enum, ident, pub_vis, ty};
@@ -16,6 +16,25 @@ fn enum_model(name: &str, variants: Vec<VariantModel>) -> EnumModel {
     .with_vis(pub_vis())
     .with_view_impl(ViewImpl::None)
     .with_variants(variants)
+}
+
+#[test]
+fn every_variant_shape_takes_the_predicates() {
+  // §22.1: a unit, a two-field tuple and a named variant; the predicates match any shape.
+  let model = enum_model(
+    "Shape",
+    vec![
+      VariantModel::new(ident("Dot")),
+      VariantModel::new(ident("Pair")).with_shape(VariantShape::Tuple(vec![ty("u8"), ty("u16")])),
+      VariantModel::new(ident("Rect")).with_shape(VariantShape::Named(vec![
+        (ident("w"), ty("u8")),
+        (ident("h"), ty("u8")),
+      ])),
+    ],
+  );
+  let text = golden_enum("every_variant_shape_takes_the_predicates", &model);
+  assert!(text.contains("::core::matches!(self, Self::Pair(..))"));
+  assert!(text.contains("::core::matches!(self, Self::Rect { .. })"));
 }
 
 #[test]

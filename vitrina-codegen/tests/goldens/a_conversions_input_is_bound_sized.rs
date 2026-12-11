@@ -6,7 +6,6 @@ impl<T: ?Sized> S<T> {
     #[allow(dead_code)]
     fn __vitrina_ctor_0_0(__vitrina_value: T) -> Box<T>
     where
-        Box<T>: ::core::marker::Sized,
         T: ::core::marker::Sized,
     {
         Box::new(__vitrina_value)
@@ -14,7 +13,6 @@ impl<T: ?Sized> S<T> {
     /// Creates a new instance.
     pub fn new(payload: T) -> Self
     where
-        Box<T>: ::core::marker::Sized,
         T: ::core::marker::Sized,
     {
         Self {
@@ -24,7 +22,6 @@ impl<T: ?Sized> S<T> {
     /// Sets `payload`.
     pub fn set_payload(&mut self, __vitrina_value: T) -> &mut Self
     where
-        Box<T>: ::core::marker::Sized,
         T: ::core::marker::Sized,
     {
         self.payload = Box::new(__vitrina_value);

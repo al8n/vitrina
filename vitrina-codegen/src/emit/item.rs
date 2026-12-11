@@ -7,7 +7,9 @@ use quote::quote;
 use syn::{Attribute, Path};
 
 use super::method::doc_attrs;
-use crate::model::{EnumModel, FieldIdent, FieldModel, StructModel, StructShape, VariantModel};
+use crate::model::{
+  EnumModel, FieldIdent, FieldModel, StructModel, StructShape, VariantModel, VariantShape,
+};
 
 /// Writes the struct's definition.
 pub(super) fn struct_item(model: &StructModel) -> TokenStream {
@@ -81,13 +83,21 @@ fn field(field: &FieldModel) -> TokenStream {
   }
 }
 
-/// A variant: its `cfg`s, docs and attributes, then its name and payload.
+/// A variant: its `cfg`s, docs and attributes, then its name and its fields.
 fn variant(variant: &VariantModel) -> TokenStream {
   let cfgs = variant.cfgs();
   let docs = doc_attrs(variant.docs());
   let attrs = variant.attrs();
   let ident = variant.ident();
-  let payload = variant.payload().map(|ty| quote!((#ty)));
+  let payload = match variant.shape() {
+    VariantShape::Unit => TokenStream::new(),
+    VariantShape::Tuple(types) => quote!((#(#types),*)),
+    VariantShape::Named(fields) => {
+      let names = fields.iter().map(|(name, _)| name);
+      let types = fields.iter().map(|(_, ty)| ty);
+      quote!({ #(#names: #types),* })
+    }
+  };
   quote! {
     #(#cfgs)*
     #docs

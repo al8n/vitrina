@@ -5,16 +5,30 @@ use syn::{Attribute, Type};
 
 use super::{CommonOptions, VariantFamily, spec::FamilySpec, spec::common_spec};
 
-/// A variant: its name, its payload, what the whole item keeps on it, the methods it asks for,
-/// and its strings.
+/// The shape of a variant: what follows its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum VariantShape {
+  /// `V`.
+  Unit,
+  /// `V(A, B)`, with the types of its fields. With one field it is a newtype, whose value
+  /// `unwrap` and `try_unwrap` return.
+  Tuple(Vec<Type>),
+  /// `V { a: A }`, with the names and the types of its fields.
+  Named(Vec<(Ident, Type)>),
+}
+
+/// A variant: its name, its shape, what the whole item keeps on it, the methods it asks for, and
+/// its strings.
 ///
-/// A variant is a unit or a newtype: a struct-shaped variant has no payload type to return, so
-/// its fields belong in a named struct that a newtype variant wraps.
+/// Every shape is supported (§22.1). The predicates match any shape; `unwrap` and `try_unwrap`
+/// need a newtype, one unnamed field, whose value they return, and are refused on another shape;
+/// and the string forms need every variant to be a unit variant.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VariantModel {
   ident: Ident,
   rename: Option<Ident>,
-  payload: Option<Type>,
+  shape: VariantShape,
   docs: Vec<String>,
   attrs: Vec<Attribute>,
   cfgs: Vec<Attribute>,
@@ -29,7 +43,7 @@ impl VariantModel {
     Self {
       ident,
       rename: None,
-      payload: None,
+      shape: VariantShape::Unit,
       docs: Vec::new(),
       attrs: Vec::new(),
       cfgs: Vec::new(),
@@ -39,9 +53,31 @@ impl VariantModel {
     }
   }
 
-  /// Returns whether the variant is a unit variant: it has no payload.
+  /// Returns whether the variant is a unit variant.
   pub const fn is_unit(&self) -> bool {
-    self.payload.is_none()
+    matches!(self.shape, VariantShape::Unit)
+  }
+
+  /// The type inside a newtype variant, one unnamed field, which `unwrap` and `try_unwrap`
+  /// return; `None` for any other shape.
+  pub fn payload(&self) -> Option<&Type> {
+    match &self.shape {
+      VariantShape::Tuple(types) if types.len() == 1 => types.first(),
+      _ => None,
+    }
+  }
+
+  /// Makes the variant a newtype of `payload`.
+  pub fn set_payload(&mut self, payload: Type) -> &mut Self {
+    self.shape = VariantShape::Tuple(vec![payload]);
+    self
+  }
+
+  /// Makes the variant a newtype of `payload`, and returns `self`.
+  #[must_use]
+  pub fn with_payload(mut self, payload: Type) -> Self {
+    self.shape = VariantShape::Tuple(vec![payload]);
+    self
   }
 
   accessors! {
@@ -53,10 +89,8 @@ impl VariantModel {
       rename_mut, set_rename, with_rename,
       maybe_set_rename, maybe_with_rename, clear_rename, without_rename, take_rename;
 
-    /// `None` for a unit variant, and the type inside a newtype variant.
-    option payload: Type, "the variant's payload type" =>
-      payload_mut, set_payload, with_payload,
-      maybe_set_payload, maybe_with_payload, clear_payload, without_payload, take_payload;
+    /// The variant's shape: unit, a tuple, or named fields.
+    ref shape: VariantShape, "the variant's shape" => shape_mut, set_shape, with_shape;
 
     /// One string per line, as `///` gives them.
     list docs: String, "the variant's documentation" =>

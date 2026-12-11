@@ -954,7 +954,7 @@ fn finish(
     predicates.push(quote!(Self: ::core::marker::Sized));
   }
   predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));
-  let mut attrs = deprecated(cx);
+  let mut attrs = deprecated(cx, common.attrs());
   attrs.extend(extra_attrs);
   attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 

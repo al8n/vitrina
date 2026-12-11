@@ -20,7 +20,7 @@ use syn::{Generics, Path, Type, Visibility, ext::IdentExt};
 use super::{
   CommonOptions, Conversion, CtorModel, CtorRole, DefaultMode, DefaultSource, EnumModel, Families,
   Family, FieldIdent, FieldModel, FieldShape, Init, SetterSpec, StructModel, StructShape,
-  VariantFamilies, VariantFamily, VariantModel, VecKey, VecTable, ViewSpec, WithSpec,
+  VariantFamilies, VariantFamily, VariantModel, VariantShape, VecKey, VecTable, ViewSpec, WithSpec,
   spec::{FamilySpec, ViewRole},
   strings,
 };
@@ -517,6 +517,19 @@ impl StructModel {
           }
         }
         DefaultMode::Auto => {
+          // §22.3: beside a `new` whose arity changes with the configuration, `Default` would
+          // change its source with it; the user writes `default(...)` instead.
+          for ctor in ctors.iter().filter(|ctor| ctor.name().unraw() == "new") {
+            if let Some((index, field)) = self.fields().iter().enumerate().find(|(_, field)| {
+              is_parameter(field, role_for(field, ctor.name()))
+                && !crate::emit::existence_predicates(&[field.cfgs(), field.attrs()]).is_empty()
+            }) {
+              return Err(ModelError::new(
+                field_site(index, field),
+                Rule::AutoDefaultBesideGatedParam(ctor.name().clone()),
+              ));
+            }
+          }
           let delegates = self.auto_delegates();
           if delegates.is_empty() {
             if let Some((index, field)) = self
@@ -769,8 +782,18 @@ impl EnumModel {
     variant_families_syntax(self.defaults(), &Site::item(), &mut out);
     for (index, variant) in self.variants().iter().enumerate() {
       let site = variant_site(index, variant);
-      if let Some(payload) = variant.payload() {
-        push_syntax(&mut out, site.clone(), payload);
+      match variant.shape() {
+        VariantShape::Unit => {}
+        VariantShape::Tuple(types) => {
+          for ty in types {
+            push_syntax(&mut out, site.clone(), ty);
+          }
+        }
+        VariantShape::Named(fields) => {
+          for (_, ty) in fields {
+            push_syntax(&mut out, site.clone(), ty);
+          }
+        }
       }
       variant_families_syntax(variant.families(), &site, &mut out);
     }
@@ -1236,7 +1259,7 @@ fn merge_variant(
     site,
   )?;
 
-  if variant.is_unit() {
+  if variant.payload().is_none() {
     needs_payload(&mut unwraps, site)?;
     needs_payload(&mut try_unwraps, site)?;
   }
@@ -1249,8 +1272,8 @@ fn merge_variant(
   Ok(variant.clone().with_families(families))
 }
 
-/// A family that needs a payload, on a unit variant: the variant's own entries are refused, and
-/// an inherited entry is dropped.
+/// A family that needs a payload, on a variant that is no newtype: the variant's own entries are
+/// refused, naming the helper at the variant, and an inherited entry is dropped.
 fn needs_payload<S: FamilySpec>(
   merged: &mut Vec<Merged<S>>,
   site: &Site,
@@ -1259,7 +1282,7 @@ fn needs_payload<S: FamilySpec>(
     return Err(refuse_entry(
       site,
       entry.entry(S::WORD),
-      Rule::UnwrapOnUnitVariant(S::WORD),
+      Rule::UnwrapWithoutPayload(S::WORD),
     ));
   }
   merged.clear();
@@ -1389,11 +1412,54 @@ fn check_reserved(names: Vec<(Site, &Ident)>) -> Result<(), ModelError> {
 /// the user's to keep off the prefix.
 fn check_reserved_syntax(syntax: Vec<(Site, TokenStream)>) -> Result<(), ModelError> {
   for (site, tokens) in syntax {
-    if let Some(name) = first_reserved(tokens) {
+    if let Some(name) = first_reserved(tokens.clone()) {
       return Err(ModelError::new(site, Rule::ReservedName(name)));
+    }
+    if let Some(suffix) = first_string_suffix(tokens) {
+      return Err(ModelError::new(site, Rule::LiteralSuffix(suffix)));
     }
   }
   Ok(())
+}
+
+/// The suffix of the first string literal in `tokens` that has one, `"abc"oops`, outside the
+/// tokens of a macro call: Rust reads it as one literal, and its value would drop the suffix
+/// (§22.2).
+fn first_string_suffix(tokens: TokenStream) -> Option<String> {
+  let mut tokens = tokens.into_iter().peekable();
+  let mut after_name = false;
+  while let Some(token) = tokens.next() {
+    match token {
+      TokenTree::Ident(ident) => {
+        after_name = !is_keyword(&ident);
+        continue;
+      }
+      TokenTree::Punct(punct) if punct.as_char() == '!' && after_name => {
+        if matches!(tokens.peek(), Some(TokenTree::Group(_))) {
+          tokens.next();
+        }
+      }
+      TokenTree::Group(group) => {
+        if let Some(found) = first_string_suffix(group.stream()) {
+          return Some(found);
+        }
+      }
+      TokenTree::Literal(literal) => {
+        let suffix = match syn::Lit::new(literal) {
+          syn::Lit::Str(lit) => lit.suffix().to_owned(),
+          syn::Lit::ByteStr(lit) => lit.suffix().to_owned(),
+          syn::Lit::CStr(lit) => lit.suffix().to_owned(),
+          _ => String::new(),
+        };
+        if !suffix.is_empty() {
+          return Some(suffix);
+        }
+      }
+      TokenTree::Punct(_) => {}
+    }
+    after_name = false;
+  }
+  None
 }
 
 /// The first identifier in `tokens` that begins with the reserved prefix, a lifetime's included.
@@ -1464,21 +1530,40 @@ fn path_holds_impl_trait(path: &syn::Path) -> bool {
     .iter()
     .any(|segment| match &segment.arguments {
       syn::PathArguments::None => false,
-      syn::PathArguments::AngleBracketed(arguments) => {
-        arguments.args.iter().any(|argument| match argument {
-          syn::GenericArgument::Type(ty) => holds_impl_trait(ty),
-          syn::GenericArgument::AssocType(assoc) => holds_impl_trait(&assoc.ty),
-          syn::GenericArgument::Constraint(constraint) => {
-            constraint.bounds.iter().any(bound_holds_impl_trait)
-          }
-          _ => false,
-        })
-      }
+      syn::PathArguments::AngleBracketed(arguments) => args_hold_impl_trait(&arguments.args),
       syn::PathArguments::Parenthesized(arguments) => {
-        arguments.inputs.iter().any(holds_impl_trait)
+        arguments
+          .inputs
+          .iter()
+          .any(|input| holds_impl_trait(&input.ty))
           || matches!(&arguments.output, syn::ReturnType::Type(_, ty) if holds_impl_trait(ty))
       }
     })
+}
+
+/// Whether generic arguments hold an `impl Trait`: a type argument, or a binding's type, bounds
+/// or own arguments, `Item<impl Send> = u8`.
+fn args_hold_impl_trait(
+  args: &syn::punctuated::Punctuated<syn::GenericArgument, syn::Token![,]>,
+) -> bool {
+  args.iter().any(|argument| match argument {
+    syn::GenericArgument::Type(ty) => holds_impl_trait(ty),
+    syn::GenericArgument::AssocType(assoc) => {
+      holds_impl_trait(&assoc.ty)
+        || assoc
+          .generics
+          .as_ref()
+          .is_some_and(|generics| args_hold_impl_trait(&generics.args))
+    }
+    syn::GenericArgument::Constraint(constraint) => {
+      constraint.bounds.iter().any(bound_holds_impl_trait)
+        || constraint
+          .generics
+          .as_ref()
+          .is_some_and(|generics| args_hold_impl_trait(&generics.args))
+    }
+    _ => false,
+  })
 }
 
 fn bound_holds_impl_trait(bound: &syn::TypeParamBound) -> bool {
@@ -1531,6 +1616,14 @@ fn common_syntax(
   }
   if let Some(vis) = common.vis() {
     push_syntax(out, site.clone().with_entry(at.with_option("vis")), vis);
+  }
+  // An attribute's path is the user's syntax too; its arguments, like a macro's, are not read.
+  for attr in common.attrs() {
+    push_syntax(
+      out,
+      site.clone().with_entry(at.with_option("attrs")),
+      attr.path(),
+    );
   }
 }
 

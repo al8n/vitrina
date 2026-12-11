@@ -798,3 +798,41 @@ fn explicit_by_as_ref_defaults_to_const_and_honors_const_false() {
   assert!(text.contains("pub fn b("));
   assert!(!text.contains("pub const fn b("));
 }
+
+#[test]
+fn a_methods_own_deprecation_replaces_its_fields() {
+  // Rustc refuses two `deprecated` on one item: the getter's own wins where it applies, and the
+  // field's applies elsewhere, under the negation of the getter's condition.
+  let own = |tokens: proc_macro2::TokenStream| {
+    with_families(
+      named("old", "u8").with_attrs(vec![attr(quote!(#[deprecated = "the field"]))]),
+      |f| {
+        f.with_getters(vec![getter(
+          CommonOptions::new().with_attrs(vec![attr(tokens)]),
+        )])
+      },
+    )
+  };
+  let text = super::common::pretty(
+    model(vec![own(quote!(#[deprecated(note = "use new()")]))])
+      .emit_item()
+      .unwrap(),
+  );
+  assert_eq!(text.matches("#[deprecated").count(), 2, "{text}");
+  assert!(
+    text.contains("#[deprecated(note = \"use new()\")]"),
+    "{text}"
+  );
+
+  let text = super::common::pretty(
+    model(vec![own(
+      quote!(#[cfg_attr(unix, deprecated(note = "use new()"))]),
+    )])
+    .emit_item()
+    .unwrap(),
+  );
+  assert!(
+    text.contains("#[cfg_attr(not(unix), deprecated = \"the field\")]"),
+    "{text}"
+  );
+}

@@ -10,8 +10,8 @@ use quote::{ToTokens, quote};
 use syn::Visibility;
 
 use super::{
-  ConditionalBounds, FieldCx, combined_cfgs, deprecation_attrs, existence_predicates,
-  has_deprecated_attr,
+  ConditionalBounds, FieldCx, combined_cfgs, existence_predicates, has_deprecated_attr,
+  inherited_deprecation,
   method::{Method, Receiver, doc_attrs, method_docs},
   names::{Registry, default_const_name, default_fn_name, method_ident},
 };
@@ -62,7 +62,6 @@ pub(super) fn emit(
 
   let ty = cx.ty();
   let label = cx.stem.as_deref().unwrap_or("this field");
-  let field_deprecated = deprecation_attrs(cx.field.attrs());
 
   let const_info = if let Some(spec) = default.constant() {
     let name = const_name(cx, spec)?;
@@ -75,7 +74,7 @@ pub(super) fn emit(
       common,
       format!("The default value of `{label}`."),
     ));
-    let mut attrs = field_deprecated.clone();
+    let mut attrs = inherited_deprecation(cx.field.attrs(), common.attrs());
     attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
     let vis = common.vis().unwrap_or(cx.item.vis);
     let value = source_expr(default.source());
@@ -123,8 +122,8 @@ pub(super) fn emit(
       if let Some(cfg) = extra_cfg {
         cfgs.push(cfg);
       }
-      let mut attrs = field_deprecated.clone();
-      if (!attrs.is_empty() || const_deprecated) && use_const.is_some() {
+      let mut attrs = inherited_deprecation(cx.field.attrs(), common.attrs());
+      if (has_deprecated_attr(cx.field.attrs()) || const_deprecated) && use_const.is_some() {
         attrs.push(quote!(#[allow(deprecated)]));
       }
       attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));

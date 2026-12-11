@@ -270,7 +270,9 @@ pub enum Rule {
   /// names its emitters introduce. It is compared without its `r#` and without regard to ASCII
   /// case: a generic parameter, a field, a `rename`, a singular, an `args(...)` argument, the name
   /// an entry, a default helper or a constructor takes, or any identifier in an expression, path,
-  /// type or bound that the model holds.
+  /// type or bound that the model holds. The tokens of a macro call are not read, since vitrina
+  /// cannot see what they expand to: there, and in a format string, the prefix is the user's to
+  /// avoid.
   ReservedName(Ident),
   /// A type or const parameter with the item's name, which would hide the item in the impls the
   /// emitters write for it.
@@ -337,6 +339,9 @@ pub enum Rule {
   DelegateToCtorWithParams(Ident),
   /// `default(new = …)` that names a fallible constructor.
   DelegateToFallibleCtor(Ident),
+  /// `default(new = …)` that names a constructor with `target_feature`, plain or under a
+  /// `cfg_attr`: the safe `Default::default` cannot call it (E0133).
+  DelegateToTargetFeatureCtor(Ident),
   /// A constructor parameter, a field's or an extra argument, named like this const parameter of
   /// the item.
   ParamNamedLikeConst(Ident),
@@ -512,6 +517,11 @@ impl fmt::Display for Rule {
       Self::DelegateToFallibleCtor(name) => write!(
         f,
         "`default` delegates to `{name}`, which is fallible: write `default(fields)`"
+      ),
+      Self::DelegateToTargetFeatureCtor(name) => write!(
+        f,
+        "`default` delegates to `{name}`, which has `target_feature`, and the safe \
+         `Default::default` cannot call it (E0133): write `default(fields)`"
       ),
       Self::ParamNamedLikeConst(name) => write!(
         f,

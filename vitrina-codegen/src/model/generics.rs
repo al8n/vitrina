@@ -82,18 +82,20 @@ pub(crate) fn is_bare_param(ty: &Type, generics: &Generics) -> bool {
 /// Whether `ty` mentions a type, const or lifetime parameter of `generics`: the field types whose
 /// view or `Default` a method requires by a where-clause, since an impl may hold for some of the
 /// item's lifetimes only, as one for `Label<'static>` does. A projection through `Self`, such as
-/// `<Self as Storage>::Slot`, may name any of them without writing it.
+/// `<Self as Storage>::Slot`, and a type macro, whose expansion `Label<'a>` the tokens `label!()`
+/// do not show, may name any of them without writing it.
 pub(crate) fn mentions_generic(ty: &Type, generics: &Generics) -> bool {
   let lifetimes: Vec<Ident> = generics
     .lifetimes()
     .map(|param| param.lifetime.ident.unraw())
     .collect();
   mentions_param(ty, generics)
-    || (!lifetimes.is_empty() && names_lifetime_or_self(ty.to_token_stream(), &lifetimes))
+    || (!lifetimes.is_empty() && may_name_lifetime(ty.to_token_stream(), &lifetimes))
 }
 
-/// Whether `tokens` hold one of `lifetimes`, by its name after the apostrophe, or `Self`.
-fn names_lifetime_or_self(tokens: TokenStream, lifetimes: &[Ident]) -> bool {
+/// Whether `tokens` hold one of `lifetimes`, by its name after the apostrophe, `Self`, or a macro
+/// call, which may expand to either.
+fn may_name_lifetime(tokens: TokenStream, lifetimes: &[Ident]) -> bool {
   let mut iter = tokens.into_iter().peekable();
   while let Some(token) = iter.next() {
     match token {
@@ -105,8 +107,13 @@ fn names_lifetime_or_self(tokens: TokenStream, lifetimes: &[Ident]) -> bool {
           }
         }
       }
+      TokenTree::Punct(punct)
+        if punct.as_char() == '!' && matches!(iter.peek(), Some(TokenTree::Group(_))) =>
+      {
+        return true;
+      }
       TokenTree::Group(group) => {
-        if names_lifetime_or_self(group.stream(), lifetimes) {
+        if may_name_lifetime(group.stream(), lifetimes) {
           return true;
         }
       }

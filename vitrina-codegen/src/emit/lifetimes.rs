@@ -4,14 +4,14 @@
 use proc_macro2::Ident;
 use syn::{
   GenericArgument, GenericParam, Lifetime, Path, PathArguments, Token, Type, TypeParamBound,
-  punctuated::Punctuated,
+  ext::IdentExt, punctuated::Punctuated,
 };
 
 /// The lifetimes of a type that Rust's elision counts: each named one once, and each elided one,
 /// `&T` or `'_`, on its own. Rust counts none inside a function pointer, an `Fn(…)` bound or an
 /// `impl Trait`, nor one that a `for<…>` binder introduces, while a free lifetime inside a
-/// `for<…>` bound counts. A lifetime hidden in a path, `Error` for `Error<'a>`, cannot be seen in
-/// the tokens, and is not counted here.
+/// `for<…>` bound counts. `'r#a` is `'a`, and each is kept as written. A lifetime hidden in a
+/// path, `Error` for `Error<'a>`, cannot be seen in the tokens, and is not counted here.
 #[derive(Default)]
 pub(super) struct Elision {
   named: Vec<Lifetime>,
@@ -35,7 +35,7 @@ impl Elision {
       };
       match lifetime.filter(|lifetime| lifetime.ident != "_") {
         Some(lifetime) => {
-          if !this.named.iter().any(|seen| seen.ident == lifetime.ident) {
+          if !this.named.iter().any(|seen| same(seen, &lifetime)) {
             this.named.push(lifetime);
           }
         }
@@ -56,6 +56,11 @@ impl Elision {
       _ => None,
     }
   }
+}
+
+/// Whether two lifetimes are one: `'r#a` is `'a`.
+pub(super) fn same(a: &Lifetime, b: &Lifetime) -> bool {
+  a.ident.unraw() == b.ident.unraw()
 }
 
 /// A place in a type that holds a lifetime: a reference's, which may be elided, or a named one,
@@ -92,16 +97,17 @@ pub(super) fn fill_elided(ty: &Type, lifetime: &Lifetime) -> Type {
   ty
 }
 
-/// The walk of [`walk_lifetimes`], with the lifetimes the enclosing `for<…>` binders introduce.
+/// The walk of [`walk_lifetimes`], with the lifetimes the enclosing `for<…>` binders introduce,
+/// unrawed.
 struct Walk<'f> {
   binders: Vec<Ident>,
   f: &'f mut dyn for<'s> FnMut(Slot<'s>),
 }
 
 impl Walk<'_> {
-  /// Whether `lifetime` is not one an enclosing binder introduces.
+  /// Whether `lifetime` is not one an enclosing binder introduces, `'r#b` being `'b`.
   fn free(&self, lifetime: &Lifetime) -> bool {
-    !self.binders.contains(&lifetime.ident)
+    !self.binders.contains(&lifetime.ident.unraw())
   }
 
   fn ty(&mut self, ty: &mut Type) {
@@ -169,7 +175,7 @@ impl Walk<'_> {
             self
               .binders
               .extend(binder.lifetimes.iter().filter_map(|param| match param {
-                GenericParam::Lifetime(param) => Some(param.lifetime.ident.clone()),
+                GenericParam::Lifetime(param) => Some(param.lifetime.ident.unraw()),
                 _ => None,
               }));
           }

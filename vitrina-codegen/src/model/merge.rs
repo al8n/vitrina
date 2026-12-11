@@ -489,6 +489,12 @@ impl StructModel {
               Rule::DelegateToCtorWithParams(name.clone()),
             ));
           }
+          Some(ctor) if crate::emit::has_target_feature(ctor.common().attrs()) => {
+            return Err(ModelError::new(
+              at,
+              Rule::DelegateToTargetFeatureCtor(name.clone()),
+            ));
+          }
           Some(_) => {}
         }
       }
@@ -1312,7 +1318,9 @@ fn check_reserved(names: Vec<(Site, &Ident)>) -> Result<(), ModelError> {
 
 /// Refuses the first identifier in the user's syntax that begins with the reserved prefix: then no
 /// expression, path, type or bound of the user's can name what an emitter introduces, such as a
-/// builder's parameter or a generated type parameter.
+/// builder's parameter or a generated type parameter. The tokens of a macro call are the user's:
+/// vitrina cannot read what a macro expands to, so a name it forms or a format string captures is
+/// the user's to keep off the prefix.
 fn check_reserved_syntax(syntax: Vec<(Site, TokenStream)>) -> Result<(), ModelError> {
   for (site, tokens) in syntax {
     if let Some(name) = first_reserved(tokens) {
@@ -1322,26 +1330,25 @@ fn check_reserved_syntax(syntax: Vec<(Site, TokenStream)>) -> Result<(), ModelEr
   Ok(())
 }
 
-/// The first identifier in `tokens` that begins with the reserved prefix, a lifetime's included,
-/// or that a format string in a macro call captures: `format!("{__vitrina_x}")` reads a binding
-/// as surely as `__vitrina_x` does. Literal text elsewhere is the user's, whatever it holds.
+/// The first identifier in `tokens` that begins with the reserved prefix, a lifetime's included.
+/// A macro call's path is read, and its tokens are not: a name that is no keyword, then `!`, then
+/// a group, as `format!(...)`. After a keyword, `!` is a negation, as in `if !(a)`, whose group is
+/// read.
 fn first_reserved(tokens: TokenStream) -> Option<Ident> {
   let mut tokens = tokens.into_iter().peekable();
-  let mut after_ident = false;
+  let mut after_name = false;
   while let Some(token) = tokens.next() {
     match token {
       TokenTree::Ident(ident) => {
         if is_reserved(&ident) {
           return Some(ident);
         }
-        after_ident = true;
+        after_name = !is_keyword(&ident);
         continue;
       }
-      TokenTree::Punct(punct) if punct.as_char() == '!' && after_ident => {
-        if let Some(TokenTree::Group(call)) = tokens.peek() {
-          if let Some(capture) = first_reserved_capture(call.stream()) {
-            return Some(capture);
-          }
+      TokenTree::Punct(punct) if punct.as_char() == '!' && after_name => {
+        if matches!(tokens.peek(), Some(TokenTree::Group(_))) {
+          tokens.next();
         }
       }
       TokenTree::Group(group) => {
@@ -1351,87 +1358,23 @@ fn first_reserved(tokens: TokenStream) -> Option<Ident> {
       }
       TokenTree::Punct(_) | TokenTree::Literal(_) => {}
     }
-    after_ident = false;
+    after_name = false;
   }
   None
 }
 
-/// The first name that a string literal in `tokens`, as a format string, captures and that begins
-/// with the reserved prefix.
-fn first_reserved_capture(tokens: TokenStream) -> Option<Ident> {
-  for token in tokens {
-    match token {
-      TokenTree::Literal(literal) => {
-        if let syn::Lit::Str(text) = syn::Lit::new(literal.clone()) {
-          if let Some(name) = reserved_capture(&text.value()) {
-            return Some(Ident::new(&name, literal.span()));
-          }
-        }
-      }
-      TokenTree::Group(group) => {
-        if let Some(found) = first_reserved_capture(group.stream()) {
-          return Some(found);
-        }
-      }
-      TokenTree::Ident(_) | TokenTree::Punct(_) => {}
-    }
-  }
-  None
-}
-
-/// The first name a format string captures that begins with the reserved prefix: an argument,
-/// `{__vitrina_x}` or `{__vitrina_x:?}`, or a width or precision, `{:__vitrina_w$}`. A doubled
-/// brace is text.
-fn reserved_capture(text: &str) -> Option<String> {
-  let mut chars = text.chars().peekable();
-  while let Some(c) = chars.next() {
-    if c != '{' {
-      continue;
-    }
-    if chars.peek() == Some(&'{') {
-      chars.next();
-      continue;
-    }
-    let mut inner = String::new();
-    for c in chars.by_ref() {
-      if c == '}' {
-        break;
-      }
-      inner.push(c);
-    }
-    let (argument, spec) = inner.split_once(':').unwrap_or((inner.as_str(), ""));
-    let mut names = vec![argument.trim()];
-    // In the spec, a name followed by `$` is a capture.
-    let mut start = None;
-    for (index, c) in spec.char_indices() {
-      if c.is_ascii_alphanumeric() || c == '_' {
-        if start.is_none() {
-          start = Some(index);
-        }
-      } else {
-        if let (Some(from), '$') = (start, c) {
-          names.push(&spec[from..index]);
-        }
-        start = None;
-      }
-    }
-    if let Some(name) = names.into_iter().find(|name| is_reserved_name(name)) {
-      return Some(name.to_owned());
-    }
-  }
-  None
-}
-
-/// Whether `name` is an identifier that begins with the reserved prefix, as [`is_reserved`] reads
-/// one.
-fn is_reserved_name(name: &str) -> bool {
-  name
-    .bytes()
-    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-    && name
-      .as_bytes()
-      .get(..RESERVED_PREFIX.len())
-      .is_some_and(|prefix| prefix.eq_ignore_ascii_case(RESERVED_PREFIX.as_bytes()))
+/// Whether `ident`, as written, is a strict or reserved keyword of some edition (`r#if` is none):
+/// a `!` after one is a negation. A macro named like a later edition's keyword, `gen!(..)` in 2021,
+/// has its tokens read.
+fn is_keyword(ident: &Ident) -> bool {
+  const KEYWORDS: [&str; 52] = [
+    "Self", "abstract", "as", "async", "await", "become", "box", "break", "const", "continue",
+    "crate", "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if",
+    "impl", "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub",
+    "ref", "return", "self", "static", "struct", "super", "trait", "true", "try", "type", "typeof",
+    "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
+  ];
+  KEYWORDS.contains(&ident.to_string().as_str())
 }
 
 fn push_syntax(out: &mut Vec<(Site, TokenStream)>, site: Site, syntax: &impl ToTokens) {

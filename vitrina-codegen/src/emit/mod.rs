@@ -85,7 +85,7 @@ impl StructModel {
       crate_path: self.crate_path(),
       generics: self.generics(),
       vis: self.vis(),
-      possibly_unsized: possibly_unsized(self.generics()),
+      generic: !self.generics().params.is_empty(),
     };
     let field_cxs: Vec<FieldCx<'_>> = fields
       .iter()
@@ -229,25 +229,12 @@ pub(crate) struct ItemCx<'a> {
   pub generics: &'a Generics,
   /// The item's visibility, the default of every method.
   pub vis: &'a Visibility,
-  /// Whether the item may be unsized: a type parameter of it is `?Sized`. A method that takes
-  /// `self` by value then carries `Self: Sized`, and exists for the sized instances.
-  pub possibly_unsized: bool,
-}
-
-/// Whether a type parameter of `generics` is `?Sized`, in its list or in the where-clause.
-fn possibly_unsized(generics: &Generics) -> bool {
-  let relaxed = |bounds: &syn::punctuated::Punctuated<syn::TypeParamBound, syn::Token![+]>| {
-    bounds
-      .iter()
-      .any(|bound| matches!(bound, syn::TypeParamBound::Trait(bound) if bound.maybe.is_some()))
-  };
-  generics.type_params().any(|param| relaxed(&param.bounds))
-    || generics.where_clause.as_ref().is_some_and(|clause| {
-      clause
-        .predicates
-        .iter()
-        .any(|pred| matches!(pred, syn::WherePredicate::Type(pred) if relaxed(&pred.bounds)))
-    })
+  /// Whether the item has a generic parameter. Its size may then depend on them, through a
+  /// `?Sized` parameter or an associated type in its last field, which no syntax rules out: a
+  /// method that takes `self` by value carries `Self: Sized`, and one that moves a field's value
+  /// carries `Field: Sized` when the field's type mentions a parameter. Each exists for the sized
+  /// instances.
+  pub generic: bool,
 }
 
 /// What every method of a field reads from the field: the merged field, its existence `cfg`s, and
@@ -304,6 +291,28 @@ impl FieldCx<'_> {
   /// Returns the field's type.
   pub(crate) fn ty(&self) -> &Type {
     self.field.ty()
+  }
+
+  /// `Field: Sized`, for a method that moves the field's value, when the field's type mentions a
+  /// parameter of the item: it may then be unsized for some of them, as an associated type or a
+  /// `?Sized` parameter may. A reference, a pointer, an array and a function pointer are sized
+  /// whatever they hold, and take none.
+  pub(crate) fn sized_bound(&self) -> Option<TokenStream> {
+    let ty = self.ty();
+    let mut form = ty;
+    loop {
+      form = match form {
+        Type::Group(group) => &*group.elem,
+        Type::Paren(paren) => &*paren.elem,
+        _ => break,
+      };
+    }
+    let sized_form = matches!(
+      form,
+      Type::Reference(_) | Type::Ptr(_) | Type::Array(_) | Type::FnPtr(_) | Type::Never(_)
+    );
+    (!sized_form && self.field.mentions_generic(self.item.generics))
+      .then(|| quote!(#ty: ::core::marker::Sized))
   }
 
   /// Returns `self.x`, or `self.0`.
@@ -699,6 +708,15 @@ pub(crate) fn presence(attrs: &[Attribute], wanted: &dyn Fn(&Meta) -> bool) -> P
   } else {
     Presence::Under(conds)
   }
+}
+
+/// Whether `attrs` hold a `target_feature`, plain or under a `cfg_attr`: a function with one is
+/// not called from safe code that lacks the feature (E0133).
+pub(crate) fn has_target_feature(attrs: &[Attribute]) -> bool {
+  !matches!(
+    presence(attrs, &|meta| is_builtin(meta.path(), "target_feature")),
+    Presence::Never
+  )
 }
 
 /// Returns whether `attrs` contains a `#[deprecated]` attribute, directly or nested inside

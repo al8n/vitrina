@@ -29,7 +29,7 @@ use syn::{Lifetime, Type};
 use super::{
   ChainMethod, ConditionalBounds, FieldCx, Presence, cfg_all, cfg_any, deprecated_allow,
   evaluation_attrs, existence_cfgs, has_deprecated_attr, is_builtin,
-  lifetimes::{Elision, Single, fill_elided},
+  lifetimes::{Elision, Single, fill_elided, same as same_lifetime},
   method::{Method, Receiver},
   names::{Registry, method_ident, unraw},
   options, presence, push_unique_tokens,
@@ -886,8 +886,10 @@ fn error_sigs(
   let Some(first) = resolved.first().copied() else {
     return as_written();
   };
-  let same =
-    |a: Option<&Lifetime>, b: Option<&Lifetime>| a.map(|l| &l.ident) == b.map(|l| &l.ident);
+  let same = |a: Option<&Lifetime>, b: Option<&Lifetime>| match (a, b) {
+    (Some(a), Some(b)) => same_lifetime(a, b),
+    (a, b) => a.is_none() && b.is_none(),
+  };
   if resolved.len() == bearing.len() && resolved.iter().all(|other| same(*other, first)) {
     return vec![spelled(first, None)];
   }

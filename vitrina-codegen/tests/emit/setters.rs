@@ -468,6 +468,22 @@ fn take_requires_default_for_a_lifetime_only_field() {
 }
 
 #[test]
+fn take_requires_default_for_a_type_macro_field() {
+  // `label!()` may expand to `Label<'a>` without writing the lifetime: a type macro counts as
+  // naming the item's lifetimes, as it does its type and const parameters.
+  let label = with_families(named("label", "label!()"), |f| {
+    f.with_takes(vec![TakeSpec::new()])
+      .with_skips(vec![Family::Get])
+  });
+  let generics: Generics = parse_quote!(<'a>);
+  let text = golden(
+    "take_requires_default_for_a_type_macro_field",
+    &model(vec![label]).with_generics(generics),
+  );
+  assert!(text.contains("label!(): ::core::default::Default,"));
+}
+
+#[test]
 fn a_conditional_must_use_replaces_the_default_one() {
   // The default `#[must_use]` applies where the entry's own does not, a nested `cfg_attr`
   // included: rustc warns of a second one and ignores its message.
@@ -526,6 +542,31 @@ fn a_try_into_setter_names_its_receivers_lifetime() {
   );
   assert!(text.contains("&'__vitrina mut self,"));
   assert!(!text.replace("'__vitrina", "").contains("'_"));
+}
+
+#[test]
+fn an_associated_type_tail_is_sized_for_consuming_methods() {
+  // `A::Tail` may be unsized, and no `?Sized` is written: every method that takes `self` by value
+  // on a generic item carries `Self: Sized`, and one that moves the tail's value carries
+  // `A::Tail: Sized` too.
+  let consuming = |field| {
+    with_families(field, |f| {
+      f.with_intos(vec![IntoSpec::new()])
+        .with_withs(vec![WithSpec::new()])
+        .with_skips(vec![Family::Get])
+    })
+  };
+  let generics: Generics = parse_quote!(<A: Store>);
+  let text = golden(
+    "an_associated_type_tail_is_sized_for_consuming_methods",
+    &model(vec![
+      consuming(named("head", "u8")),
+      consuming(named("tail", "A::Tail")),
+    ])
+    .with_generics(generics),
+  );
+  assert_eq!(text.matches("Self: ::core::marker::Sized,").count(), 4);
+  assert_eq!(text.matches("A::Tail: ::core::marker::Sized,").count(), 2);
 }
 
 #[test]

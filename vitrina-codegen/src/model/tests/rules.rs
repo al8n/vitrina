@@ -592,10 +592,11 @@ fn reserved_identifiers_in_the_users_syntax_are_refused() {
 }
 
 #[test]
-fn a_format_capture_of_a_reserved_name_is_refused() {
-  // `format!("{__vitrina_count}")` reads the builder's binding of the parameter `count` as surely
-  // as `__vitrina_count` does, so the reserved prefix reaches the captures of a format string in a
-  // macro call. Literal text that only holds the prefix is the user's.
+fn the_tokens_of_a_macro_call_are_the_users() {
+  // vitrina cannot read what a macro expands to: the names among a macro's tokens and a format
+  // string's captures are the user's to keep off the reserved prefix, and literal data is never
+  // read. The macro's path is the user's syntax, and after a keyword `!` is a negation, whose
+  // operand is read.
   let reserved = |name: &str| Rule::ReservedName(syn::parse_str::<Ident>(name).unwrap());
   let with_init = |init: syn::Expr| {
     model(vec![
@@ -605,34 +606,28 @@ fn a_format_capture_of_a_reserved_name_is_refused() {
     ])
     .with_ctor(CtorModel::new(ident("new")))
   };
-  let (site, rule) = refusal(with_init(parse_quote!(format!("{__vitrina_count}"))).check());
-  assert_eq!(rule, reserved("__vitrina_count"));
-  assert_eq!(
-    site,
-    Site::field(1, Some(ident("label"))).with_entry(EntrySite::new("new", 0).with_option("init"))
-  );
+  for fine in [
+    parse_quote!(format!("{}", "{__vitrina_count}")),
+    parse_quote!(format!("{__vitrina_count}")),
+    parse_quote!(::std::string::String::from(stringify!(__vitrina_count))),
+    parse_quote!(::std::string::String::from(r#mut!(__vitrina_count))),
+  ] {
+    assert!(with_init(fine).check().is_ok());
+  }
   for (init, name) in [
+    (parse_quote!(__vitrina_label!()), "__vitrina_label"),
     (
-      parse_quote!(format!("{__vitrina_count:?}")),
+      parse_quote!(if !(__vitrina_count > 0) { 1 } else { 2 }),
       "__vitrina_count",
     ),
     (
-      parse_quote!(format!("{:>__vitrina_width$}", 1)),
-      "__vitrina_width",
-    ),
-    (
-      parse_quote!(::std::format!(r"{__VITRINA_COUNT}")),
-      "__VITRINA_COUNT",
+      parse_quote!(match !(__vitrina_flag) {
+        _ => 0,
+      }),
+      "__vitrina_flag",
     ),
   ] {
     assert_eq!(rule_of(with_init(init).check()), reserved(name));
-  }
-  for fine in [
-    parse_quote!(format!("{{__vitrina_count}}")),
-    parse_quote!(::std::string::String::from("{__vitrina_count}")),
-    parse_quote!(format!("__vitrina_count {}", 1)),
-  ] {
-    assert!(with_init(fine).check().is_ok());
   }
 }
 
@@ -1174,6 +1169,30 @@ fn delegate_to_fallible_ctor() {
     rule_of(model.check()),
     Rule::DelegateToFallibleCtor(ident("try_new"))
   );
+}
+
+#[test]
+fn delegate_to_target_feature_ctor() {
+  // The safe `Default::default` cannot call a constructor with `target_feature` (E0133), whether
+  // the attribute is plain or under a `cfg_attr`.
+  let attrs: [syn::Attribute; 2] = [
+    parse_quote!(#[target_feature(enable = "avx2")]),
+    parse_quote!(#[cfg_attr(unix, r#target_feature(enable = "avx2"))]),
+  ];
+  for attr in attrs {
+    let model = model(vec![])
+      .with_ctor(
+        CtorModel::new(ident("make")).with_common(CommonOptions::new().with_attrs(vec![attr])),
+      )
+      .with_default(DefaultModel::new().with_mode(DefaultMode::Delegate(ident("make"))));
+    assert_eq!(
+      refusal(model.check()),
+      (
+        Site::item().with_entry(EntrySite::new("default", 0).with_option("new")),
+        Rule::DelegateToTargetFeatureCtor(ident("make"))
+      )
+    );
+  }
 }
 
 // ---- enums ----

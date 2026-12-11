@@ -61,7 +61,11 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   `must_use` replaces the default one where it applies, and `viewable!` accepts `Self` in a
   projection's result type.
 - A fallible conversion's value meets the field's type at `Ok(…)`, its coercion site. A borrowed
-  `try_into` error names the receiver's lifetime, a method that consumes a possibly unsized struct
-  carries `Self: Sized`, and the helpers that run a constructor's expressions carry its
-  `target_feature`. `viewable!` reads `Self` in its predicates as the type, and a format string
-  that captures a reserved name is refused.
+  `try_into` error names the receiver's lifetime, and the helpers that run a constructor's
+  expressions carry its `target_feature`. On a generic struct, a method that takes `self` by value
+  carries `Self: Sized`, and one that moves a field's value bounds the field's type `Sized`.
+  `Default` never calls a constructor with `target_feature`: `default(new = …)` naming one is
+  refused, and the automatic `Default` builds field by field. A type macro counts as naming the
+  item's lifetimes, and `'r#a` is `'a`. The tokens of a macro call, a format string's included,
+  are the user's to keep off the reserved prefix, and `viewable!` refuses `Self` in its generics
+  and predicates (E0411).

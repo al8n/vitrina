@@ -20,7 +20,7 @@ use super::{
   FieldCx, Presence, borrow_target, cfg_any, combined_cfgs, fresh_param_ident,
   getters::{assert_optional, deprecated},
   is_builtin,
-  lifetimes::{Elision, fill_elided},
+  lifetimes::{Elision, fill_elided, may_hide_lifetime},
   method::{Method, Receiver, method_docs},
   names::{
     Registry, clear_name, maybe_set_name, maybe_with_name, method_ident, set_if_name, set_name,
@@ -177,10 +177,22 @@ fn assign(
       let v_param = Ident::new(GeneratedParam::Value.name(), Span::call_site());
       generics = quote!(<#v_param: ::core::convert::TryInto<#target_ty>>);
       // An elided lifetime of the error is the receiver's, and the where-clause cannot elide one
-      // (E0637): the receiver's lifetime is named, in the receiver, the return type and the clause.
-      let mut ok_ty = ok_ty.clone();
-      let err_ty = match try_into.error() {
+      // (E0637 / E0106): the receiver's lifetime is named, in the receiver, the return type and
+      // the clause. When the error path may hide a lifetime (`ConversionError` for
+      // `ConversionError<'a>`), `fn(&()) -> #err_ty` evaluates `#err_ty` at that lifetime.
+      let ret = match try_into.error() {
+        Some(err_ty) if !consuming && may_hide_lifetime(err_ty, cx.item.generics) => {
+          let lifetime = Lifetime::new(GeneratedParam::Lifetime.name(), Span::call_site());
+          receiver = Receiver::MutNamed;
+          generics = quote!(<#lifetime, #v_param: ::core::convert::TryInto<#target_ty>>);
+          predicates.push(quote!(
+            #c::__private::ReturnOf<#lifetime, fn(&()) -> #err_ty>:
+              ::core::convert::From<<#v_param as ::core::convert::TryInto<#target_ty>>::Error>
+          ));
+          quote!(-> #c::__private::TrySetResult<#lifetime, Self, fn(&()) -> #err_ty>)
+        }
         Some(err_ty) => {
+          let mut ok_ty = ok_ty.clone();
           let err_ty = if !consuming && Elision::of(err_ty).elided > 0 {
             let lifetime = Lifetime::new(GeneratedParam::Lifetime.name(), Span::call_site());
             receiver = Receiver::MutNamed;
@@ -193,14 +205,16 @@ fn assign(
           predicates.push(quote!(
             #err_ty: ::core::convert::From<<#v_param as ::core::convert::TryInto<#target_ty>>::Error>
           ));
-          quote!(#err_ty)
+          quote!(-> ::core::result::Result<#ok_ty, #err_ty>)
         }
-        None => quote!(<#v_param as ::core::convert::TryInto<#target_ty>>::Error),
+        None => {
+          quote!(-> ::core::result::Result<#ok_ty, <#v_param as ::core::convert::TryInto<#target_ty>>::Error>)
+        }
       };
       let assign = store(quote!(__vitrina_value));
       (
         quote!(__vitrina_value: #v_param),
-        quote!(-> ::core::result::Result<#ok_ty, #err_ty>),
+        ret,
         quote! {
           #assertion
           let __vitrina_value = <#v_param as ::core::convert::TryInto<#target_ty>>::try_into(__vitrina_value)?;
@@ -228,10 +242,8 @@ fn assign(
         let converted = if constness {
           quote! {
             let #param = match #func(#param) {
-              #[allow(unused_mut)]
-              ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
-              #[allow(unused_mut)]
-              ::core::result::Result::Err(mut __vitrina_err) => {
+              ::core::result::Result::Ok(__vitrina_value) => __vitrina_value,
+              ::core::result::Result::Err(__vitrina_err) => {
                 return ::core::result::Result::Err(__vitrina_err);
               }
             };

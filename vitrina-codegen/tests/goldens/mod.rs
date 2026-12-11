@@ -2508,7 +2508,8 @@ mod a_try_into_setter_replaces_an_explicit_wildcard_reference_lifetime {
   }
 }
 
-#[allow(unknown_lints, mismatched_lifetime_syntaxes)]
+// Exercises a signature whose parameter intentionally elides a path lifetime (`Input`).
+#[allow(unknown_lints, elided_lifetimes_in_paths, mismatched_lifetime_syntaxes)]
 mod a_conversion_helper_preserves_a_hidden_input_lifetime {
   pub struct Input<'a>(&'a str);
 
@@ -2528,5 +2529,129 @@ mod a_conversion_helper_preserves_a_hidden_input_lifetime {
     let ok = S::try_new(3, Input(text.as_str())).unwrap();
     assert_eq!((ok.n, ok.len), (3, 5));
     assert_eq!(S::try_new(0, Input(text.as_str())).err(), Some("zero"));
+  }
+}
+
+// Exercises a setter error type whose lifetime is intentionally hidden in its path (`ErrAlias`).
+#[allow(elided_lifetimes_in_paths)]
+mod a_try_into_setter_preserves_a_hidden_error_lifetime {
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct ErrAlias<'a>(pub &'a str);
+
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct PortErr;
+
+  impl From<core::num::TryFromIntError> for ErrAlias<'_> {
+    fn from(_: core::num::TryFromIntError) -> Self {
+      ErrAlias("overflow")
+    }
+  }
+
+  const fn check_port(value: u16) -> Result<u16, PortErr> {
+    match value {
+      0 => Err(PortErr),
+      other => Ok(other),
+    }
+  }
+
+  include!("a_try_into_setter_preserves_a_hidden_error_lifetime.rs");
+
+  #[test]
+  fn hidden_and_wildcard_error_lifetimes_and_forbid_unused_mut_work() {
+    let mut s = S { port: 0 };
+    assert!(s.set_port(80_u32).is_ok());
+    assert_eq!(s.port, 80);
+    assert_eq!(s.set_port(70_000_u32).err(), Some(ErrAlias("overflow")));
+    assert!(s.set_port_wildcard(443_u32).is_ok());
+    assert_eq!(s.port, 443);
+    assert_eq!(
+      s.set_port_wildcard(70_000_u32).err(),
+      Some(ErrAlias("overflow"))
+    );
+    assert!(s.set_port_forbid(8080).is_ok());
+    assert_eq!(s.port, 8080);
+    assert_eq!(s.set_port_forbid(0).err(), Some(PortErr));
+  }
+}
+
+// Exercises a constructor parameter intentionally hiding a lifetime around `impl Copy` (`Ctx`).
+#[allow(unknown_lints, elided_lifetimes_in_paths, mismatched_lifetime_syntaxes)]
+mod a_conversion_helper_preserves_a_borrowed_impl_trait_witness {
+  pub struct Ctx<'a, T>(pub &'a str, pub T);
+
+  fn parse_str(value: String) -> Result<u8, &'static str> {
+    (!value.is_empty())
+      .then_some(value.len() as u8)
+      .ok_or("empty")
+  }
+
+  include!("a_conversion_helper_preserves_a_borrowed_impl_trait_witness.rs");
+
+  #[test]
+  fn borrowed_impl_trait_witnesses_compile_and_run() {
+    let tag = String::from("ctx");
+    assert_eq!(
+      S::try_new(String::from("abc"), Ctx(tag.as_str(), 1_u8))
+        .unwrap()
+        .n,
+      3
+    );
+    assert_eq!(
+      S::try_new(String::new(), Ctx(tag.as_str(), 1_u8)).err(),
+      Some("empty")
+    );
+    assert_eq!(S::try_ref(String::from("abcd"), &42).unwrap().n, 4);
+    assert_eq!(
+      S::try_tup(String::from("ab"), (tag.as_str(), 7_u8))
+        .unwrap()
+        .n,
+      2
+    );
+  }
+}
+
+// Exercises an unqualified primitive name (`bool`) shadowed by a lifetime-bearing type alias.
+#[allow(
+  unknown_lints,
+  non_camel_case_types,
+  elided_lifetimes_in_paths,
+  mismatched_lifetime_syntaxes
+)]
+mod a_conversion_helper_preserves_a_shadowed_primitive_witness {
+  pub type bool<'a> = &'a str;
+
+  fn parse_u8(value: u8) -> Result<u8, &'static str> {
+    (value != 0).then_some(value).ok_or("zero")
+  }
+
+  include!("a_conversion_helper_preserves_a_shadowed_primitive_witness.rs");
+
+  #[test]
+  fn shadowed_primitive_witness_resolves_error_lifetime() {
+    let tag = String::from("ctx");
+    assert_eq!(S::try_new(9, tag.as_str()).unwrap().value, 9);
+    assert_eq!(S::try_new(0, tag.as_str()).err(), Some("zero"));
+  }
+}
+
+mod const_try_new_allows_forbid_unused_mut {
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct CtorErr;
+
+  const fn check_u8(value: u8) -> Result<u8, CtorErr> {
+    match value {
+      0 => Err(CtorErr),
+      other => Ok(other),
+    }
+  }
+
+  include!("const_try_new_allows_forbid_unused_mut.rs");
+
+  #[test]
+  fn const_try_new_compiles_under_forbid_unused_mut() {
+    const OK: Result<S, CtorErr> = S::try_new(5);
+    const BAD: Result<S, CtorErr> = S::try_new(0);
+    assert_eq!(OK.unwrap().value, 5);
+    assert_eq!(BAD.err(), Some(CtorErr));
   }
 }

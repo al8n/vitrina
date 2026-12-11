@@ -19,8 +19,7 @@ impl Value {
     #[allow(unreachable_patterns)]
     pub const fn unwrap_int(self) -> i64 {
         match self {
-            #[allow(unused_mut)]
-            Self::Int(mut __vitrina_value) => __vitrina_value,
+            Self::Int(__vitrina_value) => __vitrina_value,
             ref __vitrina_other => {
                 ::core::panic!("{}", Self::__vitrina_variant_name(__vitrina_other))
             }
@@ -46,10 +45,8 @@ impl Value {
     #[allow(unreachable_patterns)]
     pub const fn try_unwrap_int(self) -> ::core::result::Result<i64, Self> {
         match self {
-            #[allow(unused_mut)]
-            Self::Int(mut __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
-            #[allow(unused_mut)]
-            mut __vitrina_other => ::core::result::Result::Err(__vitrina_other),
+            Self::Int(__vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
+            __vitrina_other => ::core::result::Result::Err(__vitrina_other),
         }
     }
     /// Returns a reference to the payload of `Int`, or `Err(self)` on any other variant.
@@ -83,8 +80,7 @@ impl Value {
     #[allow(unreachable_patterns)]
     pub const fn unwrap_pair(self) -> (u32, u32) {
         match self {
-            #[allow(unused_mut)]
-            Self::Pair(mut __vitrina_value) => __vitrina_value,
+            Self::Pair(__vitrina_value) => __vitrina_value,
             ref __vitrina_other => {
                 ::core::panic!("{}", Self::__vitrina_variant_name(__vitrina_other))
             }
@@ -113,12 +109,8 @@ impl Value {
     #[allow(unreachable_patterns)]
     pub const fn try_unwrap_pair(self) -> ::core::result::Result<(u32, u32), Self> {
         match self {
-            #[allow(unused_mut)]
-            Self::Pair(mut __vitrina_value) => {
-                ::core::result::Result::Ok(__vitrina_value)
-            }
-            #[allow(unused_mut)]
-            mut __vitrina_other => ::core::result::Result::Err(__vitrina_other),
+            Self::Pair(__vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
+            __vitrina_other => ::core::result::Result::Err(__vitrina_other),
         }
     }
     #[cfg(all())]

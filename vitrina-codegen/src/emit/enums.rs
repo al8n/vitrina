@@ -143,8 +143,7 @@ pub(super) fn emit(
           (
             quote! {
               match self {
-                #[allow(unused_mut)]
-                Self::#vident(mut __vitrina_value) => __vitrina_value,
+                Self::#vident(__vitrina_value) => __vitrina_value,
               }
             },
             quote! {
@@ -162,8 +161,7 @@ pub(super) fn emit(
           (
             quote! {
               match self {
-                #[allow(unused_mut)]
-                Self::#vident(mut __vitrina_value) => __vitrina_value,
+                Self::#vident(__vitrina_value) => __vitrina_value,
                 ref __vitrina_other => ::core::panic!("{}", Self::#variant_name_helper(__vitrina_other)),
               }
             },
@@ -281,8 +279,7 @@ pub(super) fn emit(
           (
             quote! {
               match self {
-                #[allow(unused_mut)]
-                Self::#vident(mut __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
+                Self::#vident(__vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
               }
             },
             quote! {
@@ -300,10 +297,8 @@ pub(super) fn emit(
           (
             quote! {
               match self {
-                #[allow(unused_mut)]
-                Self::#vident(mut __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
-                #[allow(unused_mut)]
-                mut __vitrina_other => ::core::result::Result::Err(__vitrina_other),
+                Self::#vident(__vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
+                __vitrina_other => ::core::result::Result::Err(__vitrina_other),
               }
             },
             quote! {

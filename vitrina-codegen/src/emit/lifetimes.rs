@@ -3,8 +3,8 @@
 
 use proc_macro2::Ident;
 use syn::{
-  GenericArgument, GenericParam, Lifetime, Path, PathArguments, Token, Type, TypeParamBound,
-  ext::IdentExt, punctuated::Punctuated,
+  GenericArgument, GenericParam, Generics, Lifetime, Path, PathArguments, Token, Type,
+  TypeParamBound, ext::IdentExt, punctuated::Punctuated,
 };
 
 /// The lifetimes of a type that Rust's elision counts: each named one once, and each elided one,
@@ -188,5 +188,112 @@ impl Walk<'_> {
         _ => {}
       }
     }
+  }
+}
+
+/// Whether `ty` contains a type path or macro that may hide an elided lifetime (`Input` for
+/// `Input<'a>`, or an unqualified primitive name shadowed by `type bool<'a> = &'a str`), which
+/// token-level [`Elision`] cannot see.
+pub(super) fn may_hide_lifetime(ty: &Type, generics: &Generics) -> bool {
+  match ty {
+    Type::Macro(_) => true,
+    Type::Path(path) => {
+      if let Some(qself) = &path.qself {
+        if may_hide_lifetime(&qself.ty, generics) {
+          return true;
+        }
+      }
+      if path.qself.is_none() && path.path.leading_colon.is_none() && path.path.segments.len() == 1
+      {
+        let seg = &path.path.segments[0];
+        if matches!(seg.arguments, PathArguments::None) {
+          let raw = seg.ident.unraw();
+          if seg.ident == "Self" || generics.type_params().any(|p| p.ident.unraw() == raw) {
+            return false;
+          }
+        }
+      }
+      for (idx, seg) in path.path.segments.iter().enumerate() {
+        let is_last = idx + 1 == path.path.segments.len();
+        match &seg.arguments {
+          PathArguments::None => {
+            if is_last {
+              return true;
+            }
+          }
+          PathArguments::AngleBracketed(args) => {
+            let has_lt = args
+              .args
+              .iter()
+              .any(|a| matches!(a, GenericArgument::Lifetime(_)));
+            if !has_lt && is_last {
+              return true;
+            }
+            for arg in &args.args {
+              match arg {
+                GenericArgument::Type(t) if may_hide_lifetime(t, generics) => return true,
+                GenericArgument::AssocType(a) if may_hide_lifetime(&a.ty, generics) => return true,
+                GenericArgument::Constraint(c)
+                  if c
+                    .bounds
+                    .iter()
+                    .any(|b| bound_may_hide_lifetime(b, generics)) =>
+                {
+                  return true;
+                }
+                _ => {}
+              }
+            }
+          }
+          // `Fn(&T) -> &U` binds its own lifetimes.
+          PathArguments::Parenthesized(_) => {}
+        }
+      }
+      false
+    }
+    Type::Reference(r) => may_hide_lifetime(&r.elem, generics),
+    Type::Array(a) => may_hide_lifetime(&a.elem, generics),
+    Type::Group(g) => may_hide_lifetime(&g.elem, generics),
+    Type::Paren(p) => may_hide_lifetime(&p.elem, generics),
+    Type::Ptr(p) => may_hide_lifetime(&p.elem, generics),
+    Type::Slice(s) => may_hide_lifetime(&s.elem, generics),
+    Type::Tuple(t) => t.elems.iter().any(|e| may_hide_lifetime(e, generics)),
+    Type::TraitObject(o) => o
+      .bounds
+      .iter()
+      .any(|b| bound_may_hide_lifetime(b, generics)),
+    _ => false,
+  }
+}
+
+fn bound_may_hide_lifetime(bound: &TypeParamBound, generics: &Generics) -> bool {
+  match bound {
+    TypeParamBound::Trait(tb) => {
+      tb.lifetimes.is_none()
+        && tb
+          .path
+          .segments
+          .last()
+          .is_some_and(|last| match &last.arguments {
+            PathArguments::Parenthesized(_) => false,
+            PathArguments::None => true,
+            PathArguments::AngleBracketed(args) => {
+              !args
+                .args
+                .iter()
+                .any(|a| matches!(a, GenericArgument::Lifetime(_)))
+                || args.args.iter().any(|a| match a {
+                  GenericArgument::Type(t) => may_hide_lifetime(t, generics),
+                  GenericArgument::AssocType(at) => may_hide_lifetime(&at.ty, generics),
+                  GenericArgument::Constraint(c) => c
+                    .bounds
+                    .iter()
+                    .any(|b| bound_may_hide_lifetime(b, generics)),
+                  _ => false,
+                })
+            }
+          })
+    }
+    _ => false,
   }
 }

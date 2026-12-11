@@ -14,12 +14,8 @@ impl Msg {
     /// Returns the payload of `Text`, or `Err(self)` on any other variant.
     pub fn payload(self) -> ::core::result::Result<String, Self> {
         match self {
-            #[allow(unused_mut)]
-            Self::Text(mut __vitrina_value) => {
-                ::core::result::Result::Ok(__vitrina_value)
-            }
-            #[allow(unused_mut)]
-            mut __vitrina_other => ::core::result::Result::Err(__vitrina_other),
+            Self::Text(__vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
+            __vitrina_other => ::core::result::Result::Err(__vitrina_other),
         }
     }
     /// Returns a reference to the payload of `Text`, or `Err(self)` on any other variant.

@@ -29,7 +29,7 @@ use syn::{Lifetime, Type};
 use super::{
   ChainMethod, ConditionalBounds, FieldCx, Presence, cfg_all, cfg_any, deprecated_allow,
   evaluation_attrs, existence_cfgs, has_deprecated_attr, is_builtin,
-  lifetimes::{Elision, Single, fill_elided, same as same_lifetime},
+  lifetimes::{Elision, Single, fill_elided, may_hide_lifetime, same as same_lifetime},
   method::{Method, Receiver},
   names::{Registry, unraw},
   options, presence, push_unique_tokens, sized_bound_of,
@@ -259,48 +259,6 @@ fn emit_one(
     inline: &inline,
   };
 
-  // How Rust's lifetime elision reads each parameter: each field's, with its existence `cfg`s, and
-  // then each extra argument's. A helper that returns the constructor's error spells from these the
-  // lifetime the constructor's signature resolves.
-  let elisions: Vec<ParamElision<'_>> = fields
-    .iter()
-    .enumerate()
-    .filter(|(field_idx, _)| param_names[*field_idx].is_some())
-    .map(|(field_idx, cx)| {
-      let conversion =
-        role_for(cx.field, ctor.name()).map_or(&Conversion::None, CtorRole::conversion);
-      let (elision, witness_ty) = match conversion {
-        Conversion::Fn(fn_conv) => {
-          let actual_ty = fn_conv.ty().unwrap_or(cx.ty());
-          (
-            Elision::of(actual_ty),
-            (!holds_impl_trait(actual_ty)).then(|| actual_ty.clone()),
-          )
-        }
-        // Rust counts no lifetime of an `impl Trait` parameter.
-        Conversion::Into | Conversion::TryInto(_) => (Elision::default(), None),
-        Conversion::None => (
-          Elision::of(cx.ty()),
-          (!holds_impl_trait(cx.ty())).then(|| cx.ty().clone()),
-        ),
-      };
-      ParamElision {
-        field_idx: Some(field_idx),
-        cfgs: cx.cfgs(),
-        preds: cx.raw_preds(),
-        elision,
-        witness_ty,
-      }
-    })
-    .chain(ctor.args().iter().map(|arg| ParamElision {
-      field_idx: None,
-      cfgs: &[],
-      preds: &[],
-      elision: Elision::of(arg.ty()),
-      witness_ty: (!holds_impl_trait(arg.ty())).then(|| arg.ty().clone()),
-    }))
-    .collect();
-
   // `init(value = …)` may use the extra arguments, so the constructor's initialisers run in one
   // builder that holds the arguments and no parameter named after a field.
   let builds_in_helper = fields.iter().any(|cx| {
@@ -310,10 +268,71 @@ fn emit_one(
     )
   });
 
+  // How Rust's lifetime elision reads each parameter: each field's, with its existence `cfg`s, and
+  // then each extra argument's. A helper that returns the constructor's error spells from these the
+  // lifetime the constructor's signature resolves.
+  let elisions: Vec<ParamElision<'_>> = fields
+    .iter()
+    .enumerate()
+    .filter_map(|(field_idx, cx)| {
+      let param = param_names[field_idx].as_ref()?;
+      let binding = if builds_in_helper {
+        Ident::new(&format!("__vitrina_{}", unraw(param)), param.span())
+      } else {
+        param.clone()
+      };
+      let conversion =
+        role_for(cx.field, ctor.name()).map_or(&Conversion::None, CtorRole::conversion);
+      let (elision, witness_ty, uses_witness_fn) = match conversion {
+        Conversion::Fn(fn_conv) => {
+          let actual_ty = fn_conv.ty().unwrap_or(cx.ty());
+          let keep = !is_top_impl_trait(actual_ty);
+          (
+            Elision::of(actual_ty),
+            keep.then(|| actual_ty.clone()),
+            keep && holds_impl_trait(actual_ty),
+          )
+        }
+        // Rust counts no lifetime of a top-level `impl Trait` parameter.
+        Conversion::Into | Conversion::TryInto(_) => (Elision::default(), None, false),
+        Conversion::None => {
+          let keep = !is_top_impl_trait(cx.ty());
+          (
+            Elision::of(cx.ty()),
+            keep.then(|| cx.ty().clone()),
+            keep && holds_impl_trait(cx.ty()),
+          )
+        }
+      };
+      Some(ParamElision {
+        field_idx: Some(field_idx),
+        binding,
+        cfgs: cx.cfgs(),
+        preds: cx.raw_preds(),
+        elision,
+        witness_ty,
+        uses_witness_fn,
+      })
+    })
+    .chain(ctor.args().iter().map(|arg| {
+      let keep = !is_top_impl_trait(arg.ty());
+      ParamElision {
+        field_idx: None,
+        binding: arg.name().clone(),
+        cfgs: &[],
+        preds: &[],
+        elision: Elision::of(arg.ty()),
+        witness_ty: keep.then(|| arg.ty().clone()),
+        uses_witness_fn: keep && holds_impl_trait(arg.ty()),
+      }
+    }))
+    .collect();
+
   let mut params = Vec::new();
   let mut builder_params = Vec::new();
   let mut builder_args = Vec::new();
   let mut field_inits = Vec::new();
+  let mut used_witness_params: Vec<usize> = Vec::new();
 
   for (field_idx, cx) in fields.iter().enumerate() {
     let field = cx.field;
@@ -362,10 +381,8 @@ fn emit_one(
                 let body = if constness {
                   quote! {
                     let __vitrina_value = match #func(__vitrina_value) {
-                      #[allow(unused_mut)]
-                      ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
-                      #[allow(unused_mut)]
-                      ::core::result::Result::Err(mut __vitrina_err) => {
+                      ::core::result::Result::Ok(__vitrina_value) => __vitrina_value,
+                      ::core::result::Result::Err(__vitrina_err) => {
                         return ::core::result::Result::Err(__vitrina_err);
                       }
                     };
@@ -379,7 +396,8 @@ fn emit_one(
                 };
                 let needs_witnesses = Elision::of(err_ty).elided > 0
                   && elisions.iter().any(|param| {
-                    param.elision.is_empty()
+                    param.field_idx != Some(field_idx)
+                      && param.elision.is_empty()
                       && param
                         .witness_ty
                         .as_ref()
@@ -388,13 +406,16 @@ fn emit_one(
                 let (helper_attrs, helper_params, sigs, call_args) = if needs_witnesses {
                   let mut h_params = vec![quote!(__vitrina_value: #param_ty)];
                   let mut c_args = vec![quote!(#binding)];
-                  for param in &elisions {
+                  for (elision_idx, param) in elisions.iter().enumerate() {
                     if param.field_idx == Some(field_idx) {
                       continue;
                     }
                     let Some(wty) = &param.witness_ty else {
                       continue;
                     };
+                    if param.elision.is_empty() && !may_hide_lifetime(wty, model.generics()) {
+                      continue;
+                    }
                     let p_cfgs = param.cfgs;
                     let ptr_target = if needs_ptr_parens(wty) {
                       quote!((#wty))
@@ -404,7 +425,18 @@ fn emit_one(
                     h_params.push(quote!(
                       #(#p_cfgs)* _: ::core::marker::PhantomData<*const #ptr_target>
                     ));
-                    c_args.push(quote!(#(#p_cfgs)* ::core::marker::PhantomData));
+                    if param.uses_witness_fn {
+                      if !used_witness_params.contains(&elision_idx) {
+                        used_witness_params.push(elision_idx);
+                      }
+                      let w_ident = Ident::new(
+                        &format!("__vitrina_witness_{elision_idx}"),
+                        Span::call_site(),
+                      );
+                      c_args.push(quote!(#(#p_cfgs)* #w_ident));
+                    } else {
+                      c_args.push(quote!(#(#p_cfgs)* ::core::marker::PhantomData));
+                    }
                   }
                   (
                     quote!(#[allow(clippy::too_many_arguments)]),
@@ -434,10 +466,8 @@ fn emit_one(
                 if constness {
                   quote! {
                     match Self::#helper(#call_args) {
-                      #[allow(unused_mut)]
-                      ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
-                      #[allow(unused_mut)]
-                      ::core::result::Result::Err(mut __vitrina_err) => {
+                      ::core::result::Result::Ok(__vitrina_value) => __vitrina_value,
+                      ::core::result::Result::Err(__vitrina_err) => {
                         return ::core::result::Result::Err(__vitrina_err);
                       }
                     }
@@ -540,11 +570,37 @@ fn emit_one(
     StructShape::Unit => quote!(Self),
   };
 
+  let c = model.crate_path();
+  let mut witness_lets = Vec::new();
+  for &elision_idx in &used_witness_params {
+    let param = &elisions[elision_idx];
+    let p_cfgs = param.cfgs;
+    let w_ident = Ident::new(
+      &format!("__vitrina_witness_{elision_idx}"),
+      Span::call_site(),
+    );
+    let binding = &param.binding;
+    witness_lets.push(quote! {
+      #(#p_cfgs)*
+      let #w_ident = #c::__private::witness(&#binding);
+      #(#p_cfgs)*
+      let _ = #w_ident;
+    });
+  }
+
   let (ret_ty, built) = match ctor.error() {
-    Some(err_ty) => (
-      quote!(::core::result::Result<Self, #err_ty>),
-      quote!(::core::result::Result::Ok(#construct)),
-    ),
+    Some(err_ty) => {
+      let ok_expr = quote!(::core::result::Result::Ok(#construct));
+      let built = if witness_lets.is_empty() {
+        ok_expr
+      } else {
+        quote! {
+          #(#witness_lets)*
+          #ok_expr
+        }
+      };
+      (quote!(::core::result::Result<Self, #err_ty>), built)
+    }
     None => (quote!(Self), construct),
   };
 
@@ -862,10 +918,23 @@ fn emit_ctor_helper(
 /// existence `cfg`s, or an extra argument's.
 struct ParamElision<'a> {
   field_idx: Option<usize>,
+  binding: Ident,
   cfgs: &'a [TokenStream],
   preds: &'a [TokenStream],
   elision: Elision,
   witness_ty: Option<Type>,
+  uses_witness_fn: bool,
+}
+
+/// Whether `ty` is a top-level `impl Trait` (through invisible groups and parentheses), which
+/// contributes no lifetime to Rust's return-type elision.
+fn is_top_impl_trait(ty: &Type) -> bool {
+  match ty {
+    Type::Group(group) => is_top_impl_trait(&group.elem),
+    Type::Paren(paren) => is_top_impl_trait(&paren.elem),
+    Type::ImplTrait(_) => true,
+    _ => false,
+  }
 }
 
 /// Whether `*const ty` needs parentheses around `ty` to avoid ambiguity (`*const (dyn A + B)`).
@@ -874,102 +943,6 @@ fn needs_ptr_parens(ty: &Type) -> bool {
     Type::Group(group) => needs_ptr_parens(&group.elem),
     Type::TraitObject(obj) => obj.bounds.len() > 1 || obj.bounds.trailing_punct(),
     Type::ImplTrait(imp) => imp.bounds.len() > 1 || imp.bounds.trailing_punct(),
-    _ => false,
-  }
-}
-
-/// Whether `ty` contains a type path or macro that may hide an elided input lifetime (`Input` for
-/// `Input<'a>`), which token-level `Elision` cannot see.
-fn may_hide_lifetime(ty: &Type, generics: &syn::Generics) -> bool {
-  const PRIMITIVES: [&str; 18] = [
-    "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64",
-    "i128", "isize", "f32", "f64",
-  ];
-  match ty {
-    Type::Macro(_) => true,
-    Type::Path(path) => {
-      if let Some(qself) = &path.qself {
-        if may_hide_lifetime(&qself.ty, generics) {
-          return true;
-        }
-      }
-      if path.qself.is_none() && path.path.leading_colon.is_none() && path.path.segments.len() == 1
-      {
-        let seg = &path.path.segments[0];
-        if matches!(seg.arguments, syn::PathArguments::None) {
-          let raw = unraw(&seg.ident);
-          if seg.ident == "Self"
-            || PRIMITIVES.contains(&raw.as_str())
-            || generics.type_params().any(|p| unraw(&p.ident) == raw)
-          {
-            return false;
-          }
-        }
-      }
-      for (idx, seg) in path.path.segments.iter().enumerate() {
-        let is_last = idx + 1 == path.path.segments.len();
-        match &seg.arguments {
-          syn::PathArguments::None => {
-            if is_last {
-              return true;
-            }
-          }
-          syn::PathArguments::AngleBracketed(args) => {
-            let has_lt = args
-              .args
-              .iter()
-              .any(|a| matches!(a, syn::GenericArgument::Lifetime(_)));
-            if !has_lt && is_last {
-              return true;
-            }
-            for arg in &args.args {
-              match arg {
-                syn::GenericArgument::Type(t) if may_hide_lifetime(t, generics) => return true,
-                syn::GenericArgument::AssocType(a) if may_hide_lifetime(&a.ty, generics) => {
-                  return true;
-                }
-                _ => {}
-              }
-            }
-          }
-          // `Fn(&T) -> &U` binds its own lifetimes.
-          syn::PathArguments::Parenthesized(_) => {}
-        }
-      }
-      false
-    }
-    Type::Reference(r) => may_hide_lifetime(&r.elem, generics),
-    Type::Array(a) => may_hide_lifetime(&a.elem, generics),
-    Type::Group(g) => may_hide_lifetime(&g.elem, generics),
-    Type::Paren(p) => may_hide_lifetime(&p.elem, generics),
-    Type::Ptr(p) => may_hide_lifetime(&p.elem, generics),
-    Type::Slice(s) => may_hide_lifetime(&s.elem, generics),
-    Type::Tuple(t) => t.elems.iter().any(|e| may_hide_lifetime(e, generics)),
-    Type::TraitObject(o) => o.bounds.iter().any(|b| match b {
-      syn::TypeParamBound::Trait(tb) => {
-        tb.lifetimes.is_none()
-          && tb
-            .path
-            .segments
-            .last()
-            .is_some_and(|last| match &last.arguments {
-              syn::PathArguments::Parenthesized(_) => false,
-              syn::PathArguments::None => true,
-              syn::PathArguments::AngleBracketed(args) => {
-                !args
-                  .args
-                  .iter()
-                  .any(|a| matches!(a, syn::GenericArgument::Lifetime(_)))
-                  || args.args.iter().any(|a| match a {
-                    syn::GenericArgument::Type(t) => may_hide_lifetime(t, generics),
-                    syn::GenericArgument::AssocType(at) => may_hide_lifetime(&at.ty, generics),
-                    _ => false,
-                  })
-              }
-            })
-      }
-      _ => false,
-    }),
     _ => false,
   }
 }
@@ -1077,11 +1050,22 @@ fn error_sigs(
   let Some(first) = resolved.first().copied() else {
     return as_written();
   };
+  let own_may_hide = elisions.iter().any(|param| {
+    param.field_idx == Some(field_idx)
+      && param.elision.is_empty()
+      && param
+        .witness_ty
+        .as_ref()
+        .is_some_and(|wty| may_hide_lifetime(wty, ctor_cx.model.generics()))
+  });
   let same = |a: Option<&Lifetime>, b: Option<&Lifetime>| match (a, b) {
     (Some(a), Some(b)) => same_lifetime(a, b),
     (a, b) => a.is_none() && b.is_none(),
   };
-  if resolved.len() == bearing.len() && resolved.iter().all(|other| same(*other, first)) {
+  if !own_may_hide
+    && resolved.len() == bearing.len()
+    && resolved.iter().all(|other| same(*other, first))
+  {
     return vec![spelled(first, None)];
   }
 

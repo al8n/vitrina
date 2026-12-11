@@ -204,12 +204,16 @@ fn parses_back_is_whether_a_string_reads_as_itself() {
       "{value}"
     );
   }
-  for value in ["text/plain", "A—B", "a__b", "_a", "a-b_c"] {
+  for value in ["text/plain", "A—B", "a__b", "_a", "a-b_c", "_-", "!", " ! "] {
     assert!(
       !parses_back(value, FromStrMode::IgnoreCase, false),
       "{value}"
     );
   }
+  assert_eq!(accepted_forms("_-", FromStrMode::IgnoreCase), vec![""]);
+  assert_eq!(accepted_forms("_-", FromStrMode::Strict), vec!["_-"]);
+  assert!(!parses_back("_-", FromStrMode::IgnoreCase, true));
+  assert!(parses_back("_-", FromStrMode::Strict, true));
   // `trim` applies to the input first: `" open "` reads as `open` under `ignore_case`.
   assert!(parses_back(" open ", FromStrMode::IgnoreCase, true));
   assert!(!parses_back(" open ", FromStrMode::IgnoreCase, false));

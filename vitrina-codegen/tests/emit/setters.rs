@@ -225,7 +225,7 @@ fn into_try_into_fn_try() {
   for part in [
     "pub fn set_port<__VitrinaV: ::core::convert::TryInto<u16>>(",
     "<__VitrinaV as ::core::convert::TryInto<u16>>::Error",
-    "pub fn set_port_mapped<__VitrinaV: ::core::convert::TryInto<u16>>(",
+    "pub fn set_port_mapped<'__vitrina, __VitrinaV: ::core::convert::TryInto<u16>>(",
     "PortError: ::core::convert::From<",
     "pub fn set_port_str(",
     "pub const fn set_port_const(",
@@ -603,4 +603,46 @@ fn consuming_methods_on_a_possibly_unsized_item() {
     &model(vec![id, body]).with_generics(generics),
   );
   assert_eq!(text.matches("Self: ::core::marker::Sized,").count(), 2);
+}
+
+#[test]
+fn a_try_into_setter_preserves_a_hidden_error_lifetime() {
+  // `ErrAlias` hides its lifetime (`ErrAlias<'a>`), while `ErrAlias<'_>` writes an explicit
+  // wildcard; both evaluate at `'__vitrina` in the return type and `From` predicate, and a const
+  // fallible setter emits no `#[allow(unused_mut)]` beneath `#[forbid(unused_mut)]`.
+  let port = with_families(named("port", "u16"), |f| {
+    f.with_setters(vec![
+      SetterSpec::new().with_conversion(Conversion::from(
+        TryIntoConversion::new().with_error(ty("ErrAlias")),
+      )),
+      SetterSpec::new()
+        .with_common(CommonOptions::new().with_name(ident("set_port_wildcard")))
+        .with_conversion(Conversion::from(
+          TryIntoConversion::new().with_error(ty("ErrAlias<'_>")),
+        )),
+      SetterSpec::new()
+        .with_common(
+          constant()
+            .with_name(ident("set_port_forbid"))
+            .with_attrs(vec![attr(quote!(#[forbid(unused_mut)]))]),
+        )
+        .with_conversion(Conversion::from(
+          FnConversion::new(path("check_port"))
+            .with_fallible(true)
+            .with_error(ty("PortErr")),
+        )),
+    ])
+    .with_skips(vec![Family::Get])
+  });
+  let text = golden(
+    "a_try_into_setter_preserves_a_hidden_error_lifetime",
+    &model(vec![port]),
+  );
+  assert!(
+    text.contains("-> ::vitrina::__private::TrySetResult<'__vitrina, Self, fn(&()) -> ErrAlias>")
+  );
+  assert!(text.contains("fn(&()) -> ErrAlias,"));
+  assert!(text.contains("-> ::core::result::Result<&'__vitrina mut Self, ErrAlias<'__vitrina>>"));
+  assert!(text.contains("#[forbid(unused_mut)]"));
+  assert!(!text.contains("unused_mut)\n"));
 }

@@ -1429,3 +1429,116 @@ fn a_conversion_helper_preserves_a_hidden_input_lifetime() {
   let wc_text = super::common::pretty(explicit_wildcard.emit_item().unwrap());
   assert!(wc_text.contains("-> ::core::result::Result<bool, &'a str>"));
 }
+
+#[test]
+fn a_conversion_helper_preserves_a_borrowed_impl_trait_witness() {
+  // A parameter containing `impl Trait` (`&impl Debug`, `(&str, impl Copy)`, or a path hiding a
+  // lifetime with an `impl Copy` argument) preserves its outer borrows in both 2-parameter and
+  // multi-parameter witness paths via `__private::witness(&arg)`.
+  let n = named("n", "u8").with_ctor_role(
+    CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(path("parse_str"))
+        .with_ty(ty("String"))
+        .with_fallible(true),
+    )),
+  );
+  let s = model(vec![n])
+    .with_defaults(no_getters())
+    .with_ctor(
+      CtorModel::new(ident("try_new"))
+        .with_error(ty("&str"))
+        .with_arg(CtorArg::new(
+          ident("_ctx"),
+          ty("Ctx<impl ::core::marker::Copy>"),
+        )),
+    )
+    .with_ctor(
+      CtorModel::new(ident("try_ref"))
+        .with_error(ty("&str"))
+        .with_arg(CtorArg::new(ident("_ctx"), ty("&impl ::core::fmt::Debug"))),
+    )
+    .with_ctor(
+      CtorModel::new(ident("try_tup"))
+        .with_error(ty("&str"))
+        .with_arg(CtorArg::new(
+          ident("_ctx"),
+          ty("(&str, impl ::core::marker::Copy)"),
+        )),
+    );
+  let text = golden(
+    "a_conversion_helper_preserves_a_borrowed_impl_trait_witness",
+    &s,
+  );
+  assert!(text.contains("_: ::core::marker::PhantomData<*const Ctx<impl ::core::marker::Copy>>,"));
+  assert!(text.contains("let __vitrina_witness_1 = ::vitrina::__private::witness(&_ctx);"));
+  assert!(text.contains("n: Self::__vitrina_ctor_0_0(n, __vitrina_witness_1)?,"));
+  assert!(text.contains("fn __vitrina_ctor_1_0<'__vitrina>("));
+  assert!(text.contains("fn __vitrina_ctor_2_0<'__vitrina>("));
+
+  // When a third parameter activates the witness path alongside `&impl Debug` or `(&str, impl Copy)`,
+  // the `impl Trait`-bearing parameter is kept in the witness list rather than dropped.
+  for impl_ty in ["&impl ::core::fmt::Debug", "(&str, impl Copy)"] {
+    let n = named("n", "u8").with_ctor_role(
+      CtorRole::new().with_conversion(Conversion::from(
+        FnConversion::new(path("parse_str"))
+          .with_ty(ty("String"))
+          .with_fallible(true),
+      )),
+    );
+    let flag = named("flag", "u8");
+    let multi = model(vec![n, flag]).with_defaults(no_getters()).with_ctor(
+      CtorModel::new(ident("try_new"))
+        .with_error(ty("&str"))
+        .with_arg(CtorArg::new(ident("_ctx"), ty(impl_ty))),
+    );
+    let multi_text = super::common::pretty(multi.emit_item().unwrap());
+    assert!(
+      multi_text.contains(&format!(
+        "_: ::core::marker::PhantomData<*const {impl_ty}>,"
+      )),
+      "{impl_ty}\n{multi_text}"
+    );
+    assert!(
+      multi_text.contains("let __vitrina_witness_2 = ::vitrina::__private::witness(&_ctx);"),
+      "{impl_ty}\n{multi_text}"
+    );
+  }
+}
+
+#[test]
+fn a_conversion_helper_preserves_a_shadowed_primitive_witness() {
+  // An unqualified primitive name (`bool`) may be shadowed by `type bool<'a> = &'a str`, so a
+  // sibling parameter typed `bool` still supplies a `PhantomData<*const bool>` witness.
+  let value = named("value", "u8").with_ctor_role(CtorRole::new().with_conversion(
+    Conversion::from(FnConversion::new(path("parse_u8")).with_fallible(true)),
+  ));
+  let s = model(vec![value]).with_defaults(no_getters()).with_ctor(
+    CtorModel::new(ident("try_new"))
+      .with_error(ty("&str"))
+      .with_arg(CtorArg::new(ident("_ctx"), ty("bool"))),
+  );
+  let text = golden(
+    "a_conversion_helper_preserves_a_shadowed_primitive_witness",
+    &s,
+  );
+  assert!(text.contains("_: ::core::marker::PhantomData<*const bool>,"));
+  assert!(text.contains("value: Self::__vitrina_ctor_0_0(value, ::core::marker::PhantomData)?,"));
+}
+
+#[test]
+fn const_try_new_allows_forbid_unused_mut() {
+  // Neither the isolated conversion helper nor the outer const constructor emits `#[allow(unused_mut)]`
+  // or `mut` bindings, so `attrs(forbid(unused_mut))` on a const fallible constructor compiles.
+  let value = named("value", "u8").with_ctor_role(CtorRole::new().with_conversion(
+    Conversion::from(FnConversion::new(path("check_u8")).with_fallible(true)),
+  ));
+  let s = model(vec![value]).with_defaults(no_getters()).with_ctor(
+    CtorModel::new(ident("try_new"))
+      .with_common(constant().with_attrs(vec![attr(quote!(#[forbid(unused_mut)]))]))
+      .with_error(ty("CtorErr")),
+  );
+  let text = golden("const_try_new_allows_forbid_unused_mut", &s);
+  assert_eq!(text.matches("#[forbid(unused_mut)]").count(), 2);
+  assert!(!text.contains("unused_mut)\n"));
+  assert!(!text.contains("mut __vitrina_"));
+}

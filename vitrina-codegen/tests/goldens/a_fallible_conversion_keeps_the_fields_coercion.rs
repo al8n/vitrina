@@ -22,10 +22,8 @@ impl S {
         __vitrina_value: u8,
     ) -> ::core::result::Result<&'static [u8], ()> {
         let __vitrina_value = match magic(__vitrina_value) {
-            #[allow(unused_mut)]
-            ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
-            #[allow(unused_mut)]
-            ::core::result::Result::Err(mut __vitrina_err) => {
+            ::core::result::Result::Ok(__vitrina_value) => __vitrina_value,
+            ::core::result::Result::Err(__vitrina_err) => {
                 return ::core::result::Result::Err(__vitrina_err);
             }
         };
@@ -35,10 +33,8 @@ impl S {
     pub const fn try_make(tag: u8) -> ::core::result::Result<Self, ()> {
         ::core::result::Result::Ok(Self {
             tag: match Self::__vitrina_ctor_1_0(tag) {
-                #[allow(unused_mut)]
-                ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
-                #[allow(unused_mut)]
-                ::core::result::Result::Err(mut __vitrina_err) => {
+                ::core::result::Result::Ok(__vitrina_value) => __vitrina_value,
+                ::core::result::Result::Err(__vitrina_err) => {
                     return ::core::result::Result::Err(__vitrina_err);
                 }
             },

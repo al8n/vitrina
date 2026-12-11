@@ -202,9 +202,6 @@ pub(crate) fn accepted_forms(value: &str, mode: FromStrMode) -> Vec<String> {
     FromStrMode::Strict => vec![value.to_owned()],
     FromStrMode::IgnoreCase => {
       let words = split_words(value);
-      if words.is_empty() {
-        return vec![value.to_ascii_lowercase()];
-      }
       let mut forms: Vec<String> = ["", "_", "-", " "]
         .into_iter()
         .map(|separator| words.join(separator))

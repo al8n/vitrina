@@ -12,6 +12,33 @@ pub use cower::Cow;
 /// unsized without a `?Sized` that `type_alias_bounds` would reject.
 pub type Identity<T> = T;
 
+/// Builds a `*const T` phantom witness from a shared borrow without moving or retaining the borrow.
+///
+/// Generated constructor helpers use this to inherit the lifetimes of an `impl Trait`-bearing
+/// parameter (`&impl Debug`, `(&str, impl Copy)`) in argument position without constraining `T` to
+/// `Sized` or running drop glue in a `const fn`.
+pub const fn witness<T: ?Sized>(_: &T) -> ::core::marker::PhantomData<*const T> {
+  ::core::marker::PhantomData
+}
+
+/// Resolves the return type `R` of a function pointer `fn(&()) -> R` at lifetime `'a`, so that a
+/// type path with a hidden lifetime (`ConversionError` for `ConversionError<'a>`) can be evaluated
+/// at a named receiver lifetime in both the return type and the `where` clause.
+pub trait ReturnAt<'a> {
+  type Output;
+}
+
+impl<'a, R, F: ::core::ops::FnOnce(&'a ()) -> R> ReturnAt<'a> for F {
+  type Output = R;
+}
+
+/// The output of `F` (`fn(&()) -> Err`) when its elided input lifetime is `'a`.
+pub type ReturnOf<'a, F> = <F as ReturnAt<'a>>::Output;
+
+/// `Result<&'a mut T, ReturnOf<'a, F>>` for a mutable `try_into` setter whose error type may hide a
+/// lifetime. As a type alias it imposes no implicit `Sized` bound on `T`.
+pub type TrySetResult<'a, T, F> = ::core::result::Result<&'a mut T, <F as ReturnAt<'a>>::Output>;
+
 use crate::{Optional, Sequence};
 
 /// Asserts that `F` is an [`Optional`], so that a generated method whose signature does not name

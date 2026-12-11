@@ -18,14 +18,15 @@ impl S {
         ::core::result::Result::Ok(self)
     }
     /// Sets `port`.
-    pub fn set_port_mapped<__VitrinaV: ::core::convert::TryInto<u16>>(
-        &mut self,
+    pub fn set_port_mapped<'__vitrina, __VitrinaV: ::core::convert::TryInto<u16>>(
+        &'__vitrina mut self,
         __vitrina_value: __VitrinaV,
-    ) -> ::core::result::Result<&mut Self, PortError>
+    ) -> ::vitrina::__private::TrySetResult<'__vitrina, Self, fn(&()) -> PortError>
     where
-        PortError: ::core::convert::From<
-            <__VitrinaV as ::core::convert::TryInto<u16>>::Error,
-        >,
+        ::vitrina::__private::ReturnOf<
+            '__vitrina,
+            fn(&()) -> PortError,
+        >: ::core::convert::From<<__VitrinaV as ::core::convert::TryInto<u16>>::Error>,
     {
         let __vitrina_value = <__VitrinaV as ::core::convert::TryInto<
             u16,
@@ -48,10 +49,8 @@ impl S {
         __vitrina_value: u16,
     ) -> ::core::result::Result<&mut Self, PortError> {
         let __vitrina_value = match check_port(__vitrina_value) {
-            #[allow(unused_mut)]
-            ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
-            #[allow(unused_mut)]
-            ::core::result::Result::Err(mut __vitrina_err) => {
+            ::core::result::Result::Ok(__vitrina_value) => __vitrina_value,
+            ::core::result::Result::Err(__vitrina_err) => {
                 return ::core::result::Result::Err(__vitrina_err);
             }
         };

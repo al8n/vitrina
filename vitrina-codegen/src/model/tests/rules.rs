@@ -1780,21 +1780,6 @@ fn trimmed_string_whitespace_is_refused() {
     rule_of(m_alias.check()),
     Rule::TrimmedStringWhitespace("\topen".into())
   );
-
-  let m_ic_punct = EnumModel::new(ident("Sym"))
-    .with_variants(vec![
-      VariantModel::new(ident("Bang")).with_str(String::from("!")),
-      VariantModel::new(ident("SpacedBang")).with_str(String::from(" ! ")),
-    ])
-    .with_parse(
-      FromStrSpec::new()
-        .with_mode(FromStrMode::IgnoreCase)
-        .with_trim(true),
-    );
-  assert_eq!(
-    rule_of(m_ic_punct.check()),
-    Rule::TrimmedStringWhitespace(" ! ".into())
-  );
 }
 
 #[test]
@@ -1816,6 +1801,35 @@ fn unparsable_string_is_refused() {
     ])
     .with_parse(FromStrSpec::new().with_mode(FromStrMode::IgnoreCase));
   assert_eq!(rule_of(alias.check()), Rule::UnparsableString("A—B".into()));
+
+  // Nonempty separator-only or punctuation-only spellings yield zero words and cannot round-trip
+  // under `ignore_case`, even with `trim = true`, while `strict` keeps literal matching.
+  for (sep_only, trim) in [("_-", false), ("_-", true), ("!", false), (" ! ", true)] {
+    let bad = EnumModel::new(ident("Sym"))
+      .with_variants(vec![
+        VariantModel::new(ident("Word"))
+          .with_str(String::from("word"))
+          .with_alias(String::from(sep_only)),
+      ])
+      .with_parse(
+        FromStrSpec::new()
+          .with_mode(FromStrMode::IgnoreCase)
+          .with_trim(trim),
+      );
+    assert_eq!(
+      rule_of(bad.check()),
+      Rule::UnparsableString(sep_only.into()),
+      "{sep_only} (trim={trim})"
+    );
+  }
+  let strict_sep = EnumModel::new(ident("Sym"))
+    .with_variants(vec![
+      VariantModel::new(ident("Word"))
+        .with_str(String::from("word"))
+        .with_alias(String::from("_-")),
+    ])
+    .with_parse(FromStrSpec::new().with_mode(FromStrMode::Strict));
+  assert!(strict_sep.check().is_ok());
 
   // `strict` reads every string as itself, and `trim` lets `ignore_case` read `" open "`.
   let strict = EnumModel::new(ident("Mime"))

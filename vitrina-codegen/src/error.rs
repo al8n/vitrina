@@ -343,6 +343,9 @@ pub enum Rule {
   StrWithoutStringForm,
   /// One string accepted by two variants.
   StringCollision(StringCollision),
+  /// A variant string or alias has leading or trailing ASCII whitespace while `from_str(trim)`
+  /// trims its input, making that spelling unreachable.
+  TrimmedStringWhitespace(String),
 
   // ---- `check(serde, clap)` ----
   /// `serde(default)` on a field with no vitrina `default` (grammar).
@@ -512,6 +515,11 @@ impl fmt::Display for Rule {
         "\"{}\" is accepted by variant `{}` and by this variant",
         collision.value(),
         collision.other()
+      ),
+      Self::TrimmedStringWhitespace(value) => write!(
+        f,
+        "\"{value}\" has leading or trailing ASCII whitespace, which `from_str(trim)` strips \
+         from every input"
       ),
       Self::SerdeDefaultOnRequiredField => f.write_str(
         "`serde(default)` on a field with no vitrina `default` turns missing input into a silent \

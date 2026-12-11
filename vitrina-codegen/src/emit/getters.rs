@@ -127,7 +127,7 @@ fn view_role(
       }
     }
     Resolved::ByRef => {
-      let target = borrow_target(ty);
+      let target = borrow_target(c, ty);
       let ret = if write {
         quote!(&mut #target)
       } else {
@@ -137,7 +137,7 @@ fn view_role(
     }
     Resolved::ByCopy => {
       if write {
-        let target = borrow_target(ty);
+        let target = borrow_target(c, ty);
         (quote!(&mut #target), cx.ref_body(true, |place| place))
       } else {
         (quote!(#ty), cx.copy_body())
@@ -148,7 +148,7 @@ fn view_role(
       // the field is an `Option`, so the body asserts it.
       let (inner, assertion) = match cx.field.shape() {
         FieldShape::Option(shape) => match shape.inner() {
-          Some(inner) => (borrow_target(inner), assert_optional(c, ty)),
+          Some(inner) => (borrow_target(c, inner), assert_optional(c, ty)),
           None => (quote!(#c::Inner<#ty>), TokenStream::new()),
         },
         _ => (quote!(#c::Inner<#ty>), TokenStream::new()),

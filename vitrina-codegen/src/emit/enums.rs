@@ -111,7 +111,7 @@ pub(super) fn emit(
     }
 
     if let Some(payload) = variant.payload() {
-      let payload_ref = borrow_target(payload);
+      let payload_ref = borrow_target(model.crate_path(), payload);
       for spec in variant.families().unwraps() {
         let common = spec.common();
         let owned_name = match (common.name(), common.rename()) {
@@ -954,6 +954,36 @@ fn emit_from_str(
           ::core::compile_error!(#msg);
         };
       });
+    }
+    if spec.trim() && variant.is_unit() {
+      let own = model.variant_string(index);
+      let mut reported_values: Vec<&str> = Vec::new();
+      for value in
+        core::iter::once(own.as_str()).chain(variant.aliases().iter().map(String::as_str))
+      {
+        if reported_values.contains(&value) {
+          continue;
+        }
+        let has_untrimmed = strings::accepted_forms(value, spec.mode())
+          .iter()
+          .any(|form| form.trim_ascii() != form);
+        if has_untrimmed {
+          reported_values.push(value);
+          let mut guard_cfgs = Vec::new();
+          for cfg in parse_cfgs.iter().chain(variant_cfgs[index].iter()) {
+            push_unique_tokens(&mut guard_cfgs, cfg.clone());
+          }
+          let msg = format!(
+            "\"{value}\" has leading or trailing ASCII whitespace, which `from_str(trim)` strips from every input"
+          );
+          collision_errors.push(quote! {
+            #(#guard_cfgs)*
+            const _: () = {
+              ::core::compile_error!(#msg);
+            };
+          });
+        }
+      }
     }
   }
   let mut seen_forms: Vec<(String, usize)> = Vec::new();

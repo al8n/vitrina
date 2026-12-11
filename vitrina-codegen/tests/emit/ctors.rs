@@ -264,12 +264,13 @@ fn ctor_extra_arg_colliding_with_field_param_is_refused() {
 #[test]
 fn cfg_generic_field_default_and_ctor() {
   // A disabled `#[cfg(any())]` generic field must not impose `Missing<T>: Default` when inactive.
+  let marker = named("marker", "::core::marker::PhantomData<T>");
   let base = named("base", "u8");
   let extra = named("extra", "Missing<T>")
     .with_cfgs(vec![attr(quote!(#[cfg(any())]))])
     .with_default(FieldDefault::new(DefaultSource::Default));
   let generics: Generics = parse_quote!(<T>);
-  let s = model(vec![base, extra])
+  let s = model(vec![marker, base, extra])
     .with_generics(generics)
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")))
@@ -813,4 +814,55 @@ fn auto_default_uses_fields_for_non_literal_matching_init_and_delegates_for_lite
     .with_default(DefaultModel::new().with_mode(DefaultMode::Auto));
   let text_lit = super::common::pretty(s_lit.emit_item().unwrap());
   assert!(text_lit.contains("Self::new()"));
+}
+
+#[test]
+fn auto_default_blocks_delegation_when_ctor_only_expr_can_bypass_sibling_default() {
+  let shortcut: syn::Expr = parse_quote!({
+    if shortcut() {
+      return Self { early: 1, dial: 99 };
+    }
+    0
+  });
+  let early = named("early", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(shortcut)));
+  let dial = named("dial", "u8").with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(8))).with_func(DefaultFnSpec::new()),
+  );
+
+  let auto = model(vec![early.clone(), dial.clone()])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Auto));
+  let auto_text = super::common::pretty(auto.emit_item().unwrap());
+  assert!(auto_text.contains("dial: Self::default_dial(),"));
+  assert!(!auto_text.contains("Self::new()"));
+
+  // Explicit `default(new = new)` still delegates for callers who want constructor behaviour.
+  let explicit = model(vec![early.clone(), dial])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Delegate(ident("new"))));
+  let explicit_text = super::common::pretty(explicit.emit_item().unwrap());
+  assert!(explicit_text.contains("Self::new()"));
+
+  // A cfg-gated sibling default blocks delegation only when that sibling is active.
+  let cfg_dial = named("dial", "u8")
+    .with_cfgs(vec![attr(quote!(#[cfg(feature = "dial")]))])
+    .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(8))));
+  let conditional = model(vec![early.clone(), cfg_dial])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Auto));
+  let cond_text = super::common::pretty(conditional.emit_item().unwrap());
+  assert!(cond_text.contains("#[cfg(not(feature = \"dial\"))]"));
+  assert!(cond_text.contains("Self::new()"));
+  assert!(cond_text.contains("#[cfg(feature = \"dial\")]"));
+
+  // Without any sibling default, a constructor-only initializer still delegates to `Self::new()`.
+  let solo = model(vec![early])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Auto));
+  let solo_text = super::common::pretty(solo.emit_item().unwrap());
+  assert!(solo_text.contains("Self::new()"));
 }

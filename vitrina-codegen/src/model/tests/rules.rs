@@ -1008,6 +1008,10 @@ fn grammar_rules_name_their_cause() {
       "`init` cannot be combined with `arg`",
     ),
     (Rule::StructVariant, "move its fields into a struct"),
+    (
+      Rule::TrimmedStringWhitespace(" open ".into()),
+      "leading or trailing ASCII whitespace",
+    ),
     (Rule::SerdeDefaultOnRequiredField, "silent default"),
     (Rule::SerdeDefaultElsewhere, "`<Type>::default_<field>`"),
     (Rule::ClapDefaultElsewhere, "constant or the function"),
@@ -1043,4 +1047,52 @@ fn an_error_names_its_site_and_rule() {
   assert!(error.to_string().starts_with("variant `A`: "));
   let error = crate::ModelError::new(Site::item(), Rule::Union);
   assert!(error.to_string().starts_with("the item: "));
+}
+
+#[test]
+fn trimmed_string_whitespace_is_refused() {
+  let m = EnumModel::new(ident("Mode"))
+    .with_variants(vec![
+      VariantModel::new(ident("Open")).with_str("open"),
+      VariantModel::new(ident("Spaced")).with_str(" open "),
+    ])
+    .with_parse(
+      FromStrSpec::new()
+        .with_mode(FromStrMode::Strict)
+        .with_trim(true),
+    );
+  let (site, rule) = refusal(m.check());
+  assert_eq!(rule, Rule::TrimmedStringWhitespace(" open ".into()));
+  assert_eq!(site, Site::variant(1, ident("Spaced")));
+
+  let m_alias = EnumModel::new(ident("Mode"))
+    .with_variants(vec![
+      VariantModel::new(ident("Open"))
+        .with_str("open")
+        .with_alias("\topen"),
+    ])
+    .with_parse(
+      FromStrSpec::new()
+        .with_mode(FromStrMode::Strict)
+        .with_trim(true),
+    );
+  assert_eq!(
+    rule_of(m_alias.check()),
+    Rule::TrimmedStringWhitespace("\topen".into())
+  );
+
+  let m_ic_punct = EnumModel::new(ident("Sym"))
+    .with_variants(vec![
+      VariantModel::new(ident("Bang")).with_str("!"),
+      VariantModel::new(ident("SpacedBang")).with_str(" ! "),
+    ])
+    .with_parse(
+      FromStrSpec::new()
+        .with_mode(FromStrMode::IgnoreCase)
+        .with_trim(true),
+    );
+  assert_eq!(
+    rule_of(m_ic_punct.check()),
+    Rule::TrimmedStringWhitespace(" ! ".into())
+  );
 }

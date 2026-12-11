@@ -1601,7 +1601,9 @@ mod by_ref_trait_object_parens {
   include!("by_ref_trait_object_parens.rs");
 
   fn check_refs(s: &mut S) -> u8 {
-    s.head() + s.tail().tag() + s.tail_mut().tag()
+    let static_ref: &(dyn Tag + Send + 'static) = s.tail();
+    let static_mut: &mut (dyn Tag + Send + 'static) = s.tail_mut();
+    s.head() + static_ref.tag() + static_mut.tag()
   }
 
   #[test]
@@ -1653,7 +1655,7 @@ mod cfg_generic_field_default_and_ctor {
 
   #[test]
   fn disabled_cfg_generic_field_imposes_no_default_bound() {
-    let a = S::<NoDefault>::new(5);
+    let a = S::<NoDefault>::new(::core::marker::PhantomData, 5);
     let b = S::<NoDefault>::default();
     assert_eq!((a.base, b.base), (5, 0));
   }
@@ -1719,6 +1721,9 @@ mod ctor_arg_does_not_shadow_fn {
   }
 }
 
+// Explicit `args(make)` intentionally stays unused in `new` so it shadows `fn make()` in
+// `default(value = make())`.
+#[allow(unused_variables)]
 mod ctor_isolated_helper_carries_sibling_default_bounds {
   fn make<T: ::core::default::Default>() -> T {
     T::default()
@@ -2034,5 +2039,65 @@ mod enum_from_str_const_param_error {
     assert_eq!(from_str_err.input(), "bad");
     let try_from_err = <Mode<4> as TryFrom<&str>>::try_from("oops").err().unwrap();
     assert_eq!(try_from_err.input(), "oops");
+  }
+}
+
+mod generated_type_params_and_trait_object_downcast {
+  type __V = u8;
+  type __I = ::std::vec::Vec<u8>;
+
+  pub struct S {
+    value: __V,
+    items: __I,
+  }
+
+  impl S {
+    pub fn set_value<__V_: ::core::convert::TryInto<__V>>(
+      &mut self,
+      __vitrina_value: __V_,
+    ) -> ::core::result::Result<&mut Self, <__V_ as ::core::convert::TryInto<__V>>::Error> {
+      let __vitrina_value = <__V_ as ::core::convert::TryInto<__V>>::try_into(__vitrina_value)?;
+      self.value = __vitrina_value;
+      ::core::result::Result::Ok(self)
+    }
+
+    pub fn items_contains<__I_>(&self, __vitrina_value: &__I_) -> ::core::primitive::bool
+    where
+      __I: ::vitrina::Sequence<Item = __I_>,
+      __I_: ::core::cmp::PartialEq,
+    {
+      <[__I_]>::contains(
+        <__I as ::vitrina::Sequence>::as_slice(&self.items),
+        __vitrina_value,
+      )
+    }
+  }
+
+  pub struct Holder {
+    cause: dyn ::std::error::Error + Send,
+  }
+
+  impl Holder {
+    pub const fn cause(&self) -> &::vitrina::__private::Identity<dyn ::std::error::Error + Send> {
+      &self.cause
+    }
+  }
+
+  fn downcast_io(holder: &Holder) -> Option<&::std::io::Error> {
+    holder.cause().downcast_ref::<::std::io::Error>()
+  }
+
+  #[test]
+  fn module_alias_try_into_and_contains_and_error_downcast_work() {
+    let mut s = S {
+      value: 0,
+      items: vec![1, 2, 3],
+    };
+    s.set_value(42u16).unwrap();
+    assert_eq!(s.value, 42);
+    assert!(s.items_contains(&2));
+    assert!(!s.items_contains(&9));
+
+    let _: fn(&Holder) -> Option<&::std::io::Error> = downcast_io;
   }
 }

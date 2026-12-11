@@ -8,11 +8,13 @@ impl S {
         self.head
     }
     /// Returns a reference to `tail`.
-    pub const fn tail(&self) -> &(dyn Tag + Send) {
+    pub const fn tail(&self) -> &::vitrina::__private::Identity<dyn Tag + Send> {
         &self.tail
     }
     /// Returns a mutable reference to `tail`.
-    pub const fn tail_mut(&mut self) -> &mut (dyn Tag + Send) {
+    pub const fn tail_mut(
+        &mut self,
+    ) -> &mut ::vitrina::__private::Identity<dyn Tag + Send> {
         &mut self.tail
     }
 }

@@ -4,6 +4,11 @@ use core::fmt;
 
 pub use cower::Cow;
 
+/// Type-level identity that preserves the default trait-object lifetime bound of `T` when `T` is
+/// placed behind `&` or `&mut` (so `&Identity<dyn Error + Send>` keeps `'static` instead of
+/// shortening the object lifetime to the borrow lifetime).
+pub type Identity<T: ?Sized> = T;
+
 use crate::{Optional, Sequence};
 
 /// Asserts that `F` is an [`Optional`], so that a generated method whose signature does not name

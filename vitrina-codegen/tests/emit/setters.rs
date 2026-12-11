@@ -411,3 +411,37 @@ fn setter_fn_named_value() {
     assert!(text.contains(part), "{part}");
   }
 }
+
+#[test]
+fn generated_method_type_params_avoid_module_type_aliases() {
+  // Module type aliases named `__V` or `__I` must not be captured by the generated method type
+  // parameter of `try_into` or `vec(contains)`.
+  let value = with_families(named("value", "__V"), |f| {
+    f.with_setters(vec![
+      SetterSpec::new().with_conversion(Conversion::from(TryIntoConversion::new())),
+    ])
+    .with_withs(vec![WithSpec::new().with_conversion(Conversion::from(
+      TryIntoConversion::new().with_error(ty("__V")),
+    ))])
+    .with_skips(vec![Family::Get])
+  });
+  let items = with_families(
+    named("items", "__I").with_shape(FieldShape::Vec(VecShape::new())),
+    |f| {
+      let mut table = f.vec().clone();
+      table.row_mut(VecKey::Contains).set_enabled(true);
+      f.with_vec(table).with_skips(vec![Family::Get])
+    },
+  );
+  let s = model(vec![value, items]).with_generics(parse_quote!(<__V_>));
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(text.contains("pub fn set_value<__V__: ::core::convert::TryInto<__V>>("));
+  assert!(text.contains("<__V__ as ::core::convert::TryInto<__V>>::try_into("));
+  assert!(text.contains("pub fn with_value<__V__: ::core::convert::TryInto<__V>>("));
+  assert!(
+    text.contains("__V: ::core::convert::From<<__V__ as ::core::convert::TryInto<__V>>::Error>")
+  );
+  assert!(text.contains("pub fn items_contains<__I_>("));
+  assert!(text.contains("__I: ::vitrina::Sequence<Item = __I_>,"));
+  assert!(text.contains("__I_: ::core::cmp::PartialEq,"));
+}

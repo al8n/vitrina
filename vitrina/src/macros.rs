@@ -137,22 +137,30 @@ macro_rules! viewable {
     )]
     const _: () = {
       #[inline]
-      const fn __vitrina_view<$v_lt, $($g)*>($v: &$v_lt $ty) -> $view $($w)* {
+      const fn __vitrina_view<$v_lt, $($g)*>(
+        $v: &$v_lt $crate::__private::Identity<$ty>,
+      ) -> $view $($w)* {
         $($view_body)*
       }
 
       #[inline]
-      const fn __vitrina_view_ref<$r_lt, $($g)*>($r: &$r_lt $ty) -> $rf $($w)* {
+      const fn __vitrina_view_ref<$r_lt, $($g)*>(
+        $r: &$r_lt $crate::__private::Identity<$ty>,
+      ) -> $rf $($w)* {
         $($ref_body)*
       }
 
       #[inline]
-      const fn __vitrina_view_mut<$m_lt, $($g)*>($m: &$m_lt mut $ty) -> $view_mut $($w)* {
+      const fn __vitrina_view_mut<$m_lt, $($g)*>(
+        $m: &$m_lt mut $crate::__private::Identity<$ty>,
+      ) -> $view_mut $($w)* {
         $($mut_body)*
       }
 
       #[inline]
-      const fn __vitrina_view_ref_mut<$rm_lt, $($g)*>($rm: &$rm_lt mut $ty) -> $rf_mut $($w)* {
+      const fn __vitrina_view_ref_mut<$rm_lt, $($g)*>(
+        $rm: &$rm_lt mut $crate::__private::Identity<$ty>,
+      ) -> $rf_mut $($w)* {
         $($ref_mut_body)*
       }
 
@@ -260,22 +268,30 @@ macro_rules! viewable {
     )]
     const _: () = {
       #[inline]
-      fn __vitrina_view<$v_lt, $($g)*>($v: &$v_lt $ty) -> $view $($w)* {
+      fn __vitrina_view<$v_lt, $($g)*>(
+        $v: &$v_lt $crate::__private::Identity<$ty>,
+      ) -> $view $($w)* {
         $($view_body)*
       }
 
       #[inline]
-      fn __vitrina_view_ref<$r_lt, $($g)*>($r: &$r_lt $ty) -> $rf $($w)* {
+      fn __vitrina_view_ref<$r_lt, $($g)*>(
+        $r: &$r_lt $crate::__private::Identity<$ty>,
+      ) -> $rf $($w)* {
         $($ref_body)*
       }
 
       #[inline]
-      const fn __vitrina_view_mut<$m_lt, $($g)*>($m: &$m_lt mut $ty) -> $view_mut $($w)* {
+      const fn __vitrina_view_mut<$m_lt, $($g)*>(
+        $m: &$m_lt mut $crate::__private::Identity<$ty>,
+      ) -> $view_mut $($w)* {
         $($mut_body)*
       }
 
       #[inline]
-      const fn __vitrina_view_ref_mut<$rm_lt, $($g)*>($rm: &$rm_lt mut $ty) -> $rf_mut $($w)* {
+      const fn __vitrina_view_ref_mut<$rm_lt, $($g)*>(
+        $rm: &$rm_lt mut $crate::__private::Identity<$ty>,
+      ) -> $rf_mut $($w)* {
         $($ref_mut_body)*
       }
 
@@ -346,22 +362,30 @@ macro_rules! viewable {
     )]
     const _: () = {
       #[inline]
-      fn __vitrina_view<$v_lt, $($g)*>($v: &$v_lt $ty) -> $view $($w)* {
+      fn __vitrina_view<$v_lt, $($g)*>(
+        $v: &$v_lt $crate::__private::Identity<$ty>,
+      ) -> $view $($w)* {
         $($view_body)*
       }
 
       #[inline]
-      fn __vitrina_view_ref<$r_lt, $($g)*>($r: &$r_lt $ty) -> $rf $($w)* {
+      fn __vitrina_view_ref<$r_lt, $($g)*>(
+        $r: &$r_lt $crate::__private::Identity<$ty>,
+      ) -> $rf $($w)* {
         $($ref_body)*
       }
 
       #[inline]
-      fn __vitrina_view_mut<$m_lt, $($g)*>($m: &$m_lt mut $ty) -> $view_mut $($w)* {
+      fn __vitrina_view_mut<$m_lt, $($g)*>(
+        $m: &$m_lt mut $crate::__private::Identity<$ty>,
+      ) -> $view_mut $($w)* {
         $($mut_body)*
       }
 
       #[inline]
-      fn __vitrina_view_ref_mut<$rm_lt, $($g)*>($rm: &$rm_lt mut $ty) -> $rf_mut $($w)* {
+      fn __vitrina_view_ref_mut<$rm_lt, $($g)*>(
+        $rm: &$rm_lt mut $crate::__private::Identity<$ty>,
+      ) -> $rf_mut $($w)* {
         $($ref_mut_body)*
       }
 
@@ -420,7 +444,7 @@ macro_rules! viewable {
       #[inline]
       pub const fn view<$v_lt>(
         &self,
-        __vitrina_value: &$v_lt $ty,
+        __vitrina_value: &$v_lt $crate::__private::Identity<$ty>,
       ) -> <$ty as $crate::Viewable>::View<$v_lt> {
         __vitrina_view(__vitrina_value)
       }
@@ -428,7 +452,7 @@ macro_rules! viewable {
       #[inline]
       pub const fn view_ref<$r_lt>(
         &self,
-        __vitrina_value: &$r_lt $ty,
+        __vitrina_value: &$r_lt $crate::__private::Identity<$ty>,
       ) -> <$ty as $crate::Viewable>::Ref<$r_lt> {
         __vitrina_view_ref(__vitrina_value)
       }
@@ -481,7 +505,7 @@ macro_rules! viewable {
       #[inline]
       pub const fn view_mut<$m_lt>(
         &self,
-        __vitrina_value: &$m_lt mut $ty,
+        __vitrina_value: &$m_lt mut $crate::__private::Identity<$ty>,
       ) -> <$ty as $crate::ViewableMut>::ViewMut<$m_lt> {
         __vitrina_view_mut(__vitrina_value)
       }
@@ -489,7 +513,7 @@ macro_rules! viewable {
       #[inline]
       pub const fn view_ref_mut<$rm_lt>(
         &self,
-        __vitrina_value: &$rm_lt mut $ty,
+        __vitrina_value: &$rm_lt mut $crate::__private::Identity<$ty>,
       ) -> <$ty as $crate::ViewableMut>::RefMut<$rm_lt> {
         __vitrina_view_ref_mut(__vitrina_value)
       }

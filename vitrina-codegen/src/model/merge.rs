@@ -482,6 +482,12 @@ impl EnumModel {
           core::iter::once(own.as_str()).chain(variant.aliases().iter().map(String::as_str))
         {
           for form in strings::accepted_forms(value, parse.mode()) {
+            if parse.trim() && variant_always_active[index] && form.trim_ascii() != form {
+              return Err(ModelError::new(
+                variant_site(index, variant),
+                Rule::TrimmedStringWhitespace(value.to_owned()),
+              ));
+            }
             if variant_always_active[index] {
               if let Some((_, owner)) = seen.iter().find(|(other, owner)| {
                 *other == form && *owner != index && variant_always_active[*owner]

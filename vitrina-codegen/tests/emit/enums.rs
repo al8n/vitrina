@@ -460,3 +460,47 @@ fn enum_from_str_error_matching_const_param_uses_type_path_constructor() {
   assert!(text.contains("<N<'__vitrina>>::__vitrina_new("));
   assert!(!text.contains("::core::result::Result::Err(N("));
 }
+
+#[test]
+fn enum_from_str_trim_rejects_untrimmed_variant_spellings() {
+  let model = enum_model(
+    "Door",
+    vec![
+      VariantModel::new(ident("Open")).with_str("open"),
+      VariantModel::new(ident("Spaced")).with_str(" open "),
+    ],
+  )
+  .with_parse(
+    FromStrSpec::new()
+      .with_mode(FromStrMode::Strict)
+      .with_trim(true),
+  );
+  assert_eq!(
+    model.emit_item().unwrap_err().rule(),
+    &Rule::TrimmedStringWhitespace(" open ".into())
+  );
+  assert_eq!(
+    model.emit_impls().unwrap_err().rule(),
+    &Rule::TrimmedStringWhitespace(" open ".into())
+  );
+
+  // When the untrimmed variant is cfg-gated, emit a cfg-gated compile_error! under the combined
+  // parser and variant gates.
+  let gated = enum_model(
+    "Door",
+    vec![
+      VariantModel::new(ident("Open")).with_str("open"),
+      VariantModel::new(ident("Spaced"))
+        .with_str(" open ")
+        .with_cfgs(vec![attr(quote!(#[cfg(any())]))]),
+    ],
+  )
+  .with_parse(
+    FromStrSpec::new()
+      .with_mode(FromStrMode::Strict)
+      .with_trim(true),
+  );
+  let text = super::common::pretty(gated.emit_item().unwrap());
+  assert!(text.contains("#[cfg(any())]"));
+  assert!(text.contains("::core::compile_error!"));
+}

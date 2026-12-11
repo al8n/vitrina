@@ -469,19 +469,45 @@ fn auto_plan<'a>(model: &'a StructModel, fields: &[FieldCx<'_>]) -> AutoPlan<'a>
   for cx in fields {
     let role = role_for(cx.field, ctor.name());
     let blocks_delegate = is_parameter(cx.field, role) || init_differs_from_default(cx.field, role);
-    if !blocks_delegate {
-      continue;
+    if blocks_delegate {
+      let preds = cx.raw_preds();
+      if preds.is_empty() {
+        return AutoPlan::FieldsOnly;
+      }
+      let combined = if preds.len() == 1 {
+        preds[0].clone()
+      } else {
+        quote!(all(#(#preds),*))
+      };
+      push_unique_tokens(&mut must_not_hold, combined);
+    } else if cx.field.default().is_none()
+      && matches!(
+        role.and_then(CtorRole::init),
+        Some(Init::Value(expr)) if !options::is_pure_literal(expr)
+      )
+    {
+      // A constructor-only non-literal `Init::Value` can exit `new()` early (e.g. `return Self { … }`)
+      // and bypass an active sibling's declared default, so block delegation whenever any sibling
+      // with a declared default is active alongside this field.
+      for sib in fields {
+        if sib.index == cx.index || sib.field.default().is_none() {
+          continue;
+        }
+        let mut pair_preds = cx.raw_preds().to_vec();
+        for pred in sib.raw_preds() {
+          push_unique_tokens(&mut pair_preds, pred.clone());
+        }
+        if pair_preds.is_empty() {
+          return AutoPlan::FieldsOnly;
+        }
+        let combined = if pair_preds.len() == 1 {
+          pair_preds.pop().expect("non-empty")
+        } else {
+          quote!(all(#(#pair_preds),*))
+        };
+        push_unique_tokens(&mut must_not_hold, combined);
+      }
     }
-    let preds = cx.raw_preds();
-    if preds.is_empty() {
-      return AutoPlan::FieldsOnly;
-    }
-    let combined = if preds.len() == 1 {
-      preds[0].clone()
-    } else {
-      quote!(all(#(#preds),*))
-    };
-    push_unique_tokens(&mut must_not_hold, combined);
   }
 
   if must_hold.is_empty() && must_not_hold.is_empty() {

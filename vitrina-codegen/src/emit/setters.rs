@@ -16,7 +16,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
 
 use super::{
-  FieldCx, borrow_target, combined_cfgs, fresh_param_ident,
+  FieldCx, borrow_target, combined_cfgs, fresh_param_ident, fresh_type_param,
   getters::{assert_optional, deprecated},
   method::{Method, Receiver, method_docs},
   names::{
@@ -170,23 +170,33 @@ fn assign(
       )
     }
     Conversion::TryInto(try_into) => {
-      generics = quote!(<__V: ::core::convert::TryInto<#target_ty>>);
+      let mut avoid = vec![
+        cx.ty().to_token_stream(),
+        target_ty.clone(),
+        c.to_token_stream(),
+      ];
+      if let Some(err_ty) = try_into.error() {
+        avoid.push(err_ty.to_token_stream());
+      }
+      avoid.extend(common.bounds().iter().map(ToTokens::to_token_stream));
+      let v_param = fresh_type_param("__V", cx.item.generics, &avoid);
+      generics = quote!(<#v_param: ::core::convert::TryInto<#target_ty>>);
       let err_ty = match try_into.error() {
         Some(err_ty) => {
           predicates.push(quote!(
-            #err_ty: ::core::convert::From<<__V as ::core::convert::TryInto<#target_ty>>::Error>
+            #err_ty: ::core::convert::From<<#v_param as ::core::convert::TryInto<#target_ty>>::Error>
           ));
           quote!(#err_ty)
         }
-        None => quote!(<__V as ::core::convert::TryInto<#target_ty>>::Error),
+        None => quote!(<#v_param as ::core::convert::TryInto<#target_ty>>::Error),
       };
       let assign = store(quote!(__vitrina_value));
       (
-        quote!(__vitrina_value: __V),
+        quote!(__vitrina_value: #v_param),
         quote!(-> ::core::result::Result<#ok_ty, #err_ty>),
         quote! {
           #assertion
-          let __vitrina_value = <__V as ::core::convert::TryInto<#target_ty>>::try_into(__vitrina_value)?;
+          let __vitrina_value = <#v_param as ::core::convert::TryInto<#target_ty>>::try_into(__vitrina_value)?;
           #assign
           ::core::result::Result::Ok(self)
         },
@@ -369,7 +379,7 @@ fn update(
   common: &CommonOptions,
 ) -> Result<(), ModelError> {
   let ty = cx.ty();
-  let ty_ref = borrow_target(ty);
+  let ty_ref = borrow_target(cx.item.crate_path, ty);
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = entry_name(cx, common, update_name)?;
   let call = cx.mutate_stmt(|place| quote!(__vitrina_f(#place);));
@@ -612,7 +622,7 @@ fn vec_rows(
         .unwrap_or_else(|| quote!(#c::Item<#ty>)),
       shape
         .element()
-        .map(borrow_target)
+        .map(|elem| borrow_target(c, elem))
         .unwrap_or_else(|| quote!(#c::Item<#ty>)),
     ),
     _ => return Ok(()),
@@ -683,16 +693,19 @@ fn vec_rows(
       VecKey::Contains => {
         // Element `PartialEq` bound lives on a method type parameter so a concrete struct with a
         // non-`PartialEq` element still compiles unless `contains` is called (R1).
-        generics = quote!(<__I>);
-        predicates.push(quote!(#ty: #c::Sequence<Item = __I>));
-        predicates.push(quote!(__I: ::core::cmp::PartialEq));
+        let mut avoid = vec![ty.to_token_stream(), elem_ty.clone(), c.to_token_stream()];
+        avoid.extend(common.bounds().iter().map(ToTokens::to_token_stream));
+        let item_param = fresh_type_param("__I", cx.item.generics, &avoid);
+        generics = quote!(<#item_param>);
+        predicates.push(quote!(#ty: #c::Sequence<Item = #item_param>));
+        predicates.push(quote!(#item_param: ::core::cmp::PartialEq));
         (
           Receiver::Ref,
-          quote!(__vitrina_value: &__I),
+          quote!(__vitrina_value: &#item_param),
           quote!(-> ::core::primitive::bool),
           cx.ref_body(
             false,
-            |place| quote!(<[__I]>::contains(<#ty as #c::Sequence>::as_slice(#place), __vitrina_value)),
+            |place| quote!(<[#item_param]>::contains(<#ty as #c::Sequence>::as_slice(#place), __vitrina_value)),
           ),
           format!("Returns whether `{label}` contains `value`."),
         )

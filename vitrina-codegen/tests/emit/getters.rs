@@ -759,8 +759,10 @@ fn by_ref_trait_object_parens() {
       ])
   });
   let text = golden("by_ref_trait_object_parens", &model(vec![head, tail]));
-  assert!(text.contains("pub const fn tail(&self) -> &(dyn Tag + Send)"));
-  assert!(text.contains("pub const fn tail_mut(&mut self) -> &mut (dyn Tag + Send)"));
+  assert!(
+    text.contains("pub const fn tail(&self) -> &::vitrina::__private::Identity<dyn Tag + Send>")
+  );
+  assert!(text.contains(") -> &mut ::vitrina::__private::Identity<dyn Tag + Send>"));
 }
 
 #[test]

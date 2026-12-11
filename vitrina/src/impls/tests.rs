@@ -1180,4 +1180,43 @@ mod std_types {
   }
 }
 
+mod viewable_trait_object_lifetime {
+  use crate::{Viewable, ViewableMut};
+
+  trait Local {
+    fn tag(&self) -> u8;
+  }
+
+  struct Item(u8);
+
+  impl Local for Item {
+    fn tag(&self) -> u8 {
+      self.0
+    }
+  }
+
+  crate::viewable! {
+    runtime impl [] dyn Local {
+      view(v) -> &'a (dyn Local + 'static) { v }
+      view_ref(v) -> &'a (dyn Local + 'static) { v }
+      view_mut(v) -> &'a mut (dyn Local + 'static) { v }
+      view_ref_mut(v) -> &'a mut (dyn Local + 'static) { v }
+    }
+  }
+
+  #[test]
+  fn viewable_preserves_static_default_bound_on_trait_object() {
+    let mut item = Item(9);
+    let obj: &mut (dyn Local + 'static) = &mut item;
+    let shared: &(dyn Local + 'static) = <dyn Local as Viewable>::view(obj);
+    assert_eq!(shared.tag(), 9);
+    let shared_ref: &(dyn Local + 'static) = <dyn Local as Viewable>::view_ref(obj);
+    assert_eq!(shared_ref.tag(), 9);
+    let mut_view: &mut (dyn Local + 'static) = <dyn Local as ViewableMut>::view_mut(obj);
+    assert_eq!(mut_view.tag(), 9);
+    let mut_ref: &mut (dyn Local + 'static) = <dyn Local as ViewableMut>::view_ref_mut(obj);
+    assert_eq!(mut_ref.tag(), 9);
+  }
+}
+
 mod ecosystem;

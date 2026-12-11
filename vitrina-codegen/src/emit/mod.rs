@@ -1186,24 +1186,66 @@ pub(crate) fn deprecated_allow(deprecated: bool) -> Option<TokenStream> {
   deprecated.then(|| quote!(#[allow(deprecated)]))
 }
 
-/// Formats `ty` for placement directly behind `&` or `&mut`, parenthesising multi-bound trait
-/// objects (`dyn Trait + Send`) and `impl Trait + …` so Rust parses the reference target
-/// unambiguously.
-pub(crate) fn borrow_target(ty: &Type) -> TokenStream {
-  if needs_borrow_parens(ty) {
+/// Formats `ty` for placement directly behind `&` or `&mut`.
+///
+/// Trait objects (and macros that may expand to one) are wrapped in
+/// `<crate>::__private::Identity<T>` so Rust preserves the storage position's default object
+/// lifetime bound (for example `'static` on `dyn Error + Send`) instead of shortening it to the
+/// enclosing borrow's lifetime, while also parenthesising multi-bound types unambiguously.
+pub(crate) fn borrow_target(crate_path: &Path, ty: &Type) -> TokenStream {
+  if needs_identity_wrapper(ty) {
+    quote!(#crate_path::__private::Identity<#ty>)
+  } else if needs_borrow_parens(ty) {
     quote!((#ty))
   } else {
     quote!(#ty)
   }
 }
 
+fn needs_identity_wrapper(ty: &Type) -> bool {
+  match ty {
+    Type::Group(group) => needs_identity_wrapper(&group.elem),
+    Type::Paren(paren) => needs_identity_wrapper(&paren.elem),
+    Type::TraitObject(_) | Type::Macro(_) => true,
+    _ => false,
+  }
+}
+
 fn needs_borrow_parens(ty: &Type) -> bool {
   match ty {
     Type::Group(group) => needs_borrow_parens(&group.elem),
-    Type::TraitObject(obj) => obj.bounds.len() > 1 || obj.bounds.trailing_punct(),
     Type::ImplTrait(imp) => imp.bounds.len() > 1 || imp.bounds.trailing_punct(),
     _ => false,
   }
+}
+
+/// Returns a fresh method type-parameter identifier starting from `base` (appending `_` until
+/// unused) that does not appear in `generics` or any of the given token streams (field type,
+/// target or error types, user bounds, crate path).
+pub(crate) fn fresh_type_param(base: &str, generics: &Generics, tokens: &[TokenStream]) -> Ident {
+  let generics_tokens = quote!(#generics);
+  let where_tokens = generics.where_clause.as_ref().map(|w| quote!(#w));
+  let mut name = base.to_owned();
+  while tokens_contain_ident(&generics_tokens, &name)
+    || where_tokens
+      .as_ref()
+      .is_some_and(|w| tokens_contain_ident(w, &name))
+    || tokens.iter().any(|ts| tokens_contain_ident(ts, &name))
+  {
+    name.push('_');
+  }
+  Ident::new(&name, Span::call_site())
+}
+
+fn tokens_contain_ident(tokens: &TokenStream, target: &str) -> bool {
+  for tt in tokens.clone() {
+    match tt {
+      TokenTree::Ident(ident) if unraw(&ident) == target => return true,
+      TokenTree::Group(group) if tokens_contain_ident(&group.stream(), target) => return true,
+      _ => {}
+    }
+  }
+  false
 }
 
 /// Returns the unraw identifier if `expr_path` is a bare single-segment path (`foo` or

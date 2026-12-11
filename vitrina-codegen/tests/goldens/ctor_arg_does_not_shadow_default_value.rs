@@ -5,12 +5,10 @@ pub struct S {
 }
 impl S {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_0() -> u8 {
         seed()
     }
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_1() -> u8 {
         0
     }
@@ -23,17 +21,14 @@ impl S {
         }
     }
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_1_0() -> u8 {
         seed()
     }
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_1_2() -> fn() -> u8 {
         seed
     }
     #[inline(always)]
-    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     fn __vitrina_ctor_1(seed: fn() -> u8) -> Self {
         Self {
@@ -49,21 +44,18 @@ impl S {
 }
 impl S {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_default_0() -> u8 {
         seed()
     }
 }
 impl S {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_default_1() -> u8 {
         0
     }
 }
 impl S {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_default_2() -> fn() -> u8 {
         seed
     }

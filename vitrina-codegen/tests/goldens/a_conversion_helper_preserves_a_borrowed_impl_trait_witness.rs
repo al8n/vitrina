@@ -3,7 +3,6 @@ pub struct S {
 }
 impl S {
     #[inline(always)]
-    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     fn __vitrina_ctor_0_0(
         __vitrina_value: String,
@@ -24,7 +23,6 @@ impl S {
         })
     }
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_1_0<'__vitrina>(
         __vitrina_value: String,
     ) -> ::core::result::Result<u8, &'__vitrina str> {
@@ -41,7 +39,6 @@ impl S {
         })
     }
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_2_0<'__vitrina>(
         __vitrina_value: String,
     ) -> ::core::result::Result<u8, &'__vitrina str> {

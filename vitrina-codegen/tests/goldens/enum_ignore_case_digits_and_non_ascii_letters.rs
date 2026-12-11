@@ -106,7 +106,6 @@ pub struct ParseStatusCodeError<'a>(
 );
 impl<'a> ParseStatusCodeError<'a> {
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_new(
         __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
     ) -> Self {

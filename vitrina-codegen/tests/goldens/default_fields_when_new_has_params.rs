@@ -4,7 +4,6 @@ pub struct S<T> {
 }
 impl<T> S<T> {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_1() -> usize
     where
         T: ::core::marker::Sized,
@@ -24,7 +23,6 @@ impl<T> S<T> {
 }
 impl<T> S<T> {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_default_1() -> usize
     where
         T: ::core::marker::Sized,

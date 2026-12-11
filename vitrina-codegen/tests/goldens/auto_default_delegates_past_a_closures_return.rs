@@ -8,7 +8,6 @@ impl S {
         9
     }
     #[inline(always)]
-    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     fn __vitrina_ctor_0() -> Self {
         Self {

@@ -4,7 +4,6 @@ pub struct S {
 impl S {
     #[cfg(all())]
     #[inline(always)]
-    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     fn __vitrina_ctor_0() -> Self {
         Self { x: 7 }
@@ -16,7 +15,6 @@ impl S {
     }
     #[cfg(not(all()))]
     #[inline(always)]
-    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     fn __vitrina_ctor_1() -> Self {
         Self { x: 7 }

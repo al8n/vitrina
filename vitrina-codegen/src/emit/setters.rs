@@ -26,7 +26,7 @@ use super::{
     Registry, clear_name, maybe_set_name, maybe_with_name, method_ident, set_if_name, set_name,
     take_name, toggle_name, unraw, update_name, with_if_name, with_name, without_name,
   },
-  presence, push_unique_tokens, sized_bound_of,
+  presence, push_unique_tokens, sized_bound_of_input,
 };
 use crate::{
   ModelError, Rule,
@@ -183,13 +183,14 @@ fn assign(
       let ret = match try_into.error() {
         Some(err_ty) if !consuming && may_hide_lifetime(err_ty, cx.item.generics) => {
           let lifetime = Lifetime::new(GeneratedParam::Lifetime.name(), Span::call_site());
+          let filled_err = fill_elided(err_ty, &lifetime);
           receiver = Receiver::MutNamed;
           generics = quote!(<#lifetime, #v_param: ::core::convert::TryInto<#target_ty>>);
           predicates.push(quote!(
-            #c::__private::ReturnOf<#lifetime, fn(&()) -> #err_ty>:
+            #c::__private::ReturnOf<#lifetime, fn(&()) -> #filled_err>:
               ::core::convert::From<<#v_param as ::core::convert::TryInto<#target_ty>>::Error>
           ));
-          quote!(-> #c::__private::TrySetResult<#lifetime, Self, fn(&()) -> #err_ty>)
+          quote!(-> #c::__private::TrySetResult<#lifetime, Self, fn(&()) -> #filled_err>)
         }
         Some(err_ty) => {
           let mut ok_ty = ok_ty.clone();
@@ -277,15 +278,19 @@ fn assign(
   };
 
   // The value moves in by value, as does a conversion's input: each such type is sized.
-  if let Ok(target) = syn::parse2::<syn::Type>(target_ty.clone()) {
-    if let Some(bound) = sized_bound_of(&target, cx.item.generics) {
-      push_unique_tokens(&mut predicates, bound);
+  if wrap_some {
+    if let Ok(target) = syn::parse2::<syn::Type>(target_ty.clone()) {
+      if let Some(bound) = sized_bound_of_input(&target, cx.item.generics) {
+        push_unique_tokens(&mut predicates, bound);
+      }
     }
+  } else if let Some(bound) = cx.sized_bound() {
+    push_unique_tokens(&mut predicates, bound);
   }
   if let Conversion::Fn(fn_conv) = conversion {
     if let Some(bound) = fn_conv
       .ty()
-      .and_then(|input| sized_bound_of(input, cx.item.generics))
+      .and_then(|input| sized_bound_of_input(input, cx.item.generics))
     {
       push_unique_tokens(&mut predicates, bound);
     }

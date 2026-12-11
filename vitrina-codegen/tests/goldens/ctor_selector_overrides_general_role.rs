@@ -4,7 +4,6 @@ pub struct S {
 }
 impl S {
     #[inline(always)]
-    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     fn __vitrina_ctor_0(__vitrina_timeout: Option<u64>) -> Self {
         Self {

@@ -4,7 +4,6 @@ pub struct S {
 }
 impl S {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_0(
         __vitrina_value: &str,
     ) -> ::core::result::Result<u16, ConfigError> {
@@ -12,7 +11,6 @@ impl S {
         ::core::result::Result::Ok(__vitrina_value)
     }
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_1(
         __vitrina_value: &str,
     ) -> ::core::result::Result<String, ConfigError> {

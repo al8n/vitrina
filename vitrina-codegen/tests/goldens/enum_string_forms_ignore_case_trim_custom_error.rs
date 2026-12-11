@@ -55,7 +55,6 @@ impl Kind {
 pub struct BadKind<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);
 impl<'a> BadKind<'a> {
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_new(
         __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
     ) -> Self {

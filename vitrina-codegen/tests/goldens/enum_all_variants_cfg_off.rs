@@ -18,7 +18,6 @@ impl EmptyAfterCfg {
         ::core::matches!(self, Self::Beta)
     }
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_as_str(&self) -> &'static ::core::primitive::str {
         match *self {
             #[cfg(any())]
@@ -67,7 +66,6 @@ pub struct ParseEmptyAfterCfgError<'a>(
 );
 impl<'a> ParseEmptyAfterCfgError<'a> {
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_new(
         __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
     ) -> Self {

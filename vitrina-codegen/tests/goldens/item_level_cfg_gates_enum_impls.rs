@@ -14,7 +14,6 @@ impl GatedEnum {
         ::core::matches!(self, Self::Beta)
     }
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_as_str(&self) -> &'static ::core::primitive::str {
         match *self {
             Self::Alpha => "Alpha",
@@ -62,7 +61,6 @@ pub struct ParseGatedEnumError<'a>(
 #[cfg(any())]
 impl<'a> ParseGatedEnumError<'a> {
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_new(
         __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
     ) -> Self {

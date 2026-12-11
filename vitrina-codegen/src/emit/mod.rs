@@ -732,13 +732,27 @@ pub(crate) fn presence(attrs: &[Attribute], wanted: &dyn Fn(&Meta) -> bool) -> P
   }
 }
 
-/// `Ty: Sized` for a type that a generated function takes or moves by value, a parameter's, an
-/// extra argument's or a field's, when the type at its top level may be unsized for some of the
-/// item's parameters (§22.1): a bare type parameter, `T`, or an associated type through one or
+/// `Ty: Sized` for a stored field type when the type at its top level may be unsized for some of
+/// the item's parameters (§22.1): a bare type parameter, `T`, or an associated type through one or
 /// through `Self`, `A::Tail` or `<T as Tr>::Out`. Any other type is sized whatever it holds, a
 /// reference, `Option<&T>` or `Box<T>`, and is never copied into a predicate, where an elided
 /// lifetime would not be allowed (E0637); nor is a projection that elides one.
 pub(crate) fn sized_bound_of(ty: &Type, generics: &Generics) -> Option<TokenStream> {
+  sized_bound_inner(ty, generics, false)
+}
+
+/// Like [`sized_bound_of`], for a function-only input type (a conversion input, extra constructor
+/// argument, or stated `option(inner = …)`), where a path argument inside a projection such as
+/// `T::Arg<Input>` may also hide an elided input lifetime (E0106 in a `where` clause).
+pub(crate) fn sized_bound_of_input(ty: &Type, generics: &Generics) -> Option<TokenStream> {
+  sized_bound_inner(ty, generics, true)
+}
+
+fn sized_bound_inner(
+  ty: &Type,
+  generics: &Generics,
+  check_hidden_lifetimes: bool,
+) -> Option<TokenStream> {
   let mut form = ty;
   loop {
     form = match form {
@@ -748,8 +762,9 @@ pub(crate) fn sized_bound_of(ty: &Type, generics: &Generics) -> Option<TokenStre
     };
   }
   let may_be_unsized = crate::model::is_bare_param(form, generics) || is_projection(form, generics);
-  (may_be_unsized && lifetimes::Elision::of(form).elided == 0)
-    .then(|| quote!(#form: ::core::marker::Sized))
+  let has_elided = lifetimes::Elision::of(form).elided > 0
+    || (check_hidden_lifetimes && lifetimes::may_hide_lifetime(form, generics));
+  (may_be_unsized && !has_elided).then(|| quote!(#form: ::core::marker::Sized))
 }
 
 /// Whether `ty` is an associated type through a parameter of the item or through `Self`: a

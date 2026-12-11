@@ -29,10 +29,12 @@ use syn::{Lifetime, Type};
 use super::{
   ChainMethod, ConditionalBounds, FieldCx, Presence, cfg_all, cfg_any, deprecated_allow,
   evaluation_attrs, existence_cfgs, has_deprecated_attr, is_builtin,
-  lifetimes::{Elision, Single, fill_elided, may_hide_lifetime, same as same_lifetime},
+  lifetimes::{
+    Elision, Single, fill_elided, holds_type_macro, may_hide_lifetime, same as same_lifetime,
+  },
   method::{Method, Receiver},
   names::{Registry, unraw},
-  options, presence, push_unique_tokens, sized_bound_of,
+  options, presence, push_unique_tokens, sized_bound_of_input,
 };
 use crate::{
   EntrySite, ModelError, NameCollision, Rule, Site,
@@ -98,7 +100,7 @@ pub(super) fn ctor_field_bounds(
 ) -> Result<ConditionalBounds, ModelError> {
   let mut bounds = ConditionalBounds::default();
   for arg in ctor.args() {
-    bounds.push(&[], sized_bound_of(arg.ty(), model.generics()));
+    bounds.push(&[], sized_bound_of_input(arg.ty(), model.generics()));
   }
   for cx in fields {
     bounds.push(cx.raw_preds(), cx.sized_bound());
@@ -108,7 +110,10 @@ pub(super) fn ctor_field_bounds(
     if is_parameter(field, role) {
       if let Some(Conversion::Fn(fn_conv)) = role.map(CtorRole::conversion) {
         if let Some(input) = fn_conv.ty() {
-          bounds.push(cx.raw_preds(), sized_bound_of(input, model.generics()));
+          bounds.push(
+            cx.raw_preds(),
+            sized_bound_of_input(input, model.generics()),
+          );
         }
       }
     }
@@ -290,7 +295,7 @@ fn emit_one(
           (
             Elision::of(actual_ty),
             keep.then(|| actual_ty.clone()),
-            keep && holds_impl_trait(actual_ty),
+            keep && (holds_impl_trait(actual_ty) || holds_type_macro(actual_ty)),
           )
         }
         // Rust counts no lifetime of a top-level `impl Trait` parameter.
@@ -300,7 +305,7 @@ fn emit_one(
           (
             Elision::of(cx.ty()),
             keep.then(|| cx.ty().clone()),
-            keep && holds_impl_trait(cx.ty()),
+            keep && (holds_impl_trait(cx.ty()) || holds_type_macro(cx.ty())),
           )
         }
       };
@@ -323,9 +328,27 @@ fn emit_one(
         preds: &[],
         elision: Elision::of(arg.ty()),
         witness_ty: keep.then(|| arg.ty().clone()),
-        uses_witness_fn: keep && holds_impl_trait(arg.ty()),
+        uses_witness_fn: keep && (holds_impl_trait(arg.ty()) || holds_type_macro(arg.ty())),
       }
     }))
+    .collect();
+
+  // Keep every witness local disjoint from builder parameters (`__vitrina_<field>`) and arguments.
+  let mut avoid_witness_names: Vec<String> = elisions
+    .iter()
+    .map(|param| unraw(&param.binding))
+    .chain(param_names.iter().flatten().map(unraw))
+    .chain(ctor.args().iter().map(|arg| unraw(arg.name())))
+    .collect();
+  let witness_idents: Vec<Ident> = (0..elisions.len())
+    .map(|idx| {
+      let mut candidate = format!("__vitrina_witness_{idx}");
+      while avoid_witness_names.contains(&candidate) {
+        candidate.push('_');
+      }
+      avoid_witness_names.push(candidate.clone());
+      Ident::new(&candidate, Span::call_site())
+    })
     .collect();
 
   let mut params = Vec::new();
@@ -429,10 +452,7 @@ fn emit_one(
                       if !used_witness_params.contains(&elision_idx) {
                         used_witness_params.push(elision_idx);
                       }
-                      let w_ident = Ident::new(
-                        &format!("__vitrina_witness_{elision_idx}"),
-                        Span::call_site(),
-                      );
+                      let w_ident = &witness_idents[elision_idx];
                       c_args.push(quote!(#(#p_cfgs)* #w_ident));
                     } else {
                       c_args.push(quote!(#(#p_cfgs)* ::core::marker::PhantomData));
@@ -575,10 +595,7 @@ fn emit_one(
   for &elision_idx in &used_witness_params {
     let param = &elisions[elision_idx];
     let p_cfgs = param.cfgs;
-    let w_ident = Ident::new(
-      &format!("__vitrina_witness_{elision_idx}"),
-      Span::call_site(),
-    );
+    let w_ident = &witness_idents[elision_idx];
     let binding = &param.binding;
     witness_lets.push(quote! {
       #(#p_cfgs)*
@@ -862,7 +879,6 @@ fn emit_ctor_helper(
     out.push(quote! {
       #(#cfgs)*
       #inline
-      #[allow(dead_code)]
       #attrs
       #dep_allow
       #(#eval_attrs)*
@@ -880,7 +896,6 @@ fn emit_ctor_helper(
         #(#cfgs)*
         #branch_cfg
         #inline
-        #[allow(dead_code)]
         #attrs
         #dep_allow
         #(#eval_attrs)*
@@ -895,7 +910,6 @@ fn emit_ctor_helper(
     let item_dep_allow = deprecated_allow(ctor_cx.item_deprecated);
     let fn_head = quote! {
       #inline
-      #[allow(dead_code)]
       #attrs
       #dep_allow
       #(#eval_attrs)*

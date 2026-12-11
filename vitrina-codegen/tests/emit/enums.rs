@@ -546,4 +546,24 @@ fn a_gated_parser_checks_its_strings_under_its_gate() {
   let text = super::common::pretty(model.emit_item().unwrap());
   assert!(text.contains("#[cfg(feature = \"parse\")]"));
   assert!(text.contains("cannot parse \\\"text/plain\\\" back"));
+
+  // Under a gated `from_str(ignore_case, trim)`, a whitespace-only alias is rejected by a
+  // `compile_error!` guard under the gate and never adds `b""` to `try_from_str`.
+  let space_alias = enum_model(
+    "Door",
+    vec![
+      VariantModel::new(ident("Open"))
+        .with_str(String::from("open"))
+        .with_alias(String::from(" ")),
+    ],
+  )
+  .with_parse(
+    FromStrSpec::new()
+      .with_mode(FromStrMode::IgnoreCase)
+      .with_trim(true)
+      .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(feature = "parse")]))])),
+  );
+  let space_text = super::common::pretty(space_alias.emit_item().unwrap());
+  assert!(space_text.contains("cannot parse \\\" \\\" back"));
+  assert!(!space_text.contains("b\"\""));
 }

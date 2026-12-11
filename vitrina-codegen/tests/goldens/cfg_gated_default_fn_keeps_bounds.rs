@@ -22,7 +22,6 @@ impl<T> S<T> {
     }
     #[cfg(all(not(all()), not(any())))]
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_0() -> T
     where
         T: ::core::marker::Sized,
@@ -37,7 +36,6 @@ impl<T> S<T> {
     }
     #[cfg(all(all(), not(any())))]
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_0() -> T
     where
         T: ::core::marker::Sized,
@@ -53,7 +51,6 @@ impl<T> S<T> {
     }
     #[cfg(all(not(all()), any()))]
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_0() -> T
     where
         T: ::core::marker::Sized,
@@ -69,7 +66,6 @@ impl<T> S<T> {
     }
     #[cfg(all(all(), any()))]
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_0() -> T
     where
         T: ::core::marker::Sized,
@@ -86,7 +82,6 @@ impl<T> S<T> {
     }
     #[cfg(all(not(all()), not(any())))]
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_1() -> u8
     where
         T: ::core::marker::Sized,
@@ -101,7 +96,6 @@ impl<T> S<T> {
     }
     #[cfg(all(all(), not(any())))]
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_1() -> u8
     where
         T: ::core::marker::Sized,
@@ -117,7 +111,6 @@ impl<T> S<T> {
     }
     #[cfg(all(not(all()), any()))]
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_1() -> u8
     where
         T: ::core::marker::Sized,
@@ -133,7 +126,6 @@ impl<T> S<T> {
     }
     #[cfg(all(all(), any()))]
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_1() -> u8
     where
         T: ::core::marker::Sized,

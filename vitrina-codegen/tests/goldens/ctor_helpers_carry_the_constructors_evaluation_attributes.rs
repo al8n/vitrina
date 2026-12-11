@@ -4,7 +4,6 @@ pub struct S {
 }
 impl S {
     #[inline(always)]
-    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     #[track_caller]
     #[cfg_attr(all(), allow(deprecated))]

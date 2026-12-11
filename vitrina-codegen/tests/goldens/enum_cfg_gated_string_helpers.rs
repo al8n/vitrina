@@ -13,7 +13,6 @@ impl CfgText {
     }
     #[cfg(any())]
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_as_str(&self) -> &'static ::core::primitive::str {
         match *self {
             Self::On => "On",
@@ -61,7 +60,6 @@ pub struct ParseCfgTextError<'a>(::vitrina::__private::Cow<'a, ::core::primitive
 #[cfg(any())]
 impl<'a> ParseCfgTextError<'a> {
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_new(
         __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
     ) -> Self {

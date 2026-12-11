@@ -274,7 +274,6 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
       body: quote! {
         {
           #[inline(always)]
-          #[allow(dead_code)]
           #body_allow
           fn #name() -> #ret_ty #where_clause {
             #body
@@ -296,7 +295,6 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
   } else {
     let fn_head = quote! {
       #[inline(always)]
-      #[allow(dead_code)]
       #body_allow
       fn #name() -> #ret_ty
     };

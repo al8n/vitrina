@@ -1542,3 +1542,67 @@ fn const_try_new_allows_forbid_unused_mut() {
   assert!(!text.contains("unused_mut)\n"));
   assert!(!text.contains("mut __vitrina_"));
 }
+
+#[test]
+fn ctor_witness_avoids_builder_collision_and_handles_macro_and_projection() {
+  // 1. A field named `witness_1` beside `init(value = …)` binds `__vitrina_witness_1` in the
+  //    builder, so the witness local for parameter 1 disambiguates to `__vitrina_witness_1_`.
+  // 2. A parameter typed with a macro (`input!()`) captures `witness(&arg)` so an expansion to
+  //    `&impl Debug` remains inferable.
+  // 3. A projection parameter `T::Arg<Input>` whose argument may hide an elided lifetime omits
+  //    `where T::Arg<Input>: Sized`.
+  let witness_1 = named("witness_1", "usize").with_ctor_role(
+    CtorRole::new()
+      .with_ctor(ident("try_new"))
+      .with_conversion(Conversion::from(
+        FnConversion::new(path("size_of_copy"))
+          .with_ty(ty("impl ::core::marker::Copy"))
+          .with_fallible(true),
+      )),
+  );
+  let witness_1 = witness_1.with_ctor_role(
+    CtorRole::new()
+      .with_ctor(ident("try_macro"))
+      .with_conversion(Conversion::from(
+        FnConversion::new(path("check_usize")).with_fallible(true),
+      )),
+  );
+  let witness_1 = witness_1.with_ctor_role(
+    CtorRole::new()
+      .with_ctor(ident("from_proj"))
+      .with_conversion(Conversion::from(
+        FnConversion::new(path("T::arg_len")).with_ty(ty("T::Arg<Input>")),
+      )),
+  );
+  let fixed = named("fixed", "::core::marker::PhantomData<T>").with_ctor_role(
+    CtorRole::new().with_init(Init::Value(parse_quote!(::core::marker::PhantomData))),
+  );
+  let s = model(vec![witness_1, fixed])
+    .with_generics(parse_quote!(<T: Codec>))
+    .with_defaults(no_getters())
+    .with_ctor(
+      CtorModel::new(ident("try_new"))
+        .with_common(constant())
+        .with_error(ty("&str"))
+        .with_arg(CtorArg::new(
+          ident("_src"),
+          ty("&impl ::core::marker::Copy"),
+        ))
+        .with_arg(CtorArg::new(ident("_marker"), ty("u8"))),
+    )
+    .with_ctor(
+      CtorModel::new(ident("try_macro"))
+        .with_error(ty("&str"))
+        .with_arg(CtorArg::new(ident("_src"), ty("input!()"))),
+    )
+    .with_ctor(CtorModel::new(ident("from_proj")));
+  let text = golden(
+    "ctor_witness_avoids_builder_collision_and_handles_macro_and_projection",
+    &s,
+  );
+  assert!(text.contains("__vitrina_witness_1: impl ::core::marker::Copy,"));
+  assert!(text.contains("let __vitrina_witness_1_ = ::vitrina::__private::witness(&_src);"));
+  assert!(text.contains("_: ::core::marker::PhantomData<*const input!()>,"));
+  assert!(!text.contains("T::Arg<Input>: ::core::marker::Sized"));
+  assert!(!text.contains("allow(dead_code)"));
+}

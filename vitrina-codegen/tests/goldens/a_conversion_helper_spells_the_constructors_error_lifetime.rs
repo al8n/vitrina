@@ -5,7 +5,6 @@ pub struct S<'a> {
 #[allow(single_use_lifetimes, clippy::needless_lifetimes)]
 impl<'a> S<'a> {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_1(__vitrina_value: u8) -> ::core::result::Result<bool, &'a str> {
         let __vitrina_value = parse_flag(__vitrina_value)?;
         ::core::result::Result::Ok(__vitrina_value)

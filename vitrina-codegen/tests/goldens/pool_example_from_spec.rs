@@ -6,12 +6,10 @@ pub struct Pool {
 }
 impl Pool {
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_ctor_0_1() -> usize {
         8
     }
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_ctor_0_2() -> Vec<Item> {
         Vec::new()
     }
@@ -25,12 +23,10 @@ impl Pool {
         }
     }
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_1_1() -> usize {
         8
     }
     #[inline(always)]
-    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     fn __vitrina_ctor_1(
         __vitrina_name: Name,
@@ -49,7 +45,6 @@ impl Pool {
         Self::__vitrina_ctor_1(name, retries, cap)
     }
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_2_0(
         __vitrina_value: &str,
     ) -> ::core::result::Result<Name, ConfigError> {
@@ -57,12 +52,10 @@ impl Pool {
         ::core::result::Result::Ok(__vitrina_value)
     }
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_2_1() -> usize {
         8
     }
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_2_2() -> Vec<Item> {
         Vec::new()
     }
@@ -81,21 +74,18 @@ impl Pool {
 }
 impl Pool {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_default_1() -> usize {
         8
     }
 }
 impl Pool {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_default_2() -> Vec<Item> {
         Vec::new()
     }
 }
 impl Pool {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_default_3() -> u32 {
         3
     }

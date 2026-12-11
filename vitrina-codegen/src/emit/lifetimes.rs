@@ -3,7 +3,7 @@
 
 use proc_macro2::Ident;
 use syn::{
-  GenericArgument, GenericParam, Generics, Lifetime, Path, PathArguments, Token, Type,
+  GenericArgument, GenericParam, Generics, Lifetime, Path, PathArguments, ReturnType, Token, Type,
   TypeParamBound, ext::IdentExt, punctuated::Punctuated,
 };
 
@@ -194,6 +194,10 @@ impl Walk<'_> {
 /// Whether `ty` contains a type path or macro that may hide an elided lifetime (`Input` for
 /// `Input<'a>`, or an unqualified primitive name shadowed by `type bool<'a> = &'a str`), which
 /// token-level [`Elision`] cannot see.
+///
+/// An associated-type segment (`<T as Tr>::Assoc` or `T::Assoc`) cannot omit a GAT lifetime
+/// parameter in Rust (E0107), so only its generic arguments (and, for a qualified path, the trait
+/// segment before `::Assoc`) can hide an elided lifetime.
 pub(super) fn may_hide_lifetime(ty: &Type, generics: &Generics) -> bool {
   match ty {
     Type::Macro(_) => true,
@@ -202,54 +206,39 @@ pub(super) fn may_hide_lifetime(ty: &Type, generics: &Generics) -> bool {
         if may_hide_lifetime(&qself.ty, generics) {
           return true;
         }
+        let trait_end = qself.position;
+        for (idx, seg) in path.path.segments.iter().enumerate() {
+          let is_trait_seg = trait_end > 0 && idx + 1 == trait_end;
+          if segment_may_hide_lifetime(seg, is_trait_seg, generics) {
+            return true;
+          }
+        }
+        return false;
       }
-      if path.qself.is_none() && path.path.leading_colon.is_none() && path.path.segments.len() == 1
-      {
-        let seg = &path.path.segments[0];
-        if matches!(seg.arguments, PathArguments::None) {
-          let raw = seg.ident.unraw();
-          if seg.ident == "Self" || generics.type_params().any(|p| p.ident.unraw() == raw) {
-            return false;
+      if path.path.leading_colon.is_none() {
+        if let Some(first) = path.path.segments.first() {
+          if matches!(first.arguments, PathArguments::None) {
+            let raw = first.ident.unraw();
+            let is_self_or_param =
+              first.ident == "Self" || generics.type_params().any(|p| p.ident.unraw() == raw);
+            if is_self_or_param {
+              return path
+                .path
+                .segments
+                .iter()
+                .skip(1)
+                .any(|seg| segment_may_hide_lifetime(seg, false, generics));
+            }
           }
         }
       }
-      for (idx, seg) in path.path.segments.iter().enumerate() {
-        let is_last = idx + 1 == path.path.segments.len();
-        match &seg.arguments {
-          PathArguments::None => {
-            if is_last {
-              return true;
-            }
-          }
-          PathArguments::AngleBracketed(args) => {
-            let has_lt = args
-              .args
-              .iter()
-              .any(|a| matches!(a, GenericArgument::Lifetime(_)));
-            if !has_lt && is_last {
-              return true;
-            }
-            for arg in &args.args {
-              match arg {
-                GenericArgument::Type(t) if may_hide_lifetime(t, generics) => return true,
-                GenericArgument::AssocType(a) if may_hide_lifetime(&a.ty, generics) => return true,
-                GenericArgument::Constraint(c)
-                  if c
-                    .bounds
-                    .iter()
-                    .any(|b| bound_may_hide_lifetime(b, generics)) =>
-                {
-                  return true;
-                }
-                _ => {}
-              }
-            }
-          }
-          // `Fn(&T) -> &U` binds its own lifetimes.
-          PathArguments::Parenthesized(_) => {}
-        }
-      }
-      false
+      let len = path.path.segments.len();
+      path
+        .path
+        .segments
+        .iter()
+        .enumerate()
+        .any(|(idx, seg)| segment_may_hide_lifetime(seg, idx + 1 == len, generics))
     }
     Type::Reference(r) => may_hide_lifetime(&r.elem, generics),
     Type::Array(a) => may_hide_lifetime(&a.elem, generics),
@@ -264,6 +253,80 @@ pub(super) fn may_hide_lifetime(ty: &Type, generics: &Generics) -> bool {
       .any(|b| bound_may_hide_lifetime(b, generics)),
     _ => false,
   }
+}
+
+fn segment_may_hide_lifetime(
+  seg: &syn::PathSegment,
+  can_elide_own_lifetime: bool,
+  generics: &Generics,
+) -> bool {
+  match &seg.arguments {
+    PathArguments::None => can_elide_own_lifetime,
+    PathArguments::AngleBracketed(args) => {
+      let has_lt = args
+        .args
+        .iter()
+        .any(|a| matches!(a, GenericArgument::Lifetime(_)));
+      if can_elide_own_lifetime && !has_lt {
+        return true;
+      }
+      args.args.iter().any(|arg| match arg {
+        GenericArgument::Type(t) => may_hide_lifetime(t, generics),
+        GenericArgument::AssocType(a) => may_hide_lifetime(&a.ty, generics),
+        GenericArgument::Constraint(c) => c
+          .bounds
+          .iter()
+          .any(|b| bound_may_hide_lifetime(b, generics)),
+        _ => false,
+      })
+    }
+    // `Fn(&T) -> &U` binds its own lifetimes.
+    PathArguments::Parenthesized(_) => false,
+  }
+}
+
+/// Whether `ty` contains a type macro (`foo!()`), whose expansion could hold `impl Trait`.
+pub(super) fn holds_type_macro(ty: &Type) -> bool {
+  match ty {
+    Type::Macro(_) => true,
+    Type::Array(a) => holds_type_macro(&a.elem),
+    Type::Group(g) => holds_type_macro(&g.elem),
+    Type::Paren(p) => holds_type_macro(&p.elem),
+    Type::Ptr(p) => holds_type_macro(&p.elem),
+    Type::Reference(r) => holds_type_macro(&r.elem),
+    Type::Slice(s) => holds_type_macro(&s.elem),
+    Type::Tuple(t) => t.elems.iter().any(holds_type_macro),
+    Type::Path(p) => {
+      p.qself.as_ref().is_some_and(|q| holds_type_macro(&q.ty)) || path_holds_type_macro(&p.path)
+    }
+    Type::TraitObject(o) => o.bounds.iter().any(bound_holds_type_macro),
+    Type::ImplTrait(i) => i.bounds.iter().any(bound_holds_type_macro),
+    Type::BareFn(f) => {
+      f.inputs.iter().any(|arg| holds_type_macro(&arg.ty))
+        || matches!(&f.output, ReturnType::Type(_, out) if holds_type_macro(out))
+    }
+    _ => false,
+  }
+}
+
+fn path_holds_type_macro(path: &Path) -> bool {
+  path.segments.iter().any(|seg| match &seg.arguments {
+    PathArguments::None => false,
+    PathArguments::AngleBracketed(args) => args.args.iter().any(|arg| match arg {
+      GenericArgument::Type(t) => holds_type_macro(t),
+      GenericArgument::AssocType(a) => holds_type_macro(&a.ty),
+      GenericArgument::Constraint(c) => c.bounds.iter().any(bound_holds_type_macro),
+      _ => false,
+    }),
+    PathArguments::Parenthesized(args) => {
+      args.inputs.iter().any(|arg| holds_type_macro(&arg.ty))
+        || matches!(&args.output, ReturnType::Type(_, out) if holds_type_macro(out))
+    }
+  })
+}
+
+fn bound_holds_type_macro(bound: &TypeParamBound) -> bool {
+  matches!(bound, TypeParamBound::Trait(tb) if path_holds_type_macro(&tb.path))
 }
 
 fn bound_may_hide_lifetime(bound: &TypeParamBound, generics: &Generics) -> bool {

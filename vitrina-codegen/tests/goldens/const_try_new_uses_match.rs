@@ -4,7 +4,6 @@ pub struct S {
 }
 impl S {
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_ctor_0_0(
         __vitrina_value: u16,
     ) -> ::core::result::Result<u16, PortError> {
@@ -17,7 +16,6 @@ impl S {
         ::core::result::Result::Ok(__vitrina_value)
     }
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_ctor_0_1() -> u32 {
         16
     }

@@ -78,7 +78,6 @@ impl Accent {
 pub struct ParseAccentError<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);
 impl<'a> ParseAccentError<'a> {
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_new(
         __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
     ) -> Self {

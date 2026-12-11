@@ -14,7 +14,6 @@ impl LegacyMode {
         ::core::matches!(self, Self::Slow)
     }
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_as_str(&self) -> &'static ::core::primitive::str {
         match *self {
             Self::Fast => "Fast",
@@ -60,7 +59,6 @@ pub struct ParseLegacyModeError<'a>(
 );
 impl<'a> ParseLegacyModeError<'a> {
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_new(
         __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
     ) -> Self {

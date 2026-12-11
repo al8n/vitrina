@@ -390,7 +390,6 @@ macro_rules! viewable {
     ]
   ) => {
     #[allow(
-      dead_code,
       unreachable_pub,
       single_use_lifetimes,
       clippy::manual_map,

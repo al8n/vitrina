@@ -1957,7 +1957,6 @@ mod enum_from_str_const_param_error {
 
   impl<'a> N<'a> {
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_new(
       __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
     ) -> Self {
@@ -2634,6 +2633,7 @@ mod a_conversion_helper_preserves_a_shadowed_primitive_witness {
   }
 }
 
+#[forbid(dead_code)]
 mod const_try_new_allows_forbid_unused_mut {
   #[derive(Debug, PartialEq, Eq)]
   pub struct CtorErr;
@@ -2653,5 +2653,107 @@ mod const_try_new_allows_forbid_unused_mut {
     const BAD: Result<S, CtorErr> = S::try_new(0);
     assert_eq!(OK.unwrap().value, 5);
     assert_eq!(BAD.err(), Some(CtorErr));
+  }
+}
+
+#[forbid(dead_code)]
+mod a_try_into_setter_projects_error_at_receiver_lifetime {
+  pub trait Errs<'r> {
+    type E;
+  }
+
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct ConversionError<'a>(pub &'a str);
+
+  impl From<core::num::TryFromIntError> for ConversionError<'_> {
+    fn from(_: core::num::TryFromIntError) -> Self {
+      ConversionError("overflow")
+    }
+  }
+
+  impl<'a, 'r> Errs<'r> for S<'a>
+  where
+    'a: 'r,
+  {
+    type E = ConversionError<'r>;
+  }
+
+  include!("a_try_into_setter_projects_error_at_receiver_lifetime.rs");
+
+  #[test]
+  fn stack_borrowed_receiver_projects_error_without_static_requirement() {
+    let local = String::from("stack");
+    let mut s = S {
+      tag: local.as_str(),
+      port: 0,
+    };
+    assert!(s.set_port(443_u32).is_ok());
+    assert_eq!((s.tag, s.port), ("stack", 443));
+    assert_eq!(
+      s.set_port(70_000_u32).err(),
+      Some(ConversionError("overflow"))
+    );
+  }
+}
+
+// Exercises a type alias hiding a lifetime (`Input`) and macro expansion to `&impl Debug`.
+#[allow(unknown_lints, elided_lifetimes_in_paths, mismatched_lifetime_syntaxes)]
+#[forbid(dead_code)]
+mod ctor_witness_avoids_builder_collision_and_handles_macro_and_projection {
+  pub type Input<'a> = &'a str;
+
+  pub trait Codec {
+    type Arg<A>;
+
+    fn arg_len(value: Self::Arg<Input>) -> usize;
+  }
+
+  pub struct StrCodec;
+
+  impl Codec for StrCodec {
+    type Arg<A> = A;
+
+    fn arg_len(value: Self::Arg<Input>) -> usize {
+      value.len()
+    }
+  }
+
+  macro_rules! input {
+    () => {
+      &impl ::core::fmt::Debug
+    };
+  }
+
+  const fn size_of_copy<V: Copy>(_: V) -> Result<usize, &'static str> {
+    Ok(core::mem::size_of::<V>())
+  }
+
+  fn check_usize(value: usize) -> Result<usize, &'static str> {
+    (value != 0).then_some(value).ok_or("zero")
+  }
+
+  include!("ctor_witness_avoids_builder_collision_and_handles_macro_and_projection.rs");
+
+  const _: () = {
+    let ok = match S::<StrCodec>::try_new(7_u64, &0_u8, 1) {
+      Ok(built) => built,
+      Err(_) => panic!("7u64 conversion failed"),
+    };
+    assert!(ok.witness_1 == 8);
+  };
+
+  #[test]
+  fn witness_disambiguation_macro_witness_and_projection_all_work() {
+    let built = S::<StrCodec>::try_new(7_u64, &0_u8, 1).unwrap();
+    assert_eq!(built.witness_1, 8);
+
+    let tag = 99_u32;
+    let via_macro = S::<StrCodec>::try_macro(5, &tag).unwrap();
+    assert_eq!(via_macro.witness_1, 5);
+    assert_eq!(S::<StrCodec>::try_macro(0, &tag).err(), Some("zero"));
+
+    let text = String::from("abcd");
+    let via_proj = S::<StrCodec>::from_proj(text.as_str());
+    assert_eq!(via_proj.witness_1, 4);
   }
 }

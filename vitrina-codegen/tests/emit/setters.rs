@@ -646,3 +646,24 @@ fn a_try_into_setter_preserves_a_hidden_error_lifetime() {
   assert!(text.contains("#[forbid(unused_mut)]"));
   assert!(!text.contains("unused_mut)\n"));
 }
+
+#[test]
+fn a_try_into_setter_projects_error_at_receiver_lifetime() {
+  // `<Self as Errs<'_>>::E` is an associated-type projection whose trait lifetime is `'_` (not a
+  // hidden GAT lifetime, which Rust rejects with E0107): substituting `'__vitrina` directly keeps
+  // the projection scoped to the receiver borrow rather than quantifying over all lifetimes.
+  let port = with_families(named("port", "u16"), |f| {
+    f.with_setters(vec![SetterSpec::new().with_conversion(Conversion::from(
+      TryIntoConversion::new().with_error(ty("<Self as Errs<'_>>::E")),
+    ))])
+    .with_skips(vec![Family::Get])
+  });
+  let tag = with_families(named("tag", "&'a str"), |f| f.with_skip_all(true));
+  let s = model(vec![tag, port]).with_generics(parse_quote!(<'a>));
+  let text = golden("a_try_into_setter_projects_error_at_receiver_lifetime", &s);
+  assert!(
+    text.contains("-> ::core::result::Result<&'__vitrina mut Self, <Self as Errs<'__vitrina>>::E>")
+  );
+  assert!(text.contains(">>::E: ::core::convert::From<"));
+  assert!(!text.contains("TrySetResult"));
+}

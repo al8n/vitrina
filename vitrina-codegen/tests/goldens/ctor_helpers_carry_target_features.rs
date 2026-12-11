@@ -3,7 +3,6 @@ pub struct S {
 }
 impl S {
     #[inline]
-    #[allow(dead_code)]
     #[allow(clippy::too_many_arguments)]
     #[target_feature(enable = "aes")]
     fn __vitrina_ctor_0() -> Self {

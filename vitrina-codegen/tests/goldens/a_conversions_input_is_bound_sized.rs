@@ -3,7 +3,6 @@ pub struct S<T: ?Sized> {
 }
 impl<T: ?Sized> S<T> {
     #[inline(always)]
-    #[allow(dead_code)]
     fn __vitrina_ctor_0_0(__vitrina_value: T) -> Box<T>
     where
         T: ::core::marker::Sized,

@@ -18,7 +18,6 @@ impl Role {
         ::core::matches!(self, Self::Admin)
     }
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_as_str(&self) -> &'static ::core::primitive::str {
         match *self {
             Self::Member => "MEMBER",
@@ -63,7 +62,6 @@ impl ::core::fmt::Display for Role {
 pub struct ParseRoleError<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);
 impl<'a> ParseRoleError<'a> {
     #[inline(always)]
-    #[allow(dead_code)]
     const fn __vitrina_new(
         __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
     ) -> Self {

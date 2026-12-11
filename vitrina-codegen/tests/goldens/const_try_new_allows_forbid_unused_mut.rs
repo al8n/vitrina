@@ -3,7 +3,6 @@ pub struct S {
 }
 impl S {
     #[inline(always)]
-    #[allow(dead_code)]
     #[forbid(unused_mut)]
     const fn __vitrina_ctor_0_0(
         __vitrina_value: u8,

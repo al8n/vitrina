@@ -139,7 +139,6 @@ impl Value {
             _ => ::core::result::Result::Err(self),
         }
     }
-    #[allow(dead_code)]
     const fn __vitrina_variant_name(&self) -> &'static ::core::primitive::str {
         match *self {
             Self::Empty => "unexpected variant `Empty`",

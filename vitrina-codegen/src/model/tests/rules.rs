@@ -1802,9 +1802,18 @@ fn unparsable_string_is_refused() {
     .with_parse(FromStrSpec::new().with_mode(FromStrMode::IgnoreCase));
   assert_eq!(rule_of(alias.check()), Rule::UnparsableString("A—B".into()));
 
-  // Nonempty separator-only or punctuation-only spellings yield zero words and cannot round-trip
-  // under `ignore_case`, even with `trim = true`, while `strict` keeps literal matching.
-  for (sep_only, trim) in [("_-", false), ("_-", true), ("!", false), (" ! ", true)] {
+  // Nonempty separator-only, whitespace-only, or punctuation-only spellings yield zero words and
+  // cannot round-trip under `ignore_case`, even with `trim = true`, while `strict` keeps literal
+  // matching.
+  for (sep_only, trim) in [
+    ("_-", false),
+    ("_-", true),
+    ("!", false),
+    (" ! ", true),
+    (" ", false),
+    (" ", true),
+    ("\t", true),
+  ] {
     let bad = EnumModel::new(ident("Sym"))
       .with_variants(vec![
         VariantModel::new(ident("Word"))

@@ -15,8 +15,8 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, LitByteStr};
 
 use super::{
-  ImplItem, borrow_target, combined_cfgs, deprecated_allow, emit_impl_item, existence_cfgs,
-  has_deprecated_attr, inherited_deprecation,
+  ImplItem, borrow_target, cfg_all, cfg_any, combined_cfgs, deprecated_allow, emit_impl_item,
+  existence_cfgs, existence_predicates, has_deprecated_attr, inherited_deprecation,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
   push_unique_tokens,
@@ -49,7 +49,8 @@ pub(super) fn emit(
     .collect();
   let mut registry = Registry::default();
   let mut methods = Vec::new();
-  let mut needs_variant_name = false;
+  let mut variant_name_uncond = false;
+  let mut variant_name_preds: Vec<TokenStream> = Vec::new();
   let has_cfgs = variant_cfgs.iter().any(|c| !c.is_empty());
   let has_deprecated = variants.iter().any(|v| has_deprecated_attr(v.attrs()));
   let single_variant = variants.len() == 1 && !has_cfgs;
@@ -125,7 +126,12 @@ pub(super) fn emit(
         registry.take(&mut_name, site.clone(), &reg_cfgs)?;
 
         if !single_variant {
-          needs_variant_name = true;
+          let preds = existence_predicates(&[variant.cfgs(), variant.attrs(), common.attrs()]);
+          if preds.is_empty() {
+            variant_name_uncond = true;
+          } else if !variant_name_uncond {
+            push_unique_tokens(&mut variant_name_preds, cfg_all(preds));
+          }
         }
         let mut base_attrs = variant_deprecated(variant, common.attrs());
         if has_cfgs {
@@ -415,8 +421,13 @@ pub(super) fn emit(
     TokenStream::new()
   };
 
-  if needs_variant_name {
-    registry.take(&variant_name_helper, Site::item(), &[])?;
+  if variant_name_uncond || !variant_name_preds.is_empty() {
+    let helper_cfg = (!variant_name_uncond).then(|| {
+      let pred = cfg_any(variant_name_preds);
+      quote!(#[cfg(#pred)])
+    });
+    let reg_cfgs: Vec<TokenStream> = helper_cfg.iter().cloned().collect();
+    registry.take(&variant_name_helper, Site::item(), &reg_cfgs)?;
     let arms = variants.iter().enumerate().map(|(index, variant)| {
       let cfgs = &variant_cfgs[index];
       let vident = variant.ident();
@@ -429,7 +440,7 @@ pub(super) fn emit(
     });
     let allow = has_deprecated.then(|| quote!(#[allow(deprecated)]));
     methods.push(quote! {
-      #[allow(dead_code)]
+      #helper_cfg
       #allow
       const fn #variant_name_helper(&self) -> &'static ::core::primitive::str {
         match *self {
@@ -581,7 +592,6 @@ fn emit_as_str(
     methods.push(quote! {
       #(#reg_cfgs)*
       #[inline(always)]
-      #[allow(dead_code)]
       #dep_allow
       const fn #helper(&self) -> &'static ::core::primitive::str #where_clause {
         #match_body
@@ -720,6 +730,9 @@ fn emit_from_str(
               }
             }
           }
+          if forms.is_empty() {
+            return None;
+          }
           let conds = forms.iter().map(|form| {
             let lit = LitByteStr::new(form.as_bytes(), Span::call_site());
             quote!(#c::__private::eq_ignore_ascii_case(__vitrina_bytes, #lit))
@@ -786,7 +799,6 @@ fn emit_from_str(
     #(#parse_cfgs)*
     impl<'a> #err_ident<'a> {
       #[inline(always)]
-      #[allow(dead_code)]
       const fn __vitrina_new(
         __vitrina_input: #c::__private::Cow<'a, ::core::primitive::str>,
       ) -> Self {

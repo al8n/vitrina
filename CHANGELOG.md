@@ -63,9 +63,13 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 - A fallible conversion's value meets the field's type at `Ok(…)`, its coercion site. A borrowed
   `try_into` error names the receiver's lifetime, and the helpers that run a constructor's
   expressions carry its `target_feature`. On a generic struct, a method that takes `self` by value
-  carries `Self: Sized`, and one that moves a field's value bounds the field's type `Sized`.
-  `Default` never calls a constructor with `target_feature`: `default(new = …)` naming one is
-  refused, and the automatic `Default` builds field by field. A type macro counts as naming the
-  item's lifetimes, and `'r#a` is `'a`. The tokens of a macro call, a format string's included,
-  are the user's to keep off the reserved prefix, and `viewable!` refuses `Self` in its generics
-  and predicates (E0411).
+  carries `Self: Sized`, and a generated function that moves a field's value, a constructor and
+  its helpers and `Default` included, bounds the field's type `Sized` under the field's `cfg`s.
+- vitrina refuses `target_feature`, plain or under a `cfg_attr`, on what its generated code calls:
+  a constructor that `Default` delegates to, a generated default function or constant, and an
+  enum's parser. An automatic `Default` beside such a `new` builds field by field where that
+  yields `new()`'s values, and is refused otherwise. A constructor's `error = impl …` is refused,
+  since each helper would make an opaque type of its own.
+- A type macro counts as naming the item's lifetimes, and `'r#a` is `'a`. The tokens of a macro
+  call, a format string's included, are the user's to keep off the reserved prefix, and
+  `viewable!` refuses `Self` in its generics and predicates (E0411) and `'_` in its type (E0106).

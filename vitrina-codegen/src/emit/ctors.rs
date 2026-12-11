@@ -85,9 +85,11 @@ pub(super) fn emit(
   Ok(())
 }
 
-/// Collects the unconditional and `cfg`-gated `where` predicates that calling `ctor` requires
-/// from its non-parameter fields (inferred `Default` bounds and explicit `default_x()` bounds).
-pub(super) fn ctor_default_bounds(
+/// Collects the unconditional and `cfg`-gated `where` predicates that calling `ctor` requires from
+/// its fields: `Field: Sized` for each, as its value moves by value, and the inferred `Default`
+/// and explicit `default_x()` bounds of each non-parameter field. The constructor, its helpers and
+/// a `Default` that delegates to it carry them all.
+pub(super) fn ctor_field_bounds(
   model: &StructModel,
   fields: &[FieldCx<'_>],
   ctor: &CtorModel,
@@ -95,6 +97,7 @@ pub(super) fn ctor_default_bounds(
 ) -> Result<ConditionalBounds, ModelError> {
   let mut bounds = ConditionalBounds::default();
   for cx in fields {
+    bounds.push(cx.raw_preds(), cx.sized_bound());
     let field = cx.field;
     let role = role_for(field, ctor.name());
     if is_parameter(field, role) || role.and_then(CtorRole::init).is_some() {
@@ -216,7 +219,7 @@ fn emit_one(
     .iter()
     .map(ToTokens::to_token_stream)
     .collect();
-  let default_bounds = ctor_default_bounds(model, fields, ctor, constness)?;
+  let default_bounds = ctor_field_bounds(model, fields, ctor, constness)?;
   let param_names = param_names(ctor_cx, ctor_index, ctor, &ctor_cfgs, extra_impls)?;
   let eval_attrs = evaluation_attrs(common.attrs());
   let inline = match presence(common.attrs(), &|meta| {

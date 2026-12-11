@@ -2364,6 +2364,17 @@ mod a_try_into_setter_names_its_receivers_lifetime {
   }
 }
 
+mod a_constructor_bounds_a_generic_tail_sized {
+  include!("a_constructor_bounds_a_generic_tail_sized.rs");
+
+  #[test]
+  fn a_sized_instance_is_made() {
+    assert_eq!(S::<u8>::new(1).value, 1);
+    let unsized_one: Option<&S<[u8]>> = None;
+    assert!(unsized_one.is_none());
+  }
+}
+
 mod an_associated_type_tail_is_sized_for_consuming_methods {
   pub trait Store {
     type Tail: ?Sized;

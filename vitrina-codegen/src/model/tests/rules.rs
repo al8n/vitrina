@@ -1172,6 +1172,74 @@ fn delegate_to_fallible_ctor() {
 }
 
 #[test]
+fn generated_callers_refuse_a_target_feature_callee() {
+  // A field's default function or constant, which constructors and `Default` call, and an enum's
+  // parser, which `FromStr` and `TryFrom` call, may not have `target_feature`, plain or under a
+  // `cfg_attr` (E0133).
+  let features: [syn::Attribute; 2] = [
+    parse_quote!(#[target_feature(enable = "neon")]),
+    parse_quote!(#[cfg_attr(unix, target_feature(enable = "neon"))]),
+  ];
+  let featured = |attr: &syn::Attribute| CommonOptions::new().with_attrs(vec![attr.clone()]);
+  for attr in &features {
+    let default = FieldDefault::new(DefaultSource::Value(parse_quote!(1)))
+      .with_func(DefaultFnSpec::new().with_common(featured(attr)));
+    let model = super::model(vec![field("level", parse_quote!(u8)).with_default(default)]);
+    assert_eq!(
+      refusal(model.check()),
+      (
+        Site::field(0, Some(ident("level")))
+          .with_entry(EntrySite::new("default", 0).with_option("fn")),
+        Rule::TargetFeatureOnCalledItem(ident("default_level"))
+      )
+    );
+
+    let default = FieldDefault::new(DefaultSource::Value(parse_quote!(1)))
+      .with_constant(DefaultConstSpec::new().with_common(featured(attr)));
+    let model = super::model(vec![field("level", parse_quote!(u8)).with_default(default)]);
+    assert_eq!(
+      rule_of(model.check()),
+      Rule::TargetFeatureOnCalledItem(ident("DEFAULT_LEVEL"))
+    );
+
+    let model = unit_enum(&["A"]).with_parse(FromStrSpec::new().with_common(featured(attr)));
+    assert_eq!(
+      refusal(model.check()),
+      (
+        Site::item().with_entry(EntrySite::new("from_str", 0)),
+        Rule::TargetFeatureOnCalledItem(ident("try_from_str"))
+      )
+    );
+  }
+
+  // A constructor that only the user calls may have it.
+  let made = super::model(vec![field("level", parse_quote!(u8))]).with_ctor(
+    CtorModel::new(ident("new"))
+      .with_common(CommonOptions::new().with_attrs(vec![features[0].clone()])),
+  );
+  assert!(made.check().is_ok());
+}
+
+#[test]
+fn an_opaque_ctor_error_is_refused() {
+  // Each hidden helper that returns `impl Trait` mints an opaque type of its own.
+  for error in [
+    parse_quote!(impl ::core::fmt::Debug + Copy),
+    parse_quote!(Box<impl ::core::error::Error>),
+  ] {
+    let model = super::model(vec![field("a", parse_quote!(u8))])
+      .with_ctor(CtorModel::new(ident("try_new")).with_error(error));
+    assert_eq!(
+      refusal(model.check()),
+      (
+        Site::item().with_entry(EntrySite::new("new", 0).with_option("error")),
+        Rule::OpaqueCtorError(ident("try_new"))
+      )
+    );
+  }
+}
+
+#[test]
 fn delegate_to_target_feature_ctor() {
   // The safe `Default::default` cannot call a constructor with `target_feature` (E0133), whether
   // the attribute is plain or under a `cfg_attr`.
@@ -1189,7 +1257,7 @@ fn delegate_to_target_feature_ctor() {
       refusal(model.check()),
       (
         Site::item().with_entry(EntrySite::new("default", 0).with_option("new")),
-        Rule::DelegateToTargetFeatureCtor(ident("make"))
+        Rule::TargetFeatureOnCalledItem(ident("make"))
       )
     );
   }

@@ -323,6 +323,9 @@ pub enum Rule {
   // ---- constructors and `Default` ----
   /// `try_new` without `error = E` (grammar).
   TryNewWithoutError,
+  /// A constructor's `error = …` that holds an `impl Trait`: each hidden helper that returns the
+  /// error would mint an opaque type of its own, distinct from the constructor's.
+  OpaqueCtorError(Ident),
   /// Two constructors with one name.
   DuplicateCtor(Ident),
   /// A constructor entry or a `default(new = …)` that names no constructor.
@@ -339,9 +342,12 @@ pub enum Rule {
   DelegateToCtorWithParams(Ident),
   /// `default(new = …)` that names a fallible constructor.
   DelegateToFallibleCtor(Ident),
-  /// `default(new = …)` that names a constructor with `target_feature`, plain or under a
-  /// `cfg_attr`: the safe `Default::default` cannot call it (E0133).
-  DelegateToTargetFeatureCtor(Ident),
+  /// `target_feature`, plain or under any `cfg_attr`, on a function that generated code calls from
+  /// a safe function without the feature (E0133): a constructor that `Default` delegates to,
+  /// automatically or by `default(new = …)`, a generated default function or constant, or an
+  /// enum's parser, which `FromStr` and `TryFrom` call. A constructor that only the user calls may
+  /// have it.
+  TargetFeatureOnCalledItem(Ident),
   /// A constructor parameter, a field's or an extra argument, named like this const parameter of
   /// the item.
   ParamNamedLikeConst(Ident),
@@ -490,6 +496,11 @@ impl fmt::Display for Rule {
         "the append builder `with_<item>` needs a singular name: write `vec(item = ...)`",
       ),
       Self::TryNewWithoutError => f.write_str("`try_new` needs `error = E`"),
+      Self::OpaqueCtorError(name) => write!(
+        f,
+        "the error type of `{name}` holds an `impl Trait`, and each helper that returns it would \
+         make an opaque type of its own: name a concrete error type"
+      ),
       Self::DuplicateCtor(name) => write!(f, "two constructors are named `{name}`"),
       Self::UnknownCtor(name) => write!(f, "no constructor is named `{name}`"),
       Self::DuplicateCtorRole(Some(name)) => {
@@ -518,10 +529,11 @@ impl fmt::Display for Rule {
         f,
         "`default` delegates to `{name}`, which is fallible: write `default(fields)`"
       ),
-      Self::DelegateToTargetFeatureCtor(name) => write!(
+      Self::TargetFeatureOnCalledItem(name) => write!(
         f,
-        "`default` delegates to `{name}`, which has `target_feature`, and the safe \
-         `Default::default` cannot call it (E0133): write `default(fields)`"
+        "generated code calls `{name}`, which has `target_feature`, from a safe function \
+         without the feature (E0133): remove the attribute, or, for a `Default` that delegates \
+         to `{name}`, write `default(fields)`"
       ),
       Self::ParamNamedLikeConst(name) => write!(
         f,

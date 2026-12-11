@@ -200,6 +200,47 @@ fn auto_default_builds_fields_beside_a_target_feature_new() {
 }
 
 #[test]
+fn auto_default_refuses_a_target_feature_new_it_cannot_replace() {
+  // `new()` gives `x` its initialiser, 7, where a field-by-field `Default` would give 0: beside a
+  // `new` with `target_feature`, which the safe `default` cannot call (E0133), automatic `Default`
+  // is refused, naming `new`, whether the feature is plain or under a `cfg_attr`.
+  for feature in [
+    quote!(#[target_feature(enable = "avx2")]),
+    quote!(#[cfg_attr(unix, target_feature(enable = "avx2"))]),
+  ] {
+    let x =
+      named("x", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(7))));
+    let s = model(vec![x])
+      .with_defaults(no_getters())
+      .with_ctor(
+        CtorModel::new(ident("new"))
+          .with_common(CommonOptions::new().with_attrs(vec![attr(feature)])),
+      )
+      .with_default(DefaultModel::new());
+    assert!(s.check().is_ok());
+    assert_eq!(
+      s.emit_item().unwrap_err().rule(),
+      &Rule::TargetFeatureOnCalledItem(ident("new"))
+    );
+  }
+}
+
+#[test]
+fn a_constructor_bounds_a_generic_tail_sized() {
+  // `value: T` with `T: ?Sized` moves by value through `new`: the constructor carries `T: Sized`
+  // and exists for the sized instances.
+  let generics: Generics = parse_quote!(<T: ?Sized>);
+  let s = model(vec![named("value", "T")])
+    .with_generics(generics)
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")));
+  let text = golden("a_constructor_bounds_a_generic_tail_sized", &s);
+  assert!(
+    text.contains("pub fn new(value: T) -> Self\n    where\n        T: ::core::marker::Sized,")
+  );
+}
+
+#[test]
 fn default_fields_when_new_has_params() {
   // 1. Generic struct with `new` taking a parameter: `Auto` builds field by field and adds
   //    `where T: ::core::default::Default` plus `default(bound = …)` (F17).

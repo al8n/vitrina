@@ -1,10 +1,12 @@
 //! `impl ::core::default::Default` emission (§10, F16, F17, F23).
 //!
 //! Under `DefaultMode::Auto`, `Default` delegates to `Self::new()` only when a constructor named
-//! `new` exists in the active `cfg` configuration, is infallible, takes no active parameters, has
-//! no `target_feature` (which the safe `default` cannot call, E0133), no active field has an
-//! `init` in `new` that differs from the field's own `default` (F16), and no `init` of a field
-//! without a `default` can leave `new()` early, past a sibling's `default`.
+//! `new` exists in the active `cfg` configuration, is infallible, takes no active parameters, no
+//! active field has an `init` in `new` that differs from the field's own `default` (F16), and no
+//! `init` of a field without a `default` can leave `new()` early, past a sibling's `default`. The
+//! safe `default` cannot call a `new` with `target_feature`, plain or under a `cfg_attr` (E0133):
+//! it builds field by field where that yields what `new()` does, every field `new()` initialises
+//! having a declared `default`, and the model is refused otherwise.
 //! Otherwise it builds field by field, adding `where FieldTy: ::core::default::Default` for each
 //! active field initialised by `Default::default()` whose type mentions a type, const or lifetime
 //! parameter of the item (F17), and carrying any bounds required by a called `default_x()` helper.
@@ -14,12 +16,12 @@ use quote::{ToTokens, quote};
 use syn::{ext::IdentExt, parse_quote};
 
 use super::{
-  ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, ctors::ctor_default_bounds,
+  ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, ctors::ctor_field_bounds,
   deprecated_allow, emit_impl_item, existence_cfgs, existence_predicates, has_deprecated_attr,
   has_target_feature, names::Registry, options, push_unique_tokens,
 };
 use crate::{
-  ModelError,
+  EntrySite, ModelError, Rule, Site,
   model::{
     CtorModel, CtorRole, DefaultMode, DefaultModel, DefaultSource, FieldIdent, FieldModel, Init,
     StructModel, StructShape,
@@ -66,7 +68,7 @@ pub(super) fn emit(
       let delegate_cfgs = existence_cfgs(&[model.item_attrs(), ctor.common().attrs()]);
       emit_delegate_default(&cx, ctor, &delegate_cfgs)
     }
-    DefaultMode::Auto => match auto_plan(model, fields) {
+    DefaultMode::Auto => match without_target_feature(auto_plan(model, fields), fields)? {
       AutoPlan::FieldsOnly => emit_fields_default(&cx, item_cfgs, names),
       AutoPlan::DelegateOnly(ctor) => emit_delegate_default(&cx, ctor, item_cfgs),
       AutoPlan::Conditional {
@@ -95,7 +97,7 @@ fn emit_delegate_default(
   outer_cfgs: &[TokenStream],
 ) -> Result<TokenStream, ModelError> {
   let ctor_const = ctor.common().constness().unwrap_or(false);
-  let cond_bounds = ctor_default_bounds(cx.model, cx.fields, ctor, ctor_const)?;
+  let cond_bounds = ctor_field_bounds(cx.model, cx.fields, ctor, ctor_const)?;
   let mut extra_uncond: Vec<TokenStream> = Vec::new();
   for bound in ctor.common().bounds() {
     push_unique_tokens(&mut extra_uncond, bound.to_token_stream());
@@ -140,6 +142,7 @@ fn emit_fields_default(
 
   let mut planned = Vec::with_capacity(cx.fields.len());
   for field_cx in cx.fields {
+    cond_bounds.push(field_cx.raw_preds(), field_cx.sized_bound());
     let field = field_cx.field;
     let ty = field_cx.ty();
     match field.default() {
@@ -423,6 +426,46 @@ enum AutoPlan<'a> {
   },
 }
 
+impl<'a> AutoPlan<'a> {
+  /// The constructor the plan delegates to, in some configuration.
+  fn delegate(&self) -> Option<&'a CtorModel> {
+    match self {
+      Self::FieldsOnly => None,
+      Self::DelegateOnly(ctor) | Self::Conditional { ctor, .. } => Some(*ctor),
+    }
+  }
+}
+
+/// A plan that delegates to a `new` with `target_feature`, which the safe `default` cannot call
+/// (E0133), builds field by field instead where that yields what `new()` returns: every field
+/// that `new()` initialises has a declared default, which F16 has checked its `init` equals.
+/// Otherwise the model is refused, naming `new`.
+fn without_target_feature<'a>(
+  plan: AutoPlan<'a>,
+  fields: &[FieldCx<'_>],
+) -> Result<AutoPlan<'a>, ModelError> {
+  let Some(ctor) = plan.delegate() else {
+    return Ok(plan);
+  };
+  if !has_target_feature(ctor.common().attrs()) {
+    return Ok(plan);
+  }
+  let same_values = fields.iter().all(|cx| {
+    cx.field.default().is_some()
+      || role_for(cx.field, ctor.name())
+        .and_then(CtorRole::init)
+        .is_none()
+  });
+  if same_values {
+    Ok(AutoPlan::FieldsOnly)
+  } else {
+    Err(ModelError::new(
+      Site::item().with_entry(EntrySite::new("default", 0)),
+      Rule::TargetFeatureOnCalledItem(ctor.name().clone()),
+    ))
+  }
+}
+
 /// Determines whether `DefaultMode::Auto` delegates to `new()` unconditionally, never, or under a
 /// configuration-dependent `#[cfg]` condition (F16).
 fn auto_plan<'a>(model: &'a StructModel, fields: &[FieldCx<'_>]) -> AutoPlan<'a> {
@@ -433,7 +476,7 @@ fn auto_plan<'a>(model: &'a StructModel, fields: &[FieldCx<'_>]) -> AutoPlan<'a>
   else {
     return AutoPlan::FieldsOnly;
   };
-  if ctor.is_fallible() || !ctor.args().is_empty() || has_target_feature(ctor.common().attrs()) {
+  if ctor.is_fallible() || !ctor.args().is_empty() {
     return AutoPlan::FieldsOnly;
   }
 

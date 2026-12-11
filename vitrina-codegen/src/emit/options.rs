@@ -99,7 +99,7 @@ pub(super) fn emit(
       }
       attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
-      let mut predicates = Vec::new();
+      let mut predicates: Vec<TokenStream> = cx.sized_bound().into_iter().collect();
       let body = match use_const {
         Some(const_ident) => quote!(Self::#const_ident),
         None => {

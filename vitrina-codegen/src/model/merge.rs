@@ -114,6 +114,8 @@ impl StructModel {
         return Err(ModelError::new(site, Rule::TupleFieldNeedsRename));
       }
       check_field_default(field, &site)?;
+      let stem = crate::emit::stem(field, self.shape(), self.fields().len());
+      check_default_helper_features(field, &site, stem.as_deref().unwrap_or_default())?;
     }
 
     self.check_const_params()?;
@@ -372,6 +374,15 @@ impl StructModel {
           Rule::OptionNotAllowed(option),
         ));
       }
+      if ctor
+        .error()
+        .is_some_and(|error| holds_impl(error.to_token_stream()))
+      {
+        return Err(ModelError::new(
+          Site::item().with_entry(at.with_option("error")),
+          Rule::OpaqueCtorError(ctor.name().clone()),
+        ));
+      }
     }
 
     for (index, field) in self.fields().iter().enumerate() {
@@ -492,7 +503,7 @@ impl StructModel {
           Some(ctor) if crate::emit::has_target_feature(ctor.common().attrs()) => {
             return Err(ModelError::new(
               at,
-              Rule::DelegateToTargetFeatureCtor(name.clone()),
+              Rule::TargetFeatureOnCalledItem(name.clone()),
             ));
           }
           Some(_) => {}
@@ -576,6 +587,21 @@ impl EnumModel {
         return Err(ModelError::new(
           Site::item().with_entry(EntrySite::new(option, 0).with_option("name")),
           Rule::OptionNotAllowed("name"),
+        ));
+      }
+    }
+
+    // `FromStr` and `TryFrom` call the parser from safe functions without its features (E0133).
+    if let Some(parse) = self.parse() {
+      if crate::emit::has_target_feature(parse.common().attrs()) {
+        let name = parse
+          .common()
+          .rename()
+          .cloned()
+          .unwrap_or_else(|| Ident::new("try_from_str", Span::call_site()));
+        return Err(ModelError::new(
+          Site::item().with_entry(EntrySite::new("from_str", 0)),
+          Rule::TargetFeatureOnCalledItem(name),
         ));
       }
     }
@@ -1363,6 +1389,15 @@ fn first_reserved(tokens: TokenStream) -> Option<Ident> {
   None
 }
 
+/// Whether `tokens` hold the keyword `impl` at any depth, as an `impl Trait` type does.
+fn holds_impl(tokens: TokenStream) -> bool {
+  tokens.into_iter().any(|token| match token {
+    TokenTree::Ident(ident) => ident == "impl",
+    TokenTree::Group(group) => holds_impl(group.stream()),
+    TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+  })
+}
+
 /// Whether `ident`, as written, is a strict or reserved keyword of some edition (`r#if` is none):
 /// a `!` after one is a negation. A macro named like a later edition's keyword, `gen!(..)` in 2021,
 /// has its tokens read.
@@ -1628,6 +1663,41 @@ fn check_field_default(field: &FieldModel, site: &Site) -> Result<(), ModelError
     if let Some(option) = refused {
       let at = EntrySite::new("default", 0).with_option(option);
       return Err(refuse(site, at, Rule::OptionNotAllowed(option)));
+    }
+  }
+  Ok(())
+}
+
+/// Refuses `target_feature` on a field's generated default function or constant: constructors
+/// and `Default` call them from safe functions without the feature (E0133).
+fn check_default_helper_features(
+  field: &FieldModel,
+  site: &Site,
+  stem: &str,
+) -> Result<(), ModelError> {
+  let Some(default) = field.default() else {
+    return Ok(());
+  };
+  let named = |name: Option<&Ident>, default_name: String| {
+    name
+      .cloned()
+      .unwrap_or_else(|| Ident::new(&default_name, Span::call_site()))
+  };
+  if let Some(func) = default.func() {
+    if crate::emit::has_target_feature(func.common().attrs()) {
+      let name = named(func.common().name(), format!("default_{stem}"));
+      let at = EntrySite::new("default", 0).with_option("fn");
+      return Err(refuse(site, at, Rule::TargetFeatureOnCalledItem(name)));
+    }
+  }
+  if let Some(constant) = default.constant() {
+    if crate::emit::has_target_feature(constant.common().attrs()) {
+      let name = named(
+        constant.common().name(),
+        format!("DEFAULT_{}", stem.to_ascii_uppercase()),
+      );
+      let at = EntrySite::new("default", 0).with_option("const");
+      return Err(refuse(site, at, Rule::TargetFeatureOnCalledItem(name)));
     }
   }
   Ok(())

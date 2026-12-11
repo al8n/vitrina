@@ -1322,6 +1322,24 @@ mod cfg_field_param_carries_cfg {
   }
 }
 
+mod every_variant_shape_takes_the_predicates {
+  include!("every_variant_shape_takes_the_predicates.rs");
+
+  #[test]
+  fn each_shape_is_told_apart() {
+    let shapes = [Shape::Dot, Shape::Pair(1, 2), Shape::Rect { w: 3, h: 4 }];
+    assert_eq!(shapes.iter().filter(|shape| shape.is_dot()).count(), 1);
+    assert!(shapes[1].is_pair() && !shapes[1].is_rect());
+    assert!(shapes[2].is_rect() && !shapes[2].is_dot());
+    if let Shape::Pair(a, b) = &shapes[1] {
+      assert_eq!(u16::from(*a) + *b, 3);
+    }
+    if let Shape::Rect { w, h } = &shapes[2] {
+      assert_eq!(w + h, 7);
+    }
+  }
+}
+
 mod unit_variant_only_is {
   include!("unit_variant_only_is.rs");
 

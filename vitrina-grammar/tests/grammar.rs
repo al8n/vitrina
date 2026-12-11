@@ -6,8 +6,8 @@ use std::path::Path;
 use syn::{DeriveInput, parse_quote};
 use vitrina_codegen::{
   Conversion, DebugOut, DefaultMode, DefaultSource, EnumModel, Family, FieldIdent, FieldShape,
-  FromStrMode, Init, ItemModel, RenameRule, StructModel, StructShape, VariantFamily, VecKey,
-  ViewImpl, ViewSpec,
+  FromStrMode, Init, ItemModel, RenameRule, StructModel, StructShape, VariantFamily, VariantShape,
+  VecKey, ViewImpl, ViewSpec,
 };
 use vitrina_grammar::parse;
 
@@ -587,22 +587,53 @@ fn enum_newtype_unwrap_and_skips() {
 }
 
 #[test]
+fn every_variant_shape_parses() {
+  // §22.1: named, several-field and empty tuple variants take the predicates, which match any
+  // shape; `unwrap` and `try_unwrap` need a newtype and are refused at the entry otherwise.
+  let model = parse_enum("pub enum E { A { x: u8, y: u16 }, B(u8, u16), C(), D(u32), F }");
+  let shapes: Vec<_> = model.variants().iter().map(|v| v.shape().clone()).collect();
+  assert_eq!(
+    shapes,
+    vec![
+      VariantShape::Named(vec![
+        (parse_quote!(x), parse_quote!(u8)),
+        (parse_quote!(y), parse_quote!(u16)),
+      ]),
+      VariantShape::Tuple(vec![parse_quote!(u8), parse_quote!(u16)]),
+      VariantShape::Tuple(vec![]),
+      VariantShape::Tuple(vec![parse_quote!(u32)]),
+      VariantShape::Unit,
+    ]
+  );
+  for index in 0..5 {
+    let merged = model.merge_variant(index).unwrap();
+    assert_eq!(merged.families().predicates().len(), 1, "variant {index}");
+  }
+
+  for src in [
+    "pub enum E { #[vitrina(unwrap)] A { x: u8 } }",
+    "pub enum E { #[vitrina(unwrap)] A(u8, u16) }",
+    "pub enum E { #[vitrina(try_unwrap)] A() }",
+  ] {
+    let err = parse_err(src);
+    assert!(
+      err.to_string().contains("one unnamed field"),
+      "{src}: {err}"
+    );
+    assert!(span_text(src, &err).ends_with("unwrap"), "{src}");
+  }
+
+  // `#[vitrina]` belongs on the variant, not on a field inside it, of any shape.
+  let src = "pub enum E { A { #[vitrina(get)] x: u8 } }";
+  let err = parse_err(src);
+  assert!(
+    err.to_string().contains("not on one of its fields"),
+    "got: {err}"
+  );
+}
+
+#[test]
 fn enum_refusals_with_spans() {
-  // Struct variant refused.
-  let src = "pub enum E { A { x: u8 } }";
-  let err = parse_err(src);
-  assert!(err.to_string().contains("named fields"), "got: {err}");
-
-  // Multi-field tuple variant refused.
-  let src = "pub enum E { A(u8, u16) }";
-  let err = parse_err(src);
-  assert!(err.to_string().contains("several fields"), "got: {err}");
-
-  // Zero-field tuple variant refused.
-  let src = "pub enum E { A() }";
-  let err = parse_err(src);
-  assert!(err.to_string().contains("payload"), "got: {err}");
-
   // `display` without `as_str`.
   let src = "#[vitrina(display)] pub enum E { A }";
   let err = parse_err(src);
@@ -637,7 +668,7 @@ fn enum_refusals_with_spans() {
   // `unwrap` on unit variant.
   let src = "pub enum E { #[vitrina(unwrap)] A }";
   let err = parse_err(src);
-  assert!(err.to_string().contains("unit variant"), "got: {err}");
+  assert!(err.to_string().contains("one unnamed field"), "got: {err}");
   assert_eq!(span_text(src, &err), "unwrap");
 
   // Struct family on enum.
@@ -1724,6 +1755,10 @@ fn duplicate_ctor_args_are_refused_and_quoted_args_parse() {
       line.rfind("x:").expect("second x present")
     );
   }
+  // The model refuses the second of three, `r#x`, and the span is the one it refused.
+  let src = "#[vitrina(new(args(x: u8, r#x: u8, x: u8)))] pub struct S;";
+  let err = parse_err(src);
+  assert_eq!(span_text(src, &err), "r#x");
 
   // Bare and quoted `args(...)` names and types produce equivalent constructor models (§6).
   let bare = parse_struct(
@@ -1844,9 +1879,50 @@ fn a_suffixed_string_literal_is_refused() {
       r#"pub struct S { #[vitrina(rename = "kind"x)] x: u8 }"#,
       r#""kind"x"#,
     ),
+    // In a value expression, the model refuses it, and the grammar maps the literal.
+    (
+      r#"pub struct S { #[vitrina(default(value = "abc"oops))] a: &'static str }"#,
+      r#""abc"oops"#,
+    ),
+    (
+      r#"#[vitrina(new)] pub struct S { #[vitrina(new(init(value = { "x"y })))] a: &'static str }"#,
+      r#""x"y"#,
+    ),
   ] {
     let err = parse_err(src);
     assert!(err.to_string().contains("suffix"), "{src}: {err}");
     assert_eq!(span_text(src, &err), literal, "{src}");
+  }
+}
+
+#[test]
+fn a_reserved_attribute_path_is_refused_at_the_path() {
+  // §22.2: an `attrs(...)` path is the user's syntax, nested in a `cfg_attr` or not.
+  for src in [
+    "#[vitrina(new(attrs(__vitrina_hook)))] pub struct S;",
+    "#[vitrina(new(attrs(cfg_attr(unix, __vitrina_hook))))] pub struct S;",
+    "pub struct S { #[vitrina(get(attrs(__vitrina_hook)))] a: u8 }",
+    "#[vitrina(as_str(attrs(__vitrina_hook)))] pub enum E { A }",
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains("__vitrina"), "{src}: {err}");
+    assert_eq!(span_text(src, &err), "__vitrina_hook", "{src}");
+  }
+}
+
+#[test]
+fn target_feature_refusal_points_at_the_attribute() {
+  // The model refuses `target_feature` on what generated code calls; the span is the
+  // `target_feature` of the called item, under a `cfg_attr` too.
+  for src in [
+    r#"#[vitrina(new(attrs(target_feature(enable = "sse2"))), default)] pub struct S;"#,
+    r#"#[vitrina(new(attrs(cfg_attr(unix, target_feature(enable = "sse2")))), default)] pub struct S;"#,
+    r#"pub struct S { #[vitrina(default(value = 1, fn(attrs(target_feature(enable = "sse2")))))] a: u8 }"#,
+    r#"pub struct S { #[vitrina(default(value = 1, const(attrs(cfg_attr(unix, target_feature(enable = "sse2"))))))] a: u8 }"#,
+    r#"#[vitrina(from_str(attrs(target_feature(enable = "sse2"))))] pub enum E { A }"#,
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains("E0133"), "{src}: {err}");
+    assert_eq!(span_text(src, &err), "target_feature", "{src}");
   }
 }

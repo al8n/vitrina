@@ -28,7 +28,7 @@ use super::{CommonOptions, Conversion};
 ///
 /// A fallible constructor's error type may elide a lifetime, `error = &str`, which Rust fills from
 /// the constructor's parameters. A lifetime hidden in a path, `ParseError` for `ParseError<'a>`,
-/// is spelled `ParseError<'_>` there: the hidden helpers that run the conversions spell the
+/// is spelled `ParseError<'_>` there (§22.3): the hidden helpers that run the conversions spell the
 /// lifetime the constructor resolves, and can only find one the tokens show. Where no parameter
 /// gives the lifetime, the constructor's own signature is invalid, and a helper repeats its
 /// E0106.

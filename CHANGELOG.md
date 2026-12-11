@@ -72,9 +72,17 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 - An automatic `Default` is `Self::new()` whenever a `new` takes no parameter, under that `new`'s
   `cfg`s, and is refused when that `new` is fallible or has `target_feature`; without one it builds
   field by field from the declared defaults, and refuses a field that has none. Same-named
-  constructors may repeat under different `cfg`s, a constructor parameter keeps a raw field name
-  as written, a type parameter named like a constructor parameter is refused, and every type
-  taken by value, a conversion's input or an extra argument's included, is bound `Sized`.
+  constructors may repeat under different `cfg`s, a constructor parameter keeps its field's name
+  as written, raw or not, a type parameter named like a constructor parameter is refused, and a
+  bare type parameter or an associated type taken by value, a conversion's input or an extra
+  argument's included, is bound `Sized`. An automatic `Default` beside a `new` with a
+  `cfg`-gated parameter is refused.
+- Every variant shape is supported: `VariantShape` is unit, a tuple or named fields, the
+  predicates match any shape, and `unwrap` and `try_unwrap` are refused on a variant that is no
+  newtype. A method's own `deprecated` replaces its field's or variant's where it applies. The
+  model refuses a suffixed string literal in a value, at the literal, and the reserved prefix
+  in an attribute's path: an entry's `attrs(...)`, a nested `cfg_attr`, or an attribute or a
+  derive the item keeps on itself, a field or a variant.
 - vitrina is serde- and clap-agnostic: the code generator's `OptionsSpec`, and the serde and clap
   attributes it wrote, are removed, and a field's attributes pass through unchanged.
   `StructModel::default_sources` names a field default's generated function and constant,
@@ -90,4 +98,6 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   `#[serde(...)]`, `#[arg(...)]` or `#[clap(...)]`: `check(serde, clap)` is removed. A string
   literal with a suffix in a vitrina value is refused, a type-level `vec(take = false)` turns off
   only the `vec` fields' default `take`, and the model refuses two extra arguments of one
-  constructor with one name.
+  constructor with one name. Every variant shape parses. A refusal points at its token: a
+  suffixed literal, a reserved attribute path, the refused duplicate argument, and the
+  `target_feature` of an item that generated code calls.

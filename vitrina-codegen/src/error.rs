@@ -346,6 +346,9 @@ pub enum Rule {
   /// An automatic `default` with no `new` that takes no parameter builds field by field from the
   /// declared defaults, and this field has none.
   FieldWithoutDefault,
+  /// An automatic `default` beside this `new`, which takes a `cfg`-gated field as a parameter in
+  /// some configurations only: `Default`'s source would change with the configuration (§22.3).
+  AutoDefaultBesideGatedParam(Ident),
   /// `target_feature`, plain or under any `cfg_attr`, on a function that generated code calls from
   /// a safe function without the feature (E0133): a constructor that `Default` delegates to,
   /// automatically or by `default(new = …)`, a generated default function or constant, or an
@@ -359,10 +362,9 @@ pub enum Rule {
   DuplicateArg(Ident),
 
   // ---- enums ----
-  /// A variant with named fields or with several fields (grammar).
-  StructVariant,
-  /// `unwrap` or `try_unwrap` written on a unit variant.
-  UnwrapOnUnitVariant(&'static str),
+  /// `unwrap` or `try_unwrap` written on a variant that is no newtype: a unit variant, a tuple of
+  /// several fields, or named fields. They return the value of one unnamed field.
+  UnwrapWithoutPayload(&'static str),
   /// A string form on an enum with a variant that is not a unit variant.
   StringFormOnNonUnitVariant,
   /// `display` without `as_str`.
@@ -380,10 +382,11 @@ pub enum Rule {
   /// joining of its words spells it.
   UnparsableString(String),
 
-  // ---- values (grammar) ----
+  // ---- values ----
   /// A string literal with a suffix in a vitrina value, `"copy"const`: Rust reads it as one
-  /// literal, and the suffix would be dropped.
-  LiteralSuffix(String),
+  /// literal, and the suffix would be dropped. The suffix is an identifier with the literal's
+  /// span.
+  LiteralSuffix(Ident),
 }
 
 impl fmt::Display for Rule {
@@ -529,6 +532,12 @@ impl fmt::Display for Rule {
         f,
         "`default` delegates to `{name}`, which is fallible: write `default(fields)`"
       ),
+      Self::AutoDefaultBesideGatedParam(name) => write!(
+        f,
+        "an automatic `default` would call `{name}`, which takes this `cfg`-gated field as a \
+         parameter in some configurations only, so `Default` would change with the \
+         configuration: write `default(fields)`, or give the field a `default` or an `init`"
+      ),
       Self::FieldWithoutDefault => f.write_str(
         "`default` builds field by field, since no `new` takes zero parameters, and this field \
          has no `default`: declare one, or write `default(fields)`, which gives it \
@@ -550,16 +559,11 @@ impl fmt::Display for Rule {
          Rust reads a pattern named like a const parameter as the constant (E0158): rename the \
          field's parameter with `rename`, or the argument, or the generic parameter"
       ),
-      Self::StructVariant => f.write_str(
-        "a variant with named fields or with several fields has no payload type to return: \
-         move its fields into a struct and wrap that",
+      Self::UnwrapWithoutPayload(word) => write!(
+        f,
+        "`{word}` returns the value inside a variant with exactly one unnamed field, and this \
+         variant has another shape"
       ),
-      Self::UnwrapOnUnitVariant(word) => {
-        write!(
-          f,
-          "`{word}` on a unit variant, which has no payload to return"
-        )
-      }
       Self::StringFormOnNonUnitVariant => f.write_str(
         "the string forms (`as_str`, `display`, `from_str`, `str` and `alias`) need every \
          variant to be a unit variant",

@@ -4,6 +4,7 @@ use proc_macro2::{Ident, Span};
 use syn::{Fields, Token, Variant, ext::IdentExt, parse::ParseStream, spanned::Spanned};
 use vitrina_codegen::{
   IsSpec, Rule, TryUnwrapSpec, UnwrapSpec, VariantFamilies, VariantFamily, VariantModel,
+  VariantShape,
 };
 
 use crate::{
@@ -20,29 +21,39 @@ pub(crate) fn parse_variant(
 ) -> syn::Result<VariantModel> {
   spans.push_variant_span(variant.ident.span());
 
-  let payload = match &variant.fields {
-    Fields::Unit => None,
-    Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
-      let inner = &fields.unnamed[0];
-      for attr in &inner.attrs {
-        if value::path_is_ident_unraw(attr.path(), "vitrina") {
-          return Err(syn::Error::new(
-            attr.span(),
-            "`#[vitrina(...)]` belongs on the enum variant, not on its payload field",
-          ));
-        }
-      }
-      Some(inner.ty.clone())
+  // Every shape is kept (§22.1): the predicates match any of them, and the model refuses
+  // `unwrap` and `try_unwrap` on a variant that is no newtype.
+  for field in &variant.fields {
+    if let Some(attr) = field
+      .attrs
+      .iter()
+      .find(|attr| value::path_is_ident_unraw(attr.path(), "vitrina"))
+    {
+      return Err(syn::Error::new(
+        attr.span(),
+        "`#[vitrina(...)]` belongs on the enum variant, not on one of its fields",
+      ));
     }
-    Fields::Named(_) | Fields::Unnamed(_) => {
-      return Err(syn::Error::new(variant.fields.span(), Rule::StructVariant));
-    }
+  }
+  let shape = match &variant.fields {
+    Fields::Unit => VariantShape::Unit,
+    Fields::Unnamed(fields) => VariantShape::Tuple(
+      fields
+        .unnamed
+        .iter()
+        .map(|field| field.ty.clone())
+        .collect(),
+    ),
+    Fields::Named(fields) => VariantShape::Named(
+      fields
+        .named
+        .iter()
+        .filter_map(|field| Some((field.ident.clone()?, field.ty.clone())))
+        .collect(),
+    ),
   };
 
-  let mut model = VariantModel::new(variant.ident.clone());
-  if let Some(ty) = payload {
-    model.set_payload(ty);
-  }
+  let mut model = VariantModel::new(variant.ident.clone()).with_shape(shape);
   let mut has_rename = false;
   let mut has_str = false;
 

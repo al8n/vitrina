@@ -30,7 +30,7 @@ pub use default::{
 };
 pub use field::{Families, FieldIdent, FieldModel, FieldShape, OptionShape, VecShape};
 pub use generics::GeneratedParam;
-pub(crate) use generics::mentions_generic;
+pub(crate) use generics::{is_bare_param, mentions_generic};
 pub use item::{DebugOut, EnumModel, ItemModel, StructModel, StructShape, ViewImpl};
 pub use spec::{
   ClearSpec, Conversion, FnConversion, GetterSpec, IntoSpec, MaybeSetSpec, MaybeWithSpec, MutSpec,
@@ -38,7 +38,7 @@ pub use spec::{
   UpdateSpec, ViewSpec, WithIfSpec, WithSpec, WithoutSpec,
 };
 pub use strings::{AsStrSpec, FromStrMode, FromStrSpec, RenameRule};
-pub use variant::{IsSpec, TryUnwrapSpec, UnwrapSpec, VariantFamilies, VariantModel};
+pub use variant::{IsSpec, TryUnwrapSpec, UnwrapSpec, VariantFamilies, VariantModel, VariantShape};
 pub use vec::{VecMethodSpec, VecTable};
 pub use words::{Family, ShapeWord, VariantFamily, VecKey};
 

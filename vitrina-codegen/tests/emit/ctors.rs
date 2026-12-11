@@ -238,6 +238,43 @@ fn a_conversions_input_is_bound_sized() {
 }
 
 #[test]
+fn a_borrowed_input_takes_no_sized_bound() {
+  // `Option<&T>` is sized whatever `T` is, and copied into a predicate its elided lifetime would
+  // be refused (E0637): only a bare parameter or a projection takes `Sized`.
+  let x = named("x", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(0))));
+  let generics: Generics = parse_quote!(<T>);
+  let s = model(vec![x, named("marker", "::core::marker::PhantomData<T>")])
+    .with_generics(generics)
+    .with_defaults(no_getters())
+    .with_ctor(
+      CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("extra"), ty("Option<&T>"))),
+    );
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(
+    !text.contains("Option<&T>: ::core::marker::Sized"),
+    "{text}"
+  );
+  assert!(
+    !text.contains("PhantomData<T>: ::core::marker::Sized"),
+    "{text}"
+  );
+}
+
+#[test]
+fn an_edition_2021_name_keeps_its_parameter() {
+  // In edition 2021 `gen` is a name, and `gen` and `gen_` are two parameters: no keyword is
+  // rewritten for a parameter.
+  let s = model(vec![named("gen", "u8"), named("gen_", "u8")])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")));
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(
+    text.contains("pub fn new(gen: u8, gen_: u8) -> Self"),
+    "{text}"
+  );
+}
+
+#[test]
 fn the_raw_field_name_is_the_parameter() {
   // `r#type` and `type_` are two names: the parameters keep them as written.
   let raw = FieldModel::new(

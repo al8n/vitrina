@@ -624,6 +624,36 @@ pub(crate) fn deprecation_attrs(attrs: &[Attribute]) -> Vec<TokenStream> {
   }))
 }
 
+/// The `deprecated` a generated method inherits from its field or variant, `owner`, beside the
+/// method's own attributes `own`: the method's own wins wherever it applies, and the owner's
+/// applies elsewhere, each under its `cfg_attr`s, since rustc refuses two on one item.
+pub(crate) fn inherited_deprecation(owner: &[Attribute], own: &[Attribute]) -> Vec<TokenStream> {
+  let wanted = |meta: &Meta| is_builtin(meta.path(), "deprecated");
+  let inherited = select_attrs(owner, &wanted);
+  if inherited.is_empty() {
+    return Vec::new();
+  }
+  match presence(own, &wanted) {
+    Presence::Always => Vec::new(),
+    Presence::Never => write_selected(inherited),
+    Presence::Under(conds) => {
+      let own_applies = cfg_any(conds);
+      write_selected(
+        inherited
+          .into_iter()
+          .map(|(cond, meta)| {
+            let cond = match cond {
+              Some(cond) => quote!(all(#cond, not(#own_applies))),
+              None => quote!(not(#own_applies)),
+            };
+            (Some(cond), meta)
+          })
+          .collect(),
+      )
+    }
+  }
+}
+
 /// The attributes of a constructor that govern how the expressions it runs behave: `track_caller`,
 /// `target_feature` and the lint levels, each under its `cfg_attr`s. The hidden helpers that run
 /// the expressions carry them, so that an expression runs as it would in the constructor's body.
@@ -695,10 +725,11 @@ pub(crate) fn presence(attrs: &[Attribute], wanted: &dyn Fn(&Meta) -> bool) -> P
 }
 
 /// `Ty: Sized` for a type that a generated function takes or moves by value, a parameter's, an
-/// extra argument's or a field's, when it mentions a parameter of the item: it may then be
-/// unsized for some of them, as an associated type or a `?Sized` parameter may (§22.1). A
-/// reference, a pointer, an array and a function pointer are sized whatever they hold, and take
-/// none.
+/// extra argument's or a field's, when the type at its top level may be unsized for some of the
+/// item's parameters (§22.1): a bare type parameter, `T`, or an associated type through one or
+/// through `Self`, `A::Tail` or `<T as Tr>::Out`. Any other type is sized whatever it holds, a
+/// reference, `Option<&T>` or `Box<T>`, and is never copied into a predicate, where an elided
+/// lifetime would not be allowed (E0637); nor is a projection that elides one.
 pub(crate) fn sized_bound_of(ty: &Type, generics: &Generics) -> Option<TokenStream> {
   let mut form = ty;
   loop {
@@ -708,12 +739,28 @@ pub(crate) fn sized_bound_of(ty: &Type, generics: &Generics) -> Option<TokenStre
       _ => break,
     };
   }
-  let sized_form = matches!(
-    form,
-    Type::Reference(_) | Type::Ptr(_) | Type::Array(_) | Type::FnPtr(_) | Type::Never(_)
-  );
-  (!sized_form && crate::model::mentions_generic(ty, generics))
-    .then(|| quote!(#ty: ::core::marker::Sized))
+  let may_be_unsized = crate::model::is_bare_param(form, generics) || is_projection(form, generics);
+  (may_be_unsized && lifetimes::Elision::of(form).elided == 0)
+    .then(|| quote!(#form: ::core::marker::Sized))
+}
+
+/// Whether `ty` is an associated type through a parameter of the item or through `Self`: a
+/// qualified path, `<T as Tr>::Out`, or a path that starts at a type parameter or `Self`,
+/// `A::Tail`, and mentions a parameter of the item.
+fn is_projection(ty: &Type, generics: &Generics) -> bool {
+  let Type::Path(path) = ty else {
+    return false;
+  };
+  let through_param = path.qself.is_some()
+    || (path.path.leading_colon.is_none()
+      && path.path.segments.len() >= 2
+      && path.path.segments.first().is_some_and(|first| {
+        first.ident == "Self"
+          || generics
+            .type_params()
+            .any(|param| unraw(&param.ident) == unraw(&first.ident))
+      }));
+  through_param && crate::model::mentions_generic(ty, generics)
 }
 
 /// Whether `attrs` hold a `target_feature`, plain or under a `cfg_attr`: a function with one is

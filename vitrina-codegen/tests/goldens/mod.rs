@@ -1601,9 +1601,11 @@ mod by_ref_trait_object_parens {
   include!("by_ref_trait_object_parens.rs");
 
   fn check_refs(s: &mut S) -> u8 {
+    let head = s.head();
     let static_ref: &(dyn Tag + Send + 'static) = s.tail();
+    let shared = static_ref.tag();
     let static_mut: &mut (dyn Tag + Send + 'static) = s.tail_mut();
-    s.head() + static_ref.tag() + static_mut.tag()
+    head + shared + static_mut.tag()
   }
 
   #[test]

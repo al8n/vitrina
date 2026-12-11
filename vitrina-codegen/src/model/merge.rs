@@ -881,7 +881,7 @@ fn merge_field(
   let mut maybe_sets = family!(Family::MaybeSet, maybe_sets, false);
   let mut maybe_withs = family!(Family::MaybeWith, maybe_withs, false);
   let withouts = family!(Family::Without, withouts, false);
-  let takes = family!(Family::Take, takes, cx.is_vec);
+  let takes = family!(Family::Take, takes, cx.is_vec && defaults.vec().take());
   let toggles = family!(Family::Toggle, toggles, false);
   let set_ifs = family!(Family::SetIf, set_ifs, false);
   let with_ifs = family!(Family::WithIf, with_ifs, false);

@@ -1551,10 +1551,11 @@ pub(crate) fn parse_vec_type_level(
         ));
       }
       let enabled = value::parse_bool_flag(&content)?;
+      // The `vec` fields' default only: a field's own unnamed `take` turns it back on.
+      defaults.vec_mut().set_take(enabled);
       if enabled {
         *take_enabled_span = Some(key_span);
       } else {
-        // The `vec` fields' default only: `item.rs` applies it to each of them.
         *take_off_span = Some(key_span);
       }
     } else if let Some(vec_key) = words::vec_key_from_word(&key_name) {

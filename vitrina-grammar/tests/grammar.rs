@@ -1779,6 +1779,23 @@ fn a_type_level_vec_take_switch_reaches_vec_fields_only() {
   assert!(model.merge_field(0).unwrap().families().takes().is_empty());
   assert_eq!(model.merge_field(1).unwrap().families().takes().len(), 1);
 
+  // A named `take` adds only itself: the default `take_items` stays off, so a sibling field
+  // `take_items` keeps its getter.
+  let model = parse_struct(
+    r#"
+    #[vitrina(vec(take = false))]
+    pub struct S {
+      #[vitrina(vec, take(name = drain))]
+      items: Vec<u8>,
+      take_items: u8,
+    }
+    "#,
+  );
+  let merged = model.merge_field(0).unwrap();
+  let takes = merged.families().takes();
+  assert_eq!(takes.len(), 1);
+  assert_eq!(takes[0].common().name().unwrap().to_string(), "drain");
+
   // A type-level `take` beside the switch contradicts it on a `vec` field.
   let src = r#"
     #[vitrina(take, vec(take = false))]
@@ -1792,4 +1809,44 @@ fn a_type_level_vec_take_switch_reaches_vec_fields_only() {
   assert_eq!(err.span().start().line, 2);
   let line = src.lines().nth(1).unwrap();
   assert_eq!(err.span().start().column, line.rfind("take").unwrap());
+}
+
+#[test]
+fn a_suffixed_string_literal_is_refused() {
+  // Rust reads `"copy"const` as one literal with the suffix `const`, which a missing comma
+  // leaves: every string a vitrina value reads refuses a suffix, at the literal (§22.2).
+  for (src, literal) in [
+    (
+      r#"pub struct S { #[vitrina(get(by = "copy"const))] x: u8 }"#,
+      r#""copy"const"#,
+    ),
+    (
+      r#"#[vitrina(as_str)] pub enum E { #[vitrina(str = "a"b)] A }"#,
+      r#""a"b"#,
+    ),
+    (
+      r#"#[vitrina(from_str)] pub enum E { #[vitrina(alias = "a"b)] A }"#,
+      r#""a"b"#,
+    ),
+    (
+      r#"pub struct S { #[vitrina(get(doc = "x"y))] x: u8 }"#,
+      r#""x"y"#,
+    ),
+    (
+      r#"#[vitrina(debug = "out.rs"x)] pub struct S { x: u8 }"#,
+      r#""out.rs"x"#,
+    ),
+    (
+      r#"#[vitrina(as_str, rename_all = "snake_case"x)] pub enum E { A }"#,
+      r#""snake_case"x"#,
+    ),
+    (
+      r#"pub struct S { #[vitrina(rename = "kind"x)] x: u8 }"#,
+      r#""kind"x"#,
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains("suffix"), "{src}: {err}");
+    assert_eq!(span_text(src, &err), literal, "{src}");
+  }
 }

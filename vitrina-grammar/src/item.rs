@@ -61,23 +61,21 @@ fn parse_struct(input: &DeriveInput, data: &DataStruct) -> syn::Result<StructMod
     model.push_field(field_model);
   }
 
-  // A type-level `vec(take = false)` is the `take` default of the `vec` fields, and of no other:
-  // each `vec` field that does not decide `take` itself skips it. A type-level `take` entry asks
-  // for it on every field, which the switch contradicts on a `vec` field.
+  // A type-level `take` entry asks for `take` on every field, and `vec(take = false)` switches it
+  // off on the `vec` fields: on a `vec` field that does not decide `take` itself, by an unnamed
+  // entry or a skip, the two contradict.
   if let Some(take_off_span) = state.vec_take_off_span {
-    let type_level_take = !model.defaults().takes().is_empty();
-    for field in model.fields_mut() {
+    let undecided_vec = model.fields().iter().any(|field| {
       let families = field.families();
-      if !matches!(field.shape(), FieldShape::Vec(_))
-        || !families.takes().is_empty()
-        || families.skips_family(Family::Take)
-      {
-        continue;
-      }
-      if type_level_take {
-        return Err(syn::Error::new(take_off_span, Rule::SkipWithEntry("take")));
-      }
-      field.families_mut().push_skip(Family::Take);
+      matches!(field.shape(), FieldShape::Vec(_))
+        && !families.skips_family(Family::Take)
+        && !families
+          .takes()
+          .iter()
+          .any(|spec| spec.common().name().is_none())
+    });
+    if undecided_vec && !model.defaults().takes().is_empty() {
+      return Err(syn::Error::new(take_off_span, Rule::SkipWithEntry("take")));
     }
   }
 

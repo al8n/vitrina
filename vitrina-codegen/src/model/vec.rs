@@ -52,6 +52,7 @@ impl Default for VecMethodSpec {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VecTable {
   rows: Box<[VecMethodSpec; VecKey::COUNT]>,
+  take: bool,
 }
 
 impl VecTable {
@@ -59,7 +60,28 @@ impl VecTable {
   pub fn new() -> Self {
     Self {
       rows: Box::new([const { VecMethodSpec::new() }; VecKey::COUNT]),
+      take: true,
     }
+  }
+
+  /// At type level, whether the `vec` word switches the `take` family on for a `vec` field:
+  /// `vec(take = false)` turns that default off. A field's own unnamed `take` entry turns it back
+  /// on, and its named `take` entries add only themselves.
+  pub const fn take(&self) -> bool {
+    self.take
+  }
+
+  /// Sets whether the `vec` word switches the `take` family on.
+  pub fn set_take(&mut self, take: bool) -> &mut Self {
+    self.take = take;
+    self
+  }
+
+  /// Sets whether the `vec` word switches the `take` family on, and returns `self`.
+  #[must_use]
+  pub fn with_take(mut self, take: bool) -> Self {
+    self.take = take;
+    self
   }
 
   /// Returns the row of `key`.

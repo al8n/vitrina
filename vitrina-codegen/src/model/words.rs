@@ -130,8 +130,9 @@ impl VariantFamily {
 /// A row of the `vec` table: the methods that a `vec` field gets beside its ordinary families.
 ///
 /// The table has sixteen keys. Fifteen are here; the sixteenth, `take`, is the type-blind `take`
-/// family ([`Family::Take`]), which the `vec` word switches on, so `vec(take = false)` is
-/// `skip(take)`.
+/// family ([`Family::Take`]), which the `vec` word switches on. On a field `vec(take = false)` is
+/// `skip(take)`; at type level it switches that default off for the `vec` fields
+/// ([`VecTable::take`](crate::VecTable::take)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum VecKey {

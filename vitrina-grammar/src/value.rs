@@ -9,12 +9,12 @@ use syn::{
   Visibility, WherePredicate, ext::IdentExt, parenthesized, parse::ParseStream,
   punctuated::Punctuated, spanned::Spanned, token,
 };
-use vitrina_codegen::{DebugOut, RenameRule, ViewImpl, ViewSpec};
+use vitrina_codegen::{DebugOut, RenameRule, Rule, ViewImpl, ViewSpec};
 
 /// Parses a bare identifier or a quoted string containing an identifier.
 pub(crate) fn parse_ident(input: ParseStream<'_>) -> syn::Result<Ident> {
   if input.peek(LitStr) {
-    let lit: LitStr = input.parse()?;
+    let lit = lit_str(input)?;
     lit.parse::<Ident>()
   } else {
     input.parse::<Ident>()
@@ -24,7 +24,7 @@ pub(crate) fn parse_ident(input: ParseStream<'_>) -> syn::Result<Ident> {
 /// Parses a bare or quoted module-style path (`::vitrina`, `crate::vitrina`, `my::vitrina`).
 pub(crate) fn parse_mod_path(input: ParseStream<'_>) -> syn::Result<Path> {
   if input.peek(LitStr) {
-    let lit: LitStr = input.parse()?;
+    let lit = lit_str(input)?;
     lit.parse_with(Path::parse_mod_style)
   } else {
     input.call(Path::parse_mod_style)
@@ -34,7 +34,7 @@ pub(crate) fn parse_mod_path(input: ParseStream<'_>) -> syn::Result<Path> {
 /// Parses a bare or quoted expression path (`String::as_bytes`, `<[u8]>::len`, `<T as Tr>::f`).
 pub(crate) fn parse_expr_path(input: ParseStream<'_>) -> syn::Result<ExprPath> {
   let (path, span) = if input.peek(LitStr) {
-    let lit: LitStr = input.parse()?;
+    let lit = lit_str(input)?;
     let span = lit.span();
     (lit.parse::<ExprPath>()?, span)
   } else {
@@ -53,7 +53,7 @@ pub(crate) fn parse_expr_path(input: ParseStream<'_>) -> syn::Result<ExprPath> {
 /// Parses a bare or quoted Rust type.
 pub(crate) fn parse_type(input: ParseStream<'_>) -> syn::Result<Type> {
   if input.peek(LitStr) {
-    let lit: LitStr = input.parse()?;
+    let lit = lit_str(input)?;
     lit.parse::<Type>()
   } else {
     input.parse::<Type>()
@@ -64,7 +64,7 @@ pub(crate) fn parse_type(input: ParseStream<'_>) -> syn::Result<Type> {
 /// `pub(in path)`).
 pub(crate) fn parse_vis(input: ParseStream<'_>) -> syn::Result<Visibility> {
   if input.peek(LitStr) {
-    let lit: LitStr = input.parse()?;
+    let lit = lit_str(input)?;
     lit.parse_with(parse_non_empty_vis)
   } else {
     parse_non_empty_vis(input)
@@ -92,7 +92,7 @@ fn parse_non_empty_vis(input: ParseStream<'_>) -> syn::Result<Visibility> {
 /// Parses a bare single where-predicate or a quoted comma-separated list of where-predicates.
 pub(crate) fn parse_bounds(input: ParseStream<'_>) -> syn::Result<Vec<WherePredicate>> {
   if input.peek(LitStr) {
-    let lit: LitStr = input.parse()?;
+    let lit = lit_str(input)?;
     let predicates: Punctuated<WherePredicate, Token![,]> =
       lit.parse_with(Punctuated::parse_terminated)?;
     if predicates.is_empty() {
@@ -152,7 +152,7 @@ pub(crate) fn parse_bool_flag(input: ParseStream<'_>) -> syn::Result<bool> {
 /// Parses a bare identifier (including Rust keywords) or a string literal.
 pub(crate) fn parse_word_or_str(input: ParseStream<'_>) -> syn::Result<(String, Span)> {
   if input.peek(LitStr) {
-    let lit: LitStr = input.parse()?;
+    let lit = lit_str(input)?;
     Ok((lit.value(), lit.span()))
   } else {
     let ident = input.call(Ident::parse_any)?;
@@ -190,7 +190,7 @@ pub(crate) fn parse_view_impl(input: ParseStream<'_>) -> syn::Result<ViewImpl> {
 /// Parses the value of `debug = stdout | stderr | "path"`.
 pub(crate) fn parse_debug_out(input: ParseStream<'_>) -> syn::Result<DebugOut> {
   if input.peek(LitStr) {
-    let lit: LitStr = input.parse()?;
+    let lit = lit_str(input)?;
     if lit.value().is_empty() {
       return Err(syn::Error::new(
         lit.span(),
@@ -213,7 +213,7 @@ pub(crate) fn parse_debug_out(input: ParseStream<'_>) -> syn::Result<DebugOut> {
 
 /// Parses the string literal value of `rename_all = "…"`.
 pub(crate) fn parse_rename_rule(input: ParseStream<'_>) -> syn::Result<RenameRule> {
-  let lit: LitStr = input.parse()?;
+  let lit = lit_str(input)?;
   RenameRule::from_name(&lit.value()).ok_or_else(|| {
     syn::Error::new(
       lit.span(),
@@ -226,7 +226,22 @@ pub(crate) fn parse_rename_rule(input: ParseStream<'_>) -> syn::Result<RenameRul
 
 /// Parses a string literal (`doc = "…"`, `str = "…"`, `alias = "…"`).
 pub(crate) fn parse_string(input: ParseStream<'_>) -> syn::Result<LitStr> {
-  input.parse::<LitStr>()
+  lit_str(input)
+}
+
+/// Parses a string literal with no suffix. Rust reads `"copy"const` as one literal with the
+/// suffix `const`, which a missing comma leaves and `LitStr::value` would drop: every string a
+/// vitrina value reads comes through here, and a suffix is refused at the literal.
+fn lit_str(input: ParseStream<'_>) -> syn::Result<LitStr> {
+  let lit: LitStr = input.parse()?;
+  if lit.suffix().is_empty() {
+    Ok(lit)
+  } else {
+    Err(syn::Error::new(
+      lit.span(),
+      Rule::LiteralSuffix(lit.suffix().to_owned()),
+    ))
+  }
 }
 
 /// Parses a Rust expression (only inside `value = …`).

@@ -384,6 +384,9 @@ pub enum Rule {
   /// A container-level `serde(default)` on a type with a field that has no vitrina `default`
   /// (grammar).
   SerdeContainerDefault,
+  /// A string literal with a suffix in a vitrina value, `"copy"const`: Rust reads it as one
+  /// literal, and the suffix would be dropped (grammar).
+  LiteralSuffix(String),
 }
 
 impl fmt::Display for Rule {
@@ -596,6 +599,11 @@ impl fmt::Display for Rule {
       ),
       Self::SerdeContainerDefault => f.write_str(
         "a container-level `serde(default)` defaults the fields that have no vitrina `default`",
+      ),
+      Self::LiteralSuffix(suffix) => write!(
+        f,
+        "this string literal ends in the suffix `{suffix}`, which would be dropped: a comma is \
+         missing before it"
       ),
     }
   }

@@ -12,14 +12,19 @@ use syn::{
 
 /// A generic parameter that a generated method declares, which the item's own generics must not
 /// declare too.
+///
+/// Each takes the prefix vitrina reserves, `__vitrina` (`__Vitrina` for a type parameter, as Rust
+/// spells those), so that no name in the user's scope, an alias or a type macro's expansion
+/// included, can be the one a generated signature means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum GeneratedParam {
-  /// `__V`: the parameter of a `try_into` conversion in `set` and `with`,
-  /// `fn set_x<__V: TryInto<F>>(&mut self, v: __V)`.
+  /// `__VitrinaV`: the parameter of a `try_into` conversion in `set` and `with`,
+  /// `fn set_x<__VitrinaV: TryInto<F>>(&mut self, v: __VitrinaV)`.
   Value,
-  /// `__I`: the element of the `vec` row `contains`,
-  /// `fn items_contains<__I>(&self, v: &__I) -> bool where F: Sequence<Item = __I>`.
+  /// `__VitrinaI`: the element of the `vec` row `contains`,
+  /// `fn items_contains<__VitrinaI>(&self, v: &__VitrinaI) -> bool where F: Sequence<Item =
+  /// __VitrinaI>`.
   Item,
   /// `'__vitrina`: the input lifetime of an enum's `try_from_str`,
   /// `const fn try_from_str<'__vitrina>(s: &'__vitrina str) -> Result<Self, ParseError<'__vitrina>>`.
@@ -33,8 +38,8 @@ impl GeneratedParam {
   /// Returns the parameter's name.
   pub const fn name(self) -> &'static str {
     match self {
-      Self::Value => "__V",
-      Self::Item => "__I",
+      Self::Value => "__VitrinaV",
+      Self::Item => "__VitrinaI",
       Self::Lifetime => "'__vitrina",
     }
   }

@@ -635,35 +635,6 @@ fn needs_borrow_parens(ty: &Type) -> bool {
   }
 }
 
-/// Returns a fresh method type-parameter identifier starting from `base` (appending `_` until
-/// unused) that does not appear in `generics` or any of the given token streams (field type,
-/// target or error types, user bounds, crate path).
-pub(crate) fn fresh_type_param(base: &str, generics: &Generics, tokens: &[TokenStream]) -> Ident {
-  let generics_tokens = quote!(#generics);
-  let where_tokens = generics.where_clause.as_ref().map(|w| quote!(#w));
-  let mut name = base.to_owned();
-  while tokens_contain_ident(&generics_tokens, &name)
-    || where_tokens
-      .as_ref()
-      .is_some_and(|w| tokens_contain_ident(w, &name))
-    || tokens.iter().any(|ts| tokens_contain_ident(ts, &name))
-  {
-    name.push('_');
-  }
-  Ident::new(&name, Span::call_site())
-}
-
-fn tokens_contain_ident(tokens: &TokenStream, target: &str) -> bool {
-  for tt in tokens.clone() {
-    match tt {
-      TokenTree::Ident(ident) if unraw(&ident) == target => return true,
-      TokenTree::Group(group) if tokens_contain_ident(&group.stream(), target) => return true,
-      _ => {}
-    }
-  }
-  false
-}
-
 /// Returns the unraw identifier if `expr_path` is a bare single-segment path (`foo` or
 /// `foo::<T>`), which a local parameter of the same name can shadow.
 pub(crate) fn single_segment_ident(expr_path: &ExprPath) -> Option<String> {

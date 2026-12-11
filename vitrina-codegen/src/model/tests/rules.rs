@@ -308,8 +308,11 @@ fn tuple_field_needs_rename() {
 fn generated_param_taken() {
   let try_into = SetterSpec::new().with_conversion(TryIntoConversion::new().into());
   let mut model = model(vec![field("a", parse_quote!(u8))]);
-  model.set_generics(parse_quote!(<__V>));
-  assert!(model.check().is_ok(), "no generated method declares `__V`");
+  model.set_generics(parse_quote!(<__VitrinaV>));
+  assert!(
+    model.check().is_ok(),
+    "no generated method declares `__VitrinaV`"
+  );
   model.fields_mut()[0].families_mut().push_setter(try_into);
   let (site, rule) = refusal(model.check());
   assert_eq!(rule, Rule::GeneratedParamTaken(GeneratedParam::Value));
@@ -319,7 +322,7 @@ fn generated_param_taken() {
   );
 
   let mut model = super::model(vec![vec_field("items")]);
-  model.set_generics(parse_quote!(<const __I: usize>));
+  model.set_generics(parse_quote!(<const __VitrinaI: usize>));
   assert!(model.check().is_ok(), "`contains` is opt-in");
   model.fields_mut()[0]
     .families_mut()
@@ -1141,9 +1144,8 @@ fn a_gated_parser_defers_its_string_rules_to_compile_time() {
   // A parser with a `cfg` of its own may never be built, so the rules it breaks with a variant
   // are left to a `compile_error!` under its gate, and the enum is accepted here.
   let gated = || {
-    FromStrSpec::new().with_common(
-      CommonOptions::new().with_attrs(vec![parse_quote!(#[cfg(feature = "parse")])]),
-    )
+    FromStrSpec::new()
+      .with_common(CommonOptions::new().with_attrs(vec![parse_quote!(#[cfg(feature = "parse")])]))
   };
   let untrimmed = EnumModel::new(ident("Door"))
     .with_variants(vec![

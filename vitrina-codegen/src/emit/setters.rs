@@ -16,7 +16,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
 
 use super::{
-  FieldCx, borrow_target, combined_cfgs, fresh_param_ident, fresh_type_param,
+  FieldCx, borrow_target, combined_cfgs, fresh_param_ident,
   getters::{assert_optional, deprecated},
   method::{Method, Receiver, method_docs},
   names::{
@@ -26,7 +26,7 @@ use super::{
 };
 use crate::{
   ModelError, Rule,
-  model::{CommonOptions, Conversion, FieldShape, VecKey},
+  model::{CommonOptions, Conversion, FieldShape, GeneratedParam, VecKey},
 };
 
 /// Emits the methods of the mutator families and the `vec` table of a merged field.
@@ -170,16 +170,7 @@ fn assign(
       )
     }
     Conversion::TryInto(try_into) => {
-      let mut avoid = vec![
-        cx.ty().to_token_stream(),
-        target_ty.clone(),
-        c.to_token_stream(),
-      ];
-      if let Some(err_ty) = try_into.error() {
-        avoid.push(err_ty.to_token_stream());
-      }
-      avoid.extend(common.bounds().iter().map(ToTokens::to_token_stream));
-      let v_param = fresh_type_param("__V", cx.item.generics, &avoid);
+      let v_param = Ident::new(GeneratedParam::Value.name(), Span::call_site());
       generics = quote!(<#v_param: ::core::convert::TryInto<#target_ty>>);
       let err_ty = match try_into.error() {
         Some(err_ty) => {
@@ -693,9 +684,7 @@ fn vec_rows(
       VecKey::Contains => {
         // Element `PartialEq` bound lives on a method type parameter so a concrete struct with a
         // non-`PartialEq` element still compiles unless `contains` is called (R1).
-        let mut avoid = vec![ty.to_token_stream(), elem_ty.clone(), c.to_token_stream()];
-        avoid.extend(common.bounds().iter().map(ToTokens::to_token_stream));
-        let item_param = fresh_type_param("__I", cx.item.generics, &avoid);
+        let item_param = Ident::new(GeneratedParam::Item.name(), Span::call_site());
         generics = quote!(<#item_param>);
         predicates.push(quote!(#ty: #c::Sequence<Item = #item_param>));
         predicates.push(quote!(#item_param: ::core::cmp::PartialEq));

@@ -120,12 +120,12 @@ impl S {
         )
     }
     /// Returns whether `tags` contains `value`.
-    pub fn contains_tag<__I>(&self, __vitrina_value: &__I) -> ::core::primitive::bool
+    pub fn contains_tag<__VitrinaI>(&self, __vitrina_value: &__VitrinaI) -> ::core::primitive::bool
     where
-        Vec<String>: ::vitrina::Sequence<Item = __I>,
-        __I: ::core::cmp::PartialEq,
+        Vec<String>: ::vitrina::Sequence<Item = __VitrinaI>,
+        __VitrinaI: ::core::cmp::PartialEq,
     {
-        <[__I]>::contains(
+        <[__VitrinaI]>::contains(
             <Vec<String> as ::vitrina::Sequence>::as_slice(&self.tags),
             __vitrina_value,
         )
@@ -219,12 +219,12 @@ impl S {
         ::core::mem::take(&mut self.nodes)
     }
     /// Returns whether `nodes` contains `value`.
-    pub fn contains_node<__I>(&self, __vitrina_value: &__I) -> ::core::primitive::bool
+    pub fn contains_node<__VitrinaI>(&self, __vitrina_value: &__VitrinaI) -> ::core::primitive::bool
     where
-        Vec<Opaque>: ::vitrina::Sequence<Item = __I>,
-        __I: ::core::cmp::PartialEq,
+        Vec<Opaque>: ::vitrina::Sequence<Item = __VitrinaI>,
+        __VitrinaI: ::core::cmp::PartialEq,
     {
-        <[__I]>::contains(
+        <[__VitrinaI]>::contains(
             <Vec<Opaque> as ::vitrina::Sequence>::as_slice(&self.nodes),
             __vitrina_value,
         )

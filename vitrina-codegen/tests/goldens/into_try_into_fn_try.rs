@@ -4,28 +4,28 @@ pub struct S {
 }
 impl S {
     /// Sets `port`.
-    pub fn set_port<__V: ::core::convert::TryInto<u16>>(
+    pub fn set_port<__VitrinaV: ::core::convert::TryInto<u16>>(
         &mut self,
-        __vitrina_value: __V,
+        __vitrina_value: __VitrinaV,
     ) -> ::core::result::Result<
         &mut Self,
-        <__V as ::core::convert::TryInto<u16>>::Error,
+        <__VitrinaV as ::core::convert::TryInto<u16>>::Error,
     > {
-        let __vitrina_value = <__V as ::core::convert::TryInto<
+        let __vitrina_value = <__VitrinaV as ::core::convert::TryInto<
             u16,
         >>::try_into(__vitrina_value)?;
         self.port = __vitrina_value;
         ::core::result::Result::Ok(self)
     }
     /// Sets `port`.
-    pub fn set_port_mapped<__V: ::core::convert::TryInto<u16>>(
+    pub fn set_port_mapped<__VitrinaV: ::core::convert::TryInto<u16>>(
         &mut self,
-        __vitrina_value: __V,
+        __vitrina_value: __VitrinaV,
     ) -> ::core::result::Result<&mut Self, PortError>
     where
-        PortError: ::core::convert::From<<__V as ::core::convert::TryInto<u16>>::Error>,
+        PortError: ::core::convert::From<<__VitrinaV as ::core::convert::TryInto<u16>>::Error>,
     {
-        let __vitrina_value = <__V as ::core::convert::TryInto<
+        let __vitrina_value = <__VitrinaV as ::core::convert::TryInto<
             u16,
         >>::try_into(__vitrina_value)?;
         self.port = __vitrina_value;
@@ -57,14 +57,14 @@ impl S {
         ::core::result::Result::Ok(self)
     }
     /// Sets `port` and returns `self`.
-    pub fn with_port<__V: ::core::convert::TryInto<u16>>(
+    pub fn with_port<__VitrinaV: ::core::convert::TryInto<u16>>(
         mut self,
-        __vitrina_value: __V,
+        __vitrina_value: __VitrinaV,
     ) -> ::core::result::Result<Self, PortError>
     where
-        PortError: ::core::convert::From<<__V as ::core::convert::TryInto<u16>>::Error>,
+        PortError: ::core::convert::From<<__VitrinaV as ::core::convert::TryInto<u16>>::Error>,
     {
-        let __vitrina_value = <__V as ::core::convert::TryInto<
+        let __vitrina_value = <__VitrinaV as ::core::convert::TryInto<
             u16,
         >>::try_into(__vitrina_value)?;
         self.port = __vitrina_value;

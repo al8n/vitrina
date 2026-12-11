@@ -382,10 +382,11 @@ pub enum Rule {
   /// joining of its words spells it.
   UnparsableString(String),
 
-  // ---- values (grammar) ----
+  // ---- values ----
   /// A string literal with a suffix in a vitrina value, `"copy"const`: Rust reads it as one
-  /// literal, and the suffix would be dropped.
-  LiteralSuffix(String),
+  /// literal, and the suffix would be dropped. The suffix is an identifier with the literal's
+  /// span.
+  LiteralSuffix(Ident),
 }
 
 impl fmt::Display for Rule {

@@ -26,6 +26,8 @@ proc-macro2.workspace = true
 
 [dev-dependencies]
 trybuild.workspace = true
+# The end-to-end cases expand against the runtime, as a user's crate does.
+vitrina = { path = "../vitrina" }
 
 [lints]
 workspace = true

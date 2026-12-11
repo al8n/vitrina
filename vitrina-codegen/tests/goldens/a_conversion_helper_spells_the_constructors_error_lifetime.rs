@@ -2,7 +2,6 @@ pub struct S<'a> {
     label: &'a str,
     flag: bool,
 }
-#[allow(single_use_lifetimes, clippy::needless_lifetimes)]
 impl<'a> S<'a> {
     #[inline(always)]
     fn __vitrina_ctor_0_1(__vitrina_value: u8) -> ::core::result::Result<bool, &'a str> {

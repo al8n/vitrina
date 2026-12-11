@@ -40,6 +40,39 @@ vitrina::viewable! {
   }
 }
 
+pub struct ConstPair<'s>(pub &'s str);
+
+vitrina::viewable! {
+  impl ['s] ConstPair<'s> {
+    view(v) -> &'s str { v.0 }
+    view_ref(v) -> &'a Self { v }
+    view_mut(v) -> &'a mut Self { v }
+    view_ref_mut(v) -> &'a mut Self { v }
+  }
+}
+
+pub struct ConstMutPair<'s>(pub &'s str);
+
+vitrina::viewable! {
+  const_mut impl ['s] ConstMutPair<'s> {
+    view(v) -> &'s str { v.0 }
+    view_ref(v) -> &'a Self { v }
+    view_mut(v) -> &'a mut Self { v }
+    view_ref_mut(v) -> &'a mut Self { v }
+  }
+}
+
+pub struct RuntimePair<'s>(pub &'s str);
+
+vitrina::viewable! {
+  runtime impl ['s] RuntimePair<'s> {
+    view(v) -> &'s str { v.0 }
+    view_ref(v) -> &'a Self { v }
+    view_mut(v) -> &'a mut Self { v }
+    view_ref_mut(v) -> &'a mut Self { v }
+  }
+}
+
 const fn check_const(rec: &ConstRecord) -> View<'_, ConstRecord> {
   <<ConstRecord as ConstViewable>::Viewer>::view(&<ConstRecord as ConstViewable>::VIEWER, rec)
 }
@@ -91,4 +124,22 @@ fn all_three_viewable_modes_compile_and_run_under_forbid_dead_code() {
   assert_eq!(Viewable::view_ref(&c).0, 30);
   ViewableMut::view_mut(&mut c).0 = 31;
   assert_eq!(ViewableMut::view_ref_mut(&mut c).0, 31);
+
+  let mut p1 = ConstPair("alpha");
+  assert_eq!(Viewable::view(&p1), "alpha");
+  assert_eq!(Viewable::view_ref(&p1).0, "alpha");
+  ViewableMut::view_mut(&mut p1).0 = "beta";
+  assert_eq!(ViewableMut::view_ref_mut(&mut p1).0, "beta");
+
+  let mut p2 = ConstMutPair("gamma");
+  assert_eq!(Viewable::view(&p2), "gamma");
+  ViewableMut::view_mut(&mut p2).0 = "delta";
+  assert_eq!(Viewable::view_ref(&p2).0, "delta");
+  assert_eq!(ViewableMut::view_ref_mut(&mut p2).0, "delta");
+
+  let mut p3 = RuntimePair("eps");
+  assert_eq!(Viewable::view(&p3), "eps");
+  ViewableMut::view_mut(&mut p3).0 = "zeta";
+  assert_eq!(Viewable::view_ref(&p3).0, "zeta");
+  assert_eq!(ViewableMut::view_ref_mut(&mut p3).0, "zeta");
 }

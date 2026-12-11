@@ -1,8 +1,8 @@
-pub struct S<T: Source> {
+pub struct S<T: Source, const N: usize = 2> {
     len: usize,
     marker: ::core::marker::PhantomData<T>,
 }
-impl<T: Source> S<T> {
+impl<T: Source, const N: usize> S<T, { N }> {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     fn __vitrina_ctor_0(extra: <T as Source>::Arg) -> Self
@@ -50,8 +50,8 @@ impl<T: Source> S<T> {
     #[allow(clippy::too_many_arguments)]
     fn __vitrina_ctor_2(extra: <T as Super>::SuperArg) -> Self
     where
-        for<'__vitrina> ::vitrina::__private::PointeeOf<
-            '__vitrina,
+        for<'__vitrina_sized> ::vitrina::__private::PointeeOf<
+            '__vitrina_sized,
             fn(&()) -> *const <T as Super>::SuperArg,
         >: ::core::marker::Sized,
     {
@@ -63,8 +63,8 @@ impl<T: Source> S<T> {
     /// Creates a new instance.
     pub fn from_super(extra: <T as Super>::SuperArg) -> Self
     where
-        for<'__vitrina> ::vitrina::__private::PointeeOf<
-            '__vitrina,
+        for<'__vitrina_sized> ::vitrina::__private::PointeeOf<
+            '__vitrina_sized,
             fn(&()) -> *const <T as Super>::SuperArg,
         >: ::core::marker::Sized,
     {
@@ -72,9 +72,9 @@ impl<T: Source> S<T> {
     }
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
-    fn __vitrina_ctor_3(extra: T::Prim<::core::primitive::u8>) -> Self
+    fn __vitrina_ctor_3(extra: T::Prim<::core::primitive::r#u8>) -> Self
     where
-        T::Prim<::core::primitive::u8>: ::core::marker::Sized,
+        T::Prim<::core::primitive::r#u8>: ::core::marker::Sized,
     {
         Self {
             len: T::prim_len(&extra),
@@ -82,11 +82,87 @@ impl<T: Source> S<T> {
         }
     }
     /// Creates a new instance.
-    pub fn from_prim(extra: T::Prim<::core::primitive::u8>) -> Self
+    pub fn from_prim(extra: T::Prim<::core::primitive::r#u8>) -> Self
     where
-        T::Prim<::core::primitive::u8>: ::core::marker::Sized,
+        T::Prim<::core::primitive::r#u8>: ::core::marker::Sized,
     {
         Self::__vitrina_ctor_3(extra)
+    }
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn __vitrina_ctor_4(extra: T::Chunk<N>) -> Self
+    where
+        T::Chunk<N>: ::core::marker::Sized,
+    {
+        Self {
+            len: T::chunk_len(&extra),
+            marker: ::core::marker::PhantomData,
+        }
+    }
+    /// Creates a new instance.
+    pub fn from_chunk(extra: T::Chunk<N>) -> Self
+    where
+        T::Chunk<N>: ::core::marker::Sized,
+    {
+        Self::__vitrina_ctor_4(extra)
+    }
+    #[inline(always)]
+    fn __vitrina_ctor_5_0<'__vitrina>(
+        __vitrina_value: <T as Super>::SuperArg,
+    ) -> ::core::result::Result<usize, &'__vitrina ()>
+    where
+        for<'__vitrina_sized> ::vitrina::__private::PointeeOf<
+            '__vitrina_sized,
+            fn(&()) -> *const <T as Super>::SuperArg,
+        >: ::core::marker::Sized,
+    {
+        let __vitrina_value = T::try_super_len(__vitrina_value)?;
+        ::core::result::Result::Ok(__vitrina_value)
+    }
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn __vitrina_ctor_5(
+        __vitrina_len: <T as Super>::SuperArg,
+        source: &(),
+    ) -> ::core::result::Result<Self, &'_ ()>
+    where
+        for<'__vitrina_sized> ::vitrina::__private::PointeeOf<
+            '__vitrina_sized,
+            fn(&()) -> *const <T as Super>::SuperArg,
+        >: ::core::marker::Sized,
+    {
+        ::core::result::Result::Ok(Self {
+            len: Self::__vitrina_ctor_5_0(__vitrina_len)?,
+            marker: {
+                let _ = source;
+                ::core::marker::PhantomData
+            },
+        })
+    }
+    /// Creates a new instance, returning an error if a conversion fails.
+    pub fn try_from_super(
+        len: <T as Super>::SuperArg,
+        source: &(),
+    ) -> ::core::result::Result<Self, &'_ ()>
+    where
+        for<'__vitrina_sized> ::vitrina::__private::PointeeOf<
+            '__vitrina_sized,
+            fn(&()) -> *const <T as Super>::SuperArg,
+        >: ::core::marker::Sized,
+    {
+        Self::__vitrina_ctor_5(len, source)
+    }
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn __vitrina_ctor_6(extra: T::SizedArg<impl Copy>) -> Self {
+        Self {
+            len: T::sized_len(&extra),
+            marker: ::core::marker::PhantomData,
+        }
+    }
+    /// Creates a new instance.
+    pub fn from_opaque(extra: T::SizedArg<impl Copy>) -> Self {
+        Self::__vitrina_ctor_6(extra)
     }
     /// Sets `len`.
     pub fn set_len(&mut self, __vitrina_value: <T as Source>::Arg) -> &mut Self

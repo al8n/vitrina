@@ -55,6 +55,13 @@ impl<'a, R: ?::core::marker::Sized, F: ::core::ops::FnOnce(&'a ()) -> *const R> 
 /// The pointee output of `F` (`fn(&()) -> *const Ty`) when its elided input lifetime is `'a`.
 pub type PointeeOf<'a, F> = <F as PointeeAt<'a>>::Output;
 
+/// Marks an `impl` lifetime parameter as used when its other references sit behind `#[cfg]` gates,
+/// macro invocations, or method bodies, keeping generated `impl` blocks clean under
+/// `#![forbid(single_use_lifetimes)]` without `#[allow]` attributes.
+pub trait UseLt<'a> {}
+
+impl<T: ?::core::marker::Sized> UseLt<'_> for T {}
+
 use crate::{Optional, Sequence};
 
 /// Asserts that `F` is an [`Optional`], so that a generated method whose signature does not name

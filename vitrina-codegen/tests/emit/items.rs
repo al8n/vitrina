@@ -3,8 +3,8 @@
 use quote::quote;
 use syn::{Generics, parse_quote};
 use vitrina_codegen::{
-  CtorModel, DefaultMode, DefaultModel, EnumModel, Families, FieldIdent, FieldModel, StructModel,
-  StructShape, VariantModel, ViewImpl, ViewSpec,
+  DefaultMode, DefaultModel, DefaultSource, EnumModel, Families, FieldDefault, FieldIdent,
+  FieldModel, StructModel, StructShape, VariantModel, ViewImpl, ViewSpec,
 };
 
 use super::common::{
@@ -227,4 +227,30 @@ fn unsized_struct_gets_default_views() {
   assert!(text.contains("pub struct Tail<T: ?Sized>(T);"));
   assert!(text.contains("impl<T: ?Sized> ::vitrina::ConstOptionViewable for Tail<T>"));
   assert!(text.contains("impl<T: ?Sized> ::vitrina::ConstOptionViewableMut for Tail<T>"));
+}
+
+#[test]
+fn borrowed_impls_compile_under_forbid_single_use_lifetimes() {
+  // Whole-item codegen for a borrowed struct emits zero `#[allow(single_use_lifetimes)]`
+  // attributes, elides `'a` on impls that do not mention it (`__vitrina_default_1`, `Default`),
+  // and names `Borrowed<'a>` in view trait impls so `#![forbid(single_use_lifetimes)]` passes.
+  let src =
+    named("src", "&'a str").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(""))));
+  let port =
+    named("port", "u16").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(80))));
+  let text = golden(
+    "borrowed_impls_compile_under_forbid_single_use_lifetimes",
+    &StructModel::new(ident("Borrowed"), StructShape::Named)
+      .with_vis(pub_vis())
+      .with_generics(parse_quote!(<'a>))
+      .with_fields(vec![src, port])
+      .with_default(DefaultModel::new().with_mode(DefaultMode::Fields)),
+  );
+  assert!(!text.contains("single_use_lifetimes"));
+  assert!(
+    text
+      .contains("impl Borrowed<'_> {\n    #[inline(always)]\n    fn __vitrina_default_1() -> u16")
+  );
+  assert!(text.contains("impl ::core::default::Default for Borrowed<'_>"));
+  assert!(text.contains("impl<'a> ::vitrina::Viewable for Borrowed<'a>"));
 }

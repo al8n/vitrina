@@ -760,6 +760,7 @@ fn emit_one(
     let fn_body = quote!({ #body });
     extra_impls.push(default_bounds.macro_chain_method(ChainMethod {
       item_cfgs,
+      crate_path: model.crate_path(),
       generics: model.generics(),
       ident: model.ident(),
       impl_attrs: quote!(#dep_allow),
@@ -959,6 +960,7 @@ fn emit_ctor_helper(
     let fn_body = quote!({ #body });
     extra_impls.push(default_bounds.macro_chain_method(ChainMethod {
       item_cfgs: &outer_cfgs,
+      crate_path: ctor_cx.model.crate_path(),
       generics: ctor_cx.model.generics(),
       ident: ctor_cx.model.ident(),
       impl_attrs: quote!(#item_dep_allow),

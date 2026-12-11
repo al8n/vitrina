@@ -90,8 +90,7 @@ const _: () = {
         [] [Active < 'a, T > : ::core::default::Default,] [Missing1 < 'a, T > :
         ::core::default::Default,] [Missing2 < 'a, T > : ::core::default::Default,]
         [Missing3 < 'a, T > : ::core::default::Default,] [Missing4 < 'a, T > :
-        ::core::default::Default,] [#[allow(single_use_lifetimes,
-        clippy::needless_lifetimes)] impl < 'a, T > S < 'a, T >] [#[doc =
+        ::core::default::Default,] [impl < 'a, T > S < 'a, T >] [#[doc =
         " Creates a new instance."] pub fn new(marker : ::core::marker::PhantomData < &
         'a T >) -> Self] [{ Self { marker, #[cfg(all(all(), not(any())))] g0 :
         ::core::default::Default::default(), #[cfg(all(any(), debug_assertions))] g1 :
@@ -175,8 +174,7 @@ const _: () = {
         'a, T > : ::core::default::Default,] [Missing1 < 'a, T > :
         ::core::default::Default,] [Missing2 < 'a, T > : ::core::default::Default,]
         [Missing3 < 'a, T > : ::core::default::Default,] [Missing4 < 'a, T > :
-        ::core::default::Default,] [#[automatically_derived]
-        #[allow(single_use_lifetimes, clippy::needless_lifetimes)] impl < 'a, T >
+        ::core::default::Default,] [#[automatically_derived] impl < 'a, T >
         ::core::default::Default for S < 'a, T >] [{ fn default() -> Self { Self { marker
         : ::core::default::Default::default(), #[cfg(all(all(), not(any())))] g0 :
         ::core::default::Default::default(), #[cfg(all(any(), debug_assertions))] g1 :

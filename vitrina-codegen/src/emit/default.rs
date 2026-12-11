@@ -267,6 +267,7 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
     emit_impl_item(ImplItem {
       outer_cfgs: &cfgs,
       item_attrs: quote!(#dep_allow),
+      crate_path: model.crate_path(),
       generics: model.generics(),
       extra_impl_lt: None,
       trait_prefix: TokenStream::new(),
@@ -301,6 +302,7 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
     let fn_body = quote!({ #body });
     cond_bounds.macro_chain_method(ChainMethod {
       item_cfgs: outer_cfgs,
+      crate_path: model.crate_path(),
       generics: model.generics(),
       ident: model.ident(),
       impl_attrs: quote!(#dep_allow),
@@ -348,6 +350,7 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
     emit_impl_item(ImplItem {
       outer_cfgs: &cfgs,
       item_attrs: quote!(#[automatically_derived] #dep_allow),
+      crate_path: model.crate_path(),
       generics: &generics,
       extra_impl_lt: None,
       trait_prefix: quote!(::core::default::Default for),
@@ -392,6 +395,7 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
     };
     cond_bounds.macro_chain_impl(ChainImpl {
       item_cfgs: outer_cfgs,
+      crate_path: model.crate_path(),
       generics: model.generics(),
       ident,
       item_attrs: quote!(#[automatically_derived] #dep_allow),

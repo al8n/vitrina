@@ -438,12 +438,12 @@ macro_rules! viewable {
       type Ref<$r_lt> = $rf where Self: $r_lt;
 
       #[inline]
-      fn view(&self) -> <Self as $crate::Viewable>::View<'_> {
+      fn view(&self) -> <$ty as $crate::Viewable>::View<'_> {
         __vitrina_view(self)
       }
 
       #[inline]
-      fn view_ref(&self) -> <Self as $crate::Viewable>::Ref<'_> {
+      fn view_ref(&self) -> <$ty as $crate::Viewable>::Ref<'_> {
         __vitrina_view_ref(self)
       }
     }
@@ -453,12 +453,12 @@ macro_rules! viewable {
       type RefMut<$rm_lt> = $rf_mut where Self: $rm_lt;
 
       #[inline]
-      fn view_mut(&mut self) -> <Self as $crate::ViewableMut>::ViewMut<'_> {
+      fn view_mut(&mut self) -> <$ty as $crate::ViewableMut>::ViewMut<'_> {
         __vitrina_view_mut(self)
       }
 
       #[inline]
-      fn view_ref_mut(&mut self) -> <Self as $crate::ViewableMut>::RefMut<'_> {
+      fn view_ref_mut(&mut self) -> <$ty as $crate::ViewableMut>::RefMut<'_> {
         __vitrina_view_ref_mut(self)
       }
     }

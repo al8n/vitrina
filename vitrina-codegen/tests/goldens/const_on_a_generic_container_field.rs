@@ -4,7 +4,6 @@ pub struct S<'a, T> {
     boxed: Option<Box<T>>,
     nested: Option<Vec<T>>,
 }
-#[allow(single_use_lifetimes, clippy::needless_lifetimes)]
 impl<'a, T> S<'a, T> {
     /// Returns the view of `tags`.
     pub const fn tags(&self) -> ::vitrina::View<'_, Vec<T>> {

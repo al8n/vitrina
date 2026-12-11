@@ -321,7 +321,9 @@ impl KnownLifetimeFree {
               }
             }
           }
-        } else if !starts_at_self_or_param(&path.path, generics) {
+        } else if !starts_at_self_or_param(&path.path, generics)
+          && !is_const_param(&path.path, generics)
+        {
           if let Some(last) = path.path.segments.last() {
             if !segment_takes_lifetime_or_parens(last) {
               let idents: Vec<Ident> = path
@@ -413,6 +415,17 @@ fn starts_at_self_or_param(path: &Path, generics: &Generics) -> bool {
     })
 }
 
+fn is_const_param(path: &Path, generics: &Generics) -> bool {
+  path.leading_colon.is_none()
+    && path.segments.len() == 1
+    && path.segments.first().is_some_and(|first| {
+      matches!(first.arguments, PathArguments::None) && {
+        let raw = first.ident.unraw();
+        generics.const_params().any(|p| p.ident.unraw() == raw)
+      }
+    })
+}
+
 fn is_qualified_primitive(path: &Path) -> bool {
   if path.leading_colon.is_none() || path.segments.len() != 3 {
     return false;
@@ -427,9 +440,9 @@ fn is_qualified_primitive(path: &Path) -> bool {
   {
     return false;
   }
-  let root_str = root.ident.to_string();
-  let mod_str = prim_mod.ident.to_string();
-  let prim_str = prim.ident.to_string();
+  let root_str = root.ident.unraw().to_string();
+  let mod_str = prim_mod.ident.unraw().to_string();
+  let prim_str = prim.ident.unraw().to_string();
   matches!(root_str.as_str(), "core" | "std")
     && mod_str == "primitive"
     && matches!(
@@ -524,7 +537,7 @@ fn may_hide_lifetime_with(
         }
         return false;
       }
-      if is_qualified_primitive(&path.path) {
+      if is_qualified_primitive(&path.path) || is_const_param(&path.path, generics) {
         return false;
       }
       if starts_at_self_or_param(&path.path, generics) {

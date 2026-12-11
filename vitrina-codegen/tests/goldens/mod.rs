@@ -613,6 +613,7 @@ mod raw_builtin_attributes_are_recognised {
   }
 }
 
+#[forbid(single_use_lifetimes)]
 mod a_borrowed_field_outlives_the_struct {
   include!("a_borrowed_field_outlives_the_struct.rs");
 
@@ -627,6 +628,7 @@ mod a_borrowed_field_outlives_the_struct {
   }
 }
 
+#[forbid(single_use_lifetimes)]
 mod a_getter_requires_viewable_for_a_lifetime_only_field {
   pub struct Label<'a>(&'a str);
 
@@ -722,6 +724,7 @@ mod view_none_writes_no_view_impl {
   }
 }
 
+#[forbid(single_use_lifetimes)]
 mod the_view_impls_carry_the_generics_and_a_fresh_lifetime {
   include!("the_view_impls_carry_the_generics_and_a_fresh_lifetime.rs");
 
@@ -1721,6 +1724,7 @@ mod cfg_generic_field_default_and_ctor {
   }
 }
 
+#[forbid(single_use_lifetimes)]
 mod cfg_generic_field_many_gates {
   pub struct Active<'a, T>(pub ::core::marker::PhantomData<&'a T>);
 
@@ -2216,6 +2220,7 @@ mod ctor_helpers_carry_the_constructors_evaluation_attributes {
   }
 }
 
+#[forbid(single_use_lifetimes)]
 mod take_requires_default_for_a_type_macro_field {
   pub struct Label<'a>(&'a str);
 
@@ -2244,6 +2249,7 @@ mod take_requires_default_for_a_type_macro_field {
   }
 }
 
+#[forbid(single_use_lifetimes)]
 mod take_requires_default_for_a_lifetime_only_field {
   pub struct Label<'a>(&'a str);
 
@@ -2320,6 +2326,7 @@ mod ctor_helpers_carry_target_features {
   }
 }
 
+#[forbid(single_use_lifetimes)]
 mod take_requires_default_for_a_self_projection {
   pub trait Storage {
     type Slot;
@@ -2656,7 +2663,7 @@ mod const_try_new_allows_forbid_unused_mut {
   }
 }
 
-#[forbid(dead_code)]
+#[forbid(dead_code, single_use_lifetimes)]
 mod a_try_into_setter_projects_error_at_receiver_lifetime {
   pub trait Errs<'r> {
     type E;
@@ -2763,14 +2770,26 @@ mod qualified_projection_inputs_keep_sized_bounds {
     type SuperArg: ?Sized;
 
     fn super_len(arg: &Self::SuperArg) -> usize;
+
+    fn try_super_len(arg: Self::SuperArg) -> Result<usize, &'static ()>
+    where
+      Self::SuperArg: Sized,
+    {
+      let len = Self::super_len(&arg);
+      (len > 0).then_some(len).ok_or(&())
+    }
   }
 
   pub trait Source: Super {
     type Arg: ?Sized;
     type Prim<A>: ?Sized;
+    type Chunk<const N: usize>: ?Sized;
+    type SizedArg<A>;
 
     fn len(arg: &Self::Arg) -> usize;
     fn prim_len(arg: &Self::Prim<u8>) -> usize;
+    fn chunk_len<const N: usize>(arg: &Self::Chunk<N>) -> usize;
+    fn sized_len<A>(arg: &Self::SizedArg<A>) -> usize;
 
     fn into_len(arg: Self::Arg) -> usize
     where
@@ -2793,12 +2812,22 @@ mod qualified_projection_inputs_keep_sized_bounds {
   impl Source for BytesSource {
     type Arg = [u8; 3];
     type Prim<A> = [A; 2];
+    type Chunk<const N: usize> = [u8; N];
+    type SizedArg<A> = [A; 1];
 
     fn len(arg: &Self::Arg) -> usize {
       arg.len()
     }
 
     fn prim_len(arg: &Self::Prim<u8>) -> usize {
+      arg.len()
+    }
+
+    fn chunk_len<const N: usize>(arg: &Self::Chunk<N>) -> usize {
+      arg.len()
+    }
+
+    fn sized_len<A>(arg: &Self::SizedArg<A>) -> usize {
       arg.len()
     }
   }
@@ -2816,6 +2845,8 @@ mod qualified_projection_inputs_keep_sized_bounds {
   impl Source for UnsizedSource {
     type Arg = str;
     type Prim<A> = [A];
+    type Chunk<const N: usize> = [u8];
+    type SizedArg<A> = A;
 
     fn len(arg: &Self::Arg) -> usize {
       arg.len()
@@ -2823,6 +2854,14 @@ mod qualified_projection_inputs_keep_sized_bounds {
 
     fn prim_len(arg: &Self::Prim<u8>) -> usize {
       arg.len()
+    }
+
+    fn chunk_len<const N: usize>(arg: &Self::Chunk<N>) -> usize {
+      arg.len()
+    }
+
+    fn sized_len<A>(_: &Self::SizedArg<A>) -> usize {
+      1
     }
   }
 
@@ -2833,17 +2872,23 @@ mod qualified_projection_inputs_keep_sized_bounds {
     b: <T as Source>::Arg,
     c: <T as Super>::SuperArg,
     d: T::Prim<u8>,
-  ) -> (usize, usize, usize)
+    e: T::Chunk<2>,
+    f: <T as Super>::SuperArg,
+  ) -> (usize, usize, usize, usize, usize)
   where
     <T as Source>::Arg: Sized,
     <T as Super>::SuperArg: Sized,
     T::Prim<u8>: Sized,
+    T::Chunk<2>: Sized,
   {
     let mut s = S::<T>::from_extra(a);
     s.set_len(b);
     let sup = S::<T>::from_super(c);
     let prim = S::<T>::from_prim(d);
-    (s.len, sup.len, prim.len)
+    let chunk = S::<T>::from_chunk(e);
+    let ctx = ();
+    let try_sup = S::<T>::try_from_super(f, &ctx).unwrap();
+    (s.len, sup.len, prim.len, chunk.len, try_sup.len)
   }
 
   #[test]
@@ -2852,10 +2897,24 @@ mod qualified_projection_inputs_keep_sized_bounds {
     let b = S::<BytesSource>::from_conv([4, 5, 6]);
     let c = S::<BytesSource>::from_super([1, 2, 3, 4]);
     let d = S::<BytesSource>::from_prim([9, 10]);
-    assert_eq!((a.len, b.len, c.len, d.len), (3, 3, 4, 2));
+    let e = S::<BytesSource, 5>::from_chunk([1, 2, 3, 4, 5]);
+    let ctx = ();
+    let f = S::<BytesSource>::try_from_super([1, 2, 3, 4], &ctx).unwrap();
+    let g = S::<BytesSource>::from_opaque([42_u16]);
     assert_eq!(
-      build_generic::<BytesSource>([1, 2, 3], [7, 8, 9], [1, 2, 3, 4], [5, 6]),
-      (3, 4, 2)
+      (a.len, b.len, c.len, d.len, e.len, f.len, g.len),
+      (3, 3, 4, 2, 5, 4, 1)
+    );
+    assert_eq!(
+      build_generic::<BytesSource>(
+        [1, 2, 3],
+        [7, 8, 9],
+        [1, 2, 3, 4],
+        [5, 6],
+        [8, 9],
+        [1, 2, 3, 4],
+      ),
+      (3, 4, 2, 2, 4)
     );
     // `S<UnsizedSource>` itself remains a well-formed type even though its associated types are DSTs.
     let _: Option<S<UnsizedSource>> = None;
@@ -2941,5 +3000,25 @@ mod ctor_helper_preserves_macro_error_and_hrtb_hidden_lifetime {
     let _ = Input(local.as_str()).0;
     assert_eq!(S::try_hrtb(9, cb).unwrap().n, 9);
     assert_eq!(S::try_hrtb(0, cb).err(), Some("zero"));
+  }
+}
+
+#[forbid(single_use_lifetimes)]
+mod borrowed_impls_compile_under_forbid_single_use_lifetimes {
+  include!("borrowed_impls_compile_under_forbid_single_use_lifetimes.rs");
+
+  #[test]
+  fn borrowed_item_compiles_and_runs_under_forbid_single_use_lifetimes() {
+    let d = Borrowed::default();
+    assert_eq!((d.src(), d.port()), ("", 80));
+
+    let local = String::from("live");
+    let b = Borrowed {
+      src: local.as_str(),
+      port: 443,
+    };
+    assert_eq!((b.src(), b.port()), ("live", 443));
+    let viewed = <Borrowed<'_> as ::vitrina::Viewable>::view(&b);
+    assert_eq!(viewed.port(), 443);
   }
 }

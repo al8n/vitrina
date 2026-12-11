@@ -2,8 +2,7 @@ pub struct S<'a> {
     tag: &'a str,
     port: u16,
 }
-#[allow(single_use_lifetimes, clippy::needless_lifetimes)]
-impl<'a> S<'a> {
+impl S<'_> {
     /// Sets `port`.
     pub fn set_port<'__vitrina, __VitrinaV: ::core::convert::TryInto<u16>>(
         &'__vitrina mut self,

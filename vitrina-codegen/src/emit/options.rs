@@ -106,6 +106,7 @@ pub(super) fn emit(
       extra_impls.push(emit_impl_item(ImplItem {
         outer_cfgs: &outer_cfgs,
         item_attrs: quote!(#[allow(clippy::needless_maybe_sized)] #dep_allow),
+        crate_path: model.crate_path(),
         generics: &generics,
         extra_impl_lt: None,
         trait_prefix: TokenStream::new(),

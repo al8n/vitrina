@@ -1,8 +1,10 @@
 pub struct S<'a> {
     label: label!(),
 }
-#[allow(single_use_lifetimes, clippy::needless_lifetimes)]
-impl<'a> S<'a> {
+impl<'a> S<'a>
+where
+    (): ::vitrina::__private::UseLt<'a>,
+{
     /// Takes `label` out, leaving its default value.
     pub fn take_label(&mut self) -> label!()
     where

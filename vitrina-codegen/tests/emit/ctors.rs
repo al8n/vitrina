@@ -1612,11 +1612,20 @@ fn qualified_projection_inputs_keep_sized_bounds() {
   // 1. When `T: Source` is established by the item's generics, `<T as Source>::Arg` contains no
   //    elided lifetime, so extra constructor arguments, conversion inputs, and setter conversion
   //    inputs preserve plain `where <T as Source>::Arg: ::core::marker::Sized`.
-  // 2. Supertrait projections (`<T as Super>::SuperArg`) whose trait lifetime arity is not
-  //    directly visible in the item's bounds carry a compiler-resolved `PointeeOf` `Sized` bound.
-  // 3. Qualified primitives (`T::Prim<::core::primitive::u8>`) preserve plain `: Sized`.
+  // 2. Supertrait projections (`<T as Super>::SuperArg`) carry a compiler-resolved `PointeeOf`
+  //    `Sized` bound using `'__vitrina_sized`, disjoint from `<'__vitrina>` on fallible helpers.
+  // 3. Raw qualified primitives (`T::Prim<::core::primitive::r#u8>`) and const generic parameters
+  //    (`T::Chunk<N>`) preserve plain `: Sized`.
+  // 4. Nested `impl Trait` inputs (`T::SizedArg<impl Copy>`) omit illegal `where` bounds (E0562).
   let conv =
     || Conversion::from(FnConversion::new(path("T::into_len")).with_ty(ty("<T as Source>::Arg")));
+  let try_super_conv = || {
+    Conversion::from(
+      FnConversion::new(path("T::try_super_len"))
+        .with_ty(ty("<T as Super>::SuperArg"))
+        .with_fallible(true),
+    )
+  };
   let len = named("len", "usize")
     .with_ctor_role(
       CtorRole::new()
@@ -1638,12 +1647,36 @@ fn qualified_projection_inputs_keep_sized_bounds() {
         .with_ctor(ident("from_prim"))
         .with_init(Init::Value(parse_quote!(T::prim_len(&extra)))),
     )
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_chunk"))
+        .with_init(Init::Value(parse_quote!(T::chunk_len(&extra)))),
+    )
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("try_from_super"))
+        .with_conversion(try_super_conv()),
+    )
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_opaque"))
+        .with_init(Init::Value(parse_quote!(T::sized_len(&extra)))),
+    )
     .with_families(Families::new().with_setters(vec![SetterSpec::new().with_conversion(conv())]));
-  let marker = named("marker", "::core::marker::PhantomData<T>").with_ctor_role(
-    CtorRole::new().with_init(Init::Value(parse_quote!(::core::marker::PhantomData))),
-  );
+  let marker = named("marker", "::core::marker::PhantomData<T>")
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("try_from_super"))
+        .with_init(Init::Value(parse_quote!({
+          let _ = source;
+          ::core::marker::PhantomData
+        }))),
+    )
+    .with_ctor_role(
+      CtorRole::new().with_init(Init::Value(parse_quote!(::core::marker::PhantomData))),
+    );
   let s = model(vec![len, marker])
-    .with_generics(parse_quote!(<T: Source>))
+    .with_generics(parse_quote!(<T: Source, const N: usize = 2>))
     .with_defaults(no_getters())
     .with_ctor(
       CtorModel::new(ident("from_extra"))
@@ -1656,8 +1689,20 @@ fn qualified_projection_inputs_keep_sized_bounds() {
     )
     .with_ctor(CtorModel::new(ident("from_prim")).with_arg(CtorArg::new(
       ident("extra"),
-      ty("T::Prim<::core::primitive::u8>"),
-    )));
+      ty("T::Prim<::core::primitive::r#u8>"),
+    )))
+    .with_ctor(
+      CtorModel::new(ident("from_chunk")).with_arg(CtorArg::new(ident("extra"), ty("T::Chunk<N>"))),
+    )
+    .with_ctor(
+      CtorModel::new(ident("try_from_super"))
+        .with_error(ty("&'_ ()"))
+        .with_arg(CtorArg::new(ident("source"), ty("&()"))),
+    )
+    .with_ctor(
+      CtorModel::new(ident("from_opaque"))
+        .with_arg(CtorArg::new(ident("extra"), ty("T::SizedArg<impl Copy>"))),
+    );
   let text = golden("qualified_projection_inputs_keep_sized_bounds", &s);
   assert_eq!(
     text
@@ -1669,14 +1714,20 @@ fn qualified_projection_inputs_keep_sized_bounds() {
     text
       .matches("fn(&()) -> *const <T as Super>::SuperArg,")
       .count(),
-    2
+    5
   );
+  assert!(text.contains("fn __vitrina_ctor_5_0<'__vitrina>(\n        __vitrina_value: <T as Super>::SuperArg,\n    ) -> ::core::result::Result<usize, &'__vitrina ()>\n    where\n        for<'__vitrina_sized>"));
   assert_eq!(
     text
-      .matches("T::Prim<::core::primitive::u8>: ::core::marker::Sized,")
+      .matches("T::Prim<::core::primitive::r#u8>: ::core::marker::Sized,")
       .count(),
     2
   );
+  assert_eq!(
+    text.matches("T::Chunk<N>: ::core::marker::Sized,").count(),
+    2
+  );
+  assert!(!text.contains("T::SizedArg<impl Copy>:"));
 }
 
 #[test]

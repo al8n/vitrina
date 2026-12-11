@@ -5,7 +5,6 @@ where
     r: &'a T,
     v: Vec<T>,
 }
-#[allow(single_use_lifetimes, clippy::needless_lifetimes)]
 impl<'a, T: Clone> S<'a, T>
 where
     Vec<T>: ::core::fmt::Debug,

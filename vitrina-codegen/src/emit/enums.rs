@@ -457,6 +457,7 @@ pub(super) fn emit(
     emit_impl_item(ImplItem {
       outer_cfgs: item_cfgs,
       item_attrs: quote!(#dep_allow),
+      crate_path: model.crate_path(),
       generics: model.generics(),
       extra_impl_lt: None,
       trait_prefix: TokenStream::new(),
@@ -483,6 +484,7 @@ pub(super) fn emit(
     emit_impl_item(ImplItem {
       outer_cfgs: &display_cfgs,
       item_attrs: quote!(#d_dep_allow),
+      crate_path: model.crate_path(),
       generics: &display_generics,
       extra_impl_lt: None,
       trait_prefix: quote!(::core::fmt::Display for),
@@ -875,6 +877,7 @@ fn emit_from_str(
   let from_str_impl = emit_impl_item(ImplItem {
     outer_cfgs: &parse_cfgs,
     item_attrs: quote!(#dep_allow),
+    crate_path: model.crate_path(),
     generics: &parse_generics,
     extra_impl_lt: None,
     trait_prefix: quote!(::core::str::FromStr for),
@@ -896,6 +899,7 @@ fn emit_from_str(
     emit_impl_item(ImplItem {
       outer_cfgs: &parse_cfgs,
       item_attrs: quote!(#dep_allow),
+      crate_path: model.crate_path(),
       generics: &parse_generics,
       extra_impl_lt: Some(Lifetime::new("'__vitrina", Span::call_site())),
       trait_prefix: quote!(::core::convert::TryFrom<&'__vitrina ::core::primitive::str> for),

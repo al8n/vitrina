@@ -124,7 +124,7 @@ fn merge_unnamed_common(
       let span = later_spans.span_of("doc").unwrap_or(fallback_span);
       return Err(syn::Error::new(span, Rule::DuplicateOption("doc")));
     }
-    acc.set_doc(doc);
+    acc.set_doc(doc.to_owned());
   }
   acc.attrs_extend(later.attrs().iter().cloned());
   acc.bounds_extend(later.bounds().iter().cloned());
@@ -1671,6 +1671,7 @@ pub(crate) fn parse_vec_field_level(
       }
       seen_keys.push(key_str);
       spans.record_entry(target, key_str, 0, key_span);
+      spans.mark_unnamed(target, key_str, 0);
       if content.peek(token::Paren) {
         let row_content;
         let _row_paren = parenthesized!(row_content in content);

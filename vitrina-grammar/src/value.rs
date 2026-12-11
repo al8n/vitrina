@@ -1,7 +1,7 @@
 //! Value parsers (bare-or-quoted forms, expressions inside `value = …`, doc lines, and attribute
 //! token helpers).
 
-use std::path::PathBuf;
+use std::{collections::HashMap, path::PathBuf};
 
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use syn::{
@@ -526,8 +526,8 @@ fn flatten_conjuncts(pred: CfgPred, out: &mut Vec<CfgPred>) {
 }
 
 /// Returns `true` when the conjunction of all `cfg` predicate slices in `groups` is provably
-/// unsatisfiable (for example, contains `any()`, `P` together with `not(P)`, or a disjunction
-/// whose every branch contradicts the remaining conjuncts).
+/// unsatisfiable (for example, contains `any()`, `P` together with `not(P)`, or nested
+/// `cfg_attr` / `any` / `all` combinations with no satisfying truth assignment).
 pub(crate) fn cfg_groups_contradict(groups: &[&[String]]) -> bool {
   let mut conjuncts = Vec::new();
   for group in groups {
@@ -535,46 +535,150 @@ pub(crate) fn cfg_groups_contradict(groups: &[&[String]]) -> bool {
       flatten_conjuncts(parse_cfg_pred(raw), &mut conjuncts);
     }
   }
-  conjuncts_contradict(&conjuncts)
+  let mut budget = 256usize;
+  is_unsat(conjuncts, HashMap::new(), &mut budget)
 }
 
-fn conjuncts_contradict(conjuncts: &[CfgPred]) -> bool {
-  for pred in conjuncts {
-    if matches!(pred, CfgPred::False) {
-      return true;
+/// Returns `true` when the conjunction of all `cfg` predicates in `premise_groups` provably
+/// implies every predicate in `required` (`premises ∧ ¬r` is unsatisfiable for every `r`).
+pub(crate) fn cfg_groups_imply(premise_groups: &[&[String]], required: &[String]) -> bool {
+  if required.is_empty() {
+    return true;
+  }
+  let mut base = Vec::new();
+  for group in premise_groups {
+    for raw in *group {
+      flatten_conjuncts(parse_cfg_pred(raw), &mut base);
     }
   }
-  for (i, a) in conjuncts.iter().enumerate() {
-    let neg_a = negate_pred(a.clone());
-    if conjuncts[i + 1..].iter().any(|b| *b == neg_a) {
-      return true;
+  required.iter().all(|req| {
+    let mut conjuncts = base.clone();
+    flatten_conjuncts(negate_pred(parse_cfg_pred(req)), &mut conjuncts);
+    let mut budget = 256usize;
+    is_unsat(conjuncts, HashMap::new(), &mut budget)
+  })
+}
+
+fn simplify_pred(pred: CfgPred, env: &HashMap<String, bool>) -> CfgPred {
+  match pred {
+    CfgPred::True => CfgPred::True,
+    CfgPred::False => CfgPred::False,
+    CfgPred::Atom(name) => match env.get(&name) {
+      Some(true) => CfgPred::True,
+      Some(false) => CfgPred::False,
+      None => CfgPred::Atom(name),
+    },
+    CfgPred::Not(inner) => match simplify_pred(*inner, env) {
+      CfgPred::True => CfgPred::False,
+      CfgPred::False => CfgPred::True,
+      CfgPred::Not(x) => *x,
+      other => negate_pred(other),
+    },
+    CfgPred::All(items) => {
+      let mut out = Vec::new();
+      for item in items {
+        match simplify_pred(item, env) {
+          CfgPred::False => return CfgPred::False,
+          CfgPred::True => {}
+          CfgPred::All(sub) => out.extend(sub),
+          other => out.push(other),
+        }
+      }
+      match out.len() {
+        0 => CfgPred::True,
+        1 => out.pop().expect("len == 1"),
+        _ => CfgPred::All(out),
+      }
     }
-  }
-  for pred in conjuncts {
-    if let CfgPred::Any(branches) = pred {
-      if branches.iter().all(|branch| {
-        let mut extended = conjuncts.to_vec();
-        flatten_conjuncts(branch.clone(), &mut extended);
-        matches!(branch, CfgPred::False) || extended_has_direct_contradiction(&extended)
-      }) {
-        return true;
+    CfgPred::Any(items) => {
+      let mut out = Vec::new();
+      for item in items {
+        match simplify_pred(item, env) {
+          CfgPred::True => return CfgPred::True,
+          CfgPred::False => {}
+          CfgPred::Any(sub) => out.extend(sub),
+          other => out.push(other),
+        }
+      }
+      match out.len() {
+        0 => CfgPred::False,
+        1 => out.pop().expect("len == 1"),
+        _ => CfgPred::Any(out),
       }
     }
   }
-  false
 }
 
-fn extended_has_direct_contradiction(conjuncts: &[CfgPred]) -> bool {
-  for pred in conjuncts {
-    if matches!(pred, CfgPred::False) {
-      return true;
+fn first_atom(pred: &CfgPred) -> Option<String> {
+  match pred {
+    CfgPred::Atom(name) => Some(name.clone()),
+    CfgPred::Not(inner) => first_atom(inner),
+    CfgPred::All(items) | CfgPred::Any(items) => items.iter().find_map(first_atom),
+    CfgPred::True | CfgPred::False => None,
+  }
+}
+
+/// Unit-propagation + bounded DPLL unsatisfiability check on `CfgPred` conjuncts.
+///
+/// Conservatively returns `false` (possibly satisfiable) if the split budget is exhausted.
+fn is_unsat(
+  mut conjuncts: Vec<CfgPred>,
+  mut env: HashMap<String, bool>,
+  budget: &mut usize,
+) -> bool {
+  loop {
+    let mut changed = false;
+    let mut stack = Vec::new();
+    for pred in conjuncts {
+      flatten_conjuncts(simplify_pred(pred, &env), &mut stack);
+    }
+    let mut remaining = Vec::new();
+    for pred in stack {
+      match pred {
+        CfgPred::True => {}
+        CfgPred::False => return true,
+        CfgPred::Atom(name) => match env.get(&name) {
+          Some(false) => return true,
+          Some(true) => {}
+          None => {
+            env.insert(name, true);
+            changed = true;
+          }
+        },
+        CfgPred::Not(inner) => match *inner {
+          CfgPred::Atom(name) => match env.get(&name) {
+            Some(true) => return true,
+            Some(false) => {}
+            None => {
+              env.insert(name, false);
+              changed = true;
+            }
+          },
+          other => remaining.push(negate_pred(other)),
+        },
+        other => remaining.push(other),
+      }
+    }
+    conjuncts = remaining;
+    if !changed {
+      break;
     }
   }
-  for (i, a) in conjuncts.iter().enumerate() {
-    let neg_a = negate_pred(a.clone());
-    if conjuncts[i + 1..].iter().any(|b| *b == neg_a) {
-      return true;
-    }
+
+  let Some(branch_atom) = conjuncts.iter().find_map(first_atom) else {
+    return false;
+  };
+  if *budget == 0 {
+    return false;
   }
-  false
+  *budget -= 1;
+
+  let mut env_true = env.clone();
+  env_true.insert(branch_atom.clone(), true);
+  if !is_unsat(conjuncts.clone(), env_true, budget) {
+    return false;
+  }
+
+  env.insert(branch_atom, false);
+  is_unsat(conjuncts, env, budget)
 }

@@ -169,6 +169,7 @@ fn method_span(
   spans: &SpanMap,
   target: TargetKey,
   word: &'static str,
+  stem_rename: Option<&Ident>,
 ) -> Span {
   if let Some(name) = common.name() {
     return name.span();
@@ -177,7 +178,8 @@ fn method_span(
     return rename.span();
   }
   spans
-    .lookup(target, word, 0, None)
+    .lookup_unnamed_entry(target, word)
+    .or_else(|| stem_rename.map(Ident::span))
     .unwrap_or_else(|| spans.target_span(target))
 }
 
@@ -323,7 +325,7 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
           method_ident(def, fallback_span)
         }
       };
-      let span = method_span(common, spans, target, word);
+      let span = method_span(common, spans, target, word, field.rename());
       let cfgs = value::existence_cfg_keys(&[field.cfgs(), field.attrs(), common.attrs()]);
       registry.take(&name, site.clone(), cfgs, span)
     };
@@ -469,8 +471,15 @@ fn check_ctor_params(
   spans: &SpanMap,
 ) -> syn::Result<()> {
   let mut seen: Vec<(String, Site, Vec<String>)> = Vec::new();
+  let mut builder_bindings: Vec<(String, Site, Vec<String>)> = Vec::new();
   let shape = model.shape();
   let field_count = fields.len();
+  let builds_in_helper = fields.iter().any(|field| {
+    matches!(
+      role_for(field, ctor.name()).and_then(CtorRole::init),
+      Some(Init::Value(_))
+    )
+  });
 
   let always_active = |cfgs: &[String]| {
     cfgs.is_empty()
@@ -514,12 +523,36 @@ fn check_ctor_params(
       .unwrap_or_else(|| spans.target_span(target));
     let param_ident = method_ident(&stem, span);
     let cfgs = value::existence_cfg_keys(&[field.cfgs(), field.attrs()]);
-    record_param(&param_ident, field_site(index, field), cfgs, span)?;
+    let site = field_site(index, field);
+    if builds_in_helper {
+      builder_bindings.push((
+        format!("__vitrina_{}", unraw(&param_ident)),
+        site.clone(),
+        cfgs.clone(),
+      ));
+    }
+    record_param(&param_ident, site, cfgs, span)?;
   }
 
   let args_site = Site::item().with_entry(EntrySite::new("new", ctor_index).with_option("args"));
   for arg in ctor.args() {
     record_param(arg.name(), args_site.clone(), Vec::new(), arg.name().span())?;
+    if builds_in_helper {
+      let raw_arg = unraw(arg.name());
+      if let Some((_, first_site, _)) = builder_bindings
+        .iter()
+        .find(|(binding, _, field_cfgs)| *binding == raw_arg && always_active(field_cfgs))
+      {
+        return Err(syn::Error::new(
+          arg.name().span(),
+          format!(
+            "{args_site}: constructor argument `{raw_arg}` collides with the builder binding for \
+             {first_site} in `{}`",
+            ctor.name()
+          ),
+        ));
+      }
+    }
   }
 
   Ok(())
@@ -582,7 +615,13 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
     for spec in variant.families().predicates() {
       let common = spec.common();
       let name = resolve_name(common, &format!("is_{stem}"), fallback_span);
-      let span = method_span(common, spans, target, VariantFamily::Is.word());
+      let span = method_span(
+        common,
+        spans,
+        target,
+        VariantFamily::Is.word(),
+        variant.rename(),
+      );
       let cfgs = value::existence_cfg_keys(&[variant.cfgs(), variant.attrs(), common.attrs()]);
       registry.take(&name, site.clone(), cfgs, span)?;
     }
@@ -594,7 +633,13 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
         let owned_stem = unraw(&owned_name);
         let ref_name = method_ident(&format!("{owned_stem}_ref"), fallback_span);
         let mut_name = method_ident(&format!("{owned_stem}_mut"), fallback_span);
-        let span = method_span(common, spans, target, VariantFamily::Unwrap.word());
+        let span = method_span(
+          common,
+          spans,
+          target,
+          VariantFamily::Unwrap.word(),
+          variant.rename(),
+        );
         let cfgs = value::existence_cfg_keys(&[variant.cfgs(), variant.attrs(), common.attrs()]);
         registry.take(&owned_name, site.clone(), cfgs.clone(), span)?;
         registry.take(&ref_name, site.clone(), cfgs.clone(), span)?;
@@ -610,7 +655,13 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
         let owned_stem = unraw(&owned_name);
         let ref_name = method_ident(&format!("{owned_stem}_ref"), fallback_span);
         let mut_name = method_ident(&format!("{owned_stem}_mut"), fallback_span);
-        let span = method_span(common, spans, target, VariantFamily::TryUnwrap.word());
+        let span = method_span(
+          common,
+          spans,
+          target,
+          VariantFamily::TryUnwrap.word(),
+          variant.rename(),
+        );
         let cfgs = value::existence_cfg_keys(&[variant.cfgs(), variant.attrs(), common.attrs()]);
         registry.take(&owned_name, site.clone(), cfgs.clone(), span)?;
         registry.take(&ref_name, site.clone(), cfgs.clone(), span)?;
@@ -651,6 +702,21 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
       .unwrap_or_else(|| Ident::new("try_from_str", span));
     let site = Site::item().with_entry(EntrySite::new("from_str", 0));
     let cfgs = value::existence_cfg_keys(&[common.attrs()]);
+    if let Some(err_ident) = parse.error() {
+      let item_cfgs = value::existence_cfg_keys(&[model.item_attrs()]);
+      if unraw(err_ident) == unraw(model.ident())
+        && !value::cfg_groups_contradict(&[&item_cfgs, &cfgs])
+      {
+        return Err(syn::Error::new(
+          err_ident.span(),
+          format!(
+            "`from_str(error = {})` cannot reuse the enum's own type name `{}`",
+            unraw(err_ident),
+            unraw(model.ident())
+          ),
+        ));
+      }
+    }
     registry.take(&name, site, cfgs, span)?;
   }
 

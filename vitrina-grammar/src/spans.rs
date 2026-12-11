@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use proc_macro2::Span;
 use syn::Generics;
 use vitrina_codegen::{
-  Conversion, EnumModel, Family, FromStrMode, ModelError, Rule, Site, StructModel, Target,
+  Conversion, EnumModel, Family, FromStrMode, ModelError, Rule, Site, StructModel, Target, ViewSpec,
 };
 
 /// The target part of an item in [`SpanMap`].
@@ -191,6 +191,25 @@ impl SpanMap {
     None
   }
 
+  /// Resolves the span of the first unnamed entry recorded for `(target, word)`, ignoring any
+  /// independent named entries (`name = …`) at earlier indices.
+  pub(crate) fn lookup_unnamed_entry(&self, target: TargetKey, word: &'static str) -> Option<Span> {
+    let (_, _, idx) = self
+      .unnamed_entries
+      .iter()
+      .copied()
+      .find(|&(t, w, _)| t == target && w == word)?;
+    self
+      .entries
+      .get(&SpanKey {
+        target,
+        word,
+        index: idx,
+        option: None,
+      })
+      .copied()
+  }
+
   /// Looks up an exact `(target, word, index, Some(option))` span without falling back to the
   /// enclosing entry or target span.
   fn lookup_exact_option(
@@ -317,13 +336,17 @@ impl SpanMap {
       _ => None,
     };
     let defaults = model.defaults();
+    let is_const_trait_view = |common: &vitrina_codegen::CommonOptions, view: Option<&ViewSpec>| {
+      common.constness() == Some(true)
+        && matches!(view, None | Some(ViewSpec::Trait | ViewSpec::TraitAs(_)))
+    };
     let roles: [(Family, bool, bool); 4] = [
       (
         Family::Get,
         defaults
           .getters()
           .first()
-          .is_some_and(|s| s.common().constness() == Some(true)),
+          .is_some_and(|s| is_const_trait_view(s.common(), s.view())),
         field.is_some_and(|f| {
           f.families().skips_family(Family::Get)
             || f
@@ -338,7 +361,7 @@ impl SpanMap {
         defaults
           .muts()
           .first()
-          .is_some_and(|s| s.common().constness() == Some(true)),
+          .is_some_and(|s| is_const_trait_view(s.common(), s.view())),
         field.is_some_and(|f| {
           f.families().skips_family(Family::Mut)
             || f
@@ -353,7 +376,7 @@ impl SpanMap {
         defaults
           .refs()
           .first()
-          .is_some_and(|s| s.common().constness() == Some(true)),
+          .is_some_and(|s| is_const_trait_view(s.common(), s.view())),
         field.is_some_and(|f| {
           f.families().skips_family(Family::Ref)
             || f
@@ -368,7 +391,7 @@ impl SpanMap {
         defaults
           .ref_muts()
           .first()
-          .is_some_and(|s| s.common().constness() == Some(true)),
+          .is_some_and(|s| is_const_trait_view(s.common(), s.view())),
         field.is_some_and(|f| {
           f.families().skips_family(Family::RefMut)
             || f

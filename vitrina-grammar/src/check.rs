@@ -1,5 +1,5 @@
-//! Validation of `#[serde(...)]` and `#[arg(...)]`/`#[clap(...)]` defaults under
-//! `check(serde, clap)` (§12, F26, F29).
+//! Validation of `#[serde(...)]` and `#[arg(...)]`/`#[clap(...)]`/`#[structopt(...)]` defaults
+//! under `check(serde, clap)` (§12, F26, F29).
 
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use syn::{
@@ -60,9 +60,20 @@ pub(crate) fn check_struct(
   Ok(())
 }
 
+struct ExpectedHelper {
+  name: String,
+  cfgs: Vec<String>,
+}
+
+impl ExpectedHelper {
+  fn active_under(&self, ctx_cfgs: &[&[String]]) -> Option<&str> {
+    value::cfg_groups_imply(ctx_cfgs, &self.cfgs).then_some(self.name.as_str())
+  }
+}
+
 struct ExpectedDefaults {
-  func: Option<String>,
-  constant: Option<String>,
+  func: Option<ExpectedHelper>,
+  constant: Option<ExpectedHelper>,
 }
 
 impl ExpectedDefaults {
@@ -74,25 +85,33 @@ impl ExpectedDefaults {
       };
     };
     let stem = conflict::field_stem(field, model.shape(), field_count);
-    let func = default.func().map(|spec| match spec.common().name() {
-      Some(name) => conflict::unraw(name),
-      None => {
-        let s = stem.as_deref().unwrap_or("");
-        conflict::unraw(&conflict::method_ident(
-          &conflict::default_fn_name(s),
-          Span::call_site(),
-        ))
-      }
+    let func = default.func().map(|spec| {
+      let name = match spec.common().name() {
+        Some(name) => conflict::unraw(name),
+        None => {
+          let s = stem.as_deref().unwrap_or("");
+          conflict::unraw(&conflict::method_ident(
+            &conflict::default_fn_name(s),
+            Span::call_site(),
+          ))
+        }
+      };
+      let cfgs = value::existence_cfg_keys(&[spec.common().attrs()]);
+      ExpectedHelper { name, cfgs }
     });
-    let constant = default.constant().map(|spec| match spec.common().name() {
-      Some(name) => conflict::unraw(name),
-      None => {
-        let s = stem.as_deref().unwrap_or("");
-        conflict::unraw(&conflict::method_ident(
-          &conflict::default_const_name(s),
-          Span::call_site(),
-        ))
-      }
+    let constant = default.constant().map(|spec| {
+      let name = match spec.common().name() {
+        Some(name) => conflict::unraw(name),
+        None => {
+          let s = stem.as_deref().unwrap_or("");
+          conflict::unraw(&conflict::method_ident(
+            &conflict::default_const_name(s),
+            Span::call_site(),
+          ))
+        }
+      };
+      let cfgs = value::existence_cfg_keys(&[spec.common().attrs()]);
+      ExpectedHelper { name, cfgs }
     });
     Self { func, constant }
   }
@@ -142,7 +161,8 @@ fn check_serde_field(
   expected: &ExpectedDefaults,
 ) -> syn::Result<()> {
   for guarded in value::collect_attr_lists_with_cfgs(attrs, &["serde"]) {
-    if value::cfg_groups_contradict(&[item_cfgs, field_cfgs, &guarded.conds]) {
+    let ctx_cfgs = [item_cfgs, field_cfgs, guarded.conds.as_slice()];
+    if value::cfg_groups_contradict(&ctx_cfgs) {
       continue;
     }
     for item in parse_serde_items(&guarded.list.tokens) {
@@ -167,7 +187,11 @@ fn check_serde_field(
           let Some(lit) = extract_lit_str(&expr) else {
             return Err(syn::Error::new(expr.span(), Rule::SerdeDefaultElsewhere));
           };
-          let Some(expected_fn) = expected.func.as_deref() else {
+          let Some(expected_fn) = expected
+            .func
+            .as_ref()
+            .and_then(|helper| helper.active_under(&ctx_cfgs))
+          else {
             return Err(syn::Error::new(lit.span(), Rule::SerdeDefaultElsewhere));
           };
           let expr_path: ExprPath = lit
@@ -197,10 +221,20 @@ fn check_clap_field(
   generics: &Generics,
   expected: &ExpectedDefaults,
 ) -> syn::Result<()> {
-  for guarded in value::collect_attr_lists_with_cfgs(attrs, &["arg", "clap"]) {
-    if value::cfg_groups_contradict(&[item_cfgs, field_cfgs, &guarded.conds]) {
+  for guarded in value::collect_attr_lists_with_cfgs(attrs, &["arg", "clap", "structopt"]) {
+    let ctx_cfgs = [item_cfgs, field_cfgs, guarded.conds.as_slice()];
+    if value::cfg_groups_contradict(&ctx_cfgs) {
       continue;
     }
+    let active_const = expected
+      .constant
+      .as_ref()
+      .and_then(|helper| helper.active_under(&ctx_cfgs));
+    let active_fn = expected
+      .func
+      .as_ref()
+      .and_then(|helper| helper.active_under(&ctx_cfgs));
+
     for item in parse_clap_items(&guarded.list.tokens) {
       let is_typed_default = matches!(
         item.key.as_str(),
@@ -216,9 +250,10 @@ fn check_clap_field(
 
       match item.rhs {
         ClapRhs::Bare => {
-          // Bare `default_value_t` uses `Default::default()`, which agrees only with a field
-          // whose vitrina default is `DefaultSource::Default`.
-          let agrees = is_typed_default
+          // Clap accepts bare form only for singular `default_value_t` / `default_value_os_t`,
+          // which call `Default::default()` and agree only with `DefaultSource::Default`.
+          let allows_bare = matches!(item.key.as_str(), "default_value_t" | "default_value_os_t");
+          let agrees = allows_bare
             && field
               .default()
               .is_some_and(|fd| matches!(fd.source(), DefaultSource::Default));
@@ -227,25 +262,13 @@ fn check_clap_field(
           }
         }
         ClapRhs::Eq(expr) => {
-          if !clap_expr_matches_vitrina(
-            &expr,
-            type_name,
-            generics,
-            expected.constant.as_deref(),
-            expected.func.as_deref(),
-          ) {
+          if !clap_expr_matches_vitrina(&expr, type_name, generics, active_const, active_fn) {
             return Err(syn::Error::new(expr.span(), Rule::ClapDefaultElsewhere));
           }
         }
         ClapRhs::Call(paren_span, args) => {
           if is_str_default && args.len() == 1 {
-            if !clap_expr_matches_vitrina(
-              &args[0],
-              type_name,
-              generics,
-              expected.constant.as_deref(),
-              expected.func.as_deref(),
-            ) {
+            if !clap_expr_matches_vitrina(&args[0], type_name, generics, active_const, active_fn) {
               return Err(syn::Error::new(args[0].span(), Rule::ClapDefaultElsewhere));
             }
           } else {

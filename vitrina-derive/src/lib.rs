@@ -12,6 +12,11 @@ use proc_macro::TokenStream;
 
 /// Derives vitrina's accessors, constructors and enum helpers for a struct or an enum, as the
 /// `#[vitrina(...)]` attributes on it ask. For now it generates nothing.
+///
+/// Generated items may share a name under `cfg`s the user makes exclusive, `#[cfg(unix)]` and
+/// `#[cfg(not(unix))]`: vitrina reasons about no configuration, and a real overlap is rustc's
+/// duplicate-definition error in the configuration where both exist. A `serde` or `clap` default
+/// that names a helper vitrina generates for another field is refused.
 #[proc_macro_derive(Vitrina, attributes(vitrina))]
 pub fn derive_vitrina(_input: TokenStream) -> TokenStream {
   TokenStream::new()

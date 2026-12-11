@@ -540,11 +540,11 @@ fn check_clap_raw_identifiers_multi_arg_generics_and_builder_call() {
 }
 
 #[test]
-fn check_respects_disjoint_cfg_attr_guards() {
-  // Container `#[cfg_attr(feature = "wire", serde(default))]` does not apply to a required field
-  // gated by `#[cfg(not(feature = "wire"))]`.
-  parse_ok(
-    r#"
+fn check_treats_every_cfg_attr_as_applying() {
+  // The check reasons about no configuration: a `serde` attribute inside a `cfg_attr` is checked
+  // as if it applies, whatever the `cfg`s of the field or the item. In derive input rustc has
+  // already dropped the disabled ones.
+  let src = r#"
     #[vitrina(check(serde))]
     #[cfg_attr(feature = "wire", serde(default))]
     pub struct Config {
@@ -553,133 +553,77 @@ fn check_respects_disjoint_cfg_attr_guards() {
       #[vitrina(default(value = 80))]
       port: u16,
     }
-    "#,
-  );
-
-  // When a required field CAN coexist with the `cfg_attr`, container default is still refused.
-  let src = r#"
-    #[vitrina(check(serde))]
-    #[cfg_attr(feature = "wire", serde(default))]
-    pub struct Config {
-      #[cfg(feature = "wire")]
-      required_when_wire: String,
-      #[vitrina(default(value = 80))]
-      port: u16,
-    }
   "#;
   let err = parse_err(src);
   assert!(err.to_string().contains("container-level"), "got: {err}");
   assert_eq!(span_text(src, &err), "default");
 
-  // Field-level `cfg_attr` contradicting the field's own `#[cfg(...)]` is ignored.
-  parse_ok(
-    r#"
+  let src = r#"
     #[vitrina(check(serde, clap))]
     pub struct Config {
       #[cfg(not(feature = "wire"))]
       #[cfg_attr(feature = "wire", serde(default))]
-      #[cfg_attr(feature = "wire", arg(default_value_t = 99))]
       offline_only: u16,
-
-      #[cfg(any())]
-      #[serde(default)]
-      never_exists: u16,
     }
-    "#,
+  "#;
+  let err = parse_err(src);
+  assert!(
+    err.to_string().contains("no vitrina `default`"),
+    "got: {err}"
+  );
+
+  let src = r#"
+    #[vitrina(check(serde))]
+    pub struct Config {
+      #[cfg_attr(feature = "a", cfg_attr(feature = "b", cfg(feature = "c")))]
+      #[cfg_attr(all(feature = "a", feature = "b", not(feature = "c")), serde(default))]
+      x: u8,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(
+    err.to_string().contains("no vitrina `default`"),
+    "got: {err}"
   );
 }
 
 // ---- Helper cfg guards, module-qualified clap paths, and structopt ----
 
 #[test]
-fn check_verifies_helper_existence_guards_for_serde_and_clap() {
-  // Provably disabled `default(fn)` (direct, raw `r#cfg`, or nested `r#cfg_attr`) cannot satisfy
-  // `serde(default = ...)`.
-  for bad_attr in [
+fn check_names_helpers_by_name_whatever_their_cfgs() {
+  // A default that names the field's own helper passes, whatever the `cfg`s of the helper and of
+  // the reference: whether the helper exists in a configuration is rustc's to report.
+  for guard in [
     "cfg(any())",
     "r#cfg(any())",
     "r#cfg_attr(all(), r#cfg(any()))",
+    "cfg(feature = \"serde\")",
   ] {
-    let src = format!(
+    parse_ok(&format!(
       r#"
-      #[vitrina(check(serde))]
+      #[vitrina(check(serde, clap))]
       pub struct Pool {{
-        #[vitrina(default(value = 8, fn(attrs({bad_attr}))))]
+        #[vitrina(default(value = 8, fn(attrs({guard})), const(attrs({guard}))))]
         #[serde(default = "Pool::default_size")]
+        #[cfg_attr(not(feature = "serde"), arg(default_value_t = Pool::DEFAULT_SIZE))]
         size: usize,
       }}
       "#
-    );
-    let err = parse_err(&src);
-    assert!(
-      err.to_string().contains("default_<field>"),
-      "for {bad_attr}: {err}"
-    );
-    assert_eq!(span_text(&src, &err), r#""Pool::default_size""#);
+    ));
   }
 
-  // `default(fn)` disabled under the `cfg_attr` condition that enables `serde(default = ...)`.
-  let src_contra = r#"
+  // A default that names no helper of the field's is refused, as before.
+  let src = r#"
     #[vitrina(check(serde))]
     pub struct Pool {
-      #[vitrina(default(value = 8, fn(attrs(cfg(feature = "serde")))))]
-      #[cfg_attr(not(feature = "serde"), serde(default = "Pool::default_size"))]
+      #[vitrina(default(value = 8, fn(attrs(cfg(any())))))]
+      #[serde(default = "Pool::default_min")]
       size: usize,
     }
   "#;
-  let err = parse_err(src_contra);
+  let err = parse_err(src);
   assert!(err.to_string().contains("default_<field>"), "got: {err}");
-
-  // Feature-gated helper with an already-expanded outer `serde`/`arg` attribute (as rustc hands to
-  // `#[derive(Vitrina)]` when the feature is enabled) and with a matching `cfg_attr` both pass.
-  parse_ok(
-    r#"
-    #[vitrina(check(serde, clap))]
-    pub struct Pool {
-      #[vitrina(default(value = 8, fn(attrs(cfg(feature = "serde"))), const(attrs(cfg(feature = "cli")))))]
-      #[serde(default = "Pool::default_size")]
-      #[arg(default_value_t = Pool::DEFAULT_SIZE)]
-      size: usize,
-
-      #[vitrina(default(value = 4, fn(attrs(cfg(feature = "serde"))), const(attrs(cfg(feature = "cli")))))]
-      #[cfg_attr(feature = "serde", serde(default = "Pool::default_min"))]
-      #[cfg_attr(all(feature = "cli", feature = "extra"), arg(default_value_t = Pool::DEFAULT_MIN))]
-      min: usize,
-    }
-    "#,
-  );
-
-  // Provably disabled `default(const)` (direct or raw `r#cfg`) cannot satisfy clap.
-  for bad_attr in ["cfg(any())", "r#cfg(any())"] {
-    let src_const = format!(
-      r#"
-      #[vitrina(check(clap))]
-      pub struct Pool {{
-        #[vitrina(default(value = 8, const(attrs({bad_attr}))))]
-        #[arg(default_value_t = Pool::DEFAULT_SIZE)]
-        size: usize,
-      }}
-      "#
-    );
-    let err = parse_err(&src_const);
-    assert!(
-      err.to_string().contains("clap default"),
-      "for {bad_attr}: {err}"
-    );
-    assert_eq!(span_text(&src_const, &err), "Pool::DEFAULT_SIZE");
-  }
-
-  // `default(const)` disabled under the `cfg_attr` condition that enables the clap default.
-  let src_const_contra = r#"
-    #[vitrina(check(clap))]
-    pub struct Pool {
-      #[vitrina(default(value = 8, const(attrs(cfg(feature = "cli")))))]
-      #[cfg_attr(not(feature = "cli"), arg(default_value_t = Pool::DEFAULT_SIZE))]
-      size: usize,
-    }
-  "#;
-  let err = parse_err(src_const_contra);
-  assert!(err.to_string().contains("clap default"), "got: {err}");
+  assert_eq!(span_text(src, &err), r#""Pool::default_min""#);
 }
 
 #[test]
@@ -790,69 +734,28 @@ fn check_validates_structopt_and_refuses_bare_plural_typed_defaults() {
 }
 
 #[test]
-fn check_simplifies_nested_cfg_attr_predicates() {
-  // Required field exists only under `a && b => c`, while `serde(default)` applies only under
-  // `a && b && !c`: no configuration satisfies both.
-  parse_ok(
-    r#"
-    #[vitrina(check(serde))]
-    pub struct Config {
-      #[cfg_attr(feature = "a", cfg_attr(feature = "b", cfg(feature = "c")))]
-      #[cfg_attr(all(feature = "a", feature = "b", not(feature = "c")), serde(default))]
-      x: u8,
-    }
-    "#,
-  );
-
-  // Container-level version of the same nested `cfg_attr` contradiction.
-  parse_ok(
-    r#"
-    #[vitrina(check(serde))]
-    #[cfg_attr(all(feature = "a", feature = "b", not(feature = "c")), serde(default))]
-    pub struct Config {
-      #[cfg_attr(feature = "a", cfg_attr(feature = "b", cfg(feature = "c")))]
-      x: u8,
-      #[vitrina(default)]
-      y: u8,
-    }
-    "#,
-  );
-
-  // When `a && b && c` holds, both the required field and `serde(default)` exist -> refused.
-  let src_coexist = r#"
-    #[vitrina(check(serde))]
-    pub struct Config {
-      #[cfg_attr(feature = "a", cfg_attr(feature = "b", cfg(feature = "c")))]
-      #[cfg_attr(all(feature = "a", feature = "b", feature = "c"), serde(default))]
-      x: u8,
-    }
-  "#;
-  let err = parse_err(src_coexist);
-  assert!(
-    err.to_string().contains("no vitrina `default`"),
-    "got: {err}"
-  );
-}
-
-#[test]
-fn check_rejects_sibling_helper_sharing_name_regardless_of_cfg() {
-  // Two default functions sharing one name under complementary cfgs are refused at model check.
-  let src_fn = r#"
-    #[vitrina(check(serde))]
-    pub struct Pool {
+fn a_default_naming_another_fields_helper_is_refused() {
+  // Two fields may generate `shared` under `cfg`s the user makes exclusive, but a default that
+  // names `Pool::shared` would take `limit`'s where `size`'s is absent, with no error: it is
+  // refused by name, with or without `check(serde, clap)`.
+  for check in ["#[vitrina(check(serde))]", ""] {
+    let src = format!(
+      r#"
+    {check}
+    pub struct Pool {{
       #[vitrina(default(value = 8, fn(name = shared, attrs(cfg(feature = "wire")))))]
       #[serde(default = "Pool::shared")]
       size: usize,
       #[vitrina(default(value = 99, fn(name = shared, attrs(cfg(not(feature = "wire"))))))]
       limit: usize,
-    }
-  "#;
-  let err = parse_err(src_fn);
-  assert!(err.to_string().contains("shared"), "got: {err}");
-  assert_eq!(span_text(src_fn, &err), "shared");
-  assert_eq!(err.span().start().line, 7);
+    }}
+  "#
+    );
+    let err = parse_err(&src);
+    assert!(err.to_string().contains("another field"), "got: {err}");
+    assert_eq!(span_text(&src, &err), r#""Pool::shared""#);
+  }
 
-  // Same for two default constants sharing one name under complementary cfgs.
   let src_const = r#"
     #[vitrina(check(clap))]
     pub struct Pool {
@@ -864,38 +767,38 @@ fn check_rejects_sibling_helper_sharing_name_regardless_of_cfg() {
     }
   "#;
   let err = parse_err(src_const);
-  assert!(err.to_string().contains("SHARED"), "got: {err}");
-  assert_eq!(span_text(src_const, &err), "SHARED");
-  assert_eq!(err.span().start().line, 7);
+  assert!(err.to_string().contains("another field"), "got: {err}");
+  assert_eq!(span_text(src_const, &err), "Pool::SHARED");
+
+  // Another field's helper by its own name is refused too; a function vitrina does not generate,
+  // and the field's own helper, pass.
+  let src_other = r#"
+    pub struct Pool {
+      #[vitrina(default(value = 8, fn))]
+      #[serde(default = "Pool::default_limit")]
+      size: usize,
+      #[vitrina(default(value = 99, fn))]
+      limit: usize,
+    }
+  "#;
+  let err = parse_err(src_other);
+  assert!(err.to_string().contains("default_limit"), "got: {err}");
+  parse_ok(
+    r#"
+    pub struct Pool {
+      #[vitrina(default(value = 8, fn))]
+      #[serde(default = "Pool::default_size")]
+      size: usize,
+      #[vitrina(default(value = 99, fn))]
+      #[serde(default = "crate::fallback_limit")]
+      limit: usize,
+    }
+    "#,
+  );
 }
 
 #[test]
-fn check_canonicalizes_cfg_atoms_and_matches_outer_serde_clap_strictly() {
-  // Raw key identifiers (`r#feature`, `r#unix`) and raw string literals (`r#"wire"#`) canonicalize
-  // to the same cfg atom, so contradictory helper guards are refused.
-  for bad_guard in [
-    r#"cfg(all(feature = "wire", not(r#feature = "wire")))"#,
-    r##"cfg(all(feature = "wire", not(feature = r#"wire"#)))"##,
-    r#"cfg(all(unix, not(r#unix)))"#,
-  ] {
-    let src = format!(
-      r#"
-      #[vitrina(check(serde))]
-      pub struct Pool {{
-        #[vitrina(default(value = 8, fn(attrs({bad_guard}))))]
-        #[serde(default = "Pool::default_size")]
-        size: usize,
-      }}
-      "#
-    );
-    let err = parse_err(&src);
-    assert!(
-      err.to_string().contains("default_<field>"),
-      "for {bad_guard}: {err}"
-    );
-    assert_eq!(span_text(&src, &err), r#""Pool::default_size""#);
-  }
-
+fn check_matches_outer_serde_clap_strictly() {
   // Outer `#[r#serde(...)]`, `#[r#arg(...)]`, `#[r#clap(...)]`, and `#[r#structopt(...)]` are
   // ignored by serde_derive and clap_derive, so vitrina ignores them too.
   parse_ok(
@@ -924,37 +827,4 @@ fn check_canonicalizes_cfg_atoms_and_matches_outer_serde_clap_strictly() {
   let err = parse_err(src_raw_cfg_attr);
   assert!(err.to_string().contains("clap default"), "got: {err}");
   assert_eq!(span_text(src_raw_cfg_attr, &err), r#""99""#);
-}
-
-#[test]
-fn check_uses_surviving_sibling_cfgs_for_serde_and_clap_helpers() {
-  // Surviving sibling `#[cfg(wire)] marker` proves `wire` is active, so a helper gated by
-  // `not(wire)` is provably absent for both serde and clap.
-  let src_serde = r#"
-    #[vitrina(check(serde))]
-    pub struct Settings {
-      #[cfg(wire)]
-      marker: u8,
-      #[vitrina(default(value = 80, fn(attrs(cfg(not(wire))))))]
-      #[serde(default = "Settings::default_port")]
-      port: u16,
-    }
-  "#;
-  let err = parse_err(src_serde);
-  assert!(err.to_string().contains("default_<field>"), "got: {err}");
-  assert_eq!(span_text(src_serde, &err), r#""Settings::default_port""#);
-
-  let src_clap = r#"
-    #[vitrina(check(clap))]
-    pub struct Settings {
-      #[cfg(wire)]
-      marker: u8,
-      #[vitrina(default(value = 80, const(attrs(cfg(not(wire))))))]
-      #[arg(default_value_t = Settings::DEFAULT_PORT)]
-      port: u16,
-    }
-  "#;
-  let err = parse_err(src_clap);
-  assert!(err.to_string().contains("clap default"), "got: {err}");
-  assert_eq!(span_text(src_clap, &err), "Settings::DEFAULT_PORT");
 }

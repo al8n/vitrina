@@ -27,6 +27,13 @@ use vitrina_codegen::ItemModel;
 /// constructor-parameter collisions, and `check(serde, clap)` constraints when requested,
 /// attaching each refusal to the offending token's span.
 ///
+/// The parser reasons about no configuration. Generated items may share a name under `cfg`s the
+/// user makes exclusive, and a real overlap is rustc's duplicate-definition error in the
+/// configuration where both exist; a pair under the same `cfg` text, or with one of the two under
+/// none, is refused here. A `serde` or `clap` default that names a helper vitrina generates for
+/// another field is refused by name, since in a configuration without the field's own helper it
+/// would take the other field's.
+///
 /// This parser targets derive-style (`emit_impls`) expansion where the original item definition
 /// remains in source. Because `rustc` removes disabled fields and variants and expands
 /// `#[cfg_attr(...)]` before invoking a derive macro while leaving enabled `#[cfg(...)]`

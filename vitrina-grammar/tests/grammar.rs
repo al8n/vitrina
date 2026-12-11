@@ -925,8 +925,8 @@ fn extended_method_and_ctor_param_collisions() {
   let err = parse_err(src);
   assert!(err.to_string().contains("as_str"), "got: {err}");
 
-  // Unresolved `#[cfg]` methods (whether distinct or identical when not known active) do NOT
-  // falsely reject; when the surviving derive input proves the guard active, they DO collide.
+  // Methods under `cfg`s that differ do not collide: the user makes them exclusive, and rustc
+  // reports a real overlap. Under the same `cfg` text they collide wherever both exist.
   let ok = parse_struct(
     r#"
     pub struct S {
@@ -940,7 +940,7 @@ fn extended_method_and_ctor_param_collisions() {
   );
   assert_eq!(ok.fields()[0].families().getters().len(), 2);
 
-  let ok_unresolved_equal = parse_struct(
+  let err = parse_err(
     r#"
     #[vitrina(get(attrs(cfg(unix))))]
     pub struct S {
@@ -950,7 +950,7 @@ fn extended_method_and_ctor_param_collisions() {
     }
     "#,
   );
-  assert_eq!(ok_unresolved_equal.fields().len(), 2);
+  assert!(err.to_string().contains("read"), "got: {err}");
 
   let err = parse_err(
     r#"
@@ -1428,16 +1428,15 @@ fn from_str_error_reusing_enum_name_refused() {
   assert!(err.to_string().contains("Role"), "got: {err}");
   assert_eq!(span_text(src_raw, &err), "r#Role");
 
-  // Disabled parser emits no error struct, so no collision occurs.
-  let disabled = parse_enum(
-    r#"
+  // The enum exists wherever the parser does, so a `cfg` on the parser changes nothing.
+  let src_gated = r#"
     #[vitrina(from_str(error = Role, attrs(cfg(any()))))]
     pub enum Role {
       A,
     }
-    "#,
-  );
-  assert!(disabled.emit_impls().is_ok());
+  "#;
+  let err = parse_err(src_gated);
+  assert_eq!(span_text(src_gated, &err), "Role");
 }
 
 #[test]
@@ -1537,19 +1536,34 @@ fn raw_builtin_attributes_are_recognized_for_grammar_and_codegen() {
 
 #[test]
 fn ctor_params_and_args_cannot_collide_with_enclosing_const_generics() {
-  // Explicit `args(CAP: usize)` colliding with `const CAP: usize`.
-  let src_arg = r#"
+  // `fn new(CAP: usize)` under `impl<const CAP: usize>` reads the pattern `CAP` as the constant
+  // (E0158). The model refuses it whatever the `cfg`s, at the argument or the field.
+  for src in [
+    r#"
     #[vitrina(new(args(CAP: usize)))]
     pub struct Pool<const CAP: usize> {
       size: usize,
     }
-  "#;
-  let err = parse_err(src_arg);
-  assert!(err.to_string().contains("CAP"), "got: {err}");
-  assert_eq!(span_text(src_arg, &err), "CAP");
-  assert_eq!(err.span().start().line, 2);
+    "#,
+    r#"
+    #[vitrina(new(attrs(cfg(any())), args(CAP: usize)))]
+    pub struct Pool<const CAP: usize> {
+      size: usize,
+    }
+    "#,
+    r#"
+    #[vitrina(new(attrs(cfg(target_os = "linux")), args(CAP: usize)))]
+    pub struct Pool<#[cfg(target_os = "macos")] const CAP: usize> {
+      size: usize,
+    }
+    "#,
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains("E0158"), "got: {err}");
+    assert_eq!(span_text(src, &err), "CAP");
+    assert_eq!(err.span().start().line, 2);
+  }
 
-  // Field parameter named after const generic `CAP` (even with `#[cfg(all())]`).
   let src_field = r#"
     #[vitrina(new)]
     pub struct Pool<const CAP: usize> {
@@ -1558,67 +1572,21 @@ fn ctor_params_and_args_cannot_collide_with_enclosing_const_generics() {
     }
   "#;
   let err = parse_err(src_field);
-  assert!(err.to_string().contains("CAP"), "got: {err}");
+  assert!(err.to_string().contains("E0158"), "got: {err}");
   assert_eq!(span_text(src_field, &err), "CAP");
   assert_eq!(err.span().start().line, 5);
 
-  // Const generic guarded by `#[cfg(all())]` is always active and still collides.
-  let src_all_cp = r#"
-    #[vitrina(new)]
-    pub struct Pool<#[cfg(all())] const CAP: usize> {
-      CAP: usize,
-    }
-  "#;
-  let err = parse_err(src_all_cp);
-  assert!(err.to_string().contains("CAP"), "got: {err}");
-  assert_eq!(span_text(src_all_cp, &err), "CAP");
-
-  // Unreachable constructor (`cfg(any())` or canonical contradiction) is skipped cleanly.
-  let dead = parse_struct(
-    r##"
-    #[vitrina(new(attrs(cfg(any())), args(CAP: usize)))]
-    #[vitrina(new(name = dead_raw, attrs(cfg(all(feature = "a", not(r#feature = r#"a"#)))), args(CAP: usize)))]
-    pub struct Pool<const CAP: usize> {
-      size: usize,
-    }
-    "##,
-  );
-  assert_eq!(dead.ctors().len(), 2);
-
-  // A surviving `#[cfg(wire)] const CAP` is known true in derive input and collides with an active
-  // constructor parameter or `args(CAP)` (and with a matching-cfg constructor), while a
-  // cross-target constructor (`target_os = "linux"` on a `target_os = "macos"` const param) is
-  // not known active and is deferred.
-  let src_surviving_cp = r#"
-    #[vitrina(new(args(CAP: usize)))]
-    pub struct Pool<#[cfg(wire)] const CAP: usize> {
-      size: usize,
-    }
-  "#;
-  let err = parse_err(src_surviving_cp);
-  assert!(err.to_string().contains("CAP"), "got: {err}");
-  assert_eq!(span_text(src_surviving_cp, &err), "CAP");
-  assert_eq!(err.span().start().line, 2);
-
-  let src_implied = r##"
-    #[vitrina(new(attrs(cfg(feature = "a")), args(CAP: usize)))]
-    pub struct Pool<#[cfg(r#feature = r#"a"#)] const CAP: usize> {
-      size: usize,
-    }
-  "##;
-  let err = parse_err(src_implied);
-  assert!(err.to_string().contains("CAP"), "got: {err}");
-  assert_eq!(span_text(src_implied, &err), "CAP");
-
-  let cross_target_cp = parse_struct(
+  // A `rename` names the parameter otherwise.
+  let renamed = parse_struct(
     r#"
-    #[vitrina(new(attrs(cfg(target_os = "linux")), args(CAP: usize)))]
-    pub struct Pool<#[cfg(target_os = "macos")] const CAP: usize> {
-      size: usize,
+    #[vitrina(new)]
+    pub struct Pool<const CAP: usize> {
+      #[vitrina(rename = capacity)]
+      CAP: usize,
     }
     "#,
   );
-  assert_eq!(cross_target_cp.ctors().len(), 1);
+  assert_eq!(renamed.ctors().len(), 1);
 }
 
 #[test]
@@ -1656,101 +1624,28 @@ fn vec_with_row_keeps_distinct_span_from_ordinary_with_family() {
 }
 
 #[test]
-fn surviving_derive_field_cfgs_exclude_disjoint_ctors_and_methods() {
-  // On Unix, `#[cfg(unix)] fd: u32` survives and its `#[cfg(unix)]` is dropped from the model,
-  // while `new(attrs(cfg(not(unix))), args(fd: u32))` never exists on Unix -> no collision.
+fn generated_names_may_repeat_under_cfgs_the_user_makes_exclusive() {
+  // The grammar reasons about no configuration. Names under different `cfg`s pass, default
+  // helpers included: a real overlap is rustc's duplicate definition.
   let model = parse_struct(
     r#"
-    #[vitrina(new(attrs(cfg(not(unix))), args(fd: u32)))]
-    pub struct Handle {
-      #[cfg(unix)]
-      fd: u32,
-    }
-    "#,
-  );
-  assert!(model.fields()[0].cfgs().is_empty());
-  assert_eq!(model.ctors().len(), 1);
-
-  // An unconditional constructor (or one gated by `unix`) still collides with surviving `fd`.
-  let src_uncond = r#"
-    #[vitrina(new(args(fd: u32)))]
-    pub struct Handle {
-      #[cfg(unix)]
-      fd: u32,
-    }
-  "#;
-  let err = parse_err(src_uncond);
-  assert!(err.to_string().contains("fd"), "got: {err}");
-  assert_eq!(span_text(src_uncond, &err), "fd");
-
-  // Sibling method case: surviving `#[cfg(unix)] fd` does not collide with a `not(unix)` getter.
-  let sibling = parse_struct(
-    r#"
-    pub struct Handle {
-      #[cfg(unix)]
-      fd: u32,
-      #[vitrina(get(name = fd, attrs(cfg(not(unix)))))]
-      fallback: u32,
-    }
-    "#,
-  );
-  assert!(sibling.fields()[0].cfgs().is_empty());
-
-  // Cross-target: surviving `#[cfg(target_os = "macos")] fd` does not reject a Linux-only ctor.
-  let cross_ctor = parse_struct(
-    r#"
-    #[vitrina(new(attrs(cfg(target_os = "linux")), args(fd: u32)))]
-    pub struct Handle {
-      #[cfg(target_os = "macos")]
-      fd: u32,
-    }
-    "#,
-  );
-  assert_eq!(cross_ctor.ctors().len(), 1);
-
-  // Expanded `cfg_attr` getter (empty guard) alongside a `not(unix)` getter is not refused when
-  // the second getter is not known active.
-  let expanded_cfg_attr = parse_struct(
-    r#"
     pub struct S {
-      #[vitrina(get(name = read))]
+      #[vitrina(default(value = 1, fn(name = shared, attrs(cfg(unix)))))]
       a: u8,
-      #[vitrina(get(name = read, attrs(cfg(not(unix)))))]
+      #[vitrina(default(value = 2, fn(name = shared, attrs(cfg(not(unix))))))]
       b: u8,
+      #[vitrina(get(name = read, attrs(cfg(feature = "x"))))]
+      c: u8,
+      #[vitrina(get(name = read, attrs(cfg(not(feature = "x")))))]
+      d: u8,
     }
     "#,
   );
-  assert_eq!(expanded_cfg_attr.fields().len(), 2);
+  assert!(model.emit_impls().is_ok());
 
-  // Cross-target enum `from_str(error = Role)` gated by Linux on a macOS-only enum is not refused.
-  let cross_enum = parse_enum(
-    r#"
-    #[cfg(target_os = "macos")]
-    #[vitrina(from_str(error = Role, attrs(cfg(target_os = "linux"))))]
-    pub enum Role {
-      A,
-    }
-    "#,
-  );
-  assert_eq!(cross_enum.variants().len(), 1);
-
-  // Enum variant sibling: surviving `#[cfg(unix)]` variant does not collide with `not(unix)` method.
-  let en = parse_enum(
-    r#"
-    #[vitrina(as_str(rename = is_posix, attrs(cfg(not(unix)))))]
-    pub enum Os {
-      #[cfg(unix)]
-      Posix,
-    }
-    "#,
-  );
-  assert!(en.variants()[0].cfgs().is_empty());
-}
-
-#[test]
-fn unreachable_getters_do_not_reserve_or_collide_with_active_names() {
-  // `cfg(any())` getter after or before an active getter with the same name is allowed.
-  let after = parse_struct(
+  // A pair under the same `cfg` text, or with one of the two under none, collides wherever both
+  // exist, whatever the `cfg` says.
+  for src in [
     r#"
     pub struct S {
       read: u8,
@@ -1758,22 +1653,6 @@ fn unreachable_getters_do_not_reserve_or_collide_with_active_names() {
       other: u8,
     }
     "#,
-  );
-  assert_eq!(after.fields().len(), 2);
-
-  let before = parse_struct(
-    r#"
-    pub struct S {
-      #[vitrina(get(name = read, attrs(cfg(any()))))]
-      other: u8,
-      read: u8,
-    }
-    "#,
-  );
-  assert_eq!(before.fields().len(), 2);
-
-  // Two unreachable getters with equal `cfg(any())` guards do not collide either.
-  let both_dead = parse_struct(
     r#"
     pub struct S {
       #[vitrina(get(name = read, attrs(cfg(any()))))]
@@ -1782,90 +1661,69 @@ fn unreachable_getters_do_not_reserve_or_collide_with_active_names() {
       b: u8,
     }
     "#,
-  );
-  assert_eq!(both_dead.fields().len(), 2);
-
-  // Active `cfg(all())` getter still collides with an unconditional getter.
-  let src_all = r#"
-    pub struct S {
-      read: u8,
-      #[vitrina(get(name = read, attrs(cfg(all()))))]
-      other: u8,
-    }
-  "#;
-  let err = parse_err(src_all);
-  assert!(err.to_string().contains("read"), "got: {err}");
-  assert_eq!(span_text(src_all, &err), "read");
-
-  // Default helpers and constructors still enforce item-wide uniqueness even under `cfg(any())`.
-  let src_helper = r#"
+    r#"
     pub struct S {
       #[vitrina(default(value = 1, fn(name = shared, attrs(cfg(any())))))]
       a: u8,
       #[vitrina(default(value = 2, fn(name = shared)))]
       b: u8,
     }
+    "#,
+  ] {
+    let err = parse_err(src);
+    let message = err.to_string();
+    assert!(
+      message.contains("read") || message.contains("shared"),
+      "got: {message}"
+    );
+  }
+
+  // In derive input a surviving field's `cfg` is dropped: the field is always there.
+  let src_ctor = r#"
+    #[vitrina(new(attrs(cfg(not(unix))), args(fd: u32)))]
+    pub struct Handle {
+      #[cfg(unix)]
+      fd: u32,
+    }
   "#;
-  let err = parse_err(src_helper);
-  assert!(err.to_string().contains("shared"), "got: {err}");
-  assert_eq!(span_text(src_helper, &err), "shared");
+  let err = parse_err(src_ctor);
+  assert!(err.to_string().contains("fd"), "got: {err}");
+  assert_eq!(span_text(src_ctor, &err), "fd");
+
+  let src_variant = r#"
+    #[vitrina(as_str(rename = is_posix, attrs(cfg(not(unix)))))]
+    pub enum Os {
+      #[cfg(unix)]
+      Posix,
+    }
+  "#;
+  let err = parse_err(src_variant);
+  assert!(err.to_string().contains("is_posix"), "got: {err}");
 }
 
 #[test]
-fn surviving_sibling_cfgs_and_ctor_args_quoted_or_unreachable() {
-  // Surviving variant `#[cfg(wire)] A` proves `wire` is active, catching `from_str(error = Role)`.
-  let src_enum_err = r#"
-    #[vitrina(from_str(error = Role, attrs(cfg(wire))))]
-    pub enum Role {
-      #[cfg(wire)]
-      A,
-      B,
-    }
-  "#;
-  let err = parse_err(src_enum_err);
-  assert!(err.to_string().contains("Role"), "got: {err}");
-  assert_eq!(span_text(src_enum_err, &err), "Role");
-  assert_eq!(err.span().start().line, 2);
-
-  // Surviving sibling field `#[cfg(unix)] marker` proves `unix` is active for type-level getters.
-  let src_active_getters = r#"
-    #[vitrina(get(attrs(cfg(unix))))]
-    pub struct S {
-      #[cfg(unix)]
-      marker: u8,
-      read: u8,
-      #[vitrina(get(rename = read))]
-      other: u8,
-    }
-  "#;
-  let err = parse_err(src_active_getters);
-  assert!(err.to_string().contains("read"), "got: {err}");
-
-  // Duplicate `args(x: u8, x: u8)` under `cfg(any())` is allowed; on an active ctor it points to
-  // the second `x`.
-  let dead_dup = parse_struct(
+fn duplicate_ctor_args_are_refused_and_quoted_args_parse() {
+  // Two extra arguments with one name are refused at the second, whatever the constructor's
+  // `cfg`s.
+  for src in [
+    r#"
+    #[vitrina(new(args(x: u8, x: u8)))]
+    pub struct S;
+    "#,
     r#"
     #[vitrina(new(attrs(cfg(any())), args(x: u8, x: u8)))]
     pub struct S;
     "#,
-  );
-  assert_eq!(dead_dup.ctors()[0].args().len(), 2);
-
-  let src_active_dup = r#"
-    #[vitrina(new(args(x: u8, x: u8)))]
-    pub struct S;
-  "#;
-  let err = parse_err(src_active_dup);
-  assert!(err.to_string().contains("`x`"), "got: {err}");
-  assert_eq!(span_text(src_active_dup, &err), "x");
-  let line = src_active_dup
-    .lines()
-    .nth(err.span().start().line - 1)
-    .unwrap();
-  assert_eq!(
-    err.span().start().column,
-    line.rfind("x:").expect("second x present")
-  );
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains("`x`"), "got: {err}");
+    assert_eq!(span_text(src, &err), "x");
+    let line = src.lines().nth(err.span().start().line - 1).unwrap();
+    assert_eq!(
+      err.span().start().column,
+      line.rfind("x:").expect("second x present")
+    );
+  }
 
   // Bare and quoted `args(...)` names and types produce equivalent constructor models (§6).
   let bare = parse_struct(
@@ -1891,4 +1749,47 @@ fn surviving_sibling_cfgs_and_ctor_args_quoted_or_unreachable() {
     quoted.ctors()[0].args()[1].ty(),
     bare.ctors()[0].args()[1].ty()
   );
+}
+
+#[test]
+fn a_type_level_vec_take_switch_reaches_vec_fields_only() {
+  // `vec(take = false)` is the `vec` fields' default: a plain field keeps a `take` the type level
+  // asks for, and a `vec` field that decides `take` itself keeps its own.
+  let model = parse_struct(
+    r#"
+    #[vitrina(take, vec(take = false))]
+    pub struct S {
+      value: u8,
+    }
+    "#,
+  );
+  assert_eq!(model.merge_field(0).unwrap().families().takes().len(), 1);
+
+  let model = parse_struct(
+    r#"
+    #[vitrina(vec(take = false))]
+    pub struct S {
+      #[vitrina(vec)]
+      items: Vec<u8>,
+      #[vitrina(vec(take))]
+      kept: Vec<u8>,
+    }
+    "#,
+  );
+  assert!(model.merge_field(0).unwrap().families().takes().is_empty());
+  assert_eq!(model.merge_field(1).unwrap().families().takes().len(), 1);
+
+  // A type-level `take` beside the switch contradicts it on a `vec` field.
+  let src = r#"
+    #[vitrina(take, vec(take = false))]
+    pub struct S {
+      #[vitrina(vec)]
+      items: Vec<u8>,
+    }
+  "#;
+  let err = parse_err(src);
+  assert_eq!(span_text(src, &err), "take");
+  assert_eq!(err.span().start().line, 2);
+  let line = src.lines().nth(1).unwrap();
+  assert_eq!(err.span().start().column, line.rfind("take").unwrap());
 }

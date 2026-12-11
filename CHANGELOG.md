@@ -65,3 +65,10 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   carries `Self: Sized`, and the helpers that run a constructor's expressions carry its
   `target_feature`. `viewable!` reads `Self` in its predicates as the type, and a format string
   that captures a reserved name is refused.
+- The `vitrina-grammar` parser of the `#[vitrina(...)]` attribute and `check(serde, clap)`. It
+  reasons about no configuration: generated items may share a name under `cfg`s the user makes
+  exclusive, a real overlap is rustc's duplicate definition, and a `serde` or `clap` default that
+  names a helper vitrina generates for another field is refused. A derive's surviving `#[cfg]` on
+  a field or variant is dropped, built-in attributes are read by their unrawed name, and `serde`
+  and `clap` attributes by their exact one. The model refuses two extra arguments of one
+  constructor with one name.

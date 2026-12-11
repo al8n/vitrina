@@ -165,8 +165,6 @@ macro_rules! viewable {
     ]
   ) => {
     #[allow(
-      unreachable_pub,
-      single_use_lifetimes,
       clippy::manual_map,
       clippy::needless_lifetimes,
       clippy::ptr_arg
@@ -208,7 +206,7 @@ macro_rules! viewable {
         view_ref_mut <$rm_lt> -> $rf_mut;
       );
 
-      pub mod __vitrina_viewers {
+      mod __vitrina_viewers {
         pub struct Viewer<__T: ?::core::marker::Sized> {
           _marker: $crate::__PhantomData<fn(&__T)>,
         }
@@ -295,8 +293,6 @@ macro_rules! viewable {
     ]
   ) => {
     #[allow(
-      unreachable_pub,
-      single_use_lifetimes,
       clippy::manual_map,
       clippy::needless_lifetimes,
       clippy::ptr_arg
@@ -338,7 +334,7 @@ macro_rules! viewable {
         view_ref_mut <$rm_lt> -> $rf_mut;
       );
 
-      pub mod __vitrina_viewers {
+      mod __vitrina_viewers {
         pub struct ViewerMut<__T: ?::core::marker::Sized> {
           _marker: $crate::__PhantomData<fn(&__T)>,
         }
@@ -388,8 +384,6 @@ macro_rules! viewable {
     ]
   ) => {
     #[allow(
-      unreachable_pub,
-      single_use_lifetimes,
       clippy::manual_map,
       clippy::needless_lifetimes,
       clippy::ptr_arg
@@ -495,7 +489,13 @@ macro_rules! viewable {
     impl<$($g)*> $crate::ConstViewable for $ty $($w)* {
       type Viewer = __vitrina_viewers::Viewer<$ty>;
 
-      const VIEWER: __vitrina_viewers::Viewer<$ty> = __vitrina_viewers::Viewer::NEW;
+      const VIEWER: __vitrina_viewers::Viewer<$ty> = {
+        let _ = (
+          <__vitrina_viewers::Viewer<$ty>>::view,
+          <__vitrina_viewers::Viewer<$ty>>::view_ref,
+        );
+        __vitrina_viewers::Viewer::NEW
+      };
     }
 
     impl<$($g)*> __vitrina_viewers::OptionViewer<$ty> $($w)* {
@@ -526,8 +526,13 @@ macro_rules! viewable {
     impl<$($g)*> $crate::ConstOptionViewable for $ty $($w)* {
       type OptionViewer = __vitrina_viewers::OptionViewer<$ty>;
 
-      const OPTION_VIEWER: __vitrina_viewers::OptionViewer<$ty> =
-        __vitrina_viewers::OptionViewer::NEW;
+      const OPTION_VIEWER: __vitrina_viewers::OptionViewer<$ty> = {
+        let _ = (
+          <__vitrina_viewers::OptionViewer<$ty>>::view,
+          <__vitrina_viewers::OptionViewer<$ty>>::view_ref,
+        );
+        __vitrina_viewers::OptionViewer::NEW
+      };
     }
   };
   (
@@ -556,7 +561,13 @@ macro_rules! viewable {
     impl<$($g)*> $crate::ConstViewableMut for $ty $($w)* {
       type ViewerMut = __vitrina_viewers::ViewerMut<$ty>;
 
-      const VIEWER_MUT: __vitrina_viewers::ViewerMut<$ty> = __vitrina_viewers::ViewerMut::NEW;
+      const VIEWER_MUT: __vitrina_viewers::ViewerMut<$ty> = {
+        let _ = (
+          <__vitrina_viewers::ViewerMut<$ty>>::view_mut,
+          <__vitrina_viewers::ViewerMut<$ty>>::view_ref_mut,
+        );
+        __vitrina_viewers::ViewerMut::NEW
+      };
     }
 
     impl<$($g)*> __vitrina_viewers::OptionViewerMut<$ty> $($w)* {
@@ -587,8 +598,13 @@ macro_rules! viewable {
     impl<$($g)*> $crate::ConstOptionViewableMut for $ty $($w)* {
       type OptionViewerMut = __vitrina_viewers::OptionViewerMut<$ty>;
 
-      const OPTION_VIEWER_MUT: __vitrina_viewers::OptionViewerMut<$ty> =
-        __vitrina_viewers::OptionViewerMut::NEW;
+      const OPTION_VIEWER_MUT: __vitrina_viewers::OptionViewerMut<$ty> = {
+        let _ = (
+          <__vitrina_viewers::OptionViewerMut<$ty>>::view_mut,
+          <__vitrina_viewers::OptionViewerMut<$ty>>::view_ref_mut,
+        );
+        __vitrina_viewers::OptionViewerMut::NEW
+      };
     }
   };
   ($($input:tt)*) => {

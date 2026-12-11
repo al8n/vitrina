@@ -34,7 +34,8 @@ mod views;
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::quote;
 use syn::{
-  Attribute, ExprPath, Generics, Index, Meta, Path, Type, Visibility, WherePredicate, parse_quote,
+  Attribute, ExprPath, Generics, Index, Lifetime, Meta, Path, Type, Visibility, WherePredicate,
+  parse_quote,
 };
 
 use crate::{
@@ -753,22 +754,27 @@ pub(crate) fn sized_bound_of(ty: &Type, generics: &Generics) -> Option<TokenStre
 }
 
 /// Like [`sized_bound_of`], for a function-only input type (a conversion input, extra constructor
-/// argument, or stated `option(inner = …)`), where a path argument inside a projection such as
-/// `T::Arg<Input>` may also hide an elided input lifetime (E0106 in a `where` clause), while
-/// lifetime-free projections established by the item's or method's bounds keep `: Sized`.
+/// argument, or stated `option(inner = …)`).
+///
+/// Paths proven lifetime-free in the item's or method's scope (or qualified primitives such as
+/// `::core::primitive::u8`) emit `#form: Sized` directly; projections whose trait or argument
+/// lifetime arity is not visible in the tokens resolve through `PointeeOf` inside a higher-ranked
+/// function pointer so both lifetime-free supertrait projections (`<T as Super>::Arg`) and
+/// genuinely elided input aliases (`T::Arg<Input>`) type-check.
 pub(crate) fn sized_bound_of_input(
   ty: &Type,
+  crate_path: &Path,
   generics: &Generics,
   extra_bounds: &[WherePredicate],
   field_tys: &[&Type],
 ) -> Option<TokenStream> {
-  sized_bound_inner(ty, generics, Some((extra_bounds, field_tys)))
+  sized_bound_inner(ty, generics, Some((crate_path, extra_bounds, field_tys)))
 }
 
 fn sized_bound_inner(
   ty: &Type,
   generics: &Generics,
-  input_scope: Option<(&[WherePredicate], &[&Type])>,
+  input_scope: Option<(&Path, &[WherePredicate], &[&Type])>,
 ) -> Option<TokenStream> {
   let mut form = ty;
   loop {
@@ -779,11 +785,27 @@ fn sized_bound_inner(
     };
   }
   let may_be_unsized = crate::model::is_bare_param(form, generics) || is_projection(form, generics);
-  let has_elided = lifetimes::Elision::of(form).elided > 0
-    || input_scope.is_some_and(|(extra_bounds, field_tys)| {
-      lifetimes::input_may_hide_lifetime(form, generics, extra_bounds, field_tys)
-    });
-  (may_be_unsized && !has_elided).then(|| quote!(#form: ::core::marker::Sized))
+  if !may_be_unsized || lifetimes::Elision::of(form).elided > 0 {
+    return None;
+  }
+  if let Some((crate_path, extra_bounds, field_tys)) = input_scope {
+    if lifetimes::input_may_hide_lifetime(form, generics, extra_bounds, field_tys) {
+      if lifetimes::input_args_may_hide_lifetime(form, generics, extra_bounds, field_tys)
+        || crate::model::merge::holds_impl_trait(form)
+      {
+        return None;
+      }
+      let lt = Lifetime::new(
+        crate::model::GeneratedParam::Lifetime.name(),
+        Span::call_site(),
+      );
+      return Some(quote!(
+        for<#lt> #crate_path::__private::PointeeOf<#lt, fn(&()) -> *const #form>:
+          ::core::marker::Sized
+      ));
+    }
+  }
+  Some(quote!(#form: ::core::marker::Sized))
 }
 
 /// Whether `ty` is an associated type through a parameter of the item or through `Self`: a

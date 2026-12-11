@@ -1609,9 +1609,12 @@ fn ctor_witness_avoids_builder_collision_and_handles_macro_and_projection() {
 
 #[test]
 fn qualified_projection_inputs_keep_sized_bounds() {
-  // When `T: Source` is established by the item's generics, `<T as Source>::Arg` contains no
-  // elided lifetime, so extra constructor arguments, conversion inputs, and setter conversion
-  // inputs preserve `where <T as Source>::Arg: ::core::marker::Sized`.
+  // 1. When `T: Source` is established by the item's generics, `<T as Source>::Arg` contains no
+  //    elided lifetime, so extra constructor arguments, conversion inputs, and setter conversion
+  //    inputs preserve plain `where <T as Source>::Arg: ::core::marker::Sized`.
+  // 2. Supertrait projections (`<T as Super>::SuperArg`) whose trait lifetime arity is not
+  //    directly visible in the item's bounds carry a compiler-resolved `PointeeOf` `Sized` bound.
+  // 3. Qualified primitives (`T::Prim<::core::primitive::u8>`) preserve plain `: Sized`.
   let conv =
     || Conversion::from(FnConversion::new(path("T::into_len")).with_ty(ty("<T as Source>::Arg")));
   let len = named("len", "usize")
@@ -1625,6 +1628,16 @@ fn qualified_projection_inputs_keep_sized_bounds() {
         .with_ctor(ident("from_conv"))
         .with_conversion(conv()),
     )
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_super"))
+        .with_init(Init::Value(parse_quote!(T::super_len(&extra)))),
+    )
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_prim"))
+        .with_init(Init::Value(parse_quote!(T::prim_len(&extra)))),
+    )
     .with_families(Families::new().with_setters(vec![SetterSpec::new().with_conversion(conv())]));
   let marker = named("marker", "::core::marker::PhantomData<T>").with_ctor_role(
     CtorRole::new().with_init(Init::Value(parse_quote!(::core::marker::PhantomData))),
@@ -1636,7 +1649,15 @@ fn qualified_projection_inputs_keep_sized_bounds() {
       CtorModel::new(ident("from_extra"))
         .with_arg(CtorArg::new(ident("extra"), ty("<T as Source>::Arg"))),
     )
-    .with_ctor(CtorModel::new(ident("from_conv")));
+    .with_ctor(CtorModel::new(ident("from_conv")))
+    .with_ctor(
+      CtorModel::new(ident("from_super"))
+        .with_arg(CtorArg::new(ident("extra"), ty("<T as Super>::SuperArg"))),
+    )
+    .with_ctor(CtorModel::new(ident("from_prim")).with_arg(CtorArg::new(
+      ident("extra"),
+      ty("T::Prim<::core::primitive::u8>"),
+    )));
   let text = golden("qualified_projection_inputs_keep_sized_bounds", &s);
   assert_eq!(
     text
@@ -1644,6 +1665,31 @@ fn qualified_projection_inputs_keep_sized_bounds() {
       .count(),
     6
   );
+  assert_eq!(
+    text
+      .matches("fn(&()) -> *const <T as Super>::SuperArg,")
+      .count(),
+    2
+  );
+  assert_eq!(
+    text
+      .matches("T::Prim<::core::primitive::u8>: ::core::marker::Sized,")
+      .count(),
+    2
+  );
+}
+
+#[test]
+fn ctor_init_value_preserves_macro_hygiene() {
+  // `init(value = x)` on field `x` keeps the caller's expression token (`x: { x }`) rather than
+  // reducing to field shorthand (`x`), so macro-defined fields do not capture a module item `x`.
+  let x = named("x", "fn() -> u8")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(x))));
+  let s = model(vec![x])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("x"), ty("fn() -> u8"))));
+  let text = golden("ctor_init_value_preserves_macro_hygiene", &s);
+  assert!(text.contains("Self { x: { x } }"));
 }
 
 #[test]

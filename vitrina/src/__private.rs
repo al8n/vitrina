@@ -39,6 +39,22 @@ pub type ReturnOf<'a, F> = <F as ReturnAt<'a>>::Output;
 /// lifetime. As a type alias it imposes no implicit `Sized` bound on `T`.
 pub type TrySetResult<'a, T, F> = ::core::result::Result<&'a mut T, <F as ReturnAt<'a>>::Output>;
 
+/// Resolves the pointee type `R` of a function pointer `fn(&()) -> *const R` at lifetime `'a`, so
+/// a by-value projection input whose trait lifetime arity or argument lifetimes are not visible in
+/// the tokens can still carry a `Sized` predicate in a `where` clause.
+pub trait PointeeAt<'a> {
+  type Output: ?::core::marker::Sized;
+}
+
+impl<'a, R: ?::core::marker::Sized, F: ::core::ops::FnOnce(&'a ()) -> *const R> PointeeAt<'a>
+  for F
+{
+  type Output = R;
+}
+
+/// The pointee output of `F` (`fn(&()) -> *const Ty`) when its elided input lifetime is `'a`.
+pub type PointeeOf<'a, F> = <F as PointeeAt<'a>>::Output;
+
 use crate::{Optional, Sequence};
 
 /// Asserts that `F` is an [`Optional`], so that a generated method whose signature does not name

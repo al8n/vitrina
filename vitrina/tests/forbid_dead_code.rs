@@ -1,6 +1,6 @@
 //! Verifies all three `viewable!` modes (`impl`, `const_mut`, `runtime`) in a downstream crate
-//! with `#![forbid(dead_code)]`.
-#![forbid(dead_code)]
+//! with `#![forbid(dead_code, unreachable_pub, single_use_lifetimes)]`.
+#![forbid(dead_code, unreachable_pub, single_use_lifetimes)]
 
 use vitrina::{
   ConstOptionViewable, ConstOptionViewableMut, ConstViewable, ConstViewableMut, View, ViewMut,

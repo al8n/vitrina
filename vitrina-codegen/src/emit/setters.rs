@@ -284,9 +284,13 @@ fn assign(
   }
   if wrap_some {
     if let Ok(target) = syn::parse2::<syn::Type>(target_ty.clone()) {
-      if let Some(bound) =
-        sized_bound_of_input(&target, cx.item.generics, common.bounds(), &scoped_tys)
-      {
+      if let Some(bound) = sized_bound_of_input(
+        &target,
+        cx.item.crate_path,
+        cx.item.generics,
+        common.bounds(),
+        &scoped_tys,
+      ) {
         push_unique_tokens(&mut predicates, bound);
       }
     }
@@ -294,10 +298,15 @@ fn assign(
     push_unique_tokens(&mut predicates, bound);
   }
   if let Conversion::Fn(fn_conv) = conversion {
-    if let Some(bound) = fn_conv
-      .ty()
-      .and_then(|input| sized_bound_of_input(input, cx.item.generics, common.bounds(), &scoped_tys))
-    {
+    if let Some(bound) = fn_conv.ty().and_then(|input| {
+      sized_bound_of_input(
+        input,
+        cx.item.crate_path,
+        cx.item.generics,
+        common.bounds(),
+        &scoped_tys,
+      )
+    }) {
       push_unique_tokens(&mut predicates, bound);
     }
   }

@@ -108,7 +108,13 @@ pub(super) fn ctor_field_bounds(
   for arg in ctor.args() {
     bounds.push(
       &[],
-      sized_bound_of_input(arg.ty(), model.generics(), extra_bounds, &ungated_field_tys),
+      sized_bound_of_input(
+        arg.ty(),
+        model.crate_path(),
+        model.generics(),
+        extra_bounds,
+        &ungated_field_tys,
+      ),
     );
   }
   for cx in fields {
@@ -125,7 +131,13 @@ pub(super) fn ctor_field_bounds(
           }
           bounds.push(
             cx.raw_preds(),
-            sized_bound_of_input(input, model.generics(), extra_bounds, &scoped_tys),
+            sized_bound_of_input(
+              input,
+              model.crate_path(),
+              model.generics(),
+              extra_bounds,
+              &scoped_tys,
+            ),
           );
         }
       }
@@ -376,6 +388,7 @@ fn emit_one(
     let ty = cx.ty();
     let role = role_for(field, ctor.name());
 
+    let mut own_field_shorthand = false;
     let init_expr = if let Some(param) = &param_names[field_idx] {
       // In the builder, the field's value is bound under a reserved name.
       let binding = if builds_in_helper {
@@ -401,7 +414,10 @@ fn emit_one(
         builder_args.push(quote!(#(#cfgs)* #param));
       }
       match conversion {
-        Conversion::None => quote!(#binding),
+        Conversion::None => {
+          own_field_shorthand = !builds_in_helper && field.rename().is_none();
+          quote!(#binding)
+        }
         Conversion::Into => quote!(::core::convert::Into::into(#binding)),
         Conversion::Fn(fn_conv) => {
           let func = fn_conv.func();
@@ -581,9 +597,13 @@ fn emit_one(
         let FieldIdent::Named(field_name) = field.ident() else {
           continue;
         };
-        // `name: name` is `clippy::redundant_field_names`; the shorthand says the same.
-        if *field_name == init_expr.to_string() {
+        // Use shorthand only when the emitter bound the parameter from `field_name` itself; a
+        // user-provided expression (`init(value = …)`) or `rename` keeps its own token hygiene,
+        // wrapped in `{ … }` when spelled like `field_name` to satisfy `redundant_field_names`.
+        if own_field_shorthand {
           field_inits.push(quote!(#(#cfgs)* #field_name));
+        } else if *field_name == init_expr.to_string() {
+          field_inits.push(quote!(#(#cfgs)* #field_name: { #init_expr }));
         } else {
           field_inits.push(quote!(#(#cfgs)* #field_name: #init_expr));
         }

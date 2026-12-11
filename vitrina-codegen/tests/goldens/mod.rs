@@ -2759,10 +2759,18 @@ mod ctor_witness_avoids_builder_collision_and_handles_macro_and_projection {
 }
 
 mod qualified_projection_inputs_keep_sized_bounds {
-  pub trait Source {
+  pub trait Super {
+    type SuperArg: ?Sized;
+
+    fn super_len(arg: &Self::SuperArg) -> usize;
+  }
+
+  pub trait Source: Super {
     type Arg: ?Sized;
+    type Prim<A>: ?Sized;
 
     fn len(arg: &Self::Arg) -> usize;
+    fn prim_len(arg: &Self::Prim<u8>) -> usize;
 
     fn into_len(arg: Self::Arg) -> usize
     where
@@ -2774,43 +2782,128 @@ mod qualified_projection_inputs_keep_sized_bounds {
 
   pub struct BytesSource;
 
+  impl Super for BytesSource {
+    type SuperArg = [u8; 4];
+
+    fn super_len(arg: &Self::SuperArg) -> usize {
+      arg.len()
+    }
+  }
+
   impl Source for BytesSource {
     type Arg = [u8; 3];
+    type Prim<A> = [A; 2];
 
     fn len(arg: &Self::Arg) -> usize {
+      arg.len()
+    }
+
+    fn prim_len(arg: &Self::Prim<u8>) -> usize {
       arg.len()
     }
   }
 
   pub struct UnsizedSource;
 
+  impl Super for UnsizedSource {
+    type SuperArg = str;
+
+    fn super_len(arg: &Self::SuperArg) -> usize {
+      arg.len()
+    }
+  }
+
   impl Source for UnsizedSource {
     type Arg = str;
+    type Prim<A> = [A];
 
     fn len(arg: &Self::Arg) -> usize {
+      arg.len()
+    }
+
+    fn prim_len(arg: &Self::Prim<u8>) -> usize {
       arg.len()
     }
   }
 
   include!("qualified_projection_inputs_keep_sized_bounds.rs");
 
-  fn build_generic<T: Source>(a: <T as Source>::Arg, b: <T as Source>::Arg) -> usize
+  fn build_generic<T: Source>(
+    a: <T as Source>::Arg,
+    b: <T as Source>::Arg,
+    c: <T as Super>::SuperArg,
+    d: T::Prim<u8>,
+  ) -> (usize, usize, usize)
   where
     <T as Source>::Arg: Sized,
+    <T as Super>::SuperArg: Sized,
+    T::Prim<u8>: Sized,
   {
     let mut s = S::<T>::from_extra(a);
     s.set_len(b);
-    s.len
+    let sup = S::<T>::from_super(c);
+    let prim = S::<T>::from_prim(d);
+    (s.len, sup.len, prim.len)
   }
 
   #[test]
   fn qualified_projection_inputs_compile_for_sized_and_allow_unsized_struct_type() {
     let a = S::<BytesSource>::from_extra([1, 2, 3]);
     let b = S::<BytesSource>::from_conv([4, 5, 6]);
-    assert_eq!((a.len, b.len), (3, 3));
-    assert_eq!(build_generic::<BytesSource>([1, 2, 3], [7, 8, 9]), 3);
-    // `S<UnsizedSource>` itself remains a well-formed type even though `UnsizedSource::Arg` is `str`.
+    let c = S::<BytesSource>::from_super([1, 2, 3, 4]);
+    let d = S::<BytesSource>::from_prim([9, 10]);
+    assert_eq!((a.len, b.len, c.len, d.len), (3, 3, 4, 2));
+    assert_eq!(
+      build_generic::<BytesSource>([1, 2, 3], [7, 8, 9], [1, 2, 3, 4], [5, 6]),
+      (3, 4, 2)
+    );
+    // `S<UnsizedSource>` itself remains a well-formed type even though its associated types are DSTs.
     let _: Option<S<UnsizedSource>> = None;
+  }
+}
+
+#[forbid(dead_code)]
+mod ctor_init_value_preserves_macro_hygiene {
+  fn x() -> u8 {
+    1
+  }
+
+  include!("ctor_init_value_preserves_macro_hygiene.rs");
+
+  macro_rules! define_macro_callback_holder {
+    ($arg:ident) => {
+      pub struct MacroS {
+        x: fn() -> u8,
+      }
+
+      impl MacroS {
+        #[inline(always)]
+        #[allow(clippy::too_many_arguments)]
+        fn __vitrina_ctor_0($arg: fn() -> u8) -> Self {
+          Self { x: { $arg } }
+        }
+
+        pub fn new($arg: fn() -> u8) -> Self {
+          Self::__vitrina_ctor_0($arg)
+        }
+
+        pub fn invoke(&self) -> u8 {
+          (self.x)()
+        }
+      }
+    };
+  }
+
+  define_macro_callback_holder!(x);
+
+  #[test]
+  fn explicit_init_preserves_passed_callback_over_module_fn() {
+    assert_eq!(x(), 1);
+    let cb: fn() -> u8 = || 2;
+    let plain = S::new(cb);
+    assert_eq!((plain.x)(), 2);
+    let via_macro = MacroS::new(cb);
+    assert_eq!(via_macro.invoke(), 2);
   }
 }
 

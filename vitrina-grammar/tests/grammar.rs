@@ -925,7 +925,8 @@ fn extended_method_and_ctor_param_collisions() {
   let err = parse_err(src);
   assert!(err.to_string().contains("as_str"), "got: {err}");
 
-  // Disjoint `#[cfg]` methods do NOT collide; identical `#[cfg]` methods DO collide.
+  // Unresolved `#[cfg]` methods (whether distinct or identical when not known active) do NOT
+  // falsely reject; when the surviving derive input proves the guard active, they DO collide.
   let ok = parse_struct(
     r#"
     pub struct S {
@@ -939,9 +940,22 @@ fn extended_method_and_ctor_param_collisions() {
   );
   assert_eq!(ok.fields()[0].families().getters().len(), 2);
 
+  let ok_unresolved_equal = parse_struct(
+    r#"
+    #[vitrina(get(attrs(cfg(unix))))]
+    pub struct S {
+      read: u8,
+      #[vitrina(get(rename = read))]
+      other: u8,
+    }
+    "#,
+  );
+  assert_eq!(ok_unresolved_equal.fields().len(), 2);
+
   let err = parse_err(
     r#"
     pub struct S {
+      #[cfg(feature = "a")]
       #[vitrina(
         get(name = alt, attrs(cfg(feature = "a"))),
         get(name = alt, attrs(cfg(feature = "a"))),
@@ -988,7 +1002,7 @@ fn doc_normalization_and_foreign_attrs_preserved() {
 
   let field = &model.fields()[0];
   assert_eq!(field.docs(), &["Field doc.", "", "Second line."]);
-  assert_eq!(field.cfgs().len(), 1);
+  assert!(field.cfgs().is_empty());
   assert_eq!(field.attrs().len(), 2);
 }
 
@@ -1795,4 +1809,86 @@ fn unreachable_getters_do_not_reserve_or_collide_with_active_names() {
   let err = parse_err(src_helper);
   assert!(err.to_string().contains("shared"), "got: {err}");
   assert_eq!(span_text(src_helper, &err), "shared");
+}
+
+#[test]
+fn surviving_sibling_cfgs_and_ctor_args_quoted_or_unreachable() {
+  // Surviving variant `#[cfg(wire)] A` proves `wire` is active, catching `from_str(error = Role)`.
+  let src_enum_err = r#"
+    #[vitrina(from_str(error = Role, attrs(cfg(wire))))]
+    pub enum Role {
+      #[cfg(wire)]
+      A,
+      B,
+    }
+  "#;
+  let err = parse_err(src_enum_err);
+  assert!(err.to_string().contains("Role"), "got: {err}");
+  assert_eq!(span_text(src_enum_err, &err), "Role");
+  assert_eq!(err.span().start().line, 2);
+
+  // Surviving sibling field `#[cfg(unix)] marker` proves `unix` is active for type-level getters.
+  let src_active_getters = r#"
+    #[vitrina(get(attrs(cfg(unix))))]
+    pub struct S {
+      #[cfg(unix)]
+      marker: u8,
+      read: u8,
+      #[vitrina(get(rename = read))]
+      other: u8,
+    }
+  "#;
+  let err = parse_err(src_active_getters);
+  assert!(err.to_string().contains("read"), "got: {err}");
+
+  // Duplicate `args(x: u8, x: u8)` under `cfg(any())` is allowed; on an active ctor it points to
+  // the second `x`.
+  let dead_dup = parse_struct(
+    r#"
+    #[vitrina(new(attrs(cfg(any())), args(x: u8, x: u8)))]
+    pub struct S;
+    "#,
+  );
+  assert_eq!(dead_dup.ctors()[0].args().len(), 2);
+
+  let src_active_dup = r#"
+    #[vitrina(new(args(x: u8, x: u8)))]
+    pub struct S;
+  "#;
+  let err = parse_err(src_active_dup);
+  assert!(err.to_string().contains("`x`"), "got: {err}");
+  assert_eq!(span_text(src_active_dup, &err), "x");
+  let line = src_active_dup
+    .lines()
+    .nth(err.span().start().line - 1)
+    .unwrap();
+  assert_eq!(
+    err.span().start().column,
+    line.rfind("x:").expect("second x present")
+  );
+
+  // Bare and quoted `args(...)` names and types produce equivalent constructor models (§6).
+  let bare = parse_struct(
+    r#"
+    #[vitrina(new(args(extra: u16, count: usize)))]
+    pub struct S;
+    "#,
+  );
+  let quoted = parse_struct(
+    r#"
+    #[vitrina(new(args("extra": "u16", count: "usize")))]
+    pub struct S;
+    "#,
+  );
+  assert_eq!(bare.ctors()[0].args().len(), 2);
+  assert_eq!(quoted.ctors()[0].args().len(), 2);
+  assert_eq!(quoted.ctors()[0].args()[0].name(), "extra");
+  assert_eq!(
+    quoted.ctors()[0].args()[0].ty(),
+    bare.ctors()[0].args()[0].ty()
+  );
+  assert_eq!(
+    quoted.ctors()[0].args()[1].ty(),
+    bare.ctors()[0].args()[1].ty()
+  );
 }

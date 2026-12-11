@@ -925,3 +925,36 @@ fn check_canonicalizes_cfg_atoms_and_matches_outer_serde_clap_strictly() {
   assert!(err.to_string().contains("clap default"), "got: {err}");
   assert_eq!(span_text(src_raw_cfg_attr, &err), r#""99""#);
 }
+
+#[test]
+fn check_uses_surviving_sibling_cfgs_for_serde_and_clap_helpers() {
+  // Surviving sibling `#[cfg(wire)] marker` proves `wire` is active, so a helper gated by
+  // `not(wire)` is provably absent for both serde and clap.
+  let src_serde = r#"
+    #[vitrina(check(serde))]
+    pub struct Settings {
+      #[cfg(wire)]
+      marker: u8,
+      #[vitrina(default(value = 80, fn(attrs(cfg(not(wire))))))]
+      #[serde(default = "Settings::default_port")]
+      port: u16,
+    }
+  "#;
+  let err = parse_err(src_serde);
+  assert!(err.to_string().contains("default_<field>"), "got: {err}");
+  assert_eq!(span_text(src_serde, &err), r#""Settings::default_port""#);
+
+  let src_clap = r#"
+    #[vitrina(check(clap))]
+    pub struct Settings {
+      #[cfg(wire)]
+      marker: u8,
+      #[vitrina(default(value = 80, const(attrs(cfg(not(wire))))))]
+      #[arg(default_value_t = Settings::DEFAULT_PORT)]
+      port: u16,
+    }
+  "#;
+  let err = parse_err(src_clap);
+  assert!(err.to_string().contains("clap default"), "got: {err}");
+  assert_eq!(span_text(src_clap, &err), "Settings::DEFAULT_PORT");
+}

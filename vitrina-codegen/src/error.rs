@@ -4,8 +4,6 @@ use core::fmt;
 
 use proc_macro2::Ident;
 
-use crate::model::GeneratedParam;
-
 /// A refusal: the rule a model breaks, and the site where it breaks it.
 ///
 /// It carries no span. A grammar maps the site back to the attribute it parsed and puts the caret
@@ -266,8 +264,11 @@ pub enum Rule {
   CfgOnTupleField,
   /// Two generated methods with one name.
   NameCollision(NameCollision),
-  /// The item declares a generic parameter that a generated method declares too.
-  GeneratedParamTaken(GeneratedParam),
+  /// An identifier of the user's that begins with `__vitrina`, the prefix vitrina reserves for the
+  /// names its emitters introduce. It is compared without its `r#` and without regard to ASCII
+  /// case: a generic parameter, a field, a `rename`, a singular, an `args(...)` argument, or the
+  /// name an entry, a default helper or a constructor takes.
+  ReservedName(Ident),
 
   // ---- getters ----
   /// A `const` view role on a field whose type is a type parameter of the item.
@@ -406,11 +407,10 @@ impl fmt::Display for Rule {
         collision.name(),
         collision.other()
       ),
-      Self::GeneratedParamTaken(param) => write!(
+      Self::ReservedName(name) => write!(
         f,
-        "the item declares a generic parameter `{}`, which a generated method declares too: \
-         rename the item's parameter",
-        param.name()
+        "`{name}` begins with `__vitrina`, which vitrina reserves for the names it generates: \
+         choose another name"
       ),
       Self::ConstOnBareGeneric => f.write_str(
         "a field whose type is a type parameter of the item has no const view: write \

@@ -1,6 +1,7 @@
 //! Constructors: `new`, `try_new` and named constructors (§9, F18, F23, §21.1).
 //!
-//! Parameters keep the fields' declaration order, followed by the constructor's `args(...)`.
+//! Parameters keep the fields' declaration order, followed by the constructor's `args(...)`. A
+//! field's parameter is named after the field, so the signature reads as a hand-written one would.
 //! An `option`-shaped field parameter takes the whole `Option<T>` (§21.1). A `#[cfg]`-gated field
 //! carries its `#[cfg]` onto both its parameter and its struct-literal initialiser (F23), and any
 //! `where` predicate it implies is gated by the same condition.
@@ -144,10 +145,8 @@ fn emit_one(
     .collect();
 
   // Check logical parameter-name collisions under the conjunction of the item, constructor, and
-  // parameter `#[cfg]` gates. Implicit field parameters bind to reserved `__vitrina_*` names
-  // (immune to module-constant E0530), while explicit `args(...)` keep their declared Rust
-  // parameter names directly in the signature so caller `init(value = …)` expressions and macros
-  // use standard Rust lexical scoping and hygiene.
+  // parameter `#[cfg]` gates. A field parameter is named after the field, and an `args(...)`
+  // parameter keeps its declared name, so the signature reads as a hand-written one would.
   let mut used_param_idents: Vec<String> = arg_names;
   let mut seen_logical_params: Vec<(String, Site, Vec<TokenStream>)> = Vec::new();
   let mut check_logical_param = |ident: &Ident,
@@ -206,8 +205,7 @@ fn emit_one(
     let base_param = method_ident(cx.stem()?, cx.span());
     let raw_name = unraw(&base_param);
     check_logical_param(&base_param, &raw_name, cx.site(), cx.cfgs())?;
-    let reserved = Ident::new(&format!("__vitrina_{raw_name}"), cx.span());
-    let param = fresh_param_ident(&reserved, &avoid_paths, &used_param_idents);
+    let param = fresh_param_ident(&base_param, &avoid_paths, &used_param_idents);
     used_param_idents.push(unraw(&param));
     resolved_params.push(Some(param));
   }

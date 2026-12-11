@@ -58,12 +58,12 @@ fn pool_example_from_spec() {
 
   let text = golden("pool_example_from_spec", &pool);
   for part in [
-    "pub const fn new(__vitrina_name: Name, __vitrina_retries: u32) -> Self",
+    "pub const fn new(name: Name, retries: u32) -> Self",
     "pub fn with_capacity(",
     "cap: usize",
     "pub fn try_new(",
     "-> ::core::result::Result<Self, ConfigError>",
-    "name: parse_name(__vitrina_name)?,",
+    "name: parse_name(name)?,",
     "items: Vec::with_capacity(cap),",
     "impl ::core::default::Default for Pool",
   ] {
@@ -91,12 +91,12 @@ fn ctor_selector_overrides_general_role() {
 
   let text = golden("ctor_selector_overrides_general_role", &s);
   for part in [
-    "pub fn new(__vitrina_timeout: Option<u64>) -> Self",
+    "pub fn new(timeout: Option<u64>) -> Self",
     "label: String::from(\"default\"),",
     "pub fn from_parts(",
-    "__vitrina_label: impl ::core::convert::Into<String>,",
-    "__vitrina_timeout: Option<u64>,",
-    "label: ::core::convert::Into::into(__vitrina_label),",
+    "label: impl ::core::convert::Into<String>,",
+    "timeout: Option<u64>,",
+    "label: ::core::convert::Into::into(label),",
   ] {
     assert!(text.contains(part), "{part}");
   }
@@ -124,8 +124,8 @@ fn try_new_uses_question_mark_and_from() {
     .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("ConfigError")));
 
   let text = golden("try_new_uses_question_mark_and_from", &s);
-  assert!(text.contains("port: parse_port(__vitrina_port)?,"));
-  assert!(text.contains("host: check_host(__vitrina_host)?,"));
+  assert!(text.contains("port: parse_port(port)?,"));
+  assert!(text.contains("host: check_host(host)?,"));
 }
 
 #[test]
@@ -146,9 +146,9 @@ fn const_try_new_uses_match() {
 
   let text = golden("const_try_new_uses_match", &s);
   assert!(text.contains(
-    "pub const fn try_new(__vitrina_port: u16) -> ::core::result::Result<Self, PortError>"
+    "pub const fn try_new(port: u16) -> ::core::result::Result<Self, PortError>"
   ));
-  assert!(text.contains("match validate_port(__vitrina_port) {"));
+  assert!(text.contains("match validate_port(port) {"));
   assert!(!text.contains('?'), "const try_new never uses `?`: {text}");
 }
 
@@ -374,7 +374,7 @@ fn ctor_arg_does_not_shadow_fn() {
 
   let text = golden("ctor_arg_does_not_shadow_fn", &s);
   assert!(text.contains("fn __vitrina_ctor_0_0(__vitrina_arg: u8) -> u8"));
-  assert!(text.contains("x: Self::__vitrina_ctor_0_0(__vitrina_x),"));
+  assert!(text.contains("x: Self::__vitrina_ctor_0_0(x),"));
   assert!(text.contains("convert: fn(u8) -> u8"));
   assert!(text.contains("y: convert(1),"));
   assert!(!text.contains("fn convert() {}"));
@@ -729,7 +729,7 @@ fn cfg_trailing_comma_normalized_before_composition() {
 
 #[test]
 fn ctor_into_infers_target_without_repeating_type() {
-  // Using `::core::convert::Into::into(__vitrina_bytes)` instead of repeating `Into::<[u8; width()]>`
+  // Using `::core::convert::Into::into(bytes)` instead of repeating `Into::<[u8; width()]>`
   // lets an explicit `args(width: u8)` coexist with a `const fn width() -> usize` in the field type.
   let bytes = named("bytes", "[u8; width()]")
     .with_ctor_role(CtorRole::new().with_conversion(Conversion::Into));
@@ -740,7 +740,7 @@ fn ctor_into_infers_target_without_repeating_type() {
     .with_ctor(CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("width"), ty("u8"))));
   let text = super::common::pretty(s.emit_item().unwrap());
   assert!(text.contains("impl ::core::convert::Into<[u8; width()]>"));
-  assert!(text.contains("bytes: ::core::convert::Into::into(__vitrina_bytes),"));
+  assert!(text.contains("bytes: ::core::convert::Into::into(bytes),"));
   assert!(!text.contains("Into::<[u8; width()]>"));
 }
 

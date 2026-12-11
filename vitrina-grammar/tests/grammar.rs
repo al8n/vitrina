@@ -1571,21 +1571,23 @@ fn ctor_params_and_args_cannot_collide_with_enclosing_const_generics() {
   );
   assert_eq!(dead.ctors().len(), 2);
 
-  // `#[cfg(feature = "a")] const CAP` does not collide with an unguarded `new` parameter unless
-  // implied by the constructor's `cfg` (including `all(a, b) => a`).
-  let ok = parse_struct(
-    r#"
-    #[vitrina(new)]
-    pub struct Pool<#[cfg(feature = "a")] const CAP: usize> {
-      CAP: usize,
+  // A surviving `#[cfg(wire)] const CAP` is known true in derive input and collides with an active
+  // constructor parameter or `args(CAP)` (and with a matching-cfg constructor), while a
+  // cross-target constructor (`target_os = "linux"` on a `target_os = "macos"` const param) is
+  // not known active and is deferred.
+  let src_surviving_cp = r#"
+    #[vitrina(new(args(CAP: usize)))]
+    pub struct Pool<#[cfg(wire)] const CAP: usize> {
       size: usize,
     }
-    "#,
-  );
-  assert_eq!(ok.fields().len(), 2);
+  "#;
+  let err = parse_err(src_surviving_cp);
+  assert!(err.to_string().contains("CAP"), "got: {err}");
+  assert_eq!(span_text(src_surviving_cp, &err), "CAP");
+  assert_eq!(err.span().start().line, 2);
 
   let src_implied = r##"
-    #[vitrina(new(attrs(cfg(all(feature = "a", feature = "b"))), args(CAP: usize)))]
+    #[vitrina(new(attrs(cfg(feature = "a")), args(CAP: usize)))]
     pub struct Pool<#[cfg(r#feature = r#"a"#)] const CAP: usize> {
       size: usize,
     }
@@ -1593,6 +1595,16 @@ fn ctor_params_and_args_cannot_collide_with_enclosing_const_generics() {
   let err = parse_err(src_implied);
   assert!(err.to_string().contains("CAP"), "got: {err}");
   assert_eq!(span_text(src_implied, &err), "CAP");
+
+  let cross_target_cp = parse_struct(
+    r#"
+    #[vitrina(new(attrs(cfg(target_os = "linux")), args(CAP: usize)))]
+    pub struct Pool<#[cfg(target_os = "macos")] const CAP: usize> {
+      size: usize,
+    }
+    "#,
+  );
+  assert_eq!(cross_target_cp.ctors().len(), 1);
 }
 
 #[test]
@@ -1669,6 +1681,44 @@ fn surviving_derive_field_cfgs_exclude_disjoint_ctors_and_methods() {
     "#,
   );
   assert!(sibling.fields()[0].cfgs().is_empty());
+
+  // Cross-target: surviving `#[cfg(target_os = "macos")] fd` does not reject a Linux-only ctor.
+  let cross_ctor = parse_struct(
+    r#"
+    #[vitrina(new(attrs(cfg(target_os = "linux")), args(fd: u32)))]
+    pub struct Handle {
+      #[cfg(target_os = "macos")]
+      fd: u32,
+    }
+    "#,
+  );
+  assert_eq!(cross_ctor.ctors().len(), 1);
+
+  // Expanded `cfg_attr` getter (empty guard) alongside a `not(unix)` getter is not refused when
+  // the second getter is not known active.
+  let expanded_cfg_attr = parse_struct(
+    r#"
+    pub struct S {
+      #[vitrina(get(name = read))]
+      a: u8,
+      #[vitrina(get(name = read, attrs(cfg(not(unix)))))]
+      b: u8,
+    }
+    "#,
+  );
+  assert_eq!(expanded_cfg_attr.fields().len(), 2);
+
+  // Cross-target enum `from_str(error = Role)` gated by Linux on a macOS-only enum is not refused.
+  let cross_enum = parse_enum(
+    r#"
+    #[cfg(target_os = "macos")]
+    #[vitrina(from_str(error = Role, attrs(cfg(target_os = "linux"))))]
+    pub enum Role {
+      A,
+    }
+    "#,
+  );
+  assert_eq!(cross_enum.variants().len(), 1);
 
   // Enum variant sibling: surviving `#[cfg(unix)]` variant does not collide with `not(unix)` method.
   let en = parse_enum(

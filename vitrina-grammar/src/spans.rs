@@ -9,6 +9,34 @@ use vitrina_codegen::{
   ViewSpec,
 };
 
+use crate::value;
+
+/// The `target_feature` that keeps generated code from calling an item (E0133): on a field's
+/// default function or constant, or on the constructor named `name` that `Default` delegates to,
+/// nested in a `cfg_attr` or not.
+fn struct_target_feature_span(site: &Site, model: &StructModel, name: &Ident) -> Option<Span> {
+  match site.target() {
+    Target::Field(f) => {
+      let default = model.fields().get(f.index())?.default()?;
+      let attrs = match site.entry()?.option()? {
+        "fn" => default.func()?.common().attrs(),
+        "const" => default.constant()?.common().attrs(),
+        _ => return None,
+      };
+      value::first_target_feature_span(attrs)
+    }
+    Target::Item => {
+      let raw = name.unraw();
+      model
+        .ctors()
+        .iter()
+        .filter(|ctor| ctor.name().unraw() == raw)
+        .find_map(|ctor| value::first_target_feature_span(ctor.common().attrs()))
+    }
+    _ => None,
+  }
+}
+
 /// Returns the span-map key for a `vec` row, distinguishing `VecKey::With` (`"vec::with"`) from
 /// the ordinary `with` family (`"with"`).
 pub(crate) fn vec_span_word(key: VecKey) -> &'static str {
@@ -276,9 +304,16 @@ impl SpanMap {
   /// Maps a struct `ModelError` from `vitrina-codegen` into a spanned `syn::Error`.
   pub(crate) fn map_struct_error(&self, err: &ModelError, model: &StructModel) -> syn::Error {
     let span = match err.rule() {
-      Rule::ReservedName(ident) | Rule::ParamNamedLikeItem(ident) => ident.span(),
-      Rule::ParamNamedLikeGeneric(name) | Rule::DuplicateArg(name) => self
+      // The identifier the rule carries is the offending token: a name, a suffix with its
+      // literal's span, or the duplicate argument the model refused.
+      Rule::ReservedName(ident)
+      | Rule::ParamNamedLikeItem(ident)
+      | Rule::LiteralSuffix(ident)
+      | Rule::DuplicateArg(ident) => ident.span(),
+      Rule::ParamNamedLikeGeneric(name) => self
         .ctor_param_span(err, model, name)
+        .unwrap_or_else(|| self.span_for_site(err.site())),
+      Rule::TargetFeatureOnCalledItem(name) => struct_target_feature_span(err.site(), model, name)
         .unwrap_or_else(|| self.span_for_site(err.site())),
       Rule::NameCollision(_) => self.helper_collision_span(err.site(), model),
       Rule::CfgOnTupleField => {
@@ -318,8 +353,9 @@ impl SpanMap {
     format_model_error(span, err)
   }
 
-  /// The span of the constructor parameter a rule about `name` refuses: the last extra argument
-  /// of that name, for a refusal at an `args` site, or the field's `rename` or name.
+  /// The span of the constructor parameter a rule about the generic parameter `name` refuses: the
+  /// last extra argument of that name, for a refusal at an `args` site, or the field's `rename`
+  /// or name.
   fn ctor_param_span(&self, err: &ModelError, model: &StructModel, name: &Ident) -> Option<Span> {
     let site = err.site();
     match site.target() {
@@ -349,7 +385,13 @@ impl SpanMap {
   /// Maps an enum `ModelError` from `vitrina-codegen` into a spanned `syn::Error`.
   pub(crate) fn map_enum_error(&self, err: &ModelError, model: &EnumModel) -> syn::Error {
     let span = match err.rule() {
-      Rule::ReservedName(ident) | Rule::ParamNamedLikeItem(ident) => ident.span(),
+      Rule::ReservedName(ident) | Rule::ParamNamedLikeItem(ident) | Rule::LiteralSuffix(ident) => {
+        ident.span()
+      }
+      Rule::TargetFeatureOnCalledItem(_) => model
+        .parse()
+        .and_then(|parse| value::first_target_feature_span(parse.common().attrs()))
+        .unwrap_or_else(|| self.span_for_site(err.site())),
       Rule::NameCollision(_)
         if err
           .site()

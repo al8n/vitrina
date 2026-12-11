@@ -98,4 +98,6 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   `#[serde(...)]`, `#[arg(...)]` or `#[clap(...)]`: `check(serde, clap)` is removed. A string
   literal with a suffix in a vitrina value is refused, a type-level `vec(take = false)` turns off
   only the `vec` fields' default `take`, and the model refuses two extra arguments of one
-  constructor with one name.
+  constructor with one name. Every variant shape parses. A refusal points at its token: a
+  suffixed literal, a reserved attribute path, the refused duplicate argument, and the
+  `target_feature` of an item that generated code calls.

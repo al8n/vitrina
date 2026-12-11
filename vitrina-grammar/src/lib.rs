@@ -43,8 +43,8 @@ use vitrina_codegen::ItemModel;
 /// `Rule::CfgOnTupleField` for `#[cfg]` on a tuple field.
 ///
 /// Rust syntax that `vitrina-codegen`'s model does not carry (field visibilities, explicit enum
-/// variant discriminants, and non-`vitrina` attributes on a newtype variant's payload field) is
-/// accepted for `emit_impls` and is not re-emitted by `emit_item`.
+/// variant discriminants, and non-`vitrina` attributes on a variant's fields) is accepted for
+/// `emit_impls` and is not re-emitted by `emit_item`.
 ///
 /// # Errors
 ///

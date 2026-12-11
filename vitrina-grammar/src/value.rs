@@ -239,7 +239,7 @@ fn lit_str(input: ParseStream<'_>) -> syn::Result<LitStr> {
   } else {
     Err(syn::Error::new(
       lit.span(),
-      Rule::LiteralSuffix(lit.suffix().to_owned()),
+      Rule::LiteralSuffix(Ident::new(lit.suffix(), lit.span())),
     ))
   }
 }
@@ -343,6 +343,36 @@ pub(crate) fn first_existence_cfg_span(attrs: &[Attribute]) -> Option<Span> {
     }
   }
   None
+}
+
+/// The span of the first `target_feature` in `attrs`, written directly or nested in a `cfg_attr`
+/// (recursively): what makes an item that generated code calls uncallable (E0133).
+pub(crate) fn first_target_feature_span(attrs: &[Attribute]) -> Option<Span> {
+  attrs
+    .iter()
+    .find_map(|attr| target_feature_span(&attr.meta))
+}
+
+fn target_feature_span(meta: &Meta) -> Option<Span> {
+  if let Some(ident) = meta
+    .path()
+    .get_ident()
+    .filter(|ident| ident.unraw() == "target_feature")
+  {
+    return Some(ident.span());
+  }
+  let Meta::List(list) = meta else {
+    return None;
+  };
+  if !path_is_ident_unraw(&list.path, "cfg_attr") {
+    return None;
+  }
+  split_top_level_commas(&list.tokens)
+    .into_iter()
+    .skip(1)
+    .filter(|segment| !segment.is_empty())
+    .filter_map(|segment| syn::parse2::<Meta>(segment).ok())
+    .find_map(|meta| target_feature_span(&meta))
 }
 
 /// The text of each existence `cfg` predicate nested inside `#[cfg_attr(...)]` attributes

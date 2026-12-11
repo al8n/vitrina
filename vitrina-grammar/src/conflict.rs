@@ -526,7 +526,7 @@ pub(crate) fn check_enum(
       registry.take(&name, site.clone(), cfgs, span)?;
     }
 
-    if !variant.is_unit() {
+    if variant.payload().is_some() {
       for spec in variant.families().unwraps() {
         let common = spec.common();
         let owned_name = resolve_name(common, &format!("unwrap_{stem}"), fallback_span);

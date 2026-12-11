@@ -120,7 +120,10 @@ impl S {
         )
     }
     /// Returns whether `items` contains `value`.
-    pub fn contains_item<__VitrinaI>(&self, __vitrina_value: &__VitrinaI) -> ::core::primitive::bool
+    pub fn contains_item<__VitrinaI>(
+        &self,
+        __vitrina_value: &__VitrinaI,
+    ) -> ::core::primitive::bool
     where
         ::std::vec::Vec<u32>: ::vitrina::Sequence<Item = __VitrinaI>,
         __VitrinaI: ::core::cmp::PartialEq,

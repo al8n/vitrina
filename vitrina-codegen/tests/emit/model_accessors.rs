@@ -61,7 +61,7 @@ impl Parse for Entries {
     let mut entries = Vec::new();
     while !input.is_empty() {
       input.call(Attribute::parse_outer)?;
-      let kind: Ident = input.parse()?;
+      let kind = input.call(Ident::parse_any)?;
       let kind = match kind.to_string().as_str() {
         "ref" => Kind::Ref,
         "copy" => Kind::Copy,

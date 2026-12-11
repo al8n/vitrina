@@ -306,7 +306,7 @@ fn vec_table_and_singular() {
     "pub fn pop_tag(",
     "::core::option::Option<::vitrina::Item<Vec<String>>>",
     "pub fn push_node(&mut self, __vitrina_value: Opaque) -> &mut Self",
-    "pub fn contains_node<__I>(&self, __vitrina_value: &__I) -> ::core::primitive::bool",
+    "pub fn contains_node<__VitrinaI>(",
   ] {
     assert!(text.contains(part), "{part}");
   }
@@ -447,5 +447,6 @@ fn generated_method_type_params_take_the_reserved_prefix() {
   assert!(text.contains("pub fn set_byte<__VitrinaV: ::core::convert::TryInto<byte!()>>("));
   assert!(text.contains("pub fn items_contains<__VitrinaI>("));
   assert!(text.contains("__I: ::vitrina::Sequence<Item = __VitrinaI>,"));
-  assert!(!text.contains("<__V_"));
+  // A scan of the item's names would have picked `__V__`, past the item's own `__V_`.
+  assert!(!text.contains("__V__"));
 }

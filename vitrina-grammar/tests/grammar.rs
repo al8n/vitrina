@@ -1030,7 +1030,7 @@ fn default_modes_and_type_level_skip() {
   assert_eq!(f1.families().getters().len(), 1);
 }
 
-// ---- Round 1 regression tests ----
+// ---- Entry merging, collisions, and exact span mapping ----
 
 #[test]
 fn disjoint_unnamed_entries_merge_before_validation() {
@@ -1337,7 +1337,7 @@ fn derive_mode_enum_with_discriminants_emits_impls() {
   assert!(model.emit_impls().is_ok());
 }
 
-// ---- Round 2 regression tests ----
+// ---- Constructor builder bindings, error types, and unnamed-entry spans ----
 
 #[test]
 fn ctor_builder_binding_collision_with_args_refused() {
@@ -1464,4 +1464,140 @@ fn default_method_collision_ignores_independent_named_entry() {
   assert!(err.to_string().contains("`x`"), "got: {err}");
   assert_eq!(span_text(src_implicit, &err), "x");
   assert_eq!(err.span().start().line, 5);
+}
+
+// ---- Raw cfg normalization, const-generic collisions, and vec(with) spans ----
+
+#[test]
+fn raw_cfg_attributes_are_normalized_for_grammar_and_codegen() {
+  // Raw `#[r#cfg(...)]` on a tuple field triggers `CfgOnTupleField` with exact span.
+  let src = r#"
+    pub struct Pair(
+      #[r#cfg(feature = "a")]
+      #[vitrina(rename = first)]
+      u8,
+      #[vitrina(rename = second)]
+      u16,
+    );
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("#[cfg]"), "got: {err}");
+  assert_eq!(span_text(src, &err), r#"#[r#cfg(feature = "a")]"#);
+
+  // Raw `r#cfg` inside `attrs(...)`, `#[r#cfg_attr(..., r#cfg(...))]`, and generic parameter
+  // attributes are normalized to `cfg` / `cfg_attr`.
+  let model = parse_struct(
+    r#"
+    pub struct S<#[r#cfg(feature = "cap")] const CAP: usize> {
+      #[r#cfg_attr(feature = "a", r#cfg(feature = "b"))]
+      #[vitrina(default(value = 8, fn(attrs(r#cfg(feature = "c")))))]
+      x: usize,
+    }
+    "#,
+  );
+  let f = &model.fields()[0];
+  let fn_attrs = f.default().unwrap().func().unwrap().common().attrs();
+  assert!(fn_attrs[0].path().is_ident("cfg"));
+  assert!(f.attrs()[0].path().is_ident("cfg_attr"));
+  let cp_attrs = &model.generics().const_params().next().unwrap().attrs;
+  assert!(cp_attrs[0].path().is_ident("cfg"));
+  assert!(model.emit_impls().is_ok());
+}
+
+#[test]
+fn ctor_params_and_args_cannot_collide_with_enclosing_const_generics() {
+  // Explicit `args(CAP: usize)` colliding with `const CAP: usize`.
+  let src_arg = r#"
+    #[vitrina(new(args(CAP: usize)))]
+    pub struct Pool<const CAP: usize> {
+      size: usize,
+    }
+  "#;
+  let err = parse_err(src_arg);
+  assert!(err.to_string().contains("CAP"), "got: {err}");
+  assert_eq!(span_text(src_arg, &err), "CAP");
+  assert_eq!(err.span().start().line, 2);
+
+  // Field parameter named after const generic `CAP`.
+  let src_field = r#"
+    #[vitrina(new)]
+    pub struct Pool<const CAP: usize> {
+      CAP: usize,
+    }
+  "#;
+  let err = parse_err(src_field);
+  assert!(err.to_string().contains("CAP"), "got: {err}");
+  assert_eq!(span_text(src_field, &err), "CAP");
+  assert_eq!(err.span().start().line, 4);
+
+  // Builder binding `__vitrina_x` colliding with `const __vitrina_x: usize`.
+  let src_builder = r#"
+    #[vitrina(new)]
+    pub struct Pool<const __vitrina_x: usize> {
+      x: u8,
+      #[vitrina(new(init(value = 0)))]
+      y: u8,
+    }
+  "#;
+  let err = parse_err(src_builder);
+  assert!(err.to_string().contains("__vitrina_x"), "got: {err}");
+  assert_eq!(span_text(src_builder, &err), "x");
+
+  // Mutually exclusive `cfg`-gated const generic and field parameter are allowed; matching `cfg`
+  // on the constructor still refuses the collision.
+  let ok = parse_struct(
+    r#"
+    #[vitrina(new)]
+    pub struct Pool<#[cfg(feature = "a")] const CAP: usize> {
+      #[cfg(not(feature = "a"))]
+      CAP: usize,
+      size: usize,
+    }
+    "#,
+  );
+  assert_eq!(ok.fields().len(), 2);
+
+  let src_gated_arg = r#"
+    #[vitrina(new(attrs(cfg(feature = "a")), args(CAP: usize)))]
+    pub struct Pool<#[cfg(feature = "a")] const CAP: usize> {
+      size: usize,
+    }
+  "#;
+  let err = parse_err(src_gated_arg);
+  assert!(err.to_string().contains("CAP"), "got: {err}");
+  assert_eq!(span_text(src_gated_arg, &err), "CAP");
+}
+
+#[test]
+fn vec_with_row_keeps_distinct_span_from_ordinary_with_family() {
+  // `vec(item = tag, with)` generates `with_tag`, colliding with sibling `with_tag`; diagnostic
+  // must highlight the `with` inside `vec(...)`, not the outer `with` entry.
+  let src = r#"
+    pub struct S {
+      with_tag: u8,
+      #[vitrina(vec(item = tag, with), with)]
+      tags: Vec<u8>,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("with_tag"), "got: {err}");
+  assert_eq!(span_text(src, &err), "with");
+  let line = src.lines().nth(err.span().start().line - 1).unwrap();
+  let outer_with_col = line.rfind("with").expect("outer with present");
+  assert!(
+    err.span().start().column < outer_with_col,
+    "expected span on `vec(..., with)`, got col {} (outer `with` at {outer_with_col})",
+    err.span().start().column
+  );
+
+  // `vec(with(const))` alongside ordinary `with` still highlights `const` inside `vec(with(...))`.
+  let src_const = r#"
+    pub struct S {
+      #[vitrina(vec(item = tag, with(const)), with)]
+      tags: Vec<u8>,
+    }
+  "#;
+  let err = parse_err(src_const);
+  assert!(err.to_string().contains("never const"), "got: {err}");
+  assert_eq!(span_text(src_const, &err), "const");
 }

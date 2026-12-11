@@ -343,7 +343,7 @@ fn check_unwraps_cfg_attr_and_respects_selected_targets() {
   );
 }
 
-// ---- Round 1 regression tests ----
+// ---- Generic paths, cfg-gated defaults, and attribute aliases ----
 
 #[test]
 fn check_rejects_specialized_generic_defaults_and_accepts_identity() {
@@ -460,13 +460,13 @@ fn check_rejects_specialized_generic_defaults_and_accepts_identity() {
     #[vitrina(check(serde))]
     pub struct Pool<'a, T> {
       #[vitrina(default(value = 8, fn))]
-      #[serde(default = "Pool::<'a, T>::default_size")]
+      #[serde(default = "Pool::<'a, T>::default_a")]
       a: usize,
       #[vitrina(default(value = 8, fn))]
-      #[serde(default = "Pool::<'_, T>::default_size")]
+      #[serde(default = "Pool::<'_, T>::default_b")]
       b: usize,
       #[vitrina(default(value = 8, fn))]
-      #[serde(default = "Pool::<T>::default_size")]
+      #[serde(default = "Pool::<T>::default_c")]
       c: usize,
       marker: core::marker::PhantomData<&'a T>,
     }
@@ -589,72 +589,147 @@ fn check_respects_disjoint_cfg_attr_guards() {
   );
 }
 
-// ---- Round 2 regression tests ----
+// ---- Helper cfg guards, module-qualified clap paths, and structopt ----
 
 #[test]
 fn check_verifies_helper_existence_guards_for_serde_and_clap() {
-  // Disabled `default(fn)` cannot satisfy `serde(default = ...)`.
-  let src = r#"
-    #[vitrina(check(serde))]
-    pub struct Pool {
-      #[vitrina(default(value = 8, fn(attrs(cfg(any())))))]
-      #[serde(default = "Pool::default_size")]
-      size: usize,
-    }
-  "#;
-  let err = parse_err(src);
-  assert!(err.to_string().contains("default_<field>"), "got: {err}");
-  assert_eq!(span_text(src, &err), r#""Pool::default_size""#);
+  // Provably disabled `default(fn)` (direct, raw `r#cfg`, or nested `r#cfg_attr`) cannot satisfy
+  // `serde(default = ...)`.
+  for bad_attr in [
+    "cfg(any())",
+    "r#cfg(any())",
+    "r#cfg_attr(all(), r#cfg(any()))",
+  ] {
+    let src = format!(
+      r#"
+      #[vitrina(check(serde))]
+      pub struct Pool {{
+        #[vitrina(default(value = 8, fn(attrs({bad_attr}))))]
+        #[serde(default = "Pool::default_size")]
+        size: usize,
+      }}
+      "#
+    );
+    let err = parse_err(&src);
+    assert!(
+      err.to_string().contains("default_<field>"),
+      "for {bad_attr}: {err}"
+    );
+    assert_eq!(span_text(&src, &err), r#""Pool::default_size""#);
+  }
 
-  // Cfg-gated `default(fn)` cannot satisfy an unconditional `serde(default = ...)`.
-  let src_uncond = r#"
+  // `default(fn)` disabled under the `cfg_attr` condition that enables `serde(default = ...)`.
+  let src_contra = r#"
     #[vitrina(check(serde))]
     pub struct Pool {
       #[vitrina(default(value = 8, fn(attrs(cfg(feature = "serde")))))]
-      #[serde(default = "Pool::default_size")]
+      #[cfg_attr(not(feature = "serde"), serde(default = "Pool::default_size"))]
       size: usize,
     }
   "#;
-  let err = parse_err(src_uncond);
+  let err = parse_err(src_contra);
   assert!(err.to_string().contains("default_<field>"), "got: {err}");
 
-  // Matching `cfg_attr` implies the helper's `cfg` -> accepted.
+  // Feature-gated helper with an already-expanded outer `serde`/`arg` attribute (as rustc hands to
+  // `#[derive(Vitrina)]` when the feature is enabled) and with a matching `cfg_attr` both pass.
   parse_ok(
     r#"
     #[vitrina(check(serde, clap))]
     pub struct Pool {
       #[vitrina(default(value = 8, fn(attrs(cfg(feature = "serde"))), const(attrs(cfg(feature = "cli")))))]
-      #[cfg_attr(feature = "serde", serde(default = "Pool::default_size"))]
-      #[cfg_attr(all(feature = "cli", feature = "extra"), arg(default_value_t = Pool::DEFAULT_SIZE))]
+      #[serde(default = "Pool::default_size")]
+      #[arg(default_value_t = Pool::DEFAULT_SIZE)]
       size: usize,
+
+      #[vitrina(default(value = 4, fn(attrs(cfg(feature = "serde"))), const(attrs(cfg(feature = "cli")))))]
+      #[cfg_attr(feature = "serde", serde(default = "Pool::default_min"))]
+      #[cfg_attr(all(feature = "cli", feature = "extra"), arg(default_value_t = Pool::DEFAULT_MIN))]
+      min: usize,
     }
     "#,
   );
 
-  // Disabled `default(const)` cannot satisfy clap.
-  let src_const = r#"
-    #[vitrina(check(clap))]
-    pub struct Pool {
-      #[vitrina(default(value = 8, const(attrs(cfg(any())))))]
-      #[arg(default_value_t = Pool::DEFAULT_SIZE)]
-      size: usize,
-    }
-  "#;
-  let err = parse_err(src_const);
-  assert!(err.to_string().contains("clap default"), "got: {err}");
-  assert_eq!(span_text(src_const, &err), "Pool::DEFAULT_SIZE");
+  // Provably disabled `default(const)` (direct or raw `r#cfg`) cannot satisfy clap.
+  for bad_attr in ["cfg(any())", "r#cfg(any())"] {
+    let src_const = format!(
+      r#"
+      #[vitrina(check(clap))]
+      pub struct Pool {{
+        #[vitrina(default(value = 8, const(attrs({bad_attr}))))]
+        #[arg(default_value_t = Pool::DEFAULT_SIZE)]
+        size: usize,
+      }}
+      "#
+    );
+    let err = parse_err(&src_const);
+    assert!(
+      err.to_string().contains("clap default"),
+      "for {bad_attr}: {err}"
+    );
+    assert_eq!(span_text(&src_const, &err), "Pool::DEFAULT_SIZE");
+  }
 
-  // Cfg-gated `default(const)` cannot satisfy an unconditional clap reference.
-  let src_const_gated = r#"
+  // `default(const)` disabled under the `cfg_attr` condition that enables the clap default.
+  let src_const_contra = r#"
     #[vitrina(check(clap))]
     pub struct Pool {
       #[vitrina(default(value = 8, const(attrs(cfg(feature = "cli")))))]
-      #[arg(default_value_t = Pool::DEFAULT_SIZE)]
+      #[cfg_attr(not(feature = "cli"), arg(default_value_t = Pool::DEFAULT_SIZE))]
       size: usize,
     }
   "#;
-  let err = parse_err(src_const_gated);
+  let err = parse_err(src_const_contra);
   assert!(err.to_string().contains("clap default"), "got: {err}");
+}
+
+#[test]
+fn check_clap_rejects_module_qualified_paths_that_could_name_another_type() {
+  for bad_expr in [
+    "other::Pool::DEFAULT_SIZE",
+    "<other::Pool>::DEFAULT_SIZE",
+    "crate::Pool::DEFAULT_SIZE",
+    "self::Pool::DEFAULT_SIZE",
+    "other::Pool::default_size()",
+    "<other::Pool>::default_size()",
+  ] {
+    let src = format!(
+      r#"
+      #[vitrina(check(clap))]
+      pub struct Pool {{
+        #[vitrina(default(value = 8, fn, const))]
+        #[arg(default_value_t = {bad_expr})]
+        size: usize,
+      }}
+      "#
+    );
+    let err = parse_err(&src);
+    assert!(
+      err.to_string().contains("clap default"),
+      "for {bad_expr}: {err}"
+    );
+  }
+
+  // Unambiguous local paths (`Self`, `<Self>`, `Pool`, `<Pool<T>>`) remain accepted.
+  parse_ok(
+    r#"
+    #[vitrina(check(clap))]
+    pub struct Pool<T> {
+      #[vitrina(default(value = 8, fn, const))]
+      #[arg(default_value_t = Self::DEFAULT_A)]
+      a: usize,
+      #[vitrina(default(value = 8, fn, const))]
+      #[arg(default_value_t = <Self>::DEFAULT_B)]
+      b: usize,
+      #[vitrina(default(value = 8, fn, const))]
+      #[arg(default_value_t = Pool::<T>::DEFAULT_C)]
+      c: usize,
+      #[vitrina(default(value = 8, fn, const))]
+      #[arg(default_value_t = <Pool<T>>::default_d())]
+      d: usize,
+      marker: core::marker::PhantomData<T>,
+    }
+    "#,
+  );
 }
 
 #[test]

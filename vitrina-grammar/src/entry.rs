@@ -10,7 +10,7 @@ use vitrina_codegen::{
 };
 
 use crate::{
-  spans::{SpanMap, TargetKey},
+  spans::{SpanMap, TargetKey, vec_span_word},
   value, words,
 };
 
@@ -1572,7 +1572,8 @@ pub(crate) fn parse_vec_type_level(
         return Err(syn::Error::new(key_span, Rule::DuplicateOption(key_str)));
       }
       seen_keys.push(key_str);
-      spans.record_entry(TargetKey::Item, key_str, 0, key_span);
+      let span_word = vec_span_word(vec_key);
+      spans.record_entry(TargetKey::Item, span_word, 0, key_span);
       if content.peek(token::Paren) {
         let row_content;
         let row_paren = parenthesized!(row_content in content);
@@ -1584,7 +1585,7 @@ pub(crate) fn parse_vec_type_level(
         }
         let ctx = EntryCtx {
           target: TargetKey::Item,
-          word: key_str,
+          word: span_word,
           index: 0,
           at_type_level: false,
         };
@@ -1670,14 +1671,15 @@ pub(crate) fn parse_vec_field_level(
         return Err(syn::Error::new(key_span, Rule::DuplicateOption(key_str)));
       }
       seen_keys.push(key_str);
-      spans.record_entry(target, key_str, 0, key_span);
-      spans.mark_unnamed(target, key_str, 0);
+      let span_word = vec_span_word(vec_key);
+      spans.record_entry(target, span_word, 0, key_span);
+      spans.mark_unnamed(target, span_word, 0);
       if content.peek(token::Paren) {
         let row_content;
         let _row_paren = parenthesized!(row_content in content);
         let ctx = EntryCtx {
           target,
-          word: key_str,
+          word: span_word,
           index: 0,
           at_type_level: false,
         };

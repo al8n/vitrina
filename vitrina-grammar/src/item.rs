@@ -30,14 +30,16 @@ fn parse_struct(input: &DeriveInput, data: &DataStruct) -> syn::Result<StructMod
     Fields::Unnamed(_) => StructShape::Tuple,
     Fields::Unit => StructShape::Unit,
   };
+  let mut generics = input.generics.clone();
+  value::normalize_generics_cfgs(&mut generics);
   let mut model = StructModel::new(input.ident.clone(), shape)
     .with_vis(input.vis.clone())
-    .with_generics(input.generics.clone());
+    .with_generics(generics);
   let mut spans = SpanMap::new(input.ident.span());
   let mut state = StructTypeState::default();
 
   for attr in &input.attrs {
-    if attr.path().is_ident("vitrina") {
+    if value::path_is_ident_unraw(attr.path(), "vitrina") {
       attr.parse_args_with(|stream: ParseStream<'_>| {
         parse_struct_vitrina_list(stream, shape, &mut model, &mut state, &mut spans)
       })?;
@@ -46,7 +48,7 @@ fn parse_struct(input: &DeriveInput, data: &DataStruct) -> syn::Result<StructMod
     } else if let Some(derives) = extract_derive_attr(attr) {
       model.derives_extend(derives);
     } else {
-      model.push_item_attr(attr.clone());
+      model.push_item_attr(value::normalize_cfg_attr(attr));
     }
   }
 
@@ -199,14 +201,16 @@ fn parse_struct_vitrina_list(
 }
 
 fn parse_enum(input: &DeriveInput, data: &DataEnum) -> syn::Result<EnumModel> {
+  let mut generics = input.generics.clone();
+  value::normalize_generics_cfgs(&mut generics);
   let mut model = EnumModel::new(input.ident.clone())
     .with_vis(input.vis.clone())
-    .with_generics(input.generics.clone());
+    .with_generics(generics);
   let mut spans = SpanMap::new(input.ident.span());
   let mut state = EnumTypeState::default();
 
   for attr in &input.attrs {
-    if attr.path().is_ident("vitrina") {
+    if value::path_is_ident_unraw(attr.path(), "vitrina") {
       attr.parse_args_with(|stream: ParseStream<'_>| {
         parse_enum_vitrina_list(stream, &mut model, &mut state, &mut spans)
       })?;
@@ -215,7 +219,7 @@ fn parse_enum(input: &DeriveInput, data: &DataEnum) -> syn::Result<EnumModel> {
     } else if let Some(derives) = extract_derive_attr(attr) {
       model.derives_extend(derives);
     } else {
-      model.push_item_attr(attr.clone());
+      model.push_item_attr(value::normalize_cfg_attr(attr));
     }
   }
 
@@ -361,7 +365,7 @@ fn parse_enum_vitrina_list(
 }
 
 fn extract_derive_attr(attr: &Attribute) -> Option<Vec<Path>> {
-  if !attr.path().is_ident("derive") {
+  if !value::path_is_ident_unraw(attr.path(), "derive") {
     return None;
   }
   let paths: Punctuated<Path, Token![,]> =

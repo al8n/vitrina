@@ -5,8 +5,18 @@ use std::collections::HashMap;
 use proc_macro2::Span;
 use syn::Generics;
 use vitrina_codegen::{
-  Conversion, EnumModel, Family, FromStrMode, ModelError, Rule, Site, StructModel, Target, ViewSpec,
+  Conversion, EnumModel, Family, FromStrMode, ModelError, Rule, Site, StructModel, Target, VecKey,
+  ViewSpec,
 };
+
+/// Returns the span-map key for a `vec` row, distinguishing `VecKey::With` (`"vec::with"`) from
+/// the ordinary `with` family (`"with"`).
+pub(crate) fn vec_span_word(key: VecKey) -> &'static str {
+  match key {
+    VecKey::With => "vec::with",
+    _ => key.key(),
+  }
+}
 
 /// The target part of an item in [`SpanMap`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -284,6 +294,22 @@ impl SpanMap {
       Rule::ConstTake => self.inherited_const_span(err.site(), "take"),
       Rule::ConstClear(word) => self.inherited_const_span(err.site(), word),
       Rule::ConstWithInto => self.const_with_into_span(err.site(), model),
+      Rule::AppendWithoutItem
+      | Rule::ConstVecMethod("with")
+      | Rule::NeedsVec("with")
+      | Rule::VecOptionAtTypeLevel(_)
+        if err
+          .site()
+          .entry()
+          .is_some_and(|entry| entry.word() == "with") =>
+      {
+        let target = target_key_of(err.site().target());
+        let opt = err.site().entry().and_then(|e| e.option());
+        self
+          .lookup(target, "vec::with", 0, opt)
+          .unwrap_or_else(|| self.span_for_site(err.site()))
+      }
+      Rule::SkipWithEntry("with") => self.skip_with_span(err.site(), model),
       _ => self.span_for_site(err.site()),
     };
     format_model_error(span, err)
@@ -471,6 +497,26 @@ impl SpanMap {
       .lookup_exact_option(TargetKey::Item, "set", 0, "const")
       .or_else(|| self.lookup_exact_option(TargetKey::Item, "with", 0, "const"))
       .unwrap_or_else(|| self.span_for_site(site))
+  }
+
+  fn skip_with_span(&self, site: &Site, model: &StructModel) -> Span {
+    let target = target_key_of(site.target());
+    let ordinary_with_failed = match target {
+      TargetKey::Item => {
+        model.defaults().skips_family(Family::With) && !model.defaults().withs().is_empty()
+      }
+      TargetKey::Field(idx) => model.fields().get(idx).is_some_and(|f| {
+        f.families().skips_family(Family::With) && !f.families().withs().is_empty()
+      }),
+      TargetKey::Variant(_) => true,
+    };
+    if ordinary_with_failed {
+      self.span_for_site(site)
+    } else {
+      self
+        .lookup(target, "vec::with", 0, None)
+        .unwrap_or_else(|| self.span_for_site(site))
+    }
   }
 
   /// Resolves the `const` option span for a family that cannot be `const` here, preferring an

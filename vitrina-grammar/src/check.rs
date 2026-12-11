@@ -66,8 +66,18 @@ struct ExpectedHelper {
 }
 
 impl ExpectedHelper {
+  /// Returns the helper name unless its existence guard provably contradicts the reference's
+  /// active configuration (e.g. `cfg(any())` or `not(wire)` vs `wire`).
+  ///
+  /// When a helper carries a satisfiable feature gate such as `cfg(feature = "serde")`, rustc
+  /// expands an outer `#[cfg_attr(feature = "serde", serde(default = ...))]` before the derive
+  /// runs, leaving an unguarded reference alongside the gated helper. Accepting satisfiable
+  /// feature-gated helpers avoids rejecting valid derives while still rejecting missing and
+  /// provably disabled helpers immediately.
   fn active_under(&self, ctx_cfgs: &[&[String]]) -> Option<&str> {
-    value::cfg_groups_imply(ctx_cfgs, &self.cfgs).then_some(self.name.as_str())
+    let mut groups = ctx_cfgs.to_vec();
+    groups.push(self.cfgs.as_slice());
+    (!value::cfg_groups_contradict(&groups)).then_some(self.name.as_str())
   }
 }
 
@@ -292,7 +302,7 @@ struct SerdeAttrItem {
 
 enum SerdeRhs {
   Bare,
-  Eq(Expr),
+  Eq(Box<Expr>),
   Other(Span),
 }
 
@@ -318,7 +328,7 @@ fn parse_serde_items(tokens: &TokenStream) -> Vec<SerdeAttrItem> {
               skip_to_next_comma(input);
               SerdeRhs::Other(span)
             } else {
-              SerdeRhs::Eq(expr)
+              SerdeRhs::Eq(Box::new(expr))
             }
           }
           Err(_) => {
@@ -356,7 +366,7 @@ struct ClapAttrItem {
 
 enum ClapRhs {
   Bare,
-  Eq(Expr),
+  Eq(Box<Expr>),
   Call(Span, Vec<Expr>),
   Malformed(Span),
 }
@@ -385,7 +395,7 @@ fn parse_clap_items(tokens: &TokenStream) -> Vec<ClapAttrItem> {
               skip_to_next_comma(input);
               ClapRhs::Malformed(span)
             } else {
-              ClapRhs::Eq(expr)
+              ClapRhs::Eq(Box::new(expr))
             }
           }
           Err(_) => {
@@ -495,17 +505,19 @@ fn clap_expr_matches_vitrina(
   }
 }
 
-/// Returns whether `ep` names `<Type>::<item_name>` (or `Self::<item_name>` when `allow_self`),
-/// including module-qualified paths (`crate::Pool::default_size`), identity turbofish generics
-/// (`Pool::<T, N>::default_size`), and angle-bracketed qualified types
-/// (`<Pool<T, N>>::default_size`), while rejecting explicit substitutions that select another
-/// specialization.
+/// Returns whether `ep` names `<Type>::<item_name>` (or `Self::<item_name>` for clap).
+///
+/// For clap (`is_clap`), only unambiguous local paths (`Self::…`, `<Self>::…`, `<Type>::…`,
+/// `<Type>::<generics>::…`, `<<Type><generics>>::…`) are accepted so a same-named type in another
+/// module cannot silently supply a different default. For serde (`!is_clap`), module-qualified
+/// paths ending in `<Type>::<item_name>` are accepted per F26 (`Self::…` is refused). Both reject
+/// explicit generic substitutions that select another specialization.
 fn path_matches_type_item(
   ep: &ExprPath,
   type_name: &str,
   generics: &Generics,
   item_name: &str,
-  allow_self: bool,
+  is_clap: bool,
 ) -> bool {
   if !ep.attrs.is_empty() {
     return false;
@@ -534,11 +546,14 @@ fn path_matches_type_item(
       let prev = &ep.path.segments[ep.path.segments.len() - 2];
       let prev_name = conflict::unraw(&prev.ident);
       if prev_name == "Self" {
-        allow_self
+        is_clap
           && ep.path.leading_colon.is_none()
           && ep.path.segments.len() == 2
           && matches!(prev.arguments, PathArguments::None)
       } else {
+        if is_clap && (ep.path.leading_colon.is_some() || ep.path.segments.len() != 2) {
+          return false;
+        }
         prev_name == type_name && type_args_match_generics(&prev.arguments, generics, false)
       }
     }
@@ -566,11 +581,14 @@ fn path_matches_type_item(
       };
       let seg_name = conflict::unraw(&seg.ident);
       if seg_name == "Self" {
-        allow_self
+        is_clap
           && tp.path.leading_colon.is_none()
           && tp.path.segments.len() == 1
           && matches!(seg.arguments, PathArguments::None)
       } else {
+        if is_clap && (tp.path.leading_colon.is_some() || tp.path.segments.len() != 1) {
+          return false;
+        }
         seg_name == type_name && type_args_match_generics(&seg.arguments, generics, true)
       }
     }

@@ -25,7 +25,7 @@ pub(crate) fn parse_variant(
     Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
       let inner = &fields.unnamed[0];
       for attr in &inner.attrs {
-        if attr.path().is_ident("vitrina") {
+        if value::path_is_ident_unraw(attr.path(), "vitrina") {
           return Err(syn::Error::new(
             attr.span(),
             "`#[vitrina(...)]` belongs on the enum variant, not on its payload field",
@@ -47,7 +47,7 @@ pub(crate) fn parse_variant(
   let mut has_str = false;
 
   for attr in &variant.attrs {
-    if attr.path().is_ident("vitrina") {
+    if value::path_is_ident_unraw(attr.path(), "vitrina") {
       attr.parse_args_with(|input: ParseStream<'_>| {
         parse_variant_vitrina_list(
           input,
@@ -60,10 +60,10 @@ pub(crate) fn parse_variant(
       })?;
     } else if let Some(lines) = value::extract_doc_attr(attr) {
       model.docs_extend(lines);
-    } else if attr.path().is_ident("cfg") {
-      model.push_cfg(attr.clone());
+    } else if value::path_is_ident_unraw(attr.path(), "cfg") {
+      model.push_cfg(value::normalize_cfg_attr(attr));
     } else {
-      model.push_attr(attr.clone());
+      model.push_attr(value::normalize_cfg_attr(attr));
     }
   }
 

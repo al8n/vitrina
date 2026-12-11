@@ -42,16 +42,16 @@ pub(crate) fn parse_field(
   let mut state = FieldParseState::default();
 
   for attr in &field.attrs {
-    if attr.path().is_ident("vitrina") {
+    if value::path_is_ident_unraw(attr.path(), "vitrina") {
       attr.parse_args_with(|input: ParseStream<'_>| {
         parse_field_vitrina_list(input, index, &mut model, &mut state, spans)
       })?;
     } else if let Some(lines) = value::extract_doc_attr(attr) {
       model.docs_extend(lines);
-    } else if attr.path().is_ident("cfg") {
-      model.push_cfg(attr.clone());
+    } else if value::path_is_ident_unraw(attr.path(), "cfg") {
+      model.push_cfg(value::normalize_cfg_attr(attr));
     } else {
-      model.push_attr(attr.clone());
+      model.push_attr(value::normalize_cfg_attr(attr));
     }
   }
 

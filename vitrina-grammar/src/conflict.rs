@@ -14,7 +14,7 @@ use vitrina_codegen::{
 };
 
 use crate::{
-  spans::{SpanMap, TargetKey},
+  spans::{SpanMap, TargetKey, vec_span_word},
   value,
 };
 
@@ -454,7 +454,7 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
       if row.common().rename().is_none() && default_name.is_none() {
         continue;
       }
-      take_family(row.common(), key.key(), default_name)?;
+      take_family(row.common(), vec_span_word(key), default_name)?;
     }
   }
 
@@ -472,6 +472,11 @@ fn check_ctor_params(
 ) -> syn::Result<()> {
   let mut seen: Vec<(String, Site, Vec<String>)> = Vec::new();
   let mut builder_bindings: Vec<(String, Site, Vec<String>)> = Vec::new();
+  let const_params: Vec<(String, Vec<String>)> = model
+    .generics()
+    .const_params()
+    .map(|cp| (unraw(&cp.ident), value::existence_cfg_keys(&[&cp.attrs])))
+    .collect();
   let shape = model.shape();
   let field_count = fields.len();
   let builds_in_helper = fields.iter().any(|field| {
@@ -488,10 +493,27 @@ fn check_ctor_params(
         .all(|c| item_cfgs.contains(c) || ctor_cfgs.contains(c))
   };
 
+  let const_param_conflicts = |name: &str, cfgs: &[String]| {
+    always_active(cfgs)
+      && const_params
+        .iter()
+        .any(|(cp_name, cp_cfgs)| cp_name == name && always_active(cp_cfgs))
+  };
+
   let mut record_param =
     |ident: &Ident, site: Site, cfgs: Vec<String>, span: Span| -> syn::Result<()> {
       let raw_name = unraw(ident);
       let cur_always = always_active(&cfgs);
+      if const_param_conflicts(&raw_name, &cfgs) {
+        return Err(syn::Error::new(
+          span,
+          format!(
+            "{site}: constructor parameter `{raw_name}` in `{}` conflicts with const generic \
+             parameter `{raw_name}`",
+            ctor.name()
+          ),
+        ));
+      }
       if let Some((_, first_site, _)) = seen.iter().find(|(prev_name, _, prev_cfgs)| {
         *prev_name == raw_name && cur_always && always_active(prev_cfgs)
       }) {
@@ -525,11 +547,18 @@ fn check_ctor_params(
     let cfgs = value::existence_cfg_keys(&[field.cfgs(), field.attrs()]);
     let site = field_site(index, field);
     if builds_in_helper {
-      builder_bindings.push((
-        format!("__vitrina_{}", unraw(&param_ident)),
-        site.clone(),
-        cfgs.clone(),
-      ));
+      let binding = format!("__vitrina_{}", unraw(&param_ident));
+      if const_param_conflicts(&binding, &cfgs) {
+        return Err(syn::Error::new(
+          span,
+          format!(
+            "{site}: constructor builder binding `{binding}` in `{}` conflicts with const generic \
+             parameter `{binding}`",
+            ctor.name()
+          ),
+        ));
+      }
+      builder_bindings.push((binding, site.clone(), cfgs.clone()));
     }
     record_param(&param_ident, site, cfgs, span)?;
   }

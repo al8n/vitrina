@@ -3,8 +3,8 @@
 use quote::quote;
 use syn::{Generics, parse_quote};
 use vitrina_codegen::{
-  DefaultMode, DefaultModel, DefaultSource, EnumModel, Families, FieldDefault, FieldIdent,
-  FieldModel, StructModel, StructShape, VariantModel, ViewImpl, ViewSpec,
+  CtorModel, DefaultMode, DefaultModel, DefaultSource, EnumModel, Families, FieldDefault,
+  FieldIdent, FieldModel, StructModel, StructShape, VariantModel, ViewImpl, ViewSpec,
 };
 
 use super::common::{

@@ -4,9 +4,15 @@
 //! `ref` and `x_ref`), constructors, `default_<field>` / `DEFAULT_<FIELD>`, `vec` rows, enum
 //! helpers, and constructor `args(...)` parameters are refused at parse time with spans and error
 //! messages naming both sites.
+//!
+//! The grammar reasons about no configuration. Two generated items with one name collide here
+//! exactly when the emitters refuse them: under the same `cfg` text, or when either has none, so
+//! that they meet wherever both exist. Under `cfg`s the user makes exclusive a name may repeat,
+//! and a real overlap is rustc's duplicate-definition error in the configuration where both are
+//! active.
 
 use proc_macro2::{Ident, Span};
-use syn::{DeriveInput, Fields, Token, Variant, ext::IdentExt, punctuated::Punctuated};
+use syn::{Fields, Token, Variant, ext::IdentExt, punctuated::Punctuated};
 use vitrina_codegen::{
   CommonOptions, Conversion, CtorRole, EntrySite, EnumModel, Family, FieldIdent, FieldModel,
   FieldShape, ModelError, NameCollision, Rule, Site, StructModel, StructShape, VariantFamily,
@@ -79,49 +85,41 @@ fn variant_stem(variant: &VariantModel) -> String {
 struct Taken {
   raw_name: String,
   site: Site,
-  unresolved_cfgs: Vec<String>,
+  cfgs: Vec<String>,
 }
 
+#[derive(Default)]
 struct Registry {
-  known_cfgs: Vec<String>,
   taken: Vec<Taken>,
 }
 
 impl Registry {
-  fn new(known_cfgs: Vec<String>) -> Self {
-    Self {
-      known_cfgs,
-      taken: Vec::new(),
-    }
-  }
-
+  /// Takes `name` for an item that exists under `cfgs`, the text of its `cfg` predicates. A name
+  /// taken already under the same text, or by an item with no `cfg`, or by this one with none, is
+  /// a collision, as the emitters refuse it.
   fn take(
     &mut self,
     name: &Ident,
     site: Site,
-    unresolved_cfgs: Vec<String>,
+    mut cfgs: Vec<String>,
     span: Span,
   ) -> syn::Result<()> {
-    if value::cfg_groups_contradict(&[&self.known_cfgs, &unresolved_cfgs]) {
-      return Ok(());
-    }
+    cfgs.sort();
+    cfgs.dedup();
     let raw_name = unraw(name);
-    if value::cfg_groups_imply(&[&self.known_cfgs], &unresolved_cfgs) {
-      if let Some(first) = self.taken.iter().find(|taken| {
-        taken.raw_name == raw_name
-          && value::cfg_groups_imply(&[&self.known_cfgs], &taken.unresolved_cfgs)
-      }) {
-        let err = ModelError::new(
-          site,
-          Rule::NameCollision(NameCollision::new(name.clone(), first.site.clone())),
-        );
-        return Err(syn::Error::new(span, err.to_string()));
-      }
+    if let Some(first) = self.taken.iter().find(|taken| {
+      taken.raw_name == raw_name && (taken.cfgs.is_empty() || cfgs.is_empty() || taken.cfgs == cfgs)
+    }) {
+      let err = ModelError::new(
+        site,
+        Rule::NameCollision(NameCollision::new(name.clone(), first.site.clone())),
+      );
+      return Err(syn::Error::new(span, err.to_string()));
     }
     self.taken.push(Taken {
       raw_name,
       site,
-      unresolved_cfgs,
+      cfgs,
     });
     Ok(())
   }
@@ -164,7 +162,6 @@ fn resolve_name(common: &CommonOptions, default_name: &str, fallback_span: Span)
 /// Checks every generated method, associated constant, and constructor parameter name on a struct
 /// for collisions.
 pub(crate) fn check_struct(
-  input: &DeriveInput,
   model: &StructModel,
   syn_fields: &Fields,
   spans: &SpanMap,
@@ -176,8 +173,7 @@ pub(crate) fn check_struct(
     syn_fields.iter().map(|f| f.attrs.as_slice()).collect();
   let field_count = merged_fields.len();
   let shape = model.shape();
-  let known_cfgs = value::derive_known_cfgs(input);
-  let mut registry = Registry::new(known_cfgs.clone());
+  let mut registry = Registry::default();
 
   // 1. Generated default constants and functions (`options::emit`).
   for (index, field) in merged_fields.iter().enumerate() {
@@ -204,9 +200,9 @@ pub(crate) fn check_struct(
         .map(Ident::span)
         .or_else(|| spans.lookup(target, "default", 0, Some("const")))
         .unwrap_or(fallback_span);
-      let mut unresolved = value::cfg_attr_cfg_keys(orig_attrs);
-      unresolved.extend(value::existence_cfg_keys(&[const_spec.common().attrs()]));
-      registry.take(&name, site.clone(), unresolved, span)?;
+      let mut cfgs = value::cfg_attr_cfg_keys(orig_attrs);
+      cfgs.extend(value::existence_cfg_keys(&[const_spec.common().attrs()]));
+      registry.take(&name, site.clone(), cfgs, span)?;
     }
     if let Some(fn_spec) = default.func() {
       let name = match fn_spec.common().name() {
@@ -222,9 +218,9 @@ pub(crate) fn check_struct(
         .map(Ident::span)
         .or_else(|| spans.lookup(target, "default", 0, Some("fn")))
         .unwrap_or(fallback_span);
-      let mut unresolved = value::cfg_attr_cfg_keys(orig_attrs);
-      unresolved.extend(value::existence_cfg_keys(&[fn_spec.common().attrs()]));
-      registry.take(&name, site, unresolved, span)?;
+      let mut cfgs = value::cfg_attr_cfg_keys(orig_attrs);
+      cfgs.extend(value::existence_cfg_keys(&[fn_spec.common().attrs()]));
+      registry.take(&name, site, cfgs, span)?;
     }
   }
 
@@ -233,7 +229,6 @@ pub(crate) fn check_struct(
     model,
     fields: &merged_fields,
     syn_field_attrs: &syn_field_attrs,
-    known_cfgs: &known_cfgs,
     spans,
   };
   for (ctor_index, ctor) in model.ctors().iter().enumerate() {
@@ -270,9 +265,9 @@ pub(crate) fn check_struct(
         }
       };
       let span = method_span(common, spans, target, word, field.rename());
-      let mut unresolved = field_attr_cfgs.clone();
-      unresolved.extend(value::existence_cfg_keys(&[common.attrs()]));
-      registry.take(&name, site.clone(), unresolved, span)
+      let mut cfgs = field_attr_cfgs.clone();
+      cfgs.extend(value::existence_cfg_keys(&[common.attrs()]));
+      registry.take(&name, site.clone(), cfgs, span)
     };
 
     for spec in families.getters() {
@@ -410,50 +405,31 @@ struct CtorCheckCtx<'a> {
   model: &'a StructModel,
   fields: &'a [FieldModel],
   syn_field_attrs: &'a [&'a [syn::Attribute]],
-  known_cfgs: &'a [String],
   spans: &'a SpanMap,
 }
 
+/// Refuses two parameters of `ctor` with one name, a field's against a field's or an extra
+/// argument's, when both exist wherever the constructor does: their `cfg` text is empty or the
+/// constructor's own. Any other overlap is left to the emitters, which guard it with a
+/// `compile_error!` under the parameters' `cfg`s. Two extra arguments with one name, and a
+/// parameter named like a const parameter of the item, are the model's to refuse.
 fn check_ctor_params(
   ctx: &CtorCheckCtx<'_>,
   ctor_index: usize,
   ctor: &vitrina_codegen::CtorModel,
   ctor_cfgs: &[String],
 ) -> syn::Result<()> {
-  let known_cfgs = ctx.known_cfgs;
-  if value::cfg_groups_contradict(&[known_cfgs])
-    || !value::cfg_groups_imply(&[known_cfgs], ctor_cfgs)
-  {
-    return Ok(());
-  }
-
+  let always = |cfgs: &[String]| cfgs.iter().all(|cfg| ctor_cfgs.contains(cfg));
   let mut seen: Vec<(String, Site)> = Vec::new();
-  let active_const_params: Vec<String> = ctx
-    .model
-    .generics()
-    .const_params()
-    .filter(|cp| value::cfg_groups_imply(&[known_cfgs], &value::cfg_attr_cfg_keys(&cp.attrs)))
-    .map(|cp| unraw(&cp.ident))
-    .collect();
   let shape = ctx.model.shape();
   let field_count = ctx.fields.len();
 
   let mut record_param =
-    |ident: &Ident, site: Site, unresolved_cfgs: &[String], span: Span| -> syn::Result<()> {
-      if !value::cfg_groups_imply(&[known_cfgs], unresolved_cfgs) {
+    |ident: &Ident, site: Site, cfgs: &[String], span: Span| -> syn::Result<()> {
+      if !always(cfgs) {
         return Ok(());
       }
       let raw_name = unraw(ident);
-      if active_const_params.contains(&raw_name) {
-        return Err(syn::Error::new(
-          span,
-          format!(
-            "{site}: constructor parameter `{raw_name}` in `{}` conflicts with const generic \
-           parameter `{raw_name}`",
-            ctor.name()
-          ),
-        ));
-      }
       if let Some((_, first_site)) = seen.iter().find(|(prev_name, _)| *prev_name == raw_name) {
         return Err(syn::Error::new(
           span,
@@ -483,9 +459,8 @@ fn check_ctor_params(
       .unwrap_or_else(|| ctx.spans.target_span(target));
     let param_ident = method_ident(&stem, span);
     let orig_attrs = ctx.syn_field_attrs.get(index).copied().unwrap_or(&[]);
-    let unresolved_cfgs = value::cfg_attr_cfg_keys(orig_attrs);
-    let site = field_site(index, field);
-    record_param(&param_ident, site, &unresolved_cfgs, span)?;
+    let cfgs = value::cfg_attr_cfg_keys(orig_attrs);
+    record_param(&param_ident, field_site(index, field), &cfgs, span)?;
   }
 
   let args_site = Site::item().with_entry(EntrySite::new("new", ctor_index).with_option("args"));
@@ -516,7 +491,6 @@ fn is_parameter(field: &FieldModel, role: Option<&CtorRole>) -> bool {
 
 /// Checks every generated method name on an enum for collisions.
 pub(crate) fn check_enum(
-  input: &DeriveInput,
   model: &EnumModel,
   syn_variants: &Punctuated<Variant, Token![,]>,
   spans: &SpanMap,
@@ -526,8 +500,7 @@ pub(crate) fn check_enum(
     .map_err(|err| spans.map_enum_error(&err, model))?;
   let syn_variant_attrs: Vec<&[syn::Attribute]> =
     syn_variants.iter().map(|v| v.attrs.as_slice()).collect();
-  let known_cfgs = value::derive_known_cfgs(input);
-  let mut registry = Registry::new(known_cfgs.clone());
+  let mut registry = Registry::default();
 
   for (index, variant) in merged_variants.iter().enumerate() {
     let target = TargetKey::Variant(index);
@@ -547,9 +520,9 @@ pub(crate) fn check_enum(
         VariantFamily::Is.word(),
         variant.rename(),
       );
-      let mut unresolved = variant_attr_cfgs.clone();
-      unresolved.extend(value::existence_cfg_keys(&[common.attrs()]));
-      registry.take(&name, site.clone(), unresolved, span)?;
+      let mut cfgs = variant_attr_cfgs.clone();
+      cfgs.extend(value::existence_cfg_keys(&[common.attrs()]));
+      registry.take(&name, site.clone(), cfgs, span)?;
     }
 
     if !variant.is_unit() {
@@ -566,11 +539,11 @@ pub(crate) fn check_enum(
           VariantFamily::Unwrap.word(),
           variant.rename(),
         );
-        let mut unresolved = variant_attr_cfgs.clone();
-        unresolved.extend(value::existence_cfg_keys(&[common.attrs()]));
-        registry.take(&owned_name, site.clone(), unresolved.clone(), span)?;
-        registry.take(&ref_name, site.clone(), unresolved.clone(), span)?;
-        registry.take(&mut_name, site.clone(), unresolved, span)?;
+        let mut cfgs = variant_attr_cfgs.clone();
+        cfgs.extend(value::existence_cfg_keys(&[common.attrs()]));
+        registry.take(&owned_name, site.clone(), cfgs.clone(), span)?;
+        registry.take(&ref_name, site.clone(), cfgs.clone(), span)?;
+        registry.take(&mut_name, site.clone(), cfgs, span)?;
       }
 
       for spec in variant.families().try_unwraps() {
@@ -586,11 +559,11 @@ pub(crate) fn check_enum(
           VariantFamily::TryUnwrap.word(),
           variant.rename(),
         );
-        let mut unresolved = variant_attr_cfgs.clone();
-        unresolved.extend(value::existence_cfg_keys(&[common.attrs()]));
-        registry.take(&owned_name, site.clone(), unresolved.clone(), span)?;
-        registry.take(&ref_name, site.clone(), unresolved.clone(), span)?;
-        registry.take(&mut_name, site.clone(), unresolved, span)?;
+        let mut cfgs = variant_attr_cfgs.clone();
+        cfgs.extend(value::existence_cfg_keys(&[common.attrs()]));
+        registry.take(&owned_name, site.clone(), cfgs.clone(), span)?;
+        registry.take(&ref_name, site.clone(), cfgs.clone(), span)?;
+        registry.take(&mut_name, site.clone(), cfgs, span)?;
       }
     }
   }
@@ -624,11 +597,10 @@ pub(crate) fn check_enum(
       .unwrap_or_else(|| Ident::new("try_from_str", span));
     let site = Site::item().with_entry(EntrySite::new("from_str", 0));
     let cfgs = value::existence_cfg_keys(&[common.attrs()]);
+    // The generated error type sits beside the enum, which always exists: one name meets the
+    // other wherever the parser does.
     if let Some(err_ident) = parse.error() {
-      if unraw(err_ident) == unraw(model.ident())
-        && !value::cfg_groups_contradict(&[&known_cfgs])
-        && value::cfg_groups_imply(&[&known_cfgs], &cfgs)
-      {
+      if unraw(err_ident) == unraw(model.ident()) {
         return Err(syn::Error::new(
           err_ident.span(),
           format!(

@@ -1499,6 +1499,7 @@ pub(crate) fn parse_vec_type_level(
   defaults: &mut Families,
   seen_keys: &mut Vec<&'static str>,
   take_enabled_span: &mut Option<Span>,
+  take_off_span: &mut Option<Span>,
   spans: &mut SpanMap,
 ) -> syn::Result<()> {
   reject_eq(input, "vec")?;
@@ -1553,8 +1554,8 @@ pub(crate) fn parse_vec_type_level(
       if enabled {
         *take_enabled_span = Some(key_span);
       } else {
-        spans.record_entry(TargetKey::Item, "take", 0, key_span);
-        defaults.push_skip(Family::Take);
+        // The `vec` fields' default only: `item.rs` applies it to each of them.
+        *take_off_span = Some(key_span);
       }
     } else if let Some(vec_key) = words::vec_key_from_word(&key_name) {
       let key_str = vec_key.key();

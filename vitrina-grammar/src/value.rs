@@ -1,7 +1,7 @@
 //! Value parsers (bare-or-quoted forms, expressions inside `value = …`, doc lines, and attribute
 //! token helpers).
 
-use std::{collections::HashMap, path::PathBuf};
+use std::path::PathBuf;
 
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use syn::{
@@ -330,62 +330,8 @@ pub(crate) fn first_existence_cfg_span(attrs: &[Attribute]) -> Option<Span> {
   None
 }
 
-/// Collects every top-level `#[cfg(...)]` predicate on the surviving derive item itself, its
-/// generic parameters, and its surviving fields or variants. In derive mode, `rustc` removes
-/// disabled items, fields, variants, and generic parameters before invoking the derive, so every
-/// surviving top-level `#[cfg(...)]` is known true for the current compilation.
-pub(crate) fn derive_known_cfgs(input: &syn::DeriveInput) -> Vec<String> {
-  let mut out = direct_cfg_keys(&input.attrs);
-  for param in &input.generics.params {
-    let attrs = match param {
-      syn::GenericParam::Lifetime(p) => &p.attrs,
-      syn::GenericParam::Type(p) => &p.attrs,
-      syn::GenericParam::Const(p) => &p.attrs,
-    };
-    out.extend(direct_cfg_keys(attrs));
-  }
-  match &input.data {
-    syn::Data::Struct(data) => {
-      for field in &data.fields {
-        out.extend(direct_cfg_keys(&field.attrs));
-      }
-    }
-    syn::Data::Enum(data) => {
-      for variant in &data.variants {
-        out.extend(direct_cfg_keys(&variant.attrs));
-        for field in &variant.fields {
-          out.extend(direct_cfg_keys(&field.attrs));
-        }
-      }
-    }
-    syn::Data::Union(_) => {}
-  }
-  out.sort();
-  out.dedup();
-  out
-}
-
-/// Extracts canonicalized existence `cfg` predicate strings from top-level `#[cfg(...)]`
-/// attributes (ignoring `#[cfg_attr(...)]`).
-fn direct_cfg_keys(attrs: &[Attribute]) -> Vec<String> {
-  let mut out = Vec::new();
-  for attr in attrs {
-    let Meta::List(list) = &attr.meta else {
-      continue;
-    };
-    if path_is_ident_unraw(&list.path, "cfg") {
-      if let Some(pred) = normalize_cfg_predicate(&list.tokens) {
-        out.push(pred);
-      }
-    }
-  }
-  out.sort();
-  out.dedup();
-  out
-}
-
-/// Extracts canonicalized existence `cfg` predicate strings nested inside `#[cfg_attr(...)]`
-/// attributes (ignoring top-level `#[cfg(...)]`).
+/// The text of each existence `cfg` predicate nested inside `#[cfg_attr(...)]` attributes
+/// (ignoring top-level `#[cfg(...)]`), sorted and without repeats.
 pub(crate) fn cfg_attr_cfg_keys(attrs: &[Attribute]) -> Vec<String> {
   let mut out = Vec::new();
   for attr in attrs {
@@ -401,8 +347,9 @@ pub(crate) fn cfg_attr_cfg_keys(attrs: &[Attribute]) -> Vec<String> {
   out
 }
 
-/// Extracts canonicalized existence `cfg` predicate strings from direct `#[cfg(...)]` attributes
-/// and any `cfg(...)` nested inside `#[cfg_attr(...)]` (recursively).
+/// The text of each existence `cfg` predicate, from direct `#[cfg(...)]` attributes and any
+/// `cfg(...)` nested inside `#[cfg_attr(...)]` (recursively), sorted and without repeats. Two
+/// generated items compare their `cfg`s by this text and nothing more.
 pub(crate) fn existence_cfg_keys(slices: &[&[Attribute]]) -> Vec<String> {
   let mut out = Vec::new();
   for attrs in slices {
@@ -453,42 +400,27 @@ fn collect_cfg_attr_existence_preds(tokens: &TokenStream, out: &mut Vec<String>)
   }
 }
 
-/// A collected `MetaList` paired with any enclosing `#[cfg_attr(cond, ...)]` conditions required
-/// for that attribute to apply.
-pub(crate) struct GuardedAttrList {
-  pub(crate) conds: Vec<String>,
-  pub(crate) list: syn::MetaList,
-}
-
-/// Collects every `MetaList` matching any ident in `target_idents` directly in `attrs` or nested
-/// inside `#[cfg_attr(...)]` (recursively), retaining the enclosing `cfg_attr` conditions.
-pub(crate) fn collect_attr_lists_with_cfgs(
+/// Collects every `MetaList` named one of `target_idents`, written directly in `attrs` or nested
+/// inside `#[cfg_attr(...)]`, nested ones included. The `cfg_attr` conditions are not kept: the
+/// grammar reasons about no configuration, and checks each such attribute as if it applies.
+pub(crate) fn collect_attr_lists(
   attrs: &[Attribute],
   target_idents: &[&str],
-) -> Vec<GuardedAttrList> {
+) -> Vec<syn::MetaList> {
   let mut out = Vec::new();
-  let mut conds = Vec::new();
   for attr in attrs {
     if let Meta::List(list) = &attr.meta {
-      collect_meta_list_guarded(list, target_idents, &mut conds, &mut out);
+      collect_meta_list(list, target_idents, &mut out);
     }
   }
   out
 }
 
-fn collect_meta_list_guarded(
-  list: &syn::MetaList,
-  target_idents: &[&str],
-  conds: &mut Vec<String>,
-  out: &mut Vec<GuardedAttrList>,
-) {
+fn collect_meta_list(list: &syn::MetaList, target_idents: &[&str], out: &mut Vec<syn::MetaList>) {
   // Outer derive attributes (`serde`, `arg`, `clap`, `structopt`) are matched with exact
   // `is_ident` to mirror `serde_derive` and `clap_derive` (which ignore `#[r#serde]` / `#[r#arg]`).
   if target_idents.iter().any(|ident| list.path.is_ident(ident)) {
-    out.push(GuardedAttrList {
-      conds: conds.clone(),
-      list: list.clone(),
-    });
+    out.push(list.clone());
     return;
   }
   if !path_is_ident_unraw(&list.path, "cfg_attr") {
@@ -498,296 +430,13 @@ fn collect_meta_list_guarded(
   if segments.len() < 2 {
     return;
   }
-  let Some(cond) = normalize_cfg_predicate(&segments.remove(0)) else {
-    return;
-  };
-  conds.push(cond);
+  segments.remove(0);
   for segment in segments {
     if segment.is_empty() {
       continue;
     }
     if let Ok(Meta::List(inner)) = syn::parse2::<Meta>(segment) {
-      collect_meta_list_guarded(&inner, target_idents, conds, out);
+      collect_meta_list(&inner, target_idents, out);
     }
   }
-  conds.pop();
-}
-
-/// Simplified Boolean representation of a Rust `cfg` predicate for contradiction detection.
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum CfgPred {
-  True,
-  False,
-  Atom(String),
-  Not(Box<CfgPred>),
-  All(Vec<CfgPred>),
-  Any(Vec<CfgPred>),
-}
-
-fn parse_cfg_pred(src: &str) -> CfgPred {
-  let Ok(tokens) = src.parse::<TokenStream>() else {
-    return CfgPred::Atom(src.to_owned());
-  };
-  parse_cfg_tokens(tokens)
-}
-
-fn parse_cfg_tokens(tokens: TokenStream) -> CfgPred {
-  let raw = tokens.to_string();
-  if raw == "true" {
-    return CfgPred::True;
-  }
-  if raw == "false" {
-    return CfgPred::False;
-  }
-  let Ok(meta) = syn::parse2::<Meta>(tokens.clone()) else {
-    return CfgPred::Atom(format!("raw:{raw}"));
-  };
-  match meta {
-    Meta::Path(path) => {
-      if let Some(ident) = path.get_ident() {
-        CfgPred::Atom(format!("ident:{}", ident.unraw()))
-      } else {
-        CfgPred::Atom(format!("raw:{raw}"))
-      }
-    }
-    Meta::NameValue(nv) => {
-      if let Some(ident) = nv.path.get_ident() {
-        let key = ident.unraw();
-        let mut expr = &nv.value;
-        while let Expr::Group(group) = expr {
-          if !group.attrs.is_empty() {
-            break;
-          }
-          expr = &group.expr;
-        }
-        if let Expr::Lit(ExprLit {
-          attrs,
-          lit: Lit::Str(lit),
-        }) = expr
-        {
-          if attrs.is_empty() {
-            return CfgPred::Atom(format!("kv:{key}={}", lit.value()));
-          }
-        }
-      }
-      CfgPred::Atom(format!("raw:{raw}"))
-    }
-    Meta::List(list) if path_is_ident_unraw(&list.path, "all") => {
-      let items: Vec<CfgPred> = split_top_level_commas(&list.tokens)
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .map(parse_cfg_tokens)
-        .collect();
-      if items.is_empty() {
-        CfgPred::True
-      } else {
-        CfgPred::All(items)
-      }
-    }
-    Meta::List(list) if path_is_ident_unraw(&list.path, "any") => {
-      let items: Vec<CfgPred> = split_top_level_commas(&list.tokens)
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .map(parse_cfg_tokens)
-        .collect();
-      if items.is_empty() {
-        CfgPred::False
-      } else {
-        CfgPred::Any(items)
-      }
-    }
-    Meta::List(list) if path_is_ident_unraw(&list.path, "not") => {
-      let mut items: Vec<TokenStream> = split_top_level_commas(&list.tokens)
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect();
-      if items.len() == 1 {
-        negate_pred(parse_cfg_tokens(items.remove(0)))
-      } else {
-        CfgPred::Atom(format!("raw:{raw}"))
-      }
-    }
-    _ => CfgPred::Atom(format!("raw:{raw}")),
-  }
-}
-
-fn negate_pred(pred: CfgPred) -> CfgPred {
-  match pred {
-    CfgPred::True => CfgPred::False,
-    CfgPred::False => CfgPred::True,
-    CfgPred::Not(inner) => *inner,
-    CfgPred::Any(items) => CfgPred::All(items.into_iter().map(negate_pred).collect()),
-    CfgPred::All(items) => CfgPred::Any(items.into_iter().map(negate_pred).collect()),
-    atom @ CfgPred::Atom(_) => CfgPred::Not(Box::new(atom)),
-  }
-}
-
-fn flatten_conjuncts(pred: CfgPred, out: &mut Vec<CfgPred>) {
-  match pred {
-    CfgPred::True => {}
-    CfgPred::All(items) => {
-      for item in items {
-        flatten_conjuncts(item, out);
-      }
-    }
-    other => out.push(other),
-  }
-}
-
-/// Returns `true` when the conjunction of all `cfg` predicate slices in `groups` is provably
-/// unsatisfiable (for example, contains `any()`, `P` together with `not(P)`, or nested
-/// `cfg_attr` / `any` / `all` combinations with no satisfying truth assignment).
-pub(crate) fn cfg_groups_contradict(groups: &[&[String]]) -> bool {
-  let mut conjuncts = Vec::new();
-  for group in groups {
-    for raw in *group {
-      flatten_conjuncts(parse_cfg_pred(raw), &mut conjuncts);
-    }
-  }
-  let mut budget = 256usize;
-  is_unsat(conjuncts, HashMap::new(), &mut budget)
-}
-
-/// Returns `true` when the conjunction of all `cfg` predicates in `premise_groups` provably
-/// implies every predicate in `required` (`premises ∧ ¬r` is unsatisfiable for every `r`).
-pub(crate) fn cfg_groups_imply(premise_groups: &[&[String]], required: &[String]) -> bool {
-  if required.is_empty() {
-    return true;
-  }
-  let mut base = Vec::new();
-  for group in premise_groups {
-    for raw in *group {
-      flatten_conjuncts(parse_cfg_pred(raw), &mut base);
-    }
-  }
-  required.iter().all(|req| {
-    let mut conjuncts = base.clone();
-    flatten_conjuncts(negate_pred(parse_cfg_pred(req)), &mut conjuncts);
-    let mut budget = 256usize;
-    is_unsat(conjuncts, HashMap::new(), &mut budget)
-  })
-}
-
-fn simplify_pred(pred: CfgPred, env: &HashMap<String, bool>) -> CfgPred {
-  match pred {
-    CfgPred::True => CfgPred::True,
-    CfgPred::False => CfgPred::False,
-    CfgPred::Atom(name) => match env.get(&name) {
-      Some(true) => CfgPred::True,
-      Some(false) => CfgPred::False,
-      None => CfgPred::Atom(name),
-    },
-    CfgPred::Not(inner) => match simplify_pred(*inner, env) {
-      CfgPred::True => CfgPred::False,
-      CfgPred::False => CfgPred::True,
-      CfgPred::Not(x) => *x,
-      other => negate_pred(other),
-    },
-    CfgPred::All(items) => {
-      let mut out = Vec::new();
-      for item in items {
-        match simplify_pred(item, env) {
-          CfgPred::False => return CfgPred::False,
-          CfgPred::True => {}
-          CfgPred::All(sub) => out.extend(sub),
-          other => out.push(other),
-        }
-      }
-      match out.len() {
-        0 => CfgPred::True,
-        1 => out.pop().expect("len == 1"),
-        _ => CfgPred::All(out),
-      }
-    }
-    CfgPred::Any(items) => {
-      let mut out = Vec::new();
-      for item in items {
-        match simplify_pred(item, env) {
-          CfgPred::True => return CfgPred::True,
-          CfgPred::False => {}
-          CfgPred::Any(sub) => out.extend(sub),
-          other => out.push(other),
-        }
-      }
-      match out.len() {
-        0 => CfgPred::False,
-        1 => out.pop().expect("len == 1"),
-        _ => CfgPred::Any(out),
-      }
-    }
-  }
-}
-
-fn first_atom(pred: &CfgPred) -> Option<String> {
-  match pred {
-    CfgPred::Atom(name) => Some(name.clone()),
-    CfgPred::Not(inner) => first_atom(inner),
-    CfgPred::All(items) | CfgPred::Any(items) => items.iter().find_map(first_atom),
-    CfgPred::True | CfgPred::False => None,
-  }
-}
-
-/// Unit-propagation + bounded DPLL unsatisfiability check on `CfgPred` conjuncts.
-///
-/// Conservatively returns `false` (possibly satisfiable) if the split budget is exhausted.
-fn is_unsat(
-  mut conjuncts: Vec<CfgPred>,
-  mut env: HashMap<String, bool>,
-  budget: &mut usize,
-) -> bool {
-  loop {
-    let mut changed = false;
-    let mut stack = Vec::new();
-    for pred in conjuncts {
-      flatten_conjuncts(simplify_pred(pred, &env), &mut stack);
-    }
-    let mut remaining = Vec::new();
-    for pred in stack {
-      match pred {
-        CfgPred::True => {}
-        CfgPred::False => return true,
-        CfgPred::Atom(name) => match env.get(&name) {
-          Some(false) => return true,
-          Some(true) => {}
-          None => {
-            env.insert(name, true);
-            changed = true;
-          }
-        },
-        CfgPred::Not(inner) => match *inner {
-          CfgPred::Atom(name) => match env.get(&name) {
-            Some(true) => return true,
-            Some(false) => {}
-            None => {
-              env.insert(name, false);
-              changed = true;
-            }
-          },
-          other => remaining.push(negate_pred(other)),
-        },
-        other => remaining.push(other),
-      }
-    }
-    conjuncts = remaining;
-    if !changed {
-      break;
-    }
-  }
-
-  let Some(branch_atom) = conjuncts.iter().find_map(first_atom) else {
-    return false;
-  };
-  if *budget == 0 {
-    return false;
-  }
-  *budget -= 1;
-
-  let mut env_true = env.clone();
-  env_true.insert(branch_atom.clone(), true);
-  if !is_unsat(conjuncts.clone(), env_true, budget) {
-    return false;
-  }
-
-  env.insert(branch_atom, false);
-  is_unsat(conjuncts, env, budget)
 }

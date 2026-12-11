@@ -5,7 +5,7 @@ use syn::{
   Attribute, Data, DataEnum, DataStruct, DeriveInput, Fields, Path, Token, ext::IdentExt,
   parse::ParseStream, punctuated::Punctuated,
 };
-use vitrina_codegen::{EnumModel, Family, ItemModel, Rule, StructModel, StructShape};
+use vitrina_codegen::{EnumModel, Family, FieldShape, ItemModel, Rule, StructModel, StructShape};
 
 use crate::{
   check, conflict,
@@ -61,10 +61,31 @@ fn parse_struct(input: &DeriveInput, data: &DataStruct) -> syn::Result<StructMod
     model.push_field(field_model);
   }
 
+  // A type-level `vec(take = false)` is the `take` default of the `vec` fields, and of no other:
+  // each `vec` field that does not decide `take` itself skips it. A type-level `take` entry asks
+  // for it on every field, which the switch contradicts on a `vec` field.
+  if let Some(take_off_span) = state.vec_take_off_span {
+    let type_level_take = !model.defaults().takes().is_empty();
+    for field in model.fields_mut() {
+      let families = field.families();
+      if !matches!(field.shape(), FieldShape::Vec(_))
+        || !families.takes().is_empty()
+        || families.skips_family(Family::Take)
+      {
+        continue;
+      }
+      if type_level_take {
+        return Err(syn::Error::new(take_off_span, Rule::SkipWithEntry("take")));
+      }
+      field.families_mut().push_skip(Family::Take);
+    }
+  }
+
   model
     .check()
     .map_err(|err| spans.map_struct_error(&err, &model))?;
-  conflict::check_struct(input, &model, &data.fields, &spans)?;
+  conflict::check_struct(&model, &data.fields, &spans)?;
+  check::check_foreign_defaults(input, &model)?;
 
   if state.check.serde || state.check.clap {
     check::check_struct(input, &model, state.check)?;
@@ -81,6 +102,7 @@ struct StructTypeState {
   has_default: bool,
   seen_vec_keys: Vec<&'static str>,
   take_enabled_span: Option<Span>,
+  vec_take_off_span: Option<Span>,
   check: CheckConfig,
 }
 
@@ -124,6 +146,7 @@ fn parse_struct_vitrina_list(
             model.defaults_mut(),
             &mut state.seen_vec_keys,
             &mut state.take_enabled_span,
+            &mut state.vec_take_off_span,
             spans,
           )?;
         }
@@ -227,7 +250,7 @@ fn parse_enum(input: &DeriveInput, data: &DataEnum) -> syn::Result<EnumModel> {
   model
     .check()
     .map_err(|err| spans.map_enum_error(&err, &model))?;
-  conflict::check_enum(input, &model, &data.variants, &spans)?;
+  conflict::check_enum(&model, &data.variants, &spans)?;
 
   Ok(model)
 }

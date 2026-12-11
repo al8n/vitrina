@@ -371,6 +371,19 @@ impl StructModel {
           Rule::OptionNotAllowed(option),
         ));
       }
+      let args = ctor.args();
+      for (position, arg) in args.iter().enumerate() {
+        let name = arg.name().unraw();
+        if args[..position]
+          .iter()
+          .any(|other| other.name().unraw() == name)
+        {
+          return Err(ModelError::new(
+            Site::item().with_entry(at.with_option("args")),
+            Rule::DuplicateArg(arg.name().clone()),
+          ));
+        }
+      }
     }
 
     for (index, field) in self.fields().iter().enumerate() {

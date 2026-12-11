@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use proc_macro2::{Ident, Span};
+use syn::ext::IdentExt;
 use vitrina_codegen::{
   Conversion, EnumModel, Family, FromStrMode, ModelError, Rule, Site, StructModel, Target, VecKey,
   ViewSpec,
@@ -275,7 +276,10 @@ impl SpanMap {
   /// Maps a struct `ModelError` from `vitrina-codegen` into a spanned `syn::Error`.
   pub(crate) fn map_struct_error(&self, err: &ModelError, model: &StructModel) -> syn::Error {
     let span = match err.rule() {
-      Rule::ReservedName(ident) => ident.span(),
+      Rule::ReservedName(ident) | Rule::ParamNamedLikeItem(ident) => ident.span(),
+      Rule::ParamNamedLikeConst(name) | Rule::DuplicateArg(name) => self
+        .ctor_param_span(err, model, name)
+        .unwrap_or_else(|| self.span_for_site(err.site())),
       Rule::NameCollision(_) => self.helper_collision_span(err.site(), model),
       Rule::CfgOnTupleField => {
         if let Target::Field(f) = err.site().target() {
@@ -314,10 +318,38 @@ impl SpanMap {
     format_model_error(span, err)
   }
 
+  /// The span of the constructor parameter a rule about `name` refuses: the last extra argument
+  /// of that name, for a refusal at an `args` site, or the field's `rename` or name.
+  fn ctor_param_span(&self, err: &ModelError, model: &StructModel, name: &Ident) -> Option<Span> {
+    let site = err.site();
+    match site.target() {
+      Target::Field(f) => {
+        let field = model.fields().get(f.index())?;
+        Some(
+          field
+            .rename()
+            .map_or_else(|| self.span_for_site(site), Ident::span),
+        )
+      }
+      Target::Item => {
+        let entry = site.entry()?;
+        let ctor = model.ctors().get(entry.index())?;
+        let raw = name.unraw();
+        ctor
+          .args()
+          .iter()
+          .rev()
+          .find(|arg| arg.name().unraw() == raw)
+          .map(|arg| arg.name().span())
+      }
+      _ => None,
+    }
+  }
+
   /// Maps an enum `ModelError` from `vitrina-codegen` into a spanned `syn::Error`.
   pub(crate) fn map_enum_error(&self, err: &ModelError, model: &EnumModel) -> syn::Error {
     let span = match err.rule() {
-      Rule::ReservedName(ident) => ident.span(),
+      Rule::ReservedName(ident) | Rule::ParamNamedLikeItem(ident) => ident.span(),
       Rule::NameCollision(_)
         if err
           .site()

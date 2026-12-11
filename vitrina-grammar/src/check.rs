@@ -13,6 +13,10 @@ use crate::{conflict, entry::CheckConfig, value};
 
 /// Validates `#[serde(...)]` and `#[arg(...)]`/`#[clap(...)]` attributes on `input` against
 /// `model`'s vitrina defaults.
+///
+/// The check reasons about no configuration: each such attribute is checked as if it applies, and
+/// a default it names is checked by name. Whether the named helper exists under the active `cfg`s
+/// is rustc's to report.
 pub(crate) fn check_struct(
   input: &DeriveInput,
   model: &StructModel,
@@ -23,21 +27,16 @@ pub(crate) fn check_struct(
   };
   let type_name = conflict::unraw(model.ident());
   let generics = model.generics();
-  let mut item_cfgs = value::derive_known_cfgs(input);
-  item_cfgs.extend(value::cfg_attr_cfg_keys(&input.attrs));
 
   if config.serde {
-    check_serde_container(input, &data.fields, model, &item_cfgs)?;
+    check_serde_container(input, model)?;
   }
 
   let field_count = model.fields().len();
   for (syn_field, field_model) in data.fields.iter().zip(model.fields()) {
-    let field_cfgs = value::existence_cfg_keys(&[syn_field.attrs.as_slice()]);
     let expected = ExpectedDefaults::for_field(field_model, model, field_count);
     if config.serde {
       check_serde_field(
-        &item_cfgs,
-        &field_cfgs,
         &syn_field.attrs,
         field_model,
         &type_name,
@@ -47,8 +46,6 @@ pub(crate) fn check_struct(
     }
     if config.clap {
       check_clap_field(
-        &item_cfgs,
-        &field_cfgs,
         &syn_field.attrs,
         field_model,
         &type_name,
@@ -61,30 +58,107 @@ pub(crate) fn check_struct(
   Ok(())
 }
 
-struct ExpectedHelper {
-  name: String,
-  cfgs: Vec<String>,
-}
+/// Refuses a `serde` or `clap` default on a field that names a default helper or constant vitrina
+/// generates for another field, whether or not `check(serde, clap)` is on.
+///
+/// Generated names may repeat across fields under `cfg`s the user makes exclusive. A default that
+/// names such a helper would then resolve, in a configuration without the field's own helper, to
+/// the other field's, and give a different default with no error. The check is by name only: a
+/// default may name a helper only its own field generates, or a function vitrina does not
+/// generate.
+pub(crate) fn check_foreign_defaults(input: &DeriveInput, model: &StructModel) -> syn::Result<()> {
+  let Data::Struct(data) = &input.data else {
+    return Ok(());
+  };
+  let type_name = conflict::unraw(model.ident());
+  let generics = model.generics();
+  let field_count = model.fields().len();
+  let helpers: Vec<ExpectedDefaults> = model
+    .fields()
+    .iter()
+    .map(|field| ExpectedDefaults::for_field(field, model, field_count))
+    .collect();
 
-impl ExpectedHelper {
-  /// Returns the helper name unless its existence guard provably contradicts the reference's
-  /// active configuration (e.g. `cfg(any())` or `not(wire)` vs `wire`).
-  ///
-  /// When a helper carries a satisfiable feature gate such as `cfg(feature = "serde")`, rustc
-  /// expands an outer `#[cfg_attr(feature = "serde", serde(default = ...))]` before the derive
-  /// runs, leaving an unguarded reference alongside the gated helper. Accepting satisfiable
-  /// feature-gated helpers avoids rejecting valid derives while still rejecting missing and
-  /// provably disabled helpers immediately.
-  fn active_under(&self, ctx_cfgs: &[&[String]]) -> Option<&str> {
-    let mut groups = ctx_cfgs.to_vec();
-    groups.push(self.cfgs.as_slice());
-    (!value::cfg_groups_contradict(&groups)).then_some(self.name.as_str())
+  for (index, syn_field) in data.fields.iter().enumerate() {
+    let foreign: Vec<&str> = helpers
+      .iter()
+      .enumerate()
+      .filter(|(other, _)| *other != index)
+      .flat_map(|(_, helper)| helper.func.iter().chain(helper.constant.iter()))
+      .map(String::as_str)
+      .collect();
+    if foreign.is_empty() {
+      continue;
+    }
+    let refuse = |name: &str, span: Span| {
+      syn::Error::new(span, Rule::ForeignDefaultHelper(Ident::new(name, span)))
+    };
+
+    for list in value::collect_attr_lists(&syn_field.attrs, &["serde"]) {
+      for item in parse_serde_items(&list.tokens) {
+        let SerdeRhs::Eq(expr) = &item.rhs else {
+          continue;
+        };
+        if item.key != "default" {
+          continue;
+        }
+        let Some(lit) = extract_lit_str(expr) else {
+          continue;
+        };
+        let Ok(path) = lit.parse::<ExprPath>() else {
+          continue;
+        };
+        if let Some(name) = foreign
+          .iter()
+          .find(|name| path_matches_type_item(&path, &type_name, generics, name, false))
+        {
+          return Err(refuse(name, lit.span()));
+        }
+      }
+    }
+
+    for list in value::collect_attr_lists(&syn_field.attrs, &["arg", "clap", "structopt"]) {
+      for item in parse_clap_items(&list.tokens) {
+        if !is_clap_default_key(&item.key) {
+          continue;
+        }
+        let exprs: Vec<&Expr> = match &item.rhs {
+          ClapRhs::Eq(expr) => vec![&**expr],
+          ClapRhs::Call(_, args) => args.iter().collect(),
+          ClapRhs::Bare | ClapRhs::Malformed(_) => continue,
+        };
+        for expr in exprs {
+          if let Some(name) = foreign.iter().find(|name| {
+            clap_expr_matches_vitrina(expr, &type_name, generics, Some(*name), Some(*name))
+          }) {
+            return Err(refuse(name, expr.span()));
+          }
+        }
+      }
+    }
   }
+  Ok(())
 }
 
+/// Whether `key` sets a clap default, typed or as text.
+fn is_clap_default_key(key: &str) -> bool {
+  matches!(
+    key,
+    "default_value_t"
+      | "default_value_os_t"
+      | "default_values_t"
+      | "default_values_os_t"
+      | "default_value"
+      | "default_value_os"
+      | "default_values"
+      | "default_values_os"
+  )
+}
+
+/// The names of the helpers a field's default generates: its function and its constant.
 struct ExpectedDefaults {
-  func: Option<ExpectedHelper>,
-  constant: Option<ExpectedHelper>,
+  func: Option<String>,
+  constant: Option<String>,
 }
 
 impl ExpectedDefaults {
@@ -96,88 +170,52 @@ impl ExpectedDefaults {
       };
     };
     let stem = conflict::field_stem(field, model.shape(), field_count);
-    let func = default.func().map(|spec| {
-      let name = match spec.common().name() {
-        Some(name) => conflict::unraw(name),
-        None => {
-          let s = stem.as_deref().unwrap_or("");
-          conflict::unraw(&conflict::method_ident(
-            &conflict::default_fn_name(s),
-            Span::call_site(),
-          ))
-        }
-      };
-      let cfgs = value::existence_cfg_keys(&[spec.common().attrs()]);
-      ExpectedHelper { name, cfgs }
-    });
-    let constant = default.constant().map(|spec| {
-      let name = match spec.common().name() {
-        Some(name) => conflict::unraw(name),
-        None => {
-          let s = stem.as_deref().unwrap_or("");
-          conflict::unraw(&conflict::method_ident(
-            &conflict::default_const_name(s),
-            Span::call_site(),
-          ))
-        }
-      };
-      let cfgs = value::existence_cfg_keys(&[spec.common().attrs()]);
-      ExpectedHelper { name, cfgs }
-    });
+    let named = |name: Option<&Ident>, default_name: fn(&str) -> String| match name {
+      Some(name) => conflict::unraw(name),
+      None => {
+        let stem = stem.as_deref().unwrap_or("");
+        conflict::unraw(&conflict::method_ident(
+          &default_name(stem),
+          Span::call_site(),
+        ))
+      }
+    };
+    let func = default
+      .func()
+      .map(|spec| named(spec.common().name(), conflict::default_fn_name));
+    let constant = default
+      .constant()
+      .map(|spec| named(spec.common().name(), conflict::default_const_name));
     Self { func, constant }
   }
 }
 
-/// F26: refuses a container-level `#[serde(default)]` whenever any required field can coexist
-/// with the attribute's `cfg_attr` conditions.
-fn check_serde_container(
-  input: &DeriveInput,
-  syn_fields: &syn::Fields,
-  model: &StructModel,
-  item_cfgs: &[String],
-) -> syn::Result<()> {
-  let required_field_cfgs: Vec<Vec<String>> = syn_fields
-    .iter()
-    .zip(model.fields())
-    .filter(|(_, f)| f.default().is_none())
-    .map(|(sf, _)| value::existence_cfg_keys(&[sf.attrs.as_slice()]))
-    .collect();
-  if required_field_cfgs.is_empty() {
+/// F26: refuses a container-level `#[serde(default)]` when any field is required, whatever the
+/// `cfg_attr`s around the attribute.
+fn check_serde_container(input: &DeriveInput, model: &StructModel) -> syn::Result<()> {
+  if model.fields().iter().all(|field| field.default().is_some()) {
     return Ok(());
   }
-
-  for guarded in value::collect_attr_lists_with_cfgs(&input.attrs, &["serde"]) {
-    let items = parse_serde_items(&guarded.list.tokens);
-    for item in items {
-      if item.key != "default" {
-        continue;
-      }
-      let applies_to_required = required_field_cfgs
-        .iter()
-        .any(|field_cfgs| !value::cfg_groups_contradict(&[item_cfgs, &guarded.conds, field_cfgs]));
-      if applies_to_required {
-        return Err(syn::Error::new(item.key_span, Rule::SerdeContainerDefault));
-      }
+  for list in value::collect_attr_lists(&input.attrs, &["serde"]) {
+    if let Some(item) = parse_serde_items(&list.tokens)
+      .into_iter()
+      .find(|item| item.key == "default")
+    {
+      return Err(syn::Error::new(item.key_span, Rule::SerdeContainerDefault));
     }
   }
   Ok(())
 }
 
 fn check_serde_field(
-  item_cfgs: &[String],
-  field_cfgs: &[String],
   attrs: &[syn::Attribute],
   field: &FieldModel,
   type_name: &str,
   generics: &Generics,
   expected: &ExpectedDefaults,
 ) -> syn::Result<()> {
-  for guarded in value::collect_attr_lists_with_cfgs(attrs, &["serde"]) {
-    let ctx_cfgs = [item_cfgs, field_cfgs, guarded.conds.as_slice()];
-    if value::cfg_groups_contradict(&ctx_cfgs) {
-      continue;
-    }
-    for item in parse_serde_items(&guarded.list.tokens) {
+  for list in value::collect_attr_lists(attrs, &["serde"]) {
+    for item in parse_serde_items(&list.tokens) {
       if item.key != "default" {
         continue;
       }
@@ -199,11 +237,7 @@ fn check_serde_field(
           let Some(lit) = extract_lit_str(&expr) else {
             return Err(syn::Error::new(expr.span(), Rule::SerdeDefaultElsewhere));
           };
-          let Some(expected_fn) = expected
-            .func
-            .as_ref()
-            .and_then(|helper| helper.active_under(&ctx_cfgs))
-          else {
+          let Some(expected_fn) = expected.func.as_deref() else {
             return Err(syn::Error::new(lit.span(), Rule::SerdeDefaultElsewhere));
           };
           let expr_path: ExprPath = lit
@@ -225,40 +259,23 @@ fn check_serde_field(
 }
 
 fn check_clap_field(
-  item_cfgs: &[String],
-  field_cfgs: &[String],
   attrs: &[syn::Attribute],
   field: &FieldModel,
   type_name: &str,
   generics: &Generics,
   expected: &ExpectedDefaults,
 ) -> syn::Result<()> {
-  for guarded in value::collect_attr_lists_with_cfgs(attrs, &["arg", "clap", "structopt"]) {
-    let ctx_cfgs = [item_cfgs, field_cfgs, guarded.conds.as_slice()];
-    if value::cfg_groups_contradict(&ctx_cfgs) {
-      continue;
-    }
-    let active_const = expected
-      .constant
-      .as_ref()
-      .and_then(|helper| helper.active_under(&ctx_cfgs));
-    let active_fn = expected
-      .func
-      .as_ref()
-      .and_then(|helper| helper.active_under(&ctx_cfgs));
-
-    for item in parse_clap_items(&guarded.list.tokens) {
-      let is_typed_default = matches!(
-        item.key.as_str(),
-        "default_value_t" | "default_value_os_t" | "default_values_t" | "default_values_os_t"
-      );
+  let expected_const = expected.constant.as_deref();
+  let expected_fn = expected.func.as_deref();
+  for list in value::collect_attr_lists(attrs, &["arg", "clap", "structopt"]) {
+    for item in parse_clap_items(&list.tokens) {
+      if !is_clap_default_key(&item.key) {
+        continue;
+      }
       let is_str_default = matches!(
         item.key.as_str(),
         "default_value" | "default_value_os" | "default_values" | "default_values_os"
       );
-      if !is_typed_default && !is_str_default {
-        continue;
-      }
 
       match item.rhs {
         ClapRhs::Bare => {
@@ -274,13 +291,19 @@ fn check_clap_field(
           }
         }
         ClapRhs::Eq(expr) => {
-          if !clap_expr_matches_vitrina(&expr, type_name, generics, active_const, active_fn) {
+          if !clap_expr_matches_vitrina(&expr, type_name, generics, expected_const, expected_fn) {
             return Err(syn::Error::new(expr.span(), Rule::ClapDefaultElsewhere));
           }
         }
         ClapRhs::Call(paren_span, args) => {
           if is_str_default && args.len() == 1 {
-            if !clap_expr_matches_vitrina(&args[0], type_name, generics, active_const, active_fn) {
+            if !clap_expr_matches_vitrina(
+              &args[0],
+              type_name,
+              generics,
+              expected_const,
+              expected_fn,
+            ) {
               return Err(syn::Error::new(args[0].span(), Rule::ClapDefaultElsewhere));
             }
           } else {

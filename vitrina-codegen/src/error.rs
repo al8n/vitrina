@@ -340,6 +340,12 @@ pub enum Rule {
   /// A constructor parameter, a field's or an extra argument, named like this const parameter of
   /// the item.
   ParamNamedLikeConst(Ident),
+  /// Two extra arguments of one constructor with this name, whatever the constructor's `cfg`s.
+  DuplicateArg(Ident),
+  /// A `serde` or `clap` default that names a default helper vitrina generates for another
+  /// field. Under a `cfg` where the field's own helper is absent, the name could resolve to the
+  /// other field's, a different default with no error.
+  ForeignDefaultHelper(Ident),
 
   // ---- enums ----
   /// A variant with named fields or with several fields (grammar).
@@ -512,6 +518,16 @@ impl fmt::Display for Rule {
       Self::DelegateToFallibleCtor(name) => write!(
         f,
         "`default` delegates to `{name}`, which is fallible: write `default(fields)`"
+      ),
+      Self::DuplicateArg(name) => write!(
+        f,
+        "two extra arguments of this constructor are named `{name}`: rename one"
+      ),
+      Self::ForeignDefaultHelper(name) => write!(
+        f,
+        "this default names `{name}`, which vitrina generates for another field, so a \
+         configuration without this field's own helper would take the other field's default: \
+         name a helper that only this field generates, or a function vitrina does not generate"
       ),
       Self::ParamNamedLikeConst(name) => write!(
         f,

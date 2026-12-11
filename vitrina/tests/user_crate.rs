@@ -199,50 +199,6 @@ vitrina::viewable! {
   }
 }
 
-// A predicate may say `Self`, as the trait impls read it: the hidden functions and the viewers,
-// where `Self` is not the type, get the type in its place, in a group too.
-trait Marker {}
-
-#[derive(Clone, Copy)]
-struct Marked<T>(T);
-
-impl<T> Marker for Marked<T> {}
-
-vitrina::viewable! {
-  impl [T: Copy] Marked<T> where [Self: Marker, (Self, u8): Copy] {
-    view(v) -> &'a Self { v }
-    view_ref(r) -> &'a Self { r }
-    view_mut(m) -> &'a mut Self { m }
-    view_ref_mut(rm) -> &'a mut Self { rm }
-  }
-}
-
-struct MarkedConstMut<T>(T);
-
-impl<T> Marker for MarkedConstMut<T> {}
-
-vitrina::viewable! {
-  const_mut impl [T] MarkedConstMut<T> where [Self: Marker] {
-    view(v) -> &'a Self { v }
-    view_ref(r) -> &'a Self { r }
-    view_mut(m) -> &'a mut Self { m }
-    view_ref_mut(rm) -> &'a mut Self { rm }
-  }
-}
-
-struct MarkedRuntime<T: ?Sized>(T);
-
-impl<T: ?Sized> Marker for MarkedRuntime<T> {}
-
-vitrina::viewable! {
-  runtime impl [T: ?Sized] MarkedRuntime<T> where [Self: Marker] {
-    view(v) -> &'a Self { v }
-    view_ref(r) -> &'a Self { r }
-    view_mut(m) -> &'a mut Self { m }
-    view_ref_mut(rm) -> &'a mut Self { rm }
-  }
-}
-
 // The getters, written as generated code writes them: by path, with no method syntax and no bound
 // on a field type that mentions a type parameter.
 struct Post<T> {
@@ -366,19 +322,6 @@ fn a_projection_may_return_self() {
   let mut anywhere = ItselfRuntime(5);
   <ItselfRuntime as ViewableMut>::view_mut(&mut anywhere).0 = 6;
   assert_eq!(<ItselfRuntime as Viewable>::view(&anywhere).0, 6);
-}
-
-#[test]
-fn a_predicate_may_say_self() {
-  const fn read(marked: &Marked<u8>) -> u8 {
-    <<Marked<u8> as ConstViewable>::Viewer>::view(&<Marked<u8> as ConstViewable>::VIEWER, marked).0
-  }
-  assert_eq!(read(&Marked(1)), 1);
-  let mut halfway = MarkedConstMut(2_u8);
-  <MarkedConstMut<u8> as ViewableMut>::view_mut(&mut halfway).0 = 3;
-  assert_eq!(<MarkedConstMut<u8> as Viewable>::view(&halfway).0, 3);
-  let anywhere = MarkedRuntime(4_u8);
-  assert_eq!(<MarkedRuntime<u8> as Viewable>::view_ref(&anywhere).0, 4);
 }
 
 // The viewers' constructors are `const`, so that an associated constant can be written in a crate

@@ -453,7 +453,7 @@ fn emit_one(
           continue;
         };
         // `name: name` is `clippy::redundant_field_names`; the shorthand says the same.
-        if init_expr.to_string() == field_name.to_string() {
+        if *field_name == init_expr.to_string() {
           field_inits.push(quote!(#(#cfgs)* #field_name));
         } else {
           field_inits.push(quote!(#(#cfgs)* #field_name: #init_expr));

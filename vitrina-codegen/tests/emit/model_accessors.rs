@@ -28,7 +28,6 @@ const SOURCES: &[(&str, &str)] = &[
   ("default.rs", include_str!("../../src/model/default.rs")),
   ("field.rs", include_str!("../../src/model/field.rs")),
   ("item.rs", include_str!("../../src/model/item.rs")),
-  ("options.rs", include_str!("../../src/model/options.rs")),
   ("spec.rs", include_str!("../../src/model/spec.rs")),
   ("strings.rs", include_str!("../../src/model/strings.rs")),
   ("variant.rs", include_str!("../../src/model/variant.rs")),

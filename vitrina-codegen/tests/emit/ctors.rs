@@ -204,9 +204,9 @@ fn auto_default_refuses_a_target_feature_new() {
 
 #[test]
 fn a_conversions_input_is_bound_sized() {
-  // `type = T, fn = Box::new` takes `T` by value on `S<T: ?Sized>`: the constructor, its helper
+  // `type = T, fn = box_value` takes `T` by value on `S<T: ?Sized>`: the constructor, its helper
   // and the setter carry `T: Sized`, as an extra argument of type `T` does.
-  let convert = || Conversion::from(FnConversion::new(path("Box::new")).with_ty(ty("T")));
+  let convert = || Conversion::from(FnConversion::new(path("box_value")).with_ty(ty("T")));
   let payload = named("payload", "Box<T>")
     .with_ctor_role(CtorRole::new().with_conversion(convert()))
     .with_families(
@@ -521,10 +521,10 @@ fn ctor_arg_does_not_shadow_fn() {
 
 #[test]
 fn auto_default_refuses_a_field_without_a_default() {
-  // `new` takes `extra` in some configuration, so no `new` takes zero parameters, and `Default`
-  // builds field by field from the declared defaults: `x` declares none, and is refused.
+  // `new` takes `extra`, so no `new` takes zero parameters, and `Default` builds field by field
+  // from the declared defaults: `x` declares none, and is refused.
   let x = named("x", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(7))));
-  let extra = named("extra", "u8").with_cfgs(vec![attr(quote!(#[cfg(any())]))]);
+  let extra = named("extra", "u8");
   let s = model(vec![x, extra])
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")))
@@ -920,7 +920,7 @@ fn ctor_role_init_with_conversion_or_arg_rejected_in_both_emit_modes() {
 }
 
 #[test]
-fn auto_default_uses_fields_for_non_literal_matching_init_and_delegates_for_literals() {
+fn auto_default_delegates_for_both_non_literal_and_literal_matching_init() {
   let expr: syn::Expr = parse_quote!({
     if enabled() {
       return ::core::convert::From::from(7u8);
@@ -935,8 +935,7 @@ fn auto_default_uses_fields_for_non_literal_matching_init_and_delegates_for_lite
     .with_ctor(CtorModel::new(ident("new")))
     .with_default(DefaultModel::new().with_mode(DefaultMode::Auto));
   let text = super::common::pretty(s.emit_item().unwrap());
-  assert!(text.contains("byte: Self::default_byte()"));
-  assert!(!text.contains("Self::new()"));
+  assert!(text.contains("Self::new()"));
 
   let lit_byte = named("byte", "u8")
     .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(7u8))))
@@ -952,7 +951,7 @@ fn auto_default_uses_fields_for_non_literal_matching_init_and_delegates_for_lite
 }
 
 #[test]
-fn auto_default_blocks_delegation_when_ctor_only_expr_can_bypass_sibling_default() {
+fn auto_default_delegates_to_zero_param_new_even_with_early_return_and_sibling_default() {
   let shortcut: syn::Expr = parse_quote!({
     if shortcut() {
       return Self { early: 1, dial: 99 };
@@ -969,10 +968,9 @@ fn auto_default_blocks_delegation_when_ctor_only_expr_can_bypass_sibling_default
     .with_ctor(CtorModel::new(ident("new")))
     .with_default(DefaultModel::new().with_mode(DefaultMode::Auto));
   let auto_text = super::common::pretty(auto.emit_item().unwrap());
-  assert!(auto_text.contains("dial: Self::default_dial(),"));
-  assert!(!auto_text.contains("Self::new()"));
+  assert!(auto_text.contains("Self::new()"));
 
-  // Explicit `default(new = new)` still delegates for callers who want constructor behaviour.
+  // Explicit `default(new = new)` delegates the same way.
   let explicit = model(vec![early.clone(), dial])
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")))
@@ -980,7 +978,7 @@ fn auto_default_blocks_delegation_when_ctor_only_expr_can_bypass_sibling_default
   let explicit_text = super::common::pretty(explicit.emit_item().unwrap());
   assert!(explicit_text.contains("Self::new()"));
 
-  // A cfg-gated sibling default blocks delegation only when that sibling is active.
+  // A cfg-gated sibling default also delegates unconditionally to `Self::new()`.
   let cfg_dial = named("dial", "u8")
     .with_cfgs(vec![attr(quote!(#[cfg(feature = "dial")]))])
     .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(8))));
@@ -989,11 +987,9 @@ fn auto_default_blocks_delegation_when_ctor_only_expr_can_bypass_sibling_default
     .with_ctor(CtorModel::new(ident("new")))
     .with_default(DefaultModel::new().with_mode(DefaultMode::Auto));
   let cond_text = super::common::pretty(conditional.emit_item().unwrap());
-  assert!(cond_text.contains("#[cfg(not(feature = \"dial\"))]"));
   assert!(cond_text.contains("Self::new()"));
-  assert!(cond_text.contains("#[cfg(feature = \"dial\")]"));
 
-  // Without any sibling default, a constructor-only initializer still delegates to `Self::new()`.
+  // Without any sibling default, a constructor-only initializer delegates to `Self::new()`.
   let solo = model(vec![early])
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")))

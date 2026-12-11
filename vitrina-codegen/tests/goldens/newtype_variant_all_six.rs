@@ -13,7 +13,7 @@ impl Value {
     /// Returns whether `self` is `Int`.
     #[allow(unreachable_patterns)]
     pub const fn is_int(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::Int(_))
+        ::core::matches!(self, Self::Int(..))
     }
     /// Returns the payload of `Int`, panicking on any other variant.
     #[allow(unreachable_patterns)]
@@ -76,7 +76,7 @@ impl Value {
     /// Returns whether `self` is `Pair`.
     #[allow(unreachable_patterns)]
     pub const fn is_pair(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::Pair(_))
+        ::core::matches!(self, Self::Pair(..))
     }
     #[cfg(all())]
     /// Returns the payload of `Pair`, panicking on any other variant.
@@ -151,9 +151,9 @@ impl Value {
     const fn __vitrina_variant_name(&self) -> &'static ::core::primitive::str {
         match *self {
             Self::Empty => "unexpected variant `Empty`",
-            Self::Int(_) => "unexpected variant `Int`",
+            Self::Int(..) => "unexpected variant `Int`",
             #[cfg(all())]
-            Self::Pair(_) => "unexpected variant `Pair`",
+            Self::Pair(..) => "unexpected variant `Pair`",
         }
     }
 }

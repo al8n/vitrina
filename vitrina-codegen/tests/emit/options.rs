@@ -1,14 +1,13 @@
 //! Options-pattern emission (`default_<field>()`, `DEFAULT_<FIELD>` and the accessor that names
 //! them) and `debug` output (§12, §23, §6, F13, F27).
 
-use quote::quote;
 use syn::{ExprPath, parse_quote};
 use vitrina_codegen::{
   CommonOptions, CtorModel, DebugOut, DefaultConstSpec, DefaultFnSpec, DefaultModel, DefaultSource,
   Families, FieldDefault, FieldIdent, FieldModel, Rule, StructModel, StructShape,
 };
 
-use super::common::{attr, constant, golden, ident, model, named, pretty, pub_vis};
+use super::common::{constant, golden, ident, model, named, pub_vis};
 
 fn path(text: &str) -> ExprPath {
   syn::parse_str(text).unwrap()
@@ -142,7 +141,7 @@ fn debug_output_writes_formatted_expansion_to_path() {
   let _ = std::fs::remove_file(&out_path);
 
   #[cfg(feature = "debug")]
-  assert_eq!(written, pretty(tokens));
+  assert_eq!(written, super::common::pretty(tokens));
 
   #[cfg(not(feature = "debug"))]
   assert_eq!(written, tokens.to_string());

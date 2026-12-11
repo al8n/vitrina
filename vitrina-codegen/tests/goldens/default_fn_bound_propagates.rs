@@ -5,6 +5,7 @@ impl<T> S<T> {
     /// Returns the default value of `x`.
     fn default_x() -> T
     where
+        T: ::core::marker::Sized,
         T: Factory,
     {
         T::make()
@@ -12,6 +13,7 @@ impl<T> S<T> {
     /// Creates a new instance.
     pub fn new() -> Self
     where
+        T: ::core::marker::Sized,
         T: Factory,
     {
         Self { x: Self::default_x() }
@@ -20,6 +22,7 @@ impl<T> S<T> {
 #[automatically_derived]
 impl<T> ::core::default::Default for S<T>
 where
+    T: ::core::marker::Sized,
     T: Factory,
 {
     fn default() -> Self {

@@ -461,7 +461,7 @@ fn enum_cfg_disjoint_payload_variant_allows_string_helpers() {
   let text = super::common::pretty(model.emit_item().unwrap());
   assert!(text.contains("pub const fn as_str(&self)"));
   assert!(text.contains("pub const fn try_from_str<'__vitrina>("));
-  assert!(text.contains("Self::Custom(_) => ::core::unreachable!(),"));
+  assert!(text.contains("Self::Custom(..) => ::core::unreachable!(),"));
   assert_eq!(text.matches("::core::compile_error!").count(), 2);
 }
 

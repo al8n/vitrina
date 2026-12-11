@@ -8,7 +8,7 @@ impl<T: ?Sized> S<T> {
     where
         T: ::core::marker::Sized,
     {
-        Box::new(__vitrina_value)
+        box_value(__vitrina_value)
     }
     /// Creates a new instance.
     pub fn new(payload: T) -> Self
@@ -24,7 +24,7 @@ impl<T: ?Sized> S<T> {
     where
         T: ::core::marker::Sized,
     {
-        self.payload = Box::new(__vitrina_value);
+        self.payload = box_value(__vitrina_value);
         self
     }
 }

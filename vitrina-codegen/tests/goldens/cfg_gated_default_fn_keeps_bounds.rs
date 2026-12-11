@@ -7,6 +7,7 @@ impl<T> S<T> {
     #[cfg(all())]
     fn default_x() -> T
     where
+        T: ::core::marker::Sized,
         T: Make,
     {
         T::make()
@@ -22,7 +23,10 @@ impl<T> S<T> {
     #[cfg(all(not(all()), not(any())))]
     #[inline(always)]
     #[allow(dead_code)]
-    fn __vitrina_ctor_0_0() -> T {
+    fn __vitrina_ctor_0_0() -> T
+    where
+        T: ::core::marker::Sized,
+    {
         #[allow(clippy::match_single_binding)]
         match () {
             #[cfg(not(all()))]
@@ -36,6 +40,7 @@ impl<T> S<T> {
     #[allow(dead_code)]
     fn __vitrina_ctor_0_0() -> T
     where
+        T: ::core::marker::Sized,
         T: Make,
     {
         #[allow(clippy::match_single_binding)]
@@ -51,6 +56,7 @@ impl<T> S<T> {
     #[allow(dead_code)]
     fn __vitrina_ctor_0_0() -> T
     where
+        T: ::core::marker::Sized,
         T: DisabledTrait,
     {
         #[allow(clippy::match_single_binding)]
@@ -66,6 +72,7 @@ impl<T> S<T> {
     #[allow(dead_code)]
     fn __vitrina_ctor_0_0() -> T
     where
+        T: ::core::marker::Sized,
         T: Make,
         T: DisabledTrait,
     {
@@ -80,7 +87,10 @@ impl<T> S<T> {
     #[cfg(all(not(all()), not(any())))]
     #[inline(always)]
     #[allow(dead_code)]
-    fn __vitrina_ctor_0_1() -> u8 {
+    fn __vitrina_ctor_0_1() -> u8
+    where
+        T: ::core::marker::Sized,
+    {
         #[allow(clippy::match_single_binding)]
         match () {
             #[cfg(not(any()))]
@@ -94,6 +104,7 @@ impl<T> S<T> {
     #[allow(dead_code)]
     fn __vitrina_ctor_0_1() -> u8
     where
+        T: ::core::marker::Sized,
         T: Make,
     {
         #[allow(clippy::match_single_binding)]
@@ -109,6 +120,7 @@ impl<T> S<T> {
     #[allow(dead_code)]
     fn __vitrina_ctor_0_1() -> u8
     where
+        T: ::core::marker::Sized,
         T: DisabledTrait,
     {
         #[allow(clippy::match_single_binding)]
@@ -124,6 +136,7 @@ impl<T> S<T> {
     #[allow(dead_code)]
     fn __vitrina_ctor_0_1() -> u8
     where
+        T: ::core::marker::Sized,
         T: Make,
         T: DisabledTrait,
     {
@@ -137,7 +150,10 @@ impl<T> S<T> {
     }
     #[cfg(all(not(all()), not(any())))]
     /// Creates a new instance.
-    pub fn new() -> Self {
+    pub fn new() -> Self
+    where
+        T: ::core::marker::Sized,
+    {
         Self {
             x: Self::__vitrina_ctor_0_0(),
             y: Self::__vitrina_ctor_0_1(),
@@ -147,6 +163,7 @@ impl<T> S<T> {
     /// Creates a new instance.
     pub fn new() -> Self
     where
+        T: ::core::marker::Sized,
         T: Make,
     {
         Self {
@@ -158,6 +175,7 @@ impl<T> S<T> {
     /// Creates a new instance.
     pub fn new() -> Self
     where
+        T: ::core::marker::Sized,
         T: DisabledTrait,
     {
         Self {
@@ -169,6 +187,7 @@ impl<T> S<T> {
     /// Creates a new instance.
     pub fn new() -> Self
     where
+        T: ::core::marker::Sized,
         T: Make,
         T: DisabledTrait,
     {
@@ -180,7 +199,10 @@ impl<T> S<T> {
 }
 #[cfg(all(not(all()), not(any())))]
 #[automatically_derived]
-impl<T> ::core::default::Default for S<T> {
+impl<T> ::core::default::Default for S<T>
+where
+    T: ::core::marker::Sized,
+{
     fn default() -> Self {
         Self::new()
     }
@@ -189,6 +211,7 @@ impl<T> ::core::default::Default for S<T> {
 #[automatically_derived]
 impl<T> ::core::default::Default for S<T>
 where
+    T: ::core::marker::Sized,
     T: Make,
 {
     fn default() -> Self {
@@ -199,6 +222,7 @@ where
 #[automatically_derived]
 impl<T> ::core::default::Default for S<T>
 where
+    T: ::core::marker::Sized,
     T: DisabledTrait,
 {
     fn default() -> Self {
@@ -209,6 +233,7 @@ where
 #[automatically_derived]
 impl<T> ::core::default::Default for S<T>
 where
+    T: ::core::marker::Sized,
     T: Make,
     T: DisabledTrait,
 {

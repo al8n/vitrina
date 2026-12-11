@@ -9,7 +9,7 @@ impl Msg {
     }
     /// Returns whether `self` is `Text`.
     pub const fn is_text(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::Text(_))
+        ::core::matches!(self, Self::Text(..))
     }
     /// Returns the payload of `Text`, or `Err(self)` on any other variant.
     pub fn payload(self) -> ::core::result::Result<String, Self> {

@@ -14,7 +14,7 @@ impl Shape {
     }
     /// Returns whether `self` is `Line`.
     pub const fn is_line(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::Line(_))
+        ::core::matches!(self, Self::Line(..))
     }
 }
 impl ::vitrina::Viewable for Shape {

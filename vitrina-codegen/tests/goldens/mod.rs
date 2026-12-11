@@ -2374,6 +2374,10 @@ mod a_try_into_setter_names_its_receivers_lifetime {
 }
 
 mod a_conversions_input_is_bound_sized {
+  fn box_value<T>(value: T) -> Box<T> {
+    Box::new(value)
+  }
+
   include!("a_conversions_input_is_bound_sized.rs");
 
   #[test]

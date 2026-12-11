@@ -1358,6 +1358,41 @@ fn an_attribute_path_with_the_reserved_prefix_is_refused() {
       Rule::ReservedName(ident("__vitrina_mark"))
     )
   );
+
+  // A path nested in a `cfg_attr`, on a constructor; the arguments are not read.
+  let ctor = |attr: syn::Attribute| {
+    super::model(vec![field("a", parse_quote!(u8))]).with_ctor(
+      CtorModel::new(ident("new")).with_common(CommonOptions::new().with_attrs(vec![attr])),
+    )
+  };
+  assert_eq!(
+    refusal(ctor(parse_quote!(#[cfg_attr(unix, inline, __vitrina_hook)])).check()),
+    (
+      Site::item().with_entry(EntrySite::new("new", 0).with_option("attrs")),
+      Rule::ReservedName(ident("__vitrina_hook"))
+    )
+  );
+  assert!(
+    ctor(parse_quote!(#[cfg_attr(unix, allow(__vitrina_lint))]))
+      .check()
+      .is_ok()
+  );
+
+  // An attribute the whole item keeps on a field or a variant.
+  let kept = field("a", parse_quote!(u8)).with_attrs(vec![parse_quote!(#[__vitrina_kept])]);
+  assert_eq!(
+    refusal(super::model(vec![kept]).check()),
+    (
+      Site::field(0, Some(ident("a"))),
+      Rule::ReservedName(ident("__vitrina_kept"))
+    )
+  );
+  let mut kept = unit_enum(&["A"]);
+  kept.variants_mut()[0].push_attr(parse_quote!(#[__vitrina_kept]));
+  assert_eq!(
+    rule_of(kept.check()),
+    Rule::ReservedName(ident("__vitrina_kept"))
+  );
 }
 
 #[test]

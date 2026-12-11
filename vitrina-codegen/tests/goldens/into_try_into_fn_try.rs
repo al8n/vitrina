@@ -23,7 +23,9 @@ impl S {
         __vitrina_value: __VitrinaV,
     ) -> ::core::result::Result<&mut Self, PortError>
     where
-        PortError: ::core::convert::From<<__VitrinaV as ::core::convert::TryInto<u16>>::Error>,
+        PortError: ::core::convert::From<
+            <__VitrinaV as ::core::convert::TryInto<u16>>::Error,
+        >,
     {
         let __vitrina_value = <__VitrinaV as ::core::convert::TryInto<
             u16,
@@ -62,7 +64,9 @@ impl S {
         __vitrina_value: __VitrinaV,
     ) -> ::core::result::Result<Self, PortError>
     where
-        PortError: ::core::convert::From<<__VitrinaV as ::core::convert::TryInto<u16>>::Error>,
+        PortError: ::core::convert::From<
+            <__VitrinaV as ::core::convert::TryInto<u16>>::Error,
+        >,
     {
         let __vitrina_value = <__VitrinaV as ::core::convert::TryInto<
             u16,

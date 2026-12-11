@@ -120,7 +120,10 @@ impl S {
         )
     }
     /// Returns whether `tags` contains `value`.
-    pub fn contains_tag<__VitrinaI>(&self, __vitrina_value: &__VitrinaI) -> ::core::primitive::bool
+    pub fn contains_tag<__VitrinaI>(
+        &self,
+        __vitrina_value: &__VitrinaI,
+    ) -> ::core::primitive::bool
     where
         Vec<String>: ::vitrina::Sequence<Item = __VitrinaI>,
         __VitrinaI: ::core::cmp::PartialEq,
@@ -219,7 +222,10 @@ impl S {
         ::core::mem::take(&mut self.nodes)
     }
     /// Returns whether `nodes` contains `value`.
-    pub fn contains_node<__VitrinaI>(&self, __vitrina_value: &__VitrinaI) -> ::core::primitive::bool
+    pub fn contains_node<__VitrinaI>(
+        &self,
+        __vitrina_value: &__VitrinaI,
+    ) -> ::core::primitive::bool
     where
         Vec<Opaque>: ::vitrina::Sequence<Item = __VitrinaI>,
         __VitrinaI: ::core::cmp::PartialEq,

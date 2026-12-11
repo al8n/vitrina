@@ -1784,7 +1784,8 @@ mod deprecated_item_allows_deny_deprecated {
   include!("deprecated_item_allows_deny_deprecated.rs");
 
   #[test]
-  #[allow(deprecated)]
+  // The generated `Default` is what the test calls, so the unit struct is built through it.
+  #[allow(deprecated, clippy::default_constructed_unit_structs)]
   fn deprecated_unit_struct_compiles_under_deny_deprecated() {
     let u = OldUnit::new();
     let _ = OldUnit::default();

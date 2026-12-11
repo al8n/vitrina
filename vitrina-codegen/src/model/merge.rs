@@ -156,12 +156,9 @@ impl StructModel {
     }
     for (index, ctor) in self.ctors().iter().enumerate() {
       let at = EntrySite::new("new", index);
-      names.push((Site::item().with_entry(at.clone()), ctor.name()));
+      names.push((Site::item().with_entry(at), ctor.name()));
       for arg in ctor.args() {
-        names.push((
-          Site::item().with_entry(at.clone().with_option("args")),
-          arg.name(),
-        ));
+        names.push((Site::item().with_entry(at.with_option("args")), arg.name()));
       }
     }
     names

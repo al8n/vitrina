@@ -15,7 +15,7 @@
 
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::ToTokens;
-use syn::{Generics, Path, Type, Visibility, ext::IdentExt};
+use syn::{Attribute, Generics, Meta, Path, Type, Visibility, ext::IdentExt};
 
 use super::{
   CommonOptions, Conversion, CtorModel, CtorRole, DefaultMode, DefaultSource, EnumModel, Families,
@@ -178,6 +178,7 @@ impl StructModel {
     for (index, field) in self.fields().iter().enumerate() {
       let site = field_site(index, field);
       push_syntax(&mut out, site.clone(), field.ty());
+      attrs_syntax(field.attrs(), &site, &mut out);
       match field.shape() {
         FieldShape::Option(shape) => {
           if let Some(inner) = shape.inner() {
@@ -808,6 +809,7 @@ impl EnumModel {
           }
         }
       }
+      attrs_syntax(variant.attrs(), &site, &mut out);
       variant_families_syntax(variant.families(), &site, &mut out);
     }
     if let Some(spec) = self.as_str() {
@@ -1632,13 +1634,19 @@ fn common_syntax(
   if let Some(vis) = common.vis() {
     push_syntax(out, site.clone().with_entry(at.with_option("vis")), vis);
   }
-  // An attribute's path is the user's syntax too; its arguments, like a macro's, are not read.
-  for attr in common.attrs() {
-    push_syntax(
-      out,
-      site.clone().with_entry(at.with_option("attrs")),
-      attr.path(),
-    );
+  attrs_syntax(
+    common.attrs(),
+    &site.clone().with_entry(at.with_option("attrs")),
+    out,
+  );
+}
+
+/// The path of each attribute of `attrs`, those nested in a `cfg_attr` included: a path is the
+/// user's syntax, and the arguments, like a macro's tokens, are not read (§22.3).
+fn attrs_syntax(attrs: &[Attribute], site: &Site, out: &mut Vec<(Site, TokenStream)>) {
+  let not_cfg_attr = |meta: &Meta| !crate::emit::is_builtin(meta.path(), "cfg_attr");
+  for (_, meta) in crate::emit::select_attrs(attrs, &not_cfg_attr) {
+    push_syntax(out, site.clone(), meta.path());
   }
 }
 

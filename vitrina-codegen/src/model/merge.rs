@@ -524,7 +524,6 @@ impl EnumModel {
         variant.attrs(),
       ]))
   }
-
 }
 
 /// The facts about a field that its merge reads.

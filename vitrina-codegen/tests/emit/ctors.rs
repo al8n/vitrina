@@ -152,9 +152,9 @@ fn const_try_new_uses_match() {
     );
 
   let text = golden("const_try_new_uses_match", &s);
-  assert!(text.contains(
-    "pub const fn try_new(port: u16) -> ::core::result::Result<Self, PortError>"
-  ));
+  assert!(
+    text.contains("pub const fn try_new(port: u16) -> ::core::result::Result<Self, PortError>")
+  );
   assert!(text.contains("match Self::__vitrina_ctor_0_0(port) {"));
   assert!(text.contains("validate_port(__vitrina_value)"));
   assert!(!text.contains('?'), "const try_new never uses `?`: {text}");
@@ -883,7 +883,8 @@ fn init_value_cannot_see_field_parameters() {
   // constructor's builder, where that parameter is bound under a reserved name, so it calls the
   // module's `seed` and not the argument.
   let seed = named("seed", "fn() -> u8");
-  let y = named("y", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(seed()))));
+  let y =
+    named("y", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(seed()))));
   let s = model(vec![seed, y])
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")));
@@ -916,7 +917,8 @@ fn const_ctor_builder_keeps_drop_glue_out_of_const_eval() {
 fn auto_default_delegates_when_ctor_only_init_cannot_leave() {
   // `2 + 3` cannot leave `new()`, and `b`'s declared default is not contradicted, so `Default`
   // delegates to `new()` and agrees with it (F16).
-  let a = named("a", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(2 + 3))));
+  let a =
+    named("a", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(2 + 3))));
   let b = named("b", "u8").with_default(
     FieldDefault::new(DefaultSource::Value(parse_quote!(9))).with_func(DefaultFnSpec::new()),
   );
@@ -925,7 +927,10 @@ fn auto_default_delegates_when_ctor_only_init_cannot_leave() {
     .with_ctor(CtorModel::new(ident("new")))
     .with_default(DefaultModel::new());
 
-  let text = golden("auto_default_delegates_when_ctor_only_init_cannot_leave", &s);
+  let text = golden(
+    "auto_default_delegates_when_ctor_only_init_cannot_leave",
+    &s,
+  );
   assert!(text.contains("Self::new()"));
   assert!(text.contains("a: 2 + 3,"));
 }

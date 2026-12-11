@@ -714,7 +714,12 @@ fn cfg_on_a_tuple_field_is_refused() {
   );
   let plain = FieldModel::new(FieldIdent::Index(0), ty("u8"))
     .with_attrs(vec![attr(quote!(#[cfg_attr(unix, allow(dead_code))]))]);
-  assert!(model(vec![plain]).with_shape(StructShape::Tuple).emit_item().is_ok());
+  assert!(
+    model(vec![plain])
+      .with_shape(StructShape::Tuple)
+      .emit_item()
+      .is_ok()
+  );
 }
 
 #[test]

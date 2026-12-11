@@ -515,9 +515,7 @@ fn a_gated_parser_checks_its_strings_under_its_gate() {
   .with_parse(
     FromStrSpec::new()
       .with_mode(FromStrMode::IgnoreCase)
-      .with_common(
-        CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(feature = "parse")]))]),
-      ),
+      .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(feature = "parse")]))])),
   );
   let text = super::common::pretty(model.emit_item().unwrap());
   assert!(text.contains("#[cfg(feature = \"parse\")]"));

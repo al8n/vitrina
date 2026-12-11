@@ -191,11 +191,24 @@ fn accepted_forms_split_words_as_heck_does() {
 
 #[test]
 fn parses_back_is_whether_a_string_reads_as_itself() {
-  for value in ["UserPost", "user_post", "USER-POST", "User Post", "CaféOrder", "foo東京Bar"] {
-    assert!(parses_back(value, FromStrMode::IgnoreCase, false), "{value}");
+  for value in [
+    "UserPost",
+    "user_post",
+    "USER-POST",
+    "User Post",
+    "CaféOrder",
+    "foo東京Bar",
+  ] {
+    assert!(
+      parses_back(value, FromStrMode::IgnoreCase, false),
+      "{value}"
+    );
   }
   for value in ["text/plain", "A—B", "a__b", "_a", "a-b_c"] {
-    assert!(!parses_back(value, FromStrMode::IgnoreCase, false), "{value}");
+    assert!(
+      !parses_back(value, FromStrMode::IgnoreCase, false),
+      "{value}"
+    );
   }
   // `trim` applies to the input first: `" open "` reads as `open` under `ignore_case`.
   assert!(parses_back(" open ", FromStrMode::IgnoreCase, true));

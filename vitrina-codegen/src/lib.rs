@@ -41,11 +41,12 @@ pub use error::{
 };
 pub use model::{
   AsStrSpec, ClearSpec, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DebugOut,
-  DefaultConstSpec, DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, EnumModel, Families,
-  Family, FieldDefault, FieldIdent, FieldModel, FieldShape, FnConversion, FromStrMode, FromStrSpec,
-  GeneratedParam, GetterSpec, Init, IntoSpec, IsSpec, ItemModel, MaybeSetSpec, MaybeWithSpec,
-  MutSpec, OptionShape, OptionsSpec, PinnedView, RefMutSpec, RefSpec, RenameRule, SetIfSpec,
-  SetterSpec, ShapeWord, StructModel, StructShape, TakeSpec, ToggleSpec, TryIntoConversion,
-  TryUnwrapSpec, UnwrapSpec, UpdateSpec, VariantFamilies, VariantFamily, VariantModel, VecKey,
-  VecMethodSpec, VecShape, VecTable, ViewImpl, ViewSpec, WithIfSpec, WithSpec, WithoutSpec,
+  DefaultConstSpec, DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, DefaultSources,
+  EnumModel, Families, Family, FieldDefault, FieldIdent, FieldModel, FieldShape, FnConversion,
+  FromStrMode, FromStrSpec, GeneratedParam, GetterSpec, Init, IntoSpec, IsSpec, ItemModel,
+  MaybeSetSpec, MaybeWithSpec, MutSpec, OptionShape, PinnedView, RefMutSpec, RefSpec, RenameRule,
+  SetIfSpec, SetterSpec, ShapeWord, StructModel, StructShape, TakeSpec, ToggleSpec,
+  TryIntoConversion, TryUnwrapSpec, UnwrapSpec, UpdateSpec, VariantFamilies, VariantFamily,
+  VariantModel, VecKey, VecMethodSpec, VecShape, VecTable, ViewImpl, ViewSpec, WithIfSpec,
+  WithSpec, WithoutSpec,
 };

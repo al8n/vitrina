@@ -75,6 +75,11 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   constructors may repeat under different `cfg`s, a constructor parameter keeps a raw field name
   as written, a type parameter named like a constructor parameter is refused, and every type
   taken by value, a conversion's input or an extra argument's included, is bound `Sized`.
+- vitrina is serde- and clap-agnostic: the code generator's `OptionsSpec`, and the serde and clap
+  attributes it wrote, are removed, and a field's attributes pass through unchanged.
+  `StructModel::default_sources` names a field default's generated function and constant,
+  `Self::default_port` and `Self::DEFAULT_PORT`, for a generator that writes
+  `#[serde(default = …)]` or `#[arg(default_value_t = …)]` itself.
 - A type macro counts as naming the item's lifetimes, and `'r#a` is `'a`. The tokens of a macro
   call, a format string's included, are the user's to keep off the reserved prefix, and
   `viewable!` refuses `Self` in its generics and predicates (E0411) and `'_` in its type (E0106).

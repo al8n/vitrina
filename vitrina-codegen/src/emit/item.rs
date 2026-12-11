@@ -63,13 +63,11 @@ fn item_head(docs: &[String], derives: &[Path], attrs: &[Attribute]) -> TokenStr
   }
 }
 
-/// A field: its `cfg`s, docs, attributes and the serde and clap attributes, then its name and type.
+/// A field: its `cfg`s, docs and attributes, then its name and type.
 fn field(field: &FieldModel) -> TokenStream {
   let cfgs = field.cfgs();
   let docs = doc_attrs(field.docs());
   let attrs = field.attrs();
-  let serde = field.options().serde_attrs();
-  let clap = field.options().clap_attrs();
   let ty = field.ty();
   let name = match field.ident() {
     FieldIdent::Named(name) => Some(quote!(#name:)),
@@ -79,8 +77,6 @@ fn field(field: &FieldModel) -> TokenStream {
     #(#cfgs)*
     #docs
     #(#attrs)*
-    #(#serde)*
-    #(#clap)*
     #name #ty
   }
 }

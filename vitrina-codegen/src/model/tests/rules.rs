@@ -1575,10 +1575,6 @@ fn grammar_rules_name_their_cause() {
       "cannot parse \"text/plain\" back",
     ),
     (Rule::CfgOnTupleField, "use a struct with named fields"),
-    (Rule::SerdeDefaultOnRequiredField, "silent default"),
-    (Rule::SerdeDefaultElsewhere, "`<Type>::default_<field>`"),
-    (Rule::ClapDefaultElsewhere, "constant or the function"),
-    (Rule::SerdeContainerDefault, "container-level"),
     (
       Rule::NameCollision(NameCollision::new(
         ident("x_ref"),

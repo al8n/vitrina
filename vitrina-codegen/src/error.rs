@@ -377,17 +377,6 @@ pub enum Rule {
   /// A variant's string or alias that `from_str(ignore_case)` would not accept as input: no
   /// joining of its words spells it.
   UnparsableString(String),
-
-  // ---- `check(serde, clap)` ----
-  /// `serde(default)` on a field with no vitrina `default` (grammar).
-  SerdeDefaultOnRequiredField,
-  /// `serde(default = …)` that names another function than vitrina's (grammar).
-  SerdeDefaultElsewhere,
-  /// A clap default that does not use vitrina's constant or function (grammar).
-  ClapDefaultElsewhere,
-  /// A container-level `serde(default)` on a type with a field that has no vitrina `default`
-  /// (grammar).
-  SerdeContainerDefault,
 }
 
 impl fmt::Display for Rule {
@@ -587,20 +576,6 @@ impl fmt::Display for Rule {
         "`from_str(ignore_case)` cannot parse \"{value}\" back: it accepts the words of a string \
          joined by nothing, `_`, `-` or a space; use `strict`, or a string whose words are so \
          joined"
-      ),
-      Self::SerdeDefaultOnRequiredField => f.write_str(
-        "`serde(default)` on a field with no vitrina `default` turns missing input into a silent \
-         default",
-      ),
-      Self::SerdeDefaultElsewhere => f.write_str(
-        "`serde(default = ...)` must name the function vitrina generates, \
-         `<Type>::default_<field>`",
-      ),
-      Self::ClapDefaultElsewhere => f.write_str(
-        "a clap default must use the constant or the function vitrina generates for the field",
-      ),
-      Self::SerdeContainerDefault => f.write_str(
-        "a container-level `serde(default)` defaults the fields that have no vitrina `default`",
       ),
     }
   }

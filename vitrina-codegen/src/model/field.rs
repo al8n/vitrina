@@ -5,8 +5,8 @@ use syn::{Attribute, Generics, Type};
 
 use super::{
   ClearSpec, CtorRole, Family, FieldDefault, GetterSpec, IntoSpec, MaybeSetSpec, MaybeWithSpec,
-  MutSpec, OptionsSpec, RefMutSpec, RefSpec, SetIfSpec, SetterSpec, ShapeWord, TakeSpec,
-  ToggleSpec, UpdateSpec, VecTable, WithIfSpec, WithSpec, WithoutSpec, generics,
+  MutSpec, RefMutSpec, RefSpec, SetIfSpec, SetterSpec, ShapeWord, TakeSpec, ToggleSpec, UpdateSpec,
+  VecTable, WithIfSpec, WithSpec, WithoutSpec, generics,
 };
 
 /// A field: what identifies it, its type and shape, what the generated item keeps on it, and the
@@ -27,7 +27,6 @@ pub struct FieldModel {
   families: Families,
   ctor_roles: Vec<CtorRole>,
   default: Option<FieldDefault>,
-  options: OptionsSpec,
 }
 
 impl FieldModel {
@@ -44,7 +43,6 @@ impl FieldModel {
       families: Families::new(),
       ctor_roles: Vec::new(),
       default: None,
-      options: OptionsSpec::new(),
     }
   }
 
@@ -73,8 +71,10 @@ impl FieldModel {
       push_doc, with_doc, docs_extend, insert_doc, remove_doc, pop_doc,
       docs_retain, docs_truncate, take_docs;
 
-    /// The attributes the whole item keeps on the field, such as `#[serde(...)]`, apart from its
-    /// docs and its `cfg`s.
+    /// The attributes the whole item keeps on the field, apart from its docs and its `cfg`s. They
+    /// pass through unchanged: a generator that writes the item puts `#[serde(...)]` or
+    /// `#[arg(...)]` here, naming the default's sources through
+    /// [`StructModel::default_sources`](crate::StructModel::default_sources).
     list attrs: Attribute, "the field's other attributes" =>
       attrs_mut, set_attrs, with_attrs,
       push_attr, with_attr, attrs_extend, insert_attr, remove_attr, pop_attr,
@@ -97,8 +97,6 @@ impl FieldModel {
       default_mut, set_default, with_default,
       maybe_set_default, maybe_with_default, clear_default, without_default, take_default;
 
-    ref options: OptionsSpec, "the serde and clap attributes of the field" =>
-      options_mut, set_options, with_options;
   }
 
   /// Returns whether the field's type *is* a type parameter of `generics`, the item's generics,

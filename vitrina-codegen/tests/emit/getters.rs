@@ -5,8 +5,8 @@ use quote::quote;
 use syn::{ExprPath, Generics, parse_quote};
 use vitrina_codegen::{
   CommonOptions, CtorModel, Families, Family, FieldIdent, FieldModel, FieldShape, GetterSpec,
-  IntoSpec, MutSpec, OptionShape, PinnedView, RefMutSpec, RefSpec, SetterSpec, StructShape,
-  ToggleSpec, VecShape, ViewImpl, ViewSpec, WithSpec,
+  IntoSpec, MutSpec, OptionShape, PinnedView, RefMutSpec, RefSpec, Rule, SetterSpec, Site,
+  StructShape, ToggleSpec, ViewImpl, ViewSpec,
 };
 
 use super::common::{attr, constant, getter, golden, ident, model, named, ty, with_families};
@@ -510,142 +510,6 @@ fn runtime_trait_as_on_generic_container() {
 }
 
 #[test]
-fn tuple_cfg_field_shifts_access() {
-  // A `cfg`-gated leading tuple field shifts the active indices of later fields, so later fields
-  // destructure `Self(#[cfg(...)] _, ...)` instead of indexing `self.1` / `self.2`.
-  let lead = FieldModel::new(FieldIdent::Index(0), ty("u8"))
-    .with_rename(ident("lead"))
-    .with_cfgs(vec![attr(quote!(#[cfg(any())]))]);
-  let mid = with_families(
-    FieldModel::new(FieldIdent::Index(1), ty("u16"))
-      .with_rename(ident("mid"))
-      .with_attrs(vec![attr(quote!(#[cfg_attr(any(), cfg(any()))]))]),
-    |f| {
-      f.with_getters(vec![getter(constant())])
-        .with_muts(vec![MutSpec::new().with_common(constant())])
-        .with_setters(vec![SetterSpec::new().with_common(constant())])
-        .with_withs(vec![WithSpec::new().with_common(constant())])
-        .with_intos(vec![IntoSpec::new()])
-    },
-  );
-  let label = with_families(
-    FieldModel::new(FieldIdent::Index(2), ty("Option<String>"))
-      .with_rename(ident("label"))
-      .with_shape(FieldShape::Option(OptionShape::new())),
-    |f| {
-      f.with_getters(vec![view_getter(
-        ViewSpec::Pinned(
-          PinnedView::new(ty("&str"), path("String::as_str")).with_inside_option(true),
-        ),
-        constant(),
-      )])
-    },
-  );
-  let items = with_families(
-    FieldModel::new(FieldIdent::Index(3), ty("Vec<u32>"))
-      .with_rename(ident("items"))
-      .with_shape(FieldShape::Vec(
-        VecShape::new().with_singular(ident("item")),
-      )),
-    |f| f.with_getters(vec![getter(constant())]),
-  );
-  let flag = with_families(
-    FieldModel::new(FieldIdent::Index(4), ty("bool")).with_rename(ident("flag")),
-    |f| {
-      f.with_toggles(vec![ToggleSpec::new().with_common(constant())])
-        .with_skips(vec![Family::Get])
-    },
-  );
-  let text = golden(
-    "tuple_cfg_field_shifts_access",
-    &model(vec![lead, mid, label, items, flag])
-      .with_shape(StructShape::Tuple)
-      .with_ctor(CtorModel::new(ident("new"))),
-  );
-  assert!(text.contains("#[cfg(not(any()))]"));
-  assert!(text.contains("#[cfg(any())]"));
-  assert!(text.contains("#[cfg(any(not(any()), any()))]"));
-  assert!(text.contains("match ()"));
-}
-
-#[test]
-fn tuple_cfg_field_active_lead() {
-  // The same dispatch works when the leading `cfg`-gated tuple field IS active.
-  let lead = with_families(
-    FieldModel::new(FieldIdent::Index(0), ty("u8"))
-      .with_rename(ident("lead"))
-      .with_cfgs(vec![attr(quote!(#[cfg(all())]))]),
-    |f| f.with_getters(vec![getter(constant())]),
-  );
-  let mid = with_families(
-    FieldModel::new(FieldIdent::Index(1), ty("u16")).with_rename(ident("mid")),
-    |f| {
-      f.with_getters(vec![getter(constant())])
-        .with_muts(vec![MutSpec::new().with_common(constant())])
-        .with_setters(vec![SetterSpec::new().with_common(constant())])
-        .with_withs(vec![WithSpec::new().with_common(constant())])
-        .with_intos(vec![IntoSpec::new().with_common(constant())])
-    },
-  );
-  let tail = with_families(
-    FieldModel::new(FieldIdent::Index(2), ty("u32")).with_rename(ident("tail")),
-    |f| f.with_getters(vec![getter(constant())]),
-  );
-  let text = golden(
-    "tuple_cfg_field_active_lead",
-    &model(vec![lead, mid, tail])
-      .with_shape(StructShape::Tuple)
-      .with_ctor(CtorModel::new(ident("new")).with_common(constant())),
-  );
-  assert!(text.contains("#[cfg(not(all()))]"));
-  assert!(text.contains("#[cfg(all())]"));
-  assert!(text.contains("match ()"));
-}
-
-#[test]
-fn tuple_cfg_field_many_gates() {
-  // More than 4 distinct preceding `cfg` predicates switch to the linear macro chain instead of
-  // enumerating `2^k` arms.
-  let fields = vec![
-    FieldModel::new(FieldIdent::Index(0), ty("u8"))
-      .with_rename(ident("a"))
-      .with_cfgs(vec![attr(quote!(#[cfg(any())]))]),
-    FieldModel::new(FieldIdent::Index(1), ty("u8"))
-      .with_rename(ident("b"))
-      .with_cfgs(vec![attr(quote!(#[cfg(all())]))]),
-    FieldModel::new(FieldIdent::Index(2), ty("u8"))
-      .with_rename(ident("c"))
-      .with_cfgs(vec![attr(quote!(#[cfg(not(all()))]))]),
-    FieldModel::new(FieldIdent::Index(3), ty("u8"))
-      .with_rename(ident("d"))
-      .with_cfgs(vec![attr(quote!(#[cfg(not(any()))]))]),
-    FieldModel::new(FieldIdent::Index(4), ty("u8"))
-      .with_rename(ident("e"))
-      .with_cfgs(vec![attr(quote!(#[cfg(any(all()))]))]),
-    with_families(
-      FieldModel::new(FieldIdent::Index(5), ty("u32")).with_rename(ident("target")),
-      |f| {
-        f.with_getters(vec![getter(constant())])
-          .with_setters(vec![SetterSpec::new().with_common(constant())])
-          .with_intos(vec![IntoSpec::new().with_common(constant())])
-      },
-    ),
-  ];
-  let text = golden(
-    "tuple_cfg_field_many_gates",
-    &model(fields)
-      .with_shape(StructShape::Tuple)
-      .with_ctor(CtorModel::new(ident("new")).with_common(constant())),
-  );
-  assert!(text.contains("macro_rules! __vitrina_tuple"));
-  assert!(text.contains("__vitrina_g0!(ref self;"));
-  assert!(
-    !text.contains("@ @"),
-    "shared base-4 dispatch emits no unary `@ @` tokens"
-  );
-}
-
-#[test]
 fn const_on_a_generic_container_field() {
   // Review Focus (F1): a const getter on a field whose type contains a parameter has no clause.
   let generics: Generics = parse_quote!(<'a, T>);
@@ -781,49 +645,13 @@ fn cfg_attr_deprecated_forwards_to_getter() {
 }
 
 #[test]
-fn tuple_cfg_field_large_stays_compact() {
-  // A 64-field tuple cycling through 5 distinct `cfg` predicates uses the struct-wide shared
-  // base-4 column dispatch once rather than quadratic per-getter unary tables.
-  let gates = [
-    quote!(#[cfg(all(any(), debug_assertions))]),
-    quote!(#[cfg(all(any(), test))]),
-    quote!(#[cfg(all(any(), unix))]),
-    quote!(#[cfg(all(any(), windows))]),
-    quote!(#[cfg(all(any(), doctest))]),
-  ];
-  let fields: Vec<FieldModel> = (0usize..64)
-    .map(|i| {
-      let mut f =
-        FieldModel::new(FieldIdent::Index(i as u32), ty("u8")).with_rename(ident(&format!("f{i}")));
-      if i < 63 {
-        f = f.with_cfgs(vec![attr(gates[i % gates.len()].clone())]);
-      }
-      f
-    })
-    .collect();
-  let s = model(fields).with_shape(StructShape::Tuple);
-  let tokens = s.emit_item().expect("large cfg-gated tuple emits cleanly");
-  let text = tokens.to_string();
-  assert!(text.contains("macro_rules ! __vitrina_tuple"));
-  assert!(!text.contains("@ @"));
-  assert!(
-    text.len() < 50_000,
-    "expected compact shared base-4 output, got {} bytes",
-    text.len()
-  );
-}
-
-#[test]
-fn tuple_cfg_field_packed_copy_and_assign() {
-  // Shared tuple dispatch must project `self.N` directly (not `*&self.N` / `*&mut self.N`) for
-  // by-copy getters, assignments and toggles so `#[repr(packed)]` tuples compile without E0793.
+fn packed_tuple_copy_and_assign() {
+  // By-copy getters, assignments and toggles read and write `self.N` by value, never through a
+  // reference, so a `#[repr(packed)]` tuple compiles without E0793.
   let mut fields: Vec<FieldModel> = (0usize..5)
     .map(|i| {
-      let all_terms = vec![quote!(all()); i + 1];
-      let cfg = attr(quote!(#[cfg(all(#(#all_terms),*))]));
       FieldModel::new(FieldIdent::Index(i as u32), ty("u8"))
         .with_rename(ident(&format!("g{i}")))
-        .with_cfgs(vec![cfg])
         .with_families(Families::new().with_skip_all(true))
     })
     .collect();
@@ -845,37 +673,48 @@ fn tuple_cfg_field_packed_copy_and_assign() {
     .with_shape(StructShape::Tuple)
     .with_item_attrs(vec![attr(quote!(#[repr(packed)]))])
     .with_ctor(CtorModel::new(ident("new")).with_common(constant()));
-  let text = golden("tuple_cfg_field_packed_copy_and_assign", &s);
+  let text = golden("packed_tuple_copy_and_assign", &s);
   assert!(text.contains("#[repr(packed)]"));
-  assert!(text.contains("__vitrina_g0!(move self;"));
-  assert!(!text.contains("*__vitrina_g0!("));
+  assert!(text.contains("self.5"));
+  assert!(!text.contains("&self.5"));
 }
 
 #[test]
-fn tuple_cfg_field_24_gates_all_active() {
-  // Twenty-four independently active `#[cfg]` gates before a tuple getter stay well within
-  // rustc's default `recursion_limit = 128`.
-  let mut fields: Vec<FieldModel> = (0usize..24)
-    .map(|i| {
-      let all_terms = vec![quote!(all()); i + 1];
-      let cfg = attr(quote!(#[cfg(all(#(#all_terms),*))]));
-      FieldModel::new(FieldIdent::Index(i as u32), ty("u8"))
-        .with_rename(ident(&format!("g{i}")))
-        .with_cfgs(vec![cfg])
-        .with_families(Families::new().with_skip_all(true))
-    })
-    .collect();
-  fields.push(with_families(
-    FieldModel::new(FieldIdent::Index(24), ty("u32")).with_rename(ident("tail")),
-    |f| f.with_getters(vec![view_getter(ViewSpec::ByCopy, constant())]),
-  ));
-  let s = model(fields)
-    .with_shape(StructShape::Tuple)
-    .with_ctor(CtorModel::new(ident("new")).with_common(constant()));
-  let text = golden("tuple_cfg_field_24_gates_all_active", &s);
-  assert!(text.contains("macro_rules! __vitrina_g0"));
-  assert!(text.contains("macro_rules! __vitrina_g7"));
-  assert!(!text.contains("macro_rules! __vitrina_g8"));
+fn cfg_on_a_tuple_field_is_refused() {
+  // The positions of the fields after a `cfg`-gated tuple field would depend on the
+  // configuration, so both emit modes refuse it and suggest named fields.
+  for gate in [
+    quote!(#[cfg(feature = "extra")]),
+    quote!(#[cfg_attr(unix, cfg(feature = "extra"))]),
+  ] {
+    let fields = vec![
+      FieldModel::new(FieldIdent::Index(0), ty("u8"))
+        .with_rename(ident("lead"))
+        .with_attrs(vec![attr(gate)]),
+      FieldModel::new(FieldIdent::Index(1), ty("u16")).with_rename(ident("tail")),
+    ];
+    let s = model(fields).with_shape(StructShape::Tuple);
+    let error = s.emit_item().unwrap_err();
+    assert_eq!(error.rule(), &Rule::CfgOnTupleField);
+    assert_eq!(error.site(), &Site::field(0, None));
+    assert!(error.to_string().contains("use a struct with named fields"));
+    assert_eq!(s.emit_impls().unwrap_err().rule(), &Rule::CfgOnTupleField);
+  }
+
+  // A field's `cfgs` refuse the same way, and an attribute that is no `cfg` is not one.
+  let gated = FieldModel::new(FieldIdent::Index(0), ty("u8"))
+    .with_cfgs(vec![attr(quote!(#[cfg(feature = "extra")]))]);
+  assert_eq!(
+    model(vec![gated])
+      .with_shape(StructShape::Tuple)
+      .emit_item()
+      .unwrap_err()
+      .rule(),
+    &Rule::CfgOnTupleField
+  );
+  let plain = FieldModel::new(FieldIdent::Index(0), ty("u8"))
+    .with_attrs(vec![attr(quote!(#[cfg_attr(unix, allow(dead_code))]))]);
+  assert!(model(vec![plain]).with_shape(StructShape::Tuple).emit_item().is_ok());
 }
 
 #[test]

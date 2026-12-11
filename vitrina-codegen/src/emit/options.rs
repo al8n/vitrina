@@ -144,14 +144,18 @@ pub(super) fn emit(
 /// The expression and required `where`-clause bounds for initialising a field from `FieldDefault`.
 pub(super) struct DefaultInit {
   /// The initialiser expression (`Self::DEFAULT_X`, `Self::default_x()`, the raw source, or a
-  /// `#[cfg]`-dispatched `match ()` selecting among cfg-gated helpers and the fallback source).
+  /// `#[cfg]`-dispatched `match ()` selecting among cfg-gated helpers and the fallback source), as
+  /// it is written after a field's colon: the attributed `match ()` sits in a block there.
   pub expr: TokenStream,
+  /// The same, as the body of a function: the attributed `match ()` needs no block of its own.
+  pub body: TokenStream,
   /// `(extra_preds, bounds)` pairs to attach to `ConditionalBounds` under
   /// `[field_preds..., extra_preds...]`.
   gated_bounds: Vec<(Vec<TokenStream>, Vec<TokenStream>)>,
-  /// Whether `expr` contains a raw `DefaultSource::Path` or `DefaultSource::Value` that must be
-  /// evaluated outside a constructor's parameter scope.
-  pub needs_param_isolation: bool,
+  /// Whether `expr` evaluates the user's own expression, a `DefaultSource::Path` or
+  /// `DefaultSource::Value`, which then runs in a hidden helper of its own: never in a scope that
+  /// holds a constructor's parameters, and with a `return` that leaves the helper only.
+  pub runs_user_expr: bool,
 }
 
 impl DefaultInit {
@@ -188,11 +192,7 @@ pub(super) fn default_init(
   let ty = cx.ty();
   let mentions_param = cx.field.mentions_param(cx.item.generics);
   let raw_needs_default = matches!(default.source(), DefaultSource::Default) && mentions_param;
-  let raw_needs_isolation = match default.source() {
-    DefaultSource::Default => false,
-    DefaultSource::Value(expr) => !is_pure_literal(expr),
-    DefaultSource::Path(path) => !is_param_safe_path(path),
-  };
+  let raw_is_user_expr = !matches!(default.source(), DefaultSource::Default);
   let raw_expr = source_expr(default.source());
   let default_pred = || quote!(#ty: ::core::default::Default);
 
@@ -225,8 +225,9 @@ pub(super) fn default_init(
     if let Some((c_name, None)) = &const_info {
       return Ok(DefaultInit {
         expr: quote!(Self::#c_name),
+        body: quote!(Self::#c_name),
         gated_bounds: Vec::new(),
-        needs_param_isolation: false,
+        runs_user_expr: false,
       });
     }
     if const_info.is_none() {
@@ -238,12 +239,13 @@ pub(super) fn default_init(
         bounds.extend(f_bounds.iter().cloned());
         return Ok(DefaultInit {
           expr: quote!(Self::#f_name()),
+          body: quote!(Self::#f_name()),
           gated_bounds: if bounds.is_empty() {
             Vec::new()
           } else {
             vec![(Vec::new(), bounds)]
           },
-          needs_param_isolation: false,
+          runs_user_expr: false,
         });
       }
     }
@@ -263,15 +265,17 @@ pub(super) fn default_init(
     }
     return Ok(DefaultInit {
       expr: quote!(Self::#f_name()),
+      body: quote!(Self::#f_name()),
       gated_bounds,
-      needs_param_isolation: false,
+      runs_user_expr: false,
     });
   } else if func_info.is_none() {
     if let Some((c_name, None)) = &const_info {
       return Ok(DefaultInit {
         expr: quote!(Self::#c_name),
+        body: quote!(Self::#c_name),
         gated_bounds: Vec::new(),
-        needs_param_isolation: false,
+        runs_user_expr: false,
       });
     }
   }
@@ -284,9 +288,10 @@ pub(super) fn default_init(
       Vec::new()
     };
     return Ok(DefaultInit {
-      expr: raw_expr,
+      expr: raw_expr.clone(),
+      body: raw_expr,
       gated_bounds,
-      needs_param_isolation: raw_needs_isolation,
+      runs_user_expr: raw_is_user_expr,
     });
   }
 
@@ -409,18 +414,17 @@ pub(super) fn default_init(
     }
   }
 
-  let expr = quote! {
-    {
-      #[allow(clippy::match_single_binding)]
-      match () {
-        #(#arms)*
-      }
+  let body = quote! {
+    #[allow(clippy::match_single_binding)]
+    match () {
+      #(#arms)*
     }
   };
   Ok(DefaultInit {
-    expr,
+    expr: quote!({ #body }),
+    body,
     gated_bounds,
-    needs_param_isolation: used_raw && raw_needs_isolation,
+    runs_user_expr: used_raw && raw_is_user_expr,
   })
 }
 
@@ -432,20 +436,6 @@ pub(super) fn is_pure_literal(expr: &syn::Expr) -> bool {
     syn::Expr::Lit(lit)
       if lit.attrs.is_empty() && !matches!(lit.lit, syn::Lit::Verbatim(_))
   )
-}
-
-/// Returns whether `path` is a multi-segment path without `qself`, generic/const arguments, or
-/// attributes (e.g. `Vec::new`), whose segments resolve only in type/module namespaces and cannot
-/// capture a local value parameter.
-fn is_param_safe_path(path: &syn::ExprPath) -> bool {
-  path.attrs.is_empty()
-    && path.qself.is_none()
-    && path.path.segments.len() >= 2
-    && path
-      .path
-      .segments
-      .iter()
-      .all(|seg| matches!(seg.arguments, syn::PathArguments::None))
 }
 
 fn combine_preds(preds: &[TokenStream]) -> Option<TokenStream> {

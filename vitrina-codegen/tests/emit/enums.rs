@@ -466,8 +466,8 @@ fn enum_from_str_trim_rejects_untrimmed_variant_spellings() {
   let model = enum_model(
     "Door",
     vec![
-      VariantModel::new(ident("Open")).with_str("open"),
-      VariantModel::new(ident("Spaced")).with_str(" open "),
+      VariantModel::new(ident("Open")).with_str(String::from("open")),
+      VariantModel::new(ident("Spaced")).with_str(String::from(" open ")),
     ],
   )
   .with_parse(
@@ -489,9 +489,9 @@ fn enum_from_str_trim_rejects_untrimmed_variant_spellings() {
   let gated = enum_model(
     "Door",
     vec![
-      VariantModel::new(ident("Open")).with_str("open"),
+      VariantModel::new(ident("Open")).with_str(String::from("open")),
       VariantModel::new(ident("Spaced"))
-        .with_str(" open ")
+        .with_str(String::from(" open "))
         .with_cfgs(vec![attr(quote!(#[cfg(any())]))]),
     ],
   )

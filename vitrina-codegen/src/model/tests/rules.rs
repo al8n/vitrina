@@ -1053,8 +1053,8 @@ fn an_error_names_its_site_and_rule() {
 fn trimmed_string_whitespace_is_refused() {
   let m = EnumModel::new(ident("Mode"))
     .with_variants(vec![
-      VariantModel::new(ident("Open")).with_str("open"),
-      VariantModel::new(ident("Spaced")).with_str(" open "),
+      VariantModel::new(ident("Open")).with_str(String::from("open")),
+      VariantModel::new(ident("Spaced")).with_str(String::from(" open ")),
     ])
     .with_parse(
       FromStrSpec::new()
@@ -1068,8 +1068,8 @@ fn trimmed_string_whitespace_is_refused() {
   let m_alias = EnumModel::new(ident("Mode"))
     .with_variants(vec![
       VariantModel::new(ident("Open"))
-        .with_str("open")
-        .with_alias("\topen"),
+        .with_str(String::from("open"))
+        .with_alias(String::from("\topen")),
     ])
     .with_parse(
       FromStrSpec::new()
@@ -1083,8 +1083,8 @@ fn trimmed_string_whitespace_is_refused() {
 
   let m_ic_punct = EnumModel::new(ident("Sym"))
     .with_variants(vec![
-      VariantModel::new(ident("Bang")).with_str("!"),
-      VariantModel::new(ident("SpacedBang")).with_str(" ! "),
+      VariantModel::new(ident("Bang")).with_str(String::from("!")),
+      VariantModel::new(ident("SpacedBang")).with_str(String::from(" ! ")),
     ])
     .with_parse(
       FromStrSpec::new()

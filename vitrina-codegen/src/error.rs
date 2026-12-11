@@ -261,6 +261,9 @@ pub enum Rule {
   TupleFieldNeedsRename,
   /// A field's identifier does not match the struct's shape or its declaration position.
   FieldShapeMismatch,
+  /// A `#[cfg]` on a field of a tuple struct, directly or in a `cfg_attr`. The fields after it
+  /// would have positions that depend on the configuration.
+  CfgOnTupleField,
   /// Two generated methods with one name.
   NameCollision(NameCollision),
   /// The item declares a generic parameter that a generated method declares too.
@@ -390,6 +393,10 @@ impl fmt::Display for Rule {
       Self::FieldShapeMismatch => {
         f.write_str("field identifier does not match the struct's shape or declaration position")
       }
+      Self::CfgOnTupleField => f.write_str(
+        "a field of a tuple struct cannot carry `#[cfg]`, since the positions of the fields after \
+         it would depend on the configuration; use a struct with named fields",
+      ),
       Self::NameCollision(collision) => write!(
         f,
         "two generated methods are named `{}`; the other one comes from {}",

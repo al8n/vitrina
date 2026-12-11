@@ -171,7 +171,6 @@ pub(super) fn emit(
   let emit_one = |trait_prefix: TokenStream, body: TokenStream| {
     emit_impl_item(ImplItem {
       outer_cfgs: item_cfgs,
-      prefix_items: TokenStream::new(),
       item_attrs: quote!(#dep_allow),
       generics: &generics,
       extra_impl_lt: None,

@@ -7,7 +7,7 @@
 //! active field initialised by `Default::default()` whose type mentions a type or const parameter
 //! of the item (F17), and carrying any bounds required by a called `default_x()` helper.
 
-use proc_macro2::TokenStream;
+use proc_macro2::{Spacing, TokenStream, TokenTree};
 use quote::{ToTokens, quote};
 use syn::{ext::IdentExt, parse_quote};
 
@@ -60,40 +60,9 @@ pub(super) fn emit(
         .iter()
         .find(|ctor| ctor.name().unraw() == raw_name)
         .expect("`check` ensures the delegate constructor exists");
-      let mut delegate_cfgs = existence_cfgs(&[model.item_attrs(), ctor.common().attrs()]);
-      let mut param_errors = Vec::new();
-      for field_cx in fields {
-        if !is_parameter(field_cx.field, role_for(field_cx.field, ctor.name())) {
-          continue;
-        }
-        let f_preds = field_cx.raw_preds();
-        if f_preds.is_empty() {
-          continue;
-        }
-        let field_cfgs = field_cx.cfgs();
-        let label = field_cx.stem.as_deref().unwrap_or("a field");
-        let msg = format!(
-          "`default = {name}` cannot delegate to `{name}` while `{label}` is a constructor parameter"
-        );
-        param_errors.push(quote! {
-          #(#delegate_cfgs)*
-          #(#field_cfgs)*
-          const _: () = {
-            ::core::compile_error!(#msg);
-          };
-        });
-        let f_combined = if f_preds.len() == 1 {
-          f_preds[0].clone()
-        } else {
-          quote!(all(#(#f_preds),*))
-        };
-        delegate_cfgs.push(quote!(#[cfg(not(#f_combined))]));
-      }
-      let impl_tokens = emit_delegate_default(&cx, ctor, &delegate_cfgs)?;
-      Ok(quote! {
-        #(#param_errors)*
-        #impl_tokens
-      })
+      // `check` refuses a delegate that takes a parameter, `cfg`-gated or not.
+      let delegate_cfgs = existence_cfgs(&[model.item_attrs(), ctor.common().attrs()]);
+      emit_delegate_default(&cx, ctor, &delegate_cfgs)
     }
     DefaultMode::Auto => match auto_plan(model, fields) {
       AutoPlan::FieldsOnly => emit_fields_default(&cx, item_cfgs, names),
@@ -175,7 +144,11 @@ fn emit_fields_default(
       Some(default) => {
         let init = options::default_init(field_cx, default, false)?;
         init.push_bounds_into(&mut cond_bounds, field_cx.raw_preds());
-        planned.push((field_cx, init.expr, init.needs_param_isolation));
+        if init.runs_user_expr {
+          planned.push((field_cx, init.body, true));
+        } else {
+          planned.push((field_cx, init.expr, false));
+        }
       }
       None => {
         if field.mentions_param(cx.model.generics()) {
@@ -299,7 +272,6 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
     }
     emit_impl_item(ImplItem {
       outer_cfgs: &cfgs,
-      prefix_items: TokenStream::new(),
       item_attrs: quote!(#dep_allow),
       generics: model.generics(),
       extra_impl_lt: None,
@@ -383,7 +355,6 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
     }
     emit_impl_item(ImplItem {
       outer_cfgs: &cfgs,
-      prefix_items: TokenStream::new(),
       item_attrs: quote!(#[automatically_derived] #dep_allow),
       generics: &generics,
       extra_impl_lt: None,
@@ -483,12 +454,13 @@ fn auto_plan<'a>(model: &'a StructModel, fields: &[FieldCx<'_>]) -> AutoPlan<'a>
     } else if cx.field.default().is_none()
       && matches!(
         role.and_then(CtorRole::init),
-        Some(Init::Value(expr)) if !options::is_pure_literal(expr)
+        Some(Init::Value(expr)) if may_leave_the_constructor(expr)
       )
     {
-      // A constructor-only non-literal `Init::Value` can exit `new()` early (e.g. `return Self { … }`)
-      // and bypass an active sibling's declared default, so block delegation whenever any sibling
-      // with a declared default is active alongside this field.
+      // An initialiser of `new()` runs in `new()`'s own builder, so a `return` or `?` in it, or a
+      // macro that may expand to one, can leave `new()` with a value that skips an active
+      // sibling's declared default. Delegation is then blocked whenever such a sibling is active
+      // alongside this field. An initialiser that cannot leave still delegates (F16).
       for sib in fields {
         if sib.index == cx.index || sib.field.default().is_none() {
           continue;
@@ -541,6 +513,49 @@ fn auto_plan<'a>(model: &'a StructModel, fields: &[FieldCx<'_>]) -> AutoPlan<'a>
     delegate_pred,
     fields_pred,
   }
+}
+
+/// Whether evaluating `expr` may leave the function it is written in: it holds a `return`, a `?`,
+/// or a macro call, which may expand to either. The answer errs towards `true`: a `return` in a
+/// closure in `expr` counts too.
+///
+/// `break` and `continue` need no check: an initialiser is written into no loop and under no
+/// label, so in one they can only target a loop or block of their own.
+fn may_leave_the_constructor(expr: &syn::Expr) -> bool {
+  fn scan(tokens: TokenStream) -> bool {
+    let mut previous_was_ident = false;
+    let mut tokens = tokens.into_iter().peekable();
+    while let Some(token) = tokens.next() {
+      match token {
+        TokenTree::Ident(ident) => {
+          if ident == "return" || ident == "yield" || ident == "become" {
+            return true;
+          }
+          previous_was_ident = true;
+          continue;
+        }
+        TokenTree::Punct(punct) if punct.as_char() == '?' => return true,
+        // `name!(…)`, `name![…]` or `name! {…}`: a macro call. `!=` and a prefix `!` are not.
+        TokenTree::Punct(punct)
+          if punct.as_char() == '!'
+            && previous_was_ident
+            && punct.spacing() == Spacing::Alone
+            && matches!(tokens.peek(), Some(TokenTree::Group(_))) =>
+        {
+          return true;
+        }
+        TokenTree::Group(group) => {
+          if scan(group.stream()) {
+            return true;
+          }
+        }
+        TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+      }
+      previous_was_ident = false;
+    }
+    false
+  }
+  scan(expr.to_token_stream())
 }
 
 /// Whether a field has an `init` in `new` that may disagree with its own `default` (F16).

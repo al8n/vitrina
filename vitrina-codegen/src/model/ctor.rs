@@ -10,6 +10,13 @@ use super::{CommonOptions, Conversion};
 /// Its parameters are the fields that have no initialiser for it, in declaration order, then its
 /// extra arguments. The common options give it `const`, `vis`, `attrs`, `bound` and `doc`; its
 /// name is its own, so `name` and `rename` are refused there.
+///
+/// A field's parameter is named after the field, by its stem: `pub const fn new(name: Name,
+/// retries: u32) -> Self`. Rust reads a parameter named like a constant or a unit struct in scope
+/// as that item's pattern, so a field `retries` beside `const retries: u32 = 3;` in the same module
+/// does not compile (E0005; E0308 for a unit struct). Give the field a `rename`, or initialise it
+/// from an extra argument instead: `args(n: u32)` on the constructor and `init(value = n)` on the
+/// field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CtorModel {
   name: Ident,

@@ -30,9 +30,7 @@ mod options;
 mod setters;
 mod views;
 
-use std::collections::BTreeMap;
-
-use proc_macro2::{Ident, Literal, Span, TokenStream, TokenTree};
+use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::quote;
 use syn::{Attribute, ExprPath, Generics, Index, Meta, Path, Type, Visibility};
 
@@ -87,24 +85,11 @@ impl StructModel {
       generics: self.generics(),
       vis: self.vis(),
     };
-    let all_field_preds: Vec<Vec<TokenStream>> = fields
-      .iter()
-      .map(|field| existence_predicates(&[field.cfgs(), field.attrs()]))
-      .collect();
-    let mut shifts: Vec<Option<TupleShift>> = (0..fields.len())
-      .map(|index| {
-        (self.shape() == StructShape::Tuple)
-          .then(|| TupleShift::from_preceding(&all_field_preds[..index]))
-          .flatten()
-      })
-      .collect();
-    let tuple_dispatch = TupleDispatch::attach(&mut shifts);
     let field_cxs: Vec<FieldCx<'_>> = fields
       .iter()
       .enumerate()
-      .zip(shifts)
-      .map(|((index, field), tuple_shift)| {
-        let raw_preds = all_field_preds[index].clone();
+      .map(|(index, field)| {
+        let raw_preds = existence_predicates(&[field.cfgs(), field.attrs()]);
         let cfgs = preds_to_cfgs(&raw_preds);
         FieldCx {
           item: &item,
@@ -113,18 +98,11 @@ impl StructModel {
           stem: stem(field, self.shape(), fields.len()),
           cfgs,
           raw_preds,
-          tuple_shift,
         }
       })
       .collect();
     let mut registry = Registry::default();
-    let methods = self.emit_methods(
-      &field_cxs,
-      &item_cfgs,
-      item_deprecated,
-      tuple_dispatch.as_ref(),
-      &mut registry,
-    )?;
+    let methods = self.emit_methods(&field_cxs, &item_cfgs, item_deprecated, &mut registry)?;
     let default = default::emit(self, &field_cxs, &item_cfgs, item_deprecated, &mut registry)?;
     let views = views::emit(
       self.ident(),
@@ -148,7 +126,6 @@ impl StructModel {
     fields: &[FieldCx<'_>],
     item_cfgs: &[TokenStream],
     item_deprecated: bool,
-    tuple_dispatch: Option<&TupleDispatch>,
     registry: &mut Registry,
   ) -> Result<TokenStream, ModelError> {
     let mut methods = Vec::new();
@@ -173,9 +150,6 @@ impl StructModel {
     let inherent = (!methods.is_empty()).then(|| {
       emit_impl_item(ImplItem {
         outer_cfgs: item_cfgs,
-        prefix_items: tuple_dispatch
-          .map(TupleDispatch::emit_macros)
-          .unwrap_or_default(),
         item_attrs: quote!(#dep_allow),
         generics: self.generics(),
         extra_impl_lt: None,
@@ -255,451 +229,8 @@ pub(crate) struct ItemCx<'a> {
   pub vis: &'a Visibility,
 }
 
-/// Active-index metadata for a tuple-struct field preceded by at least one `cfg`-gated field.
-pub(crate) struct TupleShift {
-  /// Number of unconditional fields before this field.
-  base: usize,
-  /// Distinct preceding existence predicates paired with how many preceding fields carry each.
-  gated: Vec<(TokenStream, usize)>,
-  /// Shared base-4 column dispatch plan when the struct emits struct-wide tuple index macros.
-  shared: Option<SharedTupleShift>,
-}
-
-/// Per-field argument vector for a struct-wide shared base-4 column tuple index dispatch macro.
-struct SharedTupleShift {
-  width: usize,
-  counts: Vec<usize>,
-}
-
-/// Struct-wide shared base-4 column-wise carry-save `macro_rules!` table for `cfg`-shifted tuple
-/// fields when direct `match ()` tables would grow too large by predicate count or field count.
-struct TupleDispatch {
-  max_index: usize,
-  width: usize,
-  preds: Vec<TokenStream>,
-}
-
-impl TupleDispatch {
-  /// Maximum total direct-match arms allowed across all shifted fields before switching the
-  /// struct to shared base-4 column dispatch.
-  const DIRECT_ARM_BUDGET: usize = 128;
-
-  /// Number of `cfg` predicates evaluated per gate macro step (`2^3 = 8` mutually-exclusive
-  /// `#[cfg]` definitions per chunk, keeping both token volume and macro recursion depth small).
-  const GATE_CHUNK: usize = 3;
-
-  /// Decides whether `shifts` should use shared base-4 column dispatch; when so, attaches
-  /// per-field gate-count vectors to every shifted field that switches to shared dispatch.
-  fn attach(shifts: &mut [Option<TupleShift>]) -> Option<Self> {
-    let needs_for_k = shifts
-      .iter()
-      .flatten()
-      .any(|shift| shift.gated.len() > TupleShift::DIRECT_MATCH_LIMIT);
-    let total_direct_arms: usize = shifts
-      .iter()
-      .flatten()
-      .map(|shift| {
-        if shift.gated.len() > TupleShift::DIRECT_MATCH_LIMIT {
-          usize::MAX / 4
-        } else {
-          let max_extra: usize = shift.gated.iter().map(|(_, c)| *c).sum();
-          (1usize << shift.gated.len()).min(max_extra + 1)
-        }
-      })
-      .fold(0usize, usize::saturating_add);
-    let use_shared_for_all = total_direct_arms > Self::DIRECT_ARM_BUDGET;
-    if !needs_for_k && !use_shared_for_all {
-      return None;
-    }
-
-    let mut pred_keys: Vec<String> = Vec::new();
-    let mut preds: Vec<TokenStream> = Vec::new();
-    let mut max_index = 0usize;
-    for shift in shifts.iter().flatten() {
-      if !use_shared_for_all && shift.gated.len() <= TupleShift::DIRECT_MATCH_LIMIT {
-        continue;
-      }
-      let extra: usize = shift.gated.iter().map(|(_, c)| *c).sum();
-      max_index = max_index.max(shift.base + extra);
-      for (pred, _) in &shift.gated {
-        let key = pred.to_string();
-        if !pred_keys.contains(&key) {
-          pred_keys.push(key);
-          preds.push(pred.clone());
-        }
-      }
-    }
-    let width = base4_width(max_index);
-    let gate_count = preds.len();
-    for shift in shifts.iter_mut().flatten() {
-      if !use_shared_for_all && shift.gated.len() <= TupleShift::DIRECT_MATCH_LIMIT {
-        continue;
-      }
-      let mut counts = vec![0usize; gate_count];
-      for (pred, count) in &shift.gated {
-        let key = pred.to_string();
-        if let Some(pos) = pred_keys.iter().position(|k| *k == key) {
-          counts[pos] += *count;
-        }
-      }
-      shift.shared = Some(SharedTupleShift { width, counts });
-    }
-    Some(Self {
-      max_index,
-      width,
-      preds,
-    })
-  }
-
-  /// Emits the struct-wide base-4 column-wise tuple index lookup and chunked `#[cfg]` gate macros
-  /// once.
-  fn emit_macros(&self) -> TokenStream {
-    let at_arms = (0..=self.max_index).map(|idx| {
-      let digits: Vec<Literal> = base4_digits(idx, self.width)
-        .into_iter()
-        .map(Literal::usize_unsuffixed)
-        .collect();
-      let pos = Index::from(idx);
-      quote! {
-        (@at $k:ident $t:expr; #(#digits)*) => {
-          __vitrina_tuple!(@p $k $t; #pos)
-        };
-      }
-    });
-
-    let mut col_arms = Vec::new();
-    col_arms.push(quote! {
-      (@c $k:ident $t:expr; ($($d:tt)*); $a:tt; ();) => {
-        __vitrina_tuple!(@at $k $t; $($d)* $a)
-      };
-    });
-    if self.width > 1 {
-      col_arms.push(quote! {
-        (@c $k:ident $t:expr; ($($d:tt)*); $a:tt; (); ($($n:tt)*) $($m:tt)*) => {
-          __vitrina_tuple!(@c $k $t; ($($d)* $a); 0; ($($n)*); $($m)*)
-        };
-      });
-      for digit in 1usize..4 {
-        let lit = Literal::usize_unsuffixed(digit);
-        col_arms.push(quote! {
-          (@c $k:ident $t:expr; ($($d:tt)*); $a:tt; (#lit #lit #lit #lit $($r:tt)*); ($($n:tt)*) $($m:tt)*) => {
-            __vitrina_tuple!(@c $k $t; ($($d)*); $a; ($($r)*); ($($n)* #lit) $($m)*)
-          };
-        });
-      }
-    }
-    for acc in 0usize..4 {
-      let acc_lit = Literal::usize_unsuffixed(acc);
-      for x in 1usize..4 {
-        let x_lit = Literal::usize_unsuffixed(x);
-        for y in 1usize..4 {
-          let y_lit = Literal::usize_unsuffixed(y);
-          let total = acc + x + y;
-          let rem_lit = Literal::usize_unsuffixed(total % 4);
-          let carry = total / 4;
-          if carry == 0 {
-            col_arms.push(quote! {
-              (@c $k:ident $t:expr; ($($d:tt)*); #acc_lit; (#x_lit #y_lit $($r:tt)*); $($m:tt)*) => {
-                __vitrina_tuple!(@c $k $t; ($($d)*); #rem_lit; ($($r)*); $($m)*)
-              };
-            });
-          } else if self.width > 1 {
-            let carry_lit = Literal::usize_unsuffixed(carry);
-            col_arms.push(quote! {
-              (@c $k:ident $t:expr; ($($d:tt)*); #acc_lit; (#x_lit #y_lit $($r:tt)*); ($($n:tt)*) $($m:tt)*) => {
-                __vitrina_tuple!(@c $k $t; ($($d)*); #rem_lit; ($($r)*); ($($n)* #carry_lit) $($m)*)
-              };
-            });
-          }
-        }
-      }
-    }
-    for acc in 0usize..4 {
-      let acc_lit = Literal::usize_unsuffixed(acc);
-      for x in 1usize..4 {
-        let x_lit = Literal::usize_unsuffixed(x);
-        let total = acc + x;
-        let rem_lit = Literal::usize_unsuffixed(total % 4);
-        let carry = total / 4;
-        if carry == 0 {
-          col_arms.push(quote! {
-            (@c $k:ident $t:expr; ($($d:tt)*); #acc_lit; (#x_lit $($r:tt)*); $($m:tt)*) => {
-              __vitrina_tuple!(@c $k $t; ($($d)*); #rem_lit; ($($r)*); $($m)*)
-            };
-          });
-        } else if self.width > 1 {
-          col_arms.push(quote! {
-            (@c $k:ident $t:expr; ($($d:tt)*); #acc_lit; (#x_lit $($r:tt)*); ($($n:tt)*) $($m:tt)*) => {
-              __vitrina_tuple!(@c $k $t; ($($d)*); #rem_lit; ($($r)*); ($($n)* 1) $($m)*)
-            };
-          });
-        }
-      }
-    }
-
-    let tuple_def = quote! {
-      #[allow(unused_macros)]
-      macro_rules! __vitrina_tuple {
-        (@p ref $t:expr; $i:tt) => { &$t.$i };
-        (@p mut $t:expr; $i:tt) => { &mut $t.$i };
-        (@p move $t:expr; $i:tt) => { $t.$i };
-        #(#at_arms)*
-        #(#col_arms)*
-      }
-    };
-
-    let col_acc_pats: Vec<TokenStream> = (0..self.width)
-      .map(|col| {
-        let c_var = Ident::new(&format!("c{col}"), Span::call_site());
-        quote!(($($#c_var:tt)*))
-      })
-      .collect();
-
-    let chunks: Vec<&[TokenStream]> = self.preds.chunks(Self::GATE_CHUNK).collect();
-    let num_chunks = chunks.len();
-    let mut gate_defs = Vec::with_capacity(num_chunks);
-    for c in (0..num_chunks).rev() {
-      let step = Ident::new(&format!("__vitrina_g{c}"), Span::call_site());
-      let chunk = chunks[c];
-      let m = chunk.len();
-      let is_last = c + 1 == num_chunks;
-      let slot_pats: Vec<TokenStream> = (0..m)
-        .map(|j| {
-          let col_pats = (0..self.width).map(|col| {
-            let v = Ident::new(&format!("s{j}_{col}"), Span::call_site());
-            quote!(($($#v:tt)*))
-          });
-          quote!((#(#col_pats)*))
-        })
-        .collect();
-      let mut defs = Vec::with_capacity(1usize << m);
-      for mask in 0usize..(1usize << m) {
-        let mut terms = Vec::with_capacity(m);
-        let mut active_bits = Vec::with_capacity(m);
-        for (bit, pred) in chunk.iter().enumerate() {
-          if (mask & (1usize << bit)) != 0 {
-            terms.push(pred.clone());
-            active_bits.push(bit);
-          } else {
-            terms.push(quote!(not(#pred)));
-          }
-        }
-        let cfg_pred = if terms.len() == 1 {
-          terms.pop().expect("non-empty")
-        } else {
-          quote!(all(#(#terms),*))
-        };
-        let col_outs: Vec<TokenStream> = (0..self.width)
-          .map(|col| {
-            let c_var = Ident::new(&format!("c{col}"), Span::call_site());
-            let active_vars = active_bits.iter().map(|&j| {
-              let v = Ident::new(&format!("s{j}_{col}"), Span::call_site());
-              quote!($($#v)*)
-            });
-            quote!(($($#c_var)* #(#active_vars)*))
-          })
-          .collect();
-        let rule = if is_last {
-          let first_col = &col_outs[0];
-          let rest_cols = &col_outs[1..];
-          quote! {
-            ($k:ident $t:expr; #(#col_acc_pats)*; #(#slot_pats)*) => {
-              __vitrina_tuple!(@c $k $t; (); 0; #first_col; #(#rest_cols)*)
-            };
-          }
-        } else {
-          let next = Ident::new(&format!("__vitrina_g{}", c + 1), Span::call_site());
-          quote! {
-            ($k:ident $t:expr; #(#col_acc_pats)*; #(#slot_pats)* $($r:tt)*) => {
-              #next!($k $t; #(#col_outs)*; $($r)*)
-            };
-          }
-        };
-        defs.push(quote! {
-          #[cfg(#cfg_pred)]
-          #[allow(unused_macros)]
-          macro_rules! #step {
-            #rule
-          }
-        });
-      }
-      gate_defs.push(quote!(#(#defs)*));
-    }
-
-    quote! {
-      #tuple_def
-      #(#gate_defs)*
-    }
-  }
-}
-
-/// Number of base-4 digits needed to represent indices `0..=max_index`.
-fn base4_width(max_index: usize) -> usize {
-  let mut width = 1usize;
-  let mut cap = 4usize;
-  while cap <= max_index {
-    width += 1;
-    match cap.checked_mul(4) {
-      Some(next) => cap = next,
-      None => break,
-    }
-  }
-  width
-}
-
-/// Encodes `value` in LSB-first base-4 digits padded to `width`.
-fn base4_digits(mut value: usize, width: usize) -> Vec<usize> {
-  let mut digits = Vec::with_capacity(width);
-  for _ in 0..width {
-    digits.push(value % 4);
-    value /= 4;
-  }
-  digits
-}
-
-/// Encodes `value` as `width` base-4 digit columns where zero digits are `()` and non-zero digits
-/// are `(d)`.
-fn base4_col_tokens(value: usize, width: usize) -> Vec<TokenStream> {
-  base4_digits(value, width)
-    .into_iter()
-    .map(|d| {
-      if d == 0 {
-        quote!(())
-      } else {
-        let lit = Literal::usize_unsuffixed(d);
-        quote!((#lit))
-      }
-    })
-    .collect()
-}
-
-#[derive(Clone, Copy)]
-enum TupleAccess {
-  Ref,
-  Mut,
-  Move,
-}
-
-impl TupleShift {
-  /// Maximum number of distinct preceding `cfg` predicates emitted as a direct `match ()` table;
-  /// larger counts (or structs exceeding the direct-arm budget) use shared base-8 dispatch.
-  const DIRECT_MATCH_LIMIT: usize = 4;
-
-  fn from_preceding(preceding: &[Vec<TokenStream>]) -> Option<Self> {
-    let mut base = 0usize;
-    let mut gated: Vec<(String, TokenStream, usize)> = Vec::new();
-    for preds in preceding {
-      if preds.is_empty() {
-        base += 1;
-        continue;
-      }
-      let combined = if preds.len() == 1 {
-        preds[0].clone()
-      } else {
-        quote!(all(#(#preds),*))
-      };
-      let key = combined.to_string();
-      match gated.iter_mut().find(|(k, _, _)| *k == key) {
-        Some((_, _, count)) => *count += 1,
-        None => gated.push((key, combined, 1)),
-      }
-    }
-    if gated.is_empty() {
-      return None;
-    }
-    Some(Self {
-      base,
-      gated: gated
-        .into_iter()
-        .map(|(_, pred, count)| (pred, count))
-        .collect(),
-      shared: None,
-    })
-  }
-
-  fn uses_direct_match(&self) -> bool {
-    self.shared.is_none()
-  }
-
-  /// Groups every active/inactive combination of `self.gated` by the resulting active tuple index.
-  fn cfg_arms(&self) -> Vec<(TokenStream, usize)> {
-    let k = self.gated.len();
-    let mut by_index: BTreeMap<usize, Vec<TokenStream>> = BTreeMap::new();
-    for mask in 0..(1usize << k) {
-      let mut idx = self.base;
-      let mut terms = Vec::with_capacity(k);
-      for (bit, (pred, count)) in self.gated.iter().enumerate() {
-        if (mask & (1usize << bit)) != 0 {
-          idx += *count;
-          terms.push(pred.clone());
-        } else {
-          terms.push(quote!(not(#pred)));
-        }
-      }
-      let conj = if terms.len() == 1 {
-        terms.pop().expect("non-empty")
-      } else {
-        quote!(all(#(#terms),*))
-      };
-      by_index.entry(idx).or_default().push(conj);
-    }
-    by_index
-      .into_iter()
-      .map(|(idx, mut conjs)| {
-        let pred = if conjs.len() == 1 {
-          conjs.pop().expect("non-empty")
-        } else {
-          quote!(any(#(#conjs),*))
-        };
-        (quote!(#[cfg(#pred)]), idx)
-      })
-      .collect()
-  }
-
-  /// Emits a `match ()` whose `#[cfg]`-gated arms receive `self.<active_index>` for every
-  /// reachable index.
-  fn direct_match(&self, make_arm: impl Fn(TokenStream) -> TokenStream) -> TokenStream {
-    let arms = self.cfg_arms().into_iter().map(|(cfg, idx)| {
-      let pos = Index::from(idx);
-      let arm_body = make_arm(quote!(self.#pos));
-      quote! {
-        #cfg
-        () => #arm_body,
-      }
-    });
-    // Only one arm survives `#[cfg]` stripping, so `clippy::match_single_binding` is a false
-    // positive here.
-    quote! {
-      #[allow(clippy::match_single_binding)]
-      match () {
-        #(#arms)*
-      }
-    }
-  }
-
-  /// Invokes the struct-wide shared base-4 column dispatch macro for this field's active tuple
-  /// index.
-  fn macro_expr(&self, kind: TupleAccess) -> TokenStream {
-    let shared = self
-      .shared
-      .as_ref()
-      .expect("`macro_expr` is called only when shared tuple dispatch is attached");
-    let kind_tok = match kind {
-      TupleAccess::Ref => quote!(ref),
-      TupleAccess::Mut => quote!(mut),
-      TupleAccess::Move => quote!(move),
-    };
-    let base_cols = base4_col_tokens(self.base, shared.width);
-    let gate_args = shared.counts.iter().map(|&count| {
-      let cols = base4_col_tokens(count, shared.width);
-      quote!((#(#cols)*))
-    });
-    quote!(__vitrina_g0!(#kind_tok self; #(#base_cols)*; #(#gate_args)*))
-  }
-}
-
-/// What every method of a field reads from the field: the merged field, its existence `cfg`s,
-/// optional tuple-shift dispatch metadata, and the stem of its method names.
+/// What every method of a field reads from the field: the merged field, its existence `cfg`s, and
+/// the stem of its method names.
 pub(crate) struct FieldCx<'a> {
   /// The item the field belongs to.
   pub item: &'a ItemCx<'a>,
@@ -715,9 +246,6 @@ pub(crate) struct FieldCx<'a> {
   pub cfgs: Vec<TokenStream>,
   /// Raw existence predicates matching [`cfgs`](Self::cfgs), without the outer `#[cfg(...)]`.
   pub raw_preds: Vec<TokenStream>,
-  /// Active-index shift metadata for a tuple-struct field preceded by at least one `cfg`-gated
-  /// field. `None` when direct `self.x` / `self.N` access is unconditionally valid.
-  pub tuple_shift: Option<TupleShift>,
 }
 
 impl FieldCx<'_> {
@@ -791,51 +319,23 @@ impl FieldCx<'_> {
     write: bool,
     make: impl Fn(TokenStream) -> TokenStream,
   ) -> TokenStream {
-    match &self.tuple_shift {
-      None => {
-        let access = self.access();
-        let place = if write {
-          quote!(&mut #access)
-        } else {
-          quote!(&#access)
-        };
-        make(place)
-      }
-      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| {
-        let place = if write {
-          quote!(&mut #access)
-        } else {
-          quote!(&#access)
-        };
-        make(place)
-      }),
-      Some(shift) => {
-        let place = shift.macro_expr(if write {
-          TupleAccess::Mut
-        } else {
-          TupleAccess::Ref
-        });
-        make(place)
-      }
+    let access = self.access();
+    if write {
+      make(quote!(&mut #access))
+    } else {
+      make(quote!(&#access))
     }
   }
 
-  /// Emits a method body that returns a copy of this field from `&self`.
+  /// Emits a method body that returns a copy of this field from `&self`, or moves it out of
+  /// `self`. It reads the field by value, never through a reference, so a packed field is fine.
   pub(crate) fn copy_body(&self) -> TokenStream {
-    match &self.tuple_shift {
-      None => self.access(),
-      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| access),
-      Some(shift) => shift.macro_expr(TupleAccess::Move),
-    }
+    self.access()
   }
 
   /// Emits a method body that moves this field out of `self` by value.
   pub(crate) fn move_body(&self) -> TokenStream {
-    match &self.tuple_shift {
-      None => self.access(),
-      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| access),
-      Some(shift) => shift.macro_expr(TupleAccess::Move),
-    }
+    self.access()
   }
 
   /// Emits a `const`-capable `Option` projection calling `func` on a borrowed inner value without
@@ -846,125 +346,41 @@ impl FieldCx<'_> {
     func: &ExprPath,
     assertion: TokenStream,
   ) -> TokenStream {
-    let project = |read_place: TokenStream, target_place: TokenStream| {
-      let unwrap_inner = if write {
-        quote!(::core::option::Option::unwrap(::core::option::Option::as_mut(#target_place)))
-      } else {
-        quote!(::core::option::Option::unwrap(::core::option::Option::as_ref(#target_place)))
-      };
-      quote! {
-        if ::core::option::Option::is_some(#read_place) {
-          ::core::option::Option::Some(#func(#unwrap_inner))
-        } else {
-          ::core::option::Option::None
-        }
-      }
-    };
-    let body = match &self.tuple_shift {
-      None => {
-        let access = self.access();
-        let read = quote!(&#access);
-        let target = if write {
-          quote!(&mut #access)
-        } else {
-          quote!(&#access)
-        };
-        project(read, target)
-      }
-      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| {
-        let read = quote!(&#access);
-        let target = if write {
-          quote!(&mut #access)
-        } else {
-          quote!(&#access)
-        };
-        project(read, target)
-      }),
-      Some(shift) => {
-        let read = shift.macro_expr(TupleAccess::Ref);
-        let target = shift.macro_expr(if write {
-          TupleAccess::Mut
-        } else {
-          TupleAccess::Ref
-        });
-        project(read, target)
-      }
+    let access = self.access();
+    let unwrap_inner = if write {
+      quote!(::core::option::Option::unwrap(::core::option::Option::as_mut(&mut #access)))
+    } else {
+      quote!(::core::option::Option::unwrap(::core::option::Option::as_ref(&#access)))
     };
     quote! {
       #assertion
-      #body
+      if ::core::option::Option::is_some(&#access) {
+        ::core::option::Option::Some(#func(#unwrap_inner))
+      } else {
+        ::core::option::Option::None
+      }
     }
   }
 
   /// Emits a statement assigning `rhs` to this field.
   pub(crate) fn assign_stmt(&self, rhs: TokenStream) -> TokenStream {
-    match &self.tuple_shift {
-      None => {
-        let access = self.access();
-        quote!(#access = #rhs;)
-      }
-      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| {
-        quote! {
-          {
-            #access = #rhs;
-          }
-        }
-      }),
-      Some(shift) => {
-        let place = shift.macro_expr(TupleAccess::Move);
-        quote!(#place = #rhs;)
-      }
-    }
+    let access = self.access();
+    quote!(#access = #rhs;)
   }
 
   /// Emits a statement that mutably borrows this field as `&mut F` and runs `make`.
   pub(crate) fn mutate_stmt(&self, make: impl Fn(TokenStream) -> TokenStream) -> TokenStream {
-    match &self.tuple_shift {
-      None => {
-        let access = self.access();
-        make(quote!(&mut #access))
-      }
-      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| {
-        let stmt = make(quote!(&mut #access));
-        quote! {
-          {
-            #stmt
-          }
-        }
-      }),
-      Some(shift) => {
-        let place = shift.macro_expr(TupleAccess::Mut);
-        make(place)
-      }
-    }
+    let access = self.access();
+    make(quote!(&mut #access))
   }
 
   /// Emits a statement that reads the field by value as `bool` (preventing deref coercion and
   /// unaligned references on packed structs) and writes its boolean negation back in place (F8).
   pub(crate) fn toggle_stmt(&self) -> TokenStream {
-    match &self.tuple_shift {
-      None => {
-        let access = self.access();
-        quote! {
-          let __vitrina_prev: ::core::primitive::bool = #access;
-          #access = !__vitrina_prev;
-        }
-      }
-      Some(shift) if shift.uses_direct_match() => shift.direct_match(|access| {
-        quote! {
-          {
-            let __vitrina_prev: ::core::primitive::bool = #access;
-            #access = !__vitrina_prev;
-          }
-        }
-      }),
-      Some(shift) => {
-        let place = shift.macro_expr(TupleAccess::Move);
-        quote! {
-          let __vitrina_prev: ::core::primitive::bool = #place;
-          #place = !__vitrina_prev;
-        }
-      }
+    let access = self.access();
+    quote! {
+      let __vitrina_prev: ::core::primitive::bool = #access;
+      #access = !__vitrina_prev;
     }
   }
 }
@@ -1739,7 +1155,6 @@ pub(crate) struct ChainMethod<'a> {
 /// stay synchronized even when individual generic parameters carry `#[cfg(...)]` attributes.
 pub(crate) struct ImplItem<'a> {
   pub outer_cfgs: &'a [TokenStream],
-  pub prefix_items: TokenStream,
   pub item_attrs: TokenStream,
   pub generics: &'a Generics,
   pub extra_impl_lt: Option<syn::Lifetime>,
@@ -1753,7 +1168,6 @@ pub(crate) struct ImplItem<'a> {
 pub(crate) fn emit_impl_item(spec: ImplItem<'_>) -> TokenStream {
   let ImplItem {
     outer_cfgs,
-    prefix_items,
     item_attrs,
     generics,
     extra_impl_lt,
@@ -1789,30 +1203,14 @@ pub(crate) fn emit_impl_item(spec: ImplItem<'_>) -> TokenStream {
             impl #impl_generics #trait_prefix #ident #ty_generics #where_clause #body
           }
         };
-        if prefix_items.is_empty() {
-          quote! {
-            #(#outer_cfgs)*
-            #branch_cfg
-            #impl_block
-          }
-        } else {
-          quote! {
-            #branch_cfg
-            #impl_block
-          }
+        quote! {
+          #(#outer_cfgs)*
+          #branch_cfg
+          #impl_block
         }
       })
       .collect();
-    if prefix_items.is_empty() {
-      return quote!(#(#impls)*);
-    }
-    return quote! {
-      #(#outer_cfgs)*
-      const _: () = {
-        #prefix_items
-        #(#impls)*
-      };
-    };
+    return quote!(#(#impls)*);
   }
 
   let allow = lifetime_allows(generics);
@@ -1853,7 +1251,6 @@ pub(crate) fn emit_impl_item(spec: ImplItem<'_>) -> TokenStream {
   quote! {
     #(#outer_cfgs)*
     const _: () = {
-      #prefix_items
       macro_rules! __vitrina_gen_emit {
         ([] [] [$($__vitrina_pre:tt)*] [$($__vitrina_mid:tt)*] [$($__vitrina_post:tt)*]) => {
           $($__vitrina_pre)* impl $($__vitrina_mid)* $($__vitrina_post)*

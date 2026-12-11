@@ -58,13 +58,16 @@ fn pool_example_from_spec() {
 
   let text = golden("pool_example_from_spec", &pool);
   for part in [
-    "pub const fn new(__vitrina_name: Name, __vitrina_retries: u32) -> Self",
+    "pub const fn new(name: Name, retries: u32) -> Self",
     "pub fn with_capacity(",
     "cap: usize",
     "pub fn try_new(",
     "-> ::core::result::Result<Self, ConfigError>",
-    "name: parse_name(__vitrina_name)?,",
+    "name: Self::__vitrina_ctor_2_0(name)?,",
+    "parse_name(__vitrina_value)",
+    "Self::__vitrina_ctor_1(name, retries, cap)",
     "items: Vec::with_capacity(cap),",
+    "retries: __vitrina_retries,",
     "impl ::core::default::Default for Pool",
   ] {
     assert!(text.contains(part), "{part}");
@@ -91,12 +94,14 @@ fn ctor_selector_overrides_general_role() {
 
   let text = golden("ctor_selector_overrides_general_role", &s);
   for part in [
-    "pub fn new(__vitrina_timeout: Option<u64>) -> Self",
+    "pub fn new(timeout: Option<u64>) -> Self",
     "label: String::from(\"default\"),",
     "pub fn from_parts(",
-    "__vitrina_label: impl ::core::convert::Into<String>,",
-    "__vitrina_timeout: Option<u64>,",
-    "label: ::core::convert::Into::into(__vitrina_label),",
+    "label: impl ::core::convert::Into<String>,",
+    "timeout: Option<u64>,",
+    "label: ::core::convert::Into::into(label),",
+    "Self::__vitrina_ctor_0(timeout)",
+    "timeout: __vitrina_timeout,",
   ] {
     assert!(text.contains(part), "{part}");
   }
@@ -124,8 +129,10 @@ fn try_new_uses_question_mark_and_from() {
     .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("ConfigError")));
 
   let text = golden("try_new_uses_question_mark_and_from", &s);
-  assert!(text.contains("port: parse_port(__vitrina_port)?,"));
-  assert!(text.contains("host: check_host(__vitrina_host)?,"));
+  assert!(text.contains("port: Self::__vitrina_ctor_0_0(port)?,"));
+  assert!(text.contains("host: Self::__vitrina_ctor_0_1(host)?,"));
+  assert!(text.contains("parse_port(__vitrina_value)"));
+  assert!(text.contains("check_host(__vitrina_value)"));
 }
 
 #[test]
@@ -146,9 +153,10 @@ fn const_try_new_uses_match() {
 
   let text = golden("const_try_new_uses_match", &s);
   assert!(text.contains(
-    "pub const fn try_new(__vitrina_port: u16) -> ::core::result::Result<Self, PortError>"
+    "pub const fn try_new(port: u16) -> ::core::result::Result<Self, PortError>"
   ));
-  assert!(text.contains("match validate_port(__vitrina_port) {"));
+  assert!(text.contains("match Self::__vitrina_ctor_0_0(port) {"));
+  assert!(text.contains("validate_port(__vitrina_value)"));
   assert!(!text.contains('?'), "const try_new never uses `?`: {text}");
 }
 
@@ -184,7 +192,8 @@ fn default_fields_when_new_has_params() {
   assert!(text.contains("T: ::core::default::Default,"));
   assert!(text.contains("T: ::core::clone::Clone,"));
   assert!(text.contains("item: ::core::default::Default::default(),"));
-  assert!(text.contains("count: 1,"));
+  assert!(text.contains("count: Self::__vitrina_default_1(),"));
+  assert!(text.contains("fn __vitrina_default_1() -> usize"));
 }
 
 #[test]
@@ -206,7 +215,7 @@ fn default_auto_builds_fields_when_new_init_contradicts_default() {
   assert!(text.contains("pub fn new() -> Self"));
   assert!(text.contains("size: 16"));
   assert!(text.contains("fn default() -> Self"));
-  assert!(text.contains("size: 8"));
+  assert!(text.contains("size: Self::__vitrina_default_0()"));
 }
 
 #[test]
@@ -373,7 +382,7 @@ fn ctor_arg_does_not_shadow_fn() {
   );
 
   let text = golden("ctor_arg_does_not_shadow_fn", &s);
-  assert!(text.contains("fn __vitrina_ctor_0_0(__vitrina_arg: u8) -> u8"));
+  assert!(text.contains("fn __vitrina_ctor_0_0(__vitrina_value: u8) -> u8"));
   assert!(text.contains("x: Self::__vitrina_ctor_0_0(__vitrina_x),"));
   assert!(text.contains("convert: fn(u8) -> u8"));
   assert!(text.contains("y: convert(1),"));
@@ -415,7 +424,7 @@ fn auto_default_falls_back_when_new_cfg_off() {
   let text = golden("auto_default_falls_back_when_new_cfg_off", &s);
   assert!(text.contains("#[cfg(any())]"));
   assert!(text.contains("#[cfg(not(any()))]"));
-  assert!(text.contains("x: 7"));
+  assert!(text.contains("x: Self::__vitrina_default_0()"));
 }
 
 #[test]
@@ -511,7 +520,9 @@ fn cfg_gated_default_fn_keeps_bounds() {
   assert!(text.contains("() => T::make(),"));
   assert!(text.contains("() => Self::default_y(),"));
   assert!(text.contains("() => 0,"));
-  assert!(text.contains("x: {\n                #[allow(clippy::match_single_binding)]"));
+  // The dispatch evaluates the raw source in some configurations, so it runs in a helper.
+  assert!(text.contains("x: Self::__vitrina_ctor_0_0(),"));
+  assert!(text.contains("x: Self::__vitrina_default_0(),"));
   assert!(text.contains("#[cfg(all(all(), not(any())))]"));
 }
 
@@ -577,9 +588,9 @@ fn cfg_gated_generic_param_syncs_impl_and_ty_args() {
 }
 
 #[test]
-fn delegate_default_mutually_exclusive_cfg_param() {
-  // When `make` is `#[cfg(all())]` and the only parameter field is `#[cfg(any())]`, `make` takes
-  // zero arguments whenever active so `default = make` is accepted and emits `impl Default`.
+fn delegate_default_to_a_ctor_with_a_cfg_gated_param_is_refused() {
+  // `check` reasons about no configuration (Escalation 2, option B): `make`'s only parameter is
+  // gated on a `cfg` that excludes `make`'s own, and the delegation is still refused.
   let x = named("x", "u8").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(7))));
   let extra = named("extra", "u8").with_cfgs(vec![attr(quote!(#[cfg(any())]))]);
   let s = model(vec![x, extra])
@@ -589,11 +600,10 @@ fn delegate_default_mutually_exclusive_cfg_param() {
         .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(all())]))])),
     )
     .with_default(DefaultModel::new().with_mode(DefaultMode::Delegate(ident("make"))));
-
-  let text = golden("delegate_default_mutually_exclusive_cfg_param", &s);
-  assert!(text.contains("#[cfg(not(any()))]"));
-  assert!(text.contains("Self::make()"));
-  assert!(text.contains("::core::compile_error!"));
+  assert_eq!(
+    s.emit_item().unwrap_err().rule(),
+    &Rule::DelegateToCtorWithParams(ident("make"))
+  );
 }
 
 #[test]
@@ -647,32 +657,32 @@ fn ctor_cfg_disjoint_arg_and_field_param_allowed() {
 }
 
 #[test]
-fn ctor_cfg_disjoint_conversions_allowed() {
-  // A `#[cfg(all())]` field with general `new(into)` and another with `try, fn = parse` must not
-  // be rejected when a `#[cfg(not(all()))]` `const` / infallible constructor can never see them;
-  // conditional overlaps emit cfg-gated `compile_error!` guards.
+fn ctor_conversions_are_checked_whatever_the_cfgs() {
+  // `check` reasons about no configuration: `into` on a field that a `const` constructor takes is
+  // refused even when the field and the constructor are gated on `cfg`s that exclude each other,
+  // and so is `try` on a field that an infallible constructor takes.
   let name = named("name", "String")
     .with_cfgs(vec![attr(quote!(#[cfg(all())]))])
     .with_ctor_role(CtorRole::new().with_conversion(Conversion::Into));
+  let s = model(vec![name]).with_defaults(no_getters()).with_ctor(
+    CtorModel::new(ident("empty")).with_common(
+      CommonOptions::new()
+        .with_constness(true)
+        .with_attrs(vec![attr(quote!(#[cfg(not(all()))]))]),
+    ),
+  );
+  assert_eq!(s.emit_item().unwrap_err().rule(), &Rule::ConstWithInto);
+
   let port = named("port", "u16")
     .with_cfgs(vec![attr(quote!(#[cfg(all())]))])
     .with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
       FnConversion::new(path("parse_port")).with_fallible(true),
     )));
-  let s = model(vec![name, port])
-    .with_defaults(no_getters())
-    .with_ctor(CtorModel::new(ident("from_parts")).with_error(ty("ParseError")))
-    .with_ctor(
-      CtorModel::new(ident("empty")).with_common(
-        CommonOptions::new()
-          .with_constness(true)
-          .with_attrs(vec![attr(quote!(#[cfg(not(all()))]))]),
-      ),
-    );
-  let text = super::common::pretty(s.emit_item().unwrap());
-  assert!(text.contains("pub const fn empty("));
-  assert!(text.contains("pub fn from_parts("));
-  assert_eq!(text.matches("::core::compile_error!").count(), 2);
+  let s = model(vec![port]).with_defaults(no_getters()).with_ctor(
+    CtorModel::new(ident("empty"))
+      .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(not(all()))]))])),
+  );
+  assert_eq!(s.emit_item().unwrap_err().rule(), &Rule::TryOutsideTryNew);
 }
 
 #[test]
@@ -865,4 +875,57 @@ fn auto_default_blocks_delegation_when_ctor_only_expr_can_bypass_sibling_default
     .with_default(DefaultModel::new().with_mode(DefaultMode::Auto));
   let solo_text = super::common::pretty(solo.emit_item().unwrap());
   assert!(solo_text.contains("Self::new()"));
+}
+
+#[test]
+fn init_value_cannot_see_field_parameters() {
+  // `seed` is a parameter named after its field. The sibling's `init(value = seed())` runs in the
+  // constructor's builder, where that parameter is bound under a reserved name, so it calls the
+  // module's `seed` and not the argument.
+  let seed = named("seed", "fn() -> u8");
+  let y = named("y", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(seed()))));
+  let s = model(vec![seed, y])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")));
+
+  let text = golden("init_value_cannot_see_field_parameters", &s);
+  assert!(text.contains("pub fn new(seed: fn() -> u8) -> Self"));
+  assert!(text.contains("Self::__vitrina_ctor_0(seed)"));
+  assert!(text.contains("fn __vitrina_ctor_0(__vitrina_seed: fn() -> u8) -> Self"));
+  assert!(text.contains("seed: __vitrina_seed,"));
+  assert!(text.contains("y: seed(),"));
+}
+
+#[test]
+fn const_ctor_builder_keeps_drop_glue_out_of_const_eval() {
+  // The builder returns `Self` as the constructor does, so a `const` constructor of a type with
+  // drop glue moves the value out whole and never destructures it.
+  let n = named("n", "u8");
+  let items = named("items", "Vec<u8>")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(::std::vec::Vec::new()))));
+  let s = model(vec![n, items])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_common(constant()));
+
+  let text = golden("const_ctor_builder_keeps_drop_glue_out_of_const_eval", &s);
+  assert!(text.contains("pub const fn new(n: u8) -> Self"));
+  assert!(text.contains("const fn __vitrina_ctor_0(__vitrina_n: u8) -> Self"));
+}
+
+#[test]
+fn auto_default_delegates_when_ctor_only_init_cannot_leave() {
+  // `2 + 3` cannot leave `new()`, and `b`'s declared default is not contradicted, so `Default`
+  // delegates to `new()` and agrees with it (F16).
+  let a = named("a", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(2 + 3))));
+  let b = named("b", "u8").with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(9))).with_func(DefaultFnSpec::new()),
+  );
+  let s = model(vec![a, b])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new());
+
+  let text = golden("auto_default_delegates_when_ctor_only_init_cannot_leave", &s);
+  assert!(text.contains("Self::new()"));
+  assert!(text.contains("a: 2 + 3,"));
 }

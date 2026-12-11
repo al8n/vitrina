@@ -27,10 +27,10 @@ model API for code generators, which build the model directly and ask for the co
 `viewit`. A field sits behind the glass: anyone can see it, and nobody touches it without opening
 the case.
 
-The `vitrina` runtime is in place: the view traits and viewers, the shape traits `Optional` and
+The `vitrina` runtime holds the view traits and viewers, the shape traits `Optional` and
 `Sequence`, `viewable!`, and the impls for the types of `core`, `alloc`, `std` and seven ecosystem
-crates, two versions of one of them. The derive, the grammar and the codegen model are skeletons
-for now, and arrive in the development phases that follow.
+crates, two versions of one of them. The derive documents every family and option, and what it
+supports; the codegen model documents the same surface for code generators.
 
 ## Crates
 

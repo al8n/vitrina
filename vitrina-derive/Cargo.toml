@@ -26,8 +26,11 @@ proc-macro2.workspace = true
 
 [dev-dependencies]
 trybuild.workspace = true
-# The end-to-end cases expand against the runtime, as a user's crate does.
-vitrina = { path = "../vitrina" }
+# The end-to-end cases expand against the runtime as a user's crate does. It is renamed, so that no
+# case reaches `::vitrina` unless it says so: each names it with `extern crate vitrina_runtime as
+# vitrina;`, and the re-export case reaches it only through `crate = …`. Path-only, so that
+# publishing strips it.
+vitrina_runtime = { package = "vitrina", path = "../vitrina" }
 
 [lints]
 workspace = true

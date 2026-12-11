@@ -12,4 +12,4 @@ model that comes back, and returns the tokens. A proc-macro crate cannot be link
 the parser and the emitters live in crates of their own.
 
 Use the derive through the `vitrina` crate, which re-exports it with its default `derive` feature.
-For now the derive accepts the `#[vitrina(...)]` helper attribute and generates nothing.
+Its documentation there covers every family and option, and the surface it supports.

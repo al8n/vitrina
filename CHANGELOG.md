@@ -101,3 +101,7 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   constructor with one name. Every variant shape parses. A refusal points at its token: a
   suffixed literal, a reserved attribute path, the refused duplicate argument, and the
   `target_feature` of an item that generated code calls.
+- `#[derive(Vitrina)]` expands through the grammar and the emitters, and its documentation covers
+  every family and option, with an example each, and the surface it supports. An end-to-end suite
+  compiles spec examples, a borrowed and a `const` getter and a re-exported runtime against the
+  real crate, and pins the derive's refusals.

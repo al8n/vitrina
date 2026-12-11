@@ -21,10 +21,17 @@ use super::{CommonOptions, Conversion};
 /// `args(n: u32)` on the constructor and `init(value = n)` on the field. A const parameter of the
 /// item named like a constructor parameter is refused, as [`Rule::ParamNamedLikeConst`].
 ///
+/// Every expression of the user's, a conversion, an initialiser or a default, runs in a hidden
+/// helper that carries the constructor's `track_caller` and lint attributes. A constructor's
+/// `expect` covers the constructor's own body, and the helpers get `allow` for the same lints,
+/// since a helper need not trip the lint the constructor expects.
+///
 /// A fallible constructor's error type may elide a lifetime, `error = &str`, which Rust fills from
 /// the constructor's parameters. A lifetime hidden in a path, `ParseError` for `ParseError<'a>`,
 /// is spelled `ParseError<'_>` there: the hidden helpers that run the conversions spell the
-/// lifetime the constructor resolves, and can only find one the tokens show.
+/// lifetime the constructor resolves, and can only find one the tokens show. Where no parameter
+/// gives the lifetime, the constructor's own signature is invalid, and a helper repeats its
+/// E0106.
 ///
 /// [`Rule::ParamNamedLikeConst`]: crate::Rule::ParamNamedLikeConst
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -111,8 +111,7 @@ impl FieldModel {
   }
 
   /// Returns whether the field's type mentions a type or const parameter of `generics`, the
-  /// item's generics: the fields whose getters through the traits carry a where-clause on their
-  /// type.
+  /// item's generics.
   ///
   /// Lifetime parameters do not count. The answer errs towards `true` for a type it cannot see
   /// into, a macro or a const expression that names an identifier of a parameter, which costs
@@ -122,7 +121,9 @@ impl FieldModel {
   }
 
   /// Returns whether the field's type mentions a type, const or lifetime parameter of
-  /// `generics`: the fields whose `Default` a method requires by a where-clause.
+  /// `generics`: the fields whose getters through the traits, and whose `Default` a method
+  /// requires, carry a where-clause on their type, since an impl may hold for some of the item's
+  /// lifetimes only.
   pub(crate) fn mentions_generic(&self, generics: &Generics) -> bool {
     generics::mentions_generic(&self.ty, generics)
   }

@@ -503,49 +503,6 @@ fn split_top_level_commas(tokens: &TokenStream) -> Vec<TokenStream> {
   parts
 }
 
-/// The names of the helpers a field's default generates, each with the `default` option that
-/// asks for it: `DEFAULT_<STEM>` for `const` and `default_<stem>()` for `fn`, or the names the
-/// entries give them. A field with no stem, a tuple field without a `rename`, gives no default
-/// name here; the check refuses it on its own.
-pub(crate) fn default_helper_names(
-  field: &FieldModel,
-  shape: StructShape,
-  field_count: usize,
-) -> Vec<(&'static str, Ident)> {
-  let Some(default) = field.default() else {
-    return Vec::new();
-  };
-  let stem = stem(field, shape, field_count);
-  let span = match field.ident() {
-    FieldIdent::Named(name) => name.span(),
-    FieldIdent::Index(_) => Span::call_site(),
-  };
-  let mut out = Vec::new();
-  let helpers = [
-    (
-      "const",
-      default.constant().map(|spec| spec.common()),
-      names::default_const_name as fn(&str) -> String,
-    ),
-    (
-      "fn",
-      default.func().map(|spec| spec.common()),
-      names::default_fn_name,
-    ),
-  ];
-  for (option, common, default_name) in helpers {
-    let Some(common) = common else {
-      continue;
-    };
-    match (common.name(), stem.as_deref()) {
-      (Some(name), _) => out.push((option, name.clone())),
-      (None, Some(stem)) => out.push((option, names::method_ident(&default_name(stem), span))),
-      (None, None) => {}
-    }
-  }
-  out
-}
-
 /// The stem of a field's method names: its `rename`, or its name, or `inner` for the only field of
 /// a newtype. A constructor's parameter for the field takes it as its name.
 pub(crate) fn stem(field: &FieldModel, shape: StructShape, field_count: usize) -> Option<String> {

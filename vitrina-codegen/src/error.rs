@@ -262,7 +262,9 @@ pub enum Rule {
   /// A `#[cfg]` on a field of a tuple struct, directly or in a `cfg_attr`. The fields after it
   /// would have positions that depend on the configuration.
   CfgOnTupleField,
-  /// Two generated methods with one name.
+  /// Two generated methods with one name, under the same `cfg`s or one of them under none: a pair
+  /// that collides wherever both exist. Under `cfg`s the user makes exclusive the names may
+  /// repeat, and a real overlap is rustc's duplicate definition.
   NameCollision(NameCollision),
   /// An identifier of the user's that begins with `__vitrina`, the prefix vitrina reserves for the
   /// names its emitters introduce. It is compared without its `r#` and without regard to ASCII

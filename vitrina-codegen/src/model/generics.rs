@@ -80,8 +80,8 @@ pub(crate) fn is_bare_param(ty: &Type, generics: &Generics) -> bool {
 }
 
 /// Whether `ty` mentions a type, const or lifetime parameter of `generics`: the field types whose
-/// `Default` a method requires by a where-clause, since an impl of `Default` may hold for some of
-/// the item's lifetimes only, as one for `Label<'static>` does.
+/// view or `Default` a method requires by a where-clause, since an impl may hold for some of the
+/// item's lifetimes only, as one for `Label<'static>` does.
 pub(crate) fn mentions_generic(ty: &Type, generics: &Generics) -> bool {
   let lifetimes: Vec<Ident> = generics
     .lifetimes()

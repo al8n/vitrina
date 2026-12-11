@@ -400,10 +400,10 @@ fn reserved_names_are_refused() {
 }
 
 #[test]
-fn generated_helper_names_are_unique_whatever_their_cfgs() {
-  // E2: the default helpers and the constructors share the type's value namespace, and a
-  // `serde(default = "S::shared")` names one of them, so two of them with one name are refused
-  // even under `cfg`s that exclude each other.
+fn generated_helper_names_may_repeat_under_exclusive_cfgs() {
+  // Same-named generated items under `cfg`s the user makes exclusive pass, and a real overlap is
+  // rustc's duplicate definition. The emitters refuse only a pair that collides wherever both
+  // exist: the same `cfg` text, or one of the two without any.
   let gated = |name: &str, cfg: syn::Attribute| {
     field(name, parse_quote!(u8))
       .with_cfgs(vec![cfg])
@@ -411,24 +411,25 @@ fn generated_helper_names_are_unique_whatever_their_cfgs() {
         DefaultFnSpec::new().with_common(CommonOptions::new().with_name(ident("shared"))),
       ))
   };
-  let twins = model(vec![
+  let exclusive = model(vec![
     gated("a", parse_quote!(#[cfg(unix)])),
     gated("b", parse_quote!(#[cfg(not(unix))])),
   ]);
-  let (site, rule) = refusal(twins.check());
-  assert_eq!(
-    rule,
-    Rule::NameCollision(NameCollision::new(
-      ident("shared"),
-      Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("default", 0).with_option("fn")),
-    ))
-  );
-  assert_eq!(
-    site,
-    Site::field(1, Some(ident("b"))).with_entry(EntrySite::new("default", 0).with_option("fn"))
-  );
+  assert!(exclusive.check().is_ok());
+  assert!(exclusive.emit_item().is_ok());
 
-  // A default constant against a default function, and a default function against a constructor.
+  let same = model(vec![
+    gated("a", parse_quote!(#[cfg(unix)])),
+    gated("b", parse_quote!(#[cfg(unix)])),
+  ]);
+  assert!(same.check().is_ok());
+  assert!(matches!(
+    rule_of(same.emit_item()),
+    Rule::NameCollision(collision) if collision.name() == "shared"
+  ));
+
+  // A default constant against a default function, and a default function against a constructor,
+  // the second of each pair `cfg`-gated and the first not.
   let constant = field("a", parse_quote!(u8)).with_default(
     FieldDefault::new(DefaultSource::Default).with_constant(
       DefaultConstSpec::new().with_common(CommonOptions::new().with_name(ident("default_b"))),
@@ -437,8 +438,10 @@ fn generated_helper_names_are_unique_whatever_their_cfgs() {
   let func = field("b", parse_quote!(u8))
     .with_cfgs(vec![parse_quote!(#[cfg(any())])])
     .with_default(FieldDefault::new(DefaultSource::Default).with_func(DefaultFnSpec::new()));
+  let pair = model(vec![constant, func]);
+  assert!(pair.check().is_ok());
   assert!(matches!(
-    rule_of(model(vec![constant, func]).check()),
+    rule_of(pair.emit_item()),
     Rule::NameCollision(collision) if collision.name() == "default_b"
   ));
   let make =
@@ -449,17 +452,9 @@ fn generated_helper_names_are_unique_whatever_their_cfgs() {
   let ctor = CtorModel::new(ident("make"))
     .with_common(CommonOptions::new().with_attrs(vec![parse_quote!(#[cfg(any())])]));
   assert!(matches!(
-    rule_of(model(vec![make]).with_ctor(ctor).check()),
+    rule_of(model(vec![make]).with_ctor(ctor).emit_item()),
     Rule::NameCollision(collision) if collision.name() == "make"
   ));
-
-  // Distinct names pass.
-  let fine = model(vec![
-    gated("a", parse_quote!(#[cfg(unix)])),
-    field("b", parse_quote!(u8))
-      .with_default(FieldDefault::new(DefaultSource::Default).with_func(DefaultFnSpec::new())),
-  ]);
-  assert!(fine.check().is_ok());
 }
 
 #[test]

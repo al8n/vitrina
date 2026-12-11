@@ -109,10 +109,12 @@ fn view_role(
           cx.ref_body(write, |place| const_call(c, ty, role, &place)),
         )
       } else {
-        // The clause is for the field whose type names a parameter of the item, and for no other.
-        // A stated return type (`TraitAs`) omits the automatic clause so the concrete impl can
-        // normalise its associated view type; explicit user `bound` predicates still apply.
-        if stated.is_none() && cx.field.mentions_param(cx.item.generics) {
+        // The clause is for the field whose type names a parameter of the item, a lifetime
+        // included, and for no other: a view may be implemented for some of the item's lifetimes
+        // only, as one for `Label<'static>` is. A stated return type (`TraitAs`) omits the
+        // automatic clause so the concrete impl can normalise its associated view type; explicit
+        // user `bound` predicates still apply.
+        if stated.is_none() && cx.field.mentions_generic(cx.item.generics) {
           let bound = if write {
             quote!(ViewableMut)
           } else {

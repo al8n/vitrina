@@ -76,8 +76,8 @@ impl StructModel {
 
   /// Checks the struct against every rule the model can see: the reserved prefix, the names of the
   /// generic parameters, the merge of each field, the families of a unit struct, the `rename` of a
-  /// tuple struct's fields, the names of the constructors' parameters and of the generated helpers,
-  /// the constructors and `Default`.
+  /// tuple struct's fields, the names of the constructors' parameters, the constructors and
+  /// `Default`.
   ///
   /// The check reads the model before any `#[cfg]` is evaluated, and reasons about no
   /// configuration: a rule that a `cfg`-gated field or constructor would break in some
@@ -117,9 +117,7 @@ impl StructModel {
     }
 
     self.check_const_params()?;
-    // Two constructors with one name are `DuplicateCtor`; a helper against either is a collision.
-    self.check_ctors()?;
-    self.check_helper_names()
+    self.check_ctors()
   }
 
   /// Refuses a constructor parameter, a field's or an extra argument, named like a const parameter
@@ -298,45 +296,6 @@ impl StructModel {
       }
     }
     names
-  }
-
-  /// Checks that the generated default functions, the generated default constants and the
-  /// constructors, which share the type's value namespace, have one name each, whatever their
-  /// `cfg`s: a path such as `#[serde(default = "Pool::shared")]` then names one function in every
-  /// configuration.
-  fn check_helper_names(&self) -> Result<(), ModelError> {
-    let mut taken: Vec<(String, Site)> = Vec::new();
-    let mut take = |name: Ident, site: Site| -> Result<(), ModelError> {
-      let raw = name.unraw().to_string();
-      if let Some((_, first)) = taken.iter().find(|(other, _)| *other == raw) {
-        return Err(ModelError::new(
-          site,
-          Rule::NameCollision(NameCollision::new(name, first.clone())),
-        ));
-      }
-      taken.push((raw, site));
-      Ok(())
-    };
-    for (index, ctor) in self.ctors().iter().enumerate() {
-      take(
-        ctor.name().clone(),
-        Site::item().with_entry(EntrySite::new("new", index)),
-      )?;
-    }
-    for (index, field) in self.fields().iter().enumerate() {
-      let site = field_site(index, field);
-      for (option, name) in
-        crate::emit::default_helper_names(field, self.shape(), self.fields().len())
-      {
-        take(
-          name,
-          site
-            .clone()
-            .with_entry(EntrySite::new("default", 0).with_option(option)),
-        )?;
-      }
-    }
-    Ok(())
   }
 
   /// Checks that every field's identifier matches the struct's shape and declaration order, and

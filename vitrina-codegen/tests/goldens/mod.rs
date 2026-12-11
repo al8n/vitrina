@@ -627,6 +627,40 @@ mod a_borrowed_field_outlives_the_struct {
   }
 }
 
+mod a_getter_requires_viewable_for_a_lifetime_only_field {
+  pub struct Label<'a>(&'a str);
+
+  // The view exists for the `'static` label only.
+  impl ::vitrina::Viewable for Label<'static> {
+    type View<'v>
+      = &'v str
+    where
+      Self: 'v;
+    type Ref<'v>
+      = &'v Self
+    where
+      Self: 'v;
+
+    fn view(&self) -> Self::View<'_> {
+      self.0
+    }
+
+    fn view_ref(&self) -> Self::Ref<'_> {
+      self
+    }
+  }
+
+  include!("a_getter_requires_viewable_for_a_lifetime_only_field.rs");
+
+  #[test]
+  fn the_getter_is_there_for_the_lifetime_with_a_view() {
+    let s = S {
+      label: Label("static"),
+    };
+    assert_eq!(s.label(), "static");
+  }
+}
+
 mod emit_item_keeps_fields_private_and_attrs {
   include!("emit_item_keeps_fields_private_and_attrs.rs");
 

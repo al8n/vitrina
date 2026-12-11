@@ -628,6 +628,18 @@ fn a_borrowed_field_outlives_the_struct() {
 }
 
 #[test]
+fn a_getter_requires_viewable_for_a_lifetime_only_field() {
+  // A view may be implemented for some of the item's lifetimes only, as one for `Label<'static>`
+  // is: the getter's clause names the field's type, and the getter exists for those lifetimes.
+  let generics: Generics = parse_quote!(<'a>);
+  let text = golden(
+    "a_getter_requires_viewable_for_a_lifetime_only_field",
+    &model(vec![named("label", "Label<'a>")]).with_generics(generics),
+  );
+  assert!(text.contains("Label<'a>: ::vitrina::Viewable,"));
+}
+
+#[test]
 fn by_ref_trait_object_parens() {
   // A multi-bound trait object tail in an unsized struct must be parenthesised behind `&`/`&mut`.
   let head = with_families(named("head", "u8"), |f| {

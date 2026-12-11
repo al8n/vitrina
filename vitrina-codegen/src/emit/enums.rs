@@ -951,7 +951,7 @@ fn emit_from_str(
         };
       });
     }
-    if spec.trim() && variant.is_unit() {
+    if variant.is_unit() {
       let own = model.variant_string(index);
       let mut reported_values: Vec<&str> = Vec::new();
       for value in
@@ -960,25 +960,32 @@ fn emit_from_str(
         if reported_values.contains(&value) {
           continue;
         }
-        let has_untrimmed = strings::accepted_forms(value, spec.mode())
-          .iter()
-          .any(|form| form.trim_ascii() != form);
-        if has_untrimmed {
-          reported_values.push(value);
-          let mut guard_cfgs = Vec::new();
-          for cfg in parse_cfgs.iter().chain(variant_cfgs[index].iter()) {
-            push_unique_tokens(&mut guard_cfgs, cfg.clone());
-          }
-          let msg = format!(
+        let has_untrimmed = spec.trim()
+          && strings::accepted_forms(value, spec.mode())
+            .iter()
+            .any(|form| form.trim_ascii() != form);
+        let msg = if has_untrimmed {
+          format!(
             "\"{value}\" has leading or trailing ASCII whitespace, which `from_str(trim)` strips from every input"
-          );
-          collision_errors.push(quote! {
-            #(#guard_cfgs)*
-            const _: () = {
-              ::core::compile_error!(#msg);
-            };
-          });
+          )
+        } else if !strings::parses_back(value, spec.mode(), spec.trim()) {
+          format!(
+            "`from_str(ignore_case)` cannot parse \"{value}\" back: it accepts the words of a string joined by nothing, `_`, `-` or a space"
+          )
+        } else {
+          continue;
+        };
+        reported_values.push(value);
+        let mut guard_cfgs = Vec::new();
+        for cfg in parse_cfgs.iter().chain(variant_cfgs[index].iter()) {
+          push_unique_tokens(&mut guard_cfgs, cfg.clone());
         }
+        collision_errors.push(quote! {
+          #(#guard_cfgs)*
+          const _: () = {
+            ::core::compile_error!(#msg);
+          };
+        });
       }
     }
   }

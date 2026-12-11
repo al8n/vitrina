@@ -35,7 +35,9 @@ impl LegacyMode {
             b"Slow" => ::core::result::Result::Ok(Self::Slow),
             _ => {
                 ::core::result::Result::Err(
-                    <ParseLegacyModeError<'__vitrina>>::__vitrina_new(
+                    <ParseLegacyModeError<
+                        '__vitrina,
+                    >>::__vitrina_new(
                         ::vitrina::__private::Cow::<
                             '__vitrina,
                             ::core::primitive::str,

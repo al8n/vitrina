@@ -48,7 +48,7 @@ pub(crate) struct Method<'a> {
   pub constness: bool,
   /// The method's name.
   pub name: Ident,
-  /// Method-level generic parameters, such as `<__I>` or `<'__vitrina>`, or nothing.
+  /// Method-level generic parameters, such as `<__VitrinaI>` or `<'__vitrina>`, or nothing.
   pub generics: TokenStream,
   /// What the method takes as `self`.
   pub receiver: Receiver,

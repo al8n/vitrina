@@ -41,7 +41,9 @@ impl Role {
             b"SUPER" => ::core::result::Result::Ok(Self::Admin),
             _ => {
                 ::core::result::Result::Err(
-                    <ParseRoleError<'__vitrina>>::__vitrina_new(
+                    <ParseRoleError<
+                        '__vitrina,
+                    >>::__vitrina_new(
                         ::vitrina::__private::Cow::<
                             '__vitrina,
                             ::core::primitive::str,

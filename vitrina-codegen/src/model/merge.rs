@@ -400,10 +400,10 @@ impl EnumModel {
       if !variant.is_unit() {
         let always_conflicts_with_as_str = self
           .as_str()
-          .is_some_and(|spec| self.variant_always_active_under(variant, spec.common().attrs()));
+          .is_some_and(|spec| self.always_coexist(variant, spec.common().attrs()));
         let always_conflicts_with_parse = self
           .parse()
-          .is_some_and(|spec| self.variant_always_active_under(variant, spec.common().attrs()));
+          .is_some_and(|spec| self.always_coexist(variant, spec.common().attrs()));
         if own_strings || always_conflicts_with_as_str || always_conflicts_with_parse {
           return Err(ModelError::new(site, Rule::StringFormOnNonUnitVariant));
         }
@@ -431,14 +431,14 @@ impl EnumModel {
           Rule::GeneratedParamTaken(GeneratedParam::Lifetime),
         ));
       }
-      // Each accepted form, with the variant that accepts it. Collisions where both variants are
-      // guaranteed active whenever `from_str` exists are refused here; collisions involving
-      // variant-level `#[cfg]` gates are checked at compile time by cfg-gated `compile_error!`
-      // assertions in `emit/enums.rs` so mutually-exclusive variants can share a spelling.
+      // Each accepted form, with the variant that accepts it. A rule that `from_str` breaks with a
+      // variant is refused here when both always exist with the enum; when either carries a
+      // `cfg` of its own, `emit/enums.rs` checks it at compile time with a `compile_error!` under
+      // their gates, so that a configuration without the parser or the variant still compiles.
       let variant_always_active: Vec<bool> = self
         .variants()
         .iter()
-        .map(|variant| self.variant_always_active_under(variant, parse.common().attrs()))
+        .map(|variant| self.always_coexist(variant, parse.common().attrs()))
         .collect();
       // A unit or tuple variant occupies `Self::<Variant>` in the value namespace, hiding an
       // inherent associated parser of the same name (`Self::<parse_fn>`). Refuse always-active
@@ -467,13 +467,22 @@ impl EnumModel {
         for value in
           core::iter::once(own.as_str()).chain(variant.aliases().iter().map(String::as_str))
         {
-          for form in strings::accepted_forms(value, parse.mode()) {
-            if parse.trim() && variant_always_active[index] && form.trim_ascii() != form {
+          let forms = strings::accepted_forms(value, parse.mode());
+          if variant_always_active[index] {
+            if parse.trim() && forms.iter().any(|form| form.trim_ascii() != form) {
               return Err(ModelError::new(
                 variant_site(index, variant),
                 Rule::TrimmedStringWhitespace(value.to_owned()),
               ));
             }
+            if !strings::parses_back(value, parse.mode(), parse.trim()) {
+              return Err(ModelError::new(
+                variant_site(index, variant),
+                Rule::UnparsableString(value.to_owned()),
+              ));
+            }
+          }
+          for form in forms {
             if variant_always_active[index] {
               if let Some((_, owner)) = seen.iter().find(|(other, owner)| {
                 *other == form && *owner != index && variant_always_active[*owner]
@@ -498,25 +507,22 @@ impl EnumModel {
     Ok(())
   }
 
-  /// Whether `variant` is guaranteed active in every configuration where an enum string helper
-  /// carrying `helper_attrs` exists.
-  fn variant_always_active_under(
-    &self,
-    variant: &VariantModel,
-    helper_attrs: &[syn::Attribute],
-  ) -> bool {
-    let variant_preds = crate::emit::existence_predicates(&[variant.cfgs(), variant.attrs()]);
-    if variant_preds.is_empty() {
-      return true;
-    }
-    let helper_preds: Vec<String> =
-      crate::emit::existence_predicates(&[self.item_attrs(), helper_attrs])
-        .into_iter()
-        .map(|p| p.to_string())
-        .collect();
-    variant_preds
+  /// Whether an enum string helper carrying `helper_attrs` and `variant` both exist in every
+  /// configuration in which the enum does: then a rule they break together is refused here, and
+  /// otherwise `emit/enums.rs` refuses it under their `cfg`s, at compile time.
+  fn always_coexist(&self, variant: &VariantModel, helper_attrs: &[syn::Attribute]) -> bool {
+    let item: Vec<String> = crate::emit::existence_predicates(&[self.item_attrs()])
       .iter()
-      .all(|p| helper_preds.contains(&p.to_string()))
+      .map(ToString::to_string)
+      .collect();
+    let within_item = |preds: Vec<proc_macro2::TokenStream>| {
+      preds.iter().all(|pred| item.contains(&pred.to_string()))
+    };
+    within_item(crate::emit::existence_predicates(&[helper_attrs]))
+      && within_item(crate::emit::existence_predicates(&[
+        variant.cfgs(),
+        variant.attrs(),
+      ]))
   }
 }
 

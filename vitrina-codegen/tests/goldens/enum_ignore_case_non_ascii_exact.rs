@@ -63,7 +63,9 @@ impl Accent {
             return ::core::result::Result::Ok(Self::CafeLower);
         }
         ::core::result::Result::Err(
-            <ParseAccentError<'__vitrina>>::__vitrina_new(
+            <ParseAccentError<
+                '__vitrina,
+            >>::__vitrina_new(
                 ::vitrina::__private::Cow::<
                     '__vitrina,
                     ::core::primitive::str,

@@ -671,10 +671,10 @@ fn packed_tuple_copy_and_assign() {
   ));
   let s = model(fields)
     .with_shape(StructShape::Tuple)
-    .with_item_attrs(vec![attr(quote!(#[repr(packed)]))])
+    .with_item_attrs(vec![attr(quote!(#[repr(C, packed)]))])
     .with_ctor(CtorModel::new(ident("new")).with_common(constant()));
   let text = golden("packed_tuple_copy_and_assign", &s);
-  assert!(text.contains("#[repr(packed)]"));
+  assert!(text.contains("#[repr(C, packed)]"));
   assert!(text.contains("self.5"));
   assert!(!text.contains("&self.5"));
 }
@@ -714,7 +714,12 @@ fn cfg_on_a_tuple_field_is_refused() {
   );
   let plain = FieldModel::new(FieldIdent::Index(0), ty("u8"))
     .with_attrs(vec![attr(quote!(#[cfg_attr(unix, allow(dead_code))]))]);
-  assert!(model(vec![plain]).with_shape(StructShape::Tuple).emit_item().is_ok());
+  assert!(
+    model(vec![plain])
+      .with_shape(StructShape::Tuple)
+      .emit_item()
+      .is_ok()
+  );
 }
 
 #[test]

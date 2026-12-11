@@ -45,14 +45,14 @@ impl S {
         ::core::mem::take(&mut self.name)
     }
     /// Sets `port`.
-    pub fn set_port<__V: ::core::convert::TryInto<u16>>(
+    pub fn set_port<__VitrinaV: ::core::convert::TryInto<u16>>(
         &mut self,
-        __vitrina_value: __V,
+        __vitrina_value: __VitrinaV,
     ) -> ::core::result::Result<
         &mut Self,
-        <__V as ::core::convert::TryInto<u16>>::Error,
+        <__VitrinaV as ::core::convert::TryInto<u16>>::Error,
     > {
-        let __vitrina_value = <__V as ::core::convert::TryInto<
+        let __vitrina_value = <__VitrinaV as ::core::convert::TryInto<
             u16,
         >>::try_into(__vitrina_value)?;
         self.port = __vitrina_value;
@@ -120,12 +120,12 @@ impl S {
         )
     }
     /// Returns whether `items` contains `value`.
-    pub fn contains_item<__I>(&self, __vitrina_value: &__I) -> ::core::primitive::bool
+    pub fn contains_item<__VitrinaI>(&self, __vitrina_value: &__VitrinaI) -> ::core::primitive::bool
     where
-        ::std::vec::Vec<u32>: ::vitrina::Sequence<Item = __I>,
-        __I: ::core::cmp::PartialEq,
+        ::std::vec::Vec<u32>: ::vitrina::Sequence<Item = __VitrinaI>,
+        __VitrinaI: ::core::cmp::PartialEq,
     {
-        <[__I]>::contains(
+        <[__VitrinaI]>::contains(
             <::std::vec::Vec<u32> as ::vitrina::Sequence>::as_slice(&self.items),
             __vitrina_value,
         )

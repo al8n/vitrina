@@ -81,7 +81,7 @@ pub enum Conversion {
   None,
   /// `into`: the parameter is `impl Into<T>`. Never `const`.
   Into,
-  /// `try_into`: the parameter is a named type parameter `__V: TryInto<T>`. Never `const`.
+  /// `try_into`: the parameter is a named type parameter `__VitrinaV: TryInto<T>`. Never `const`.
   TryInto(Box<TryIntoConversion>),
   /// `fn = f`, with `type = A` and `try`: the parameter is converted by a function.
   Fn(Box<FnConversion>),
@@ -106,10 +106,10 @@ impl Conversion {
   }
 }
 
-/// `try_into`: the parameter is `__V: TryInto<T>`.
+/// `try_into`: the parameter is `__VitrinaV: TryInto<T>`.
 ///
-/// Without an error type the method returns `<__V as TryInto<T>>::Error`; with `error = E` it
-/// returns `E`, under the clause `E: From<<__V as TryInto<T>>::Error>`.
+/// Without an error type the method returns `<__VitrinaV as TryInto<T>>::Error`; with `error = E`
+/// it returns `E`, under the clause `E: From<<__VitrinaV as TryInto<T>>::Error>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TryIntoConversion {
   error: Option<Type>,

@@ -35,7 +35,9 @@ impl GatedEnum {
             b"Beta" => ::core::result::Result::Ok(Self::Beta),
             _ => {
                 ::core::result::Result::Err(
-                    <ParseGatedEnumError<'__vitrina>>::__vitrina_new(
+                    <ParseGatedEnumError<
+                        '__vitrina,
+                    >>::__vitrina_new(
                         ::vitrina::__private::Cow::<
                             '__vitrina,
                             ::core::primitive::str,

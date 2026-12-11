@@ -29,10 +29,11 @@ fn field_name(site: &Site) -> String {
 
 #[test]
 fn a_generated_parameter_the_item_declares_is_refused() {
-  // The `try_into` conversion of a setter declares `__V`, which the item must not declare too.
+  // The `try_into` conversion of a setter declares `__VitrinaV`, which the item must not declare
+  // too.
   let setter = SetterSpec::new().with_conversion(Conversion::from(TryIntoConversion::new()));
   let field = with_families(named("port", "u16"), |f| f.with_setters(vec![setter]));
-  let generics: Generics = parse_quote!(<__V>);
+  let generics: Generics = parse_quote!(<__VitrinaV>);
   let (site, rule) = rule_of(&model(vec![field]).with_generics(generics));
   assert_eq!(rule, Rule::GeneratedParamTaken(GeneratedParam::Value));
   assert_eq!(field_name(&site), "port");

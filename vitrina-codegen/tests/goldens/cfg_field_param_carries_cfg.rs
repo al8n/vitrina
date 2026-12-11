@@ -7,19 +7,13 @@ pub struct S {
 }
 impl S {
     /// Creates a new instance.
-    pub fn new(
-        __vitrina_plain: u8,
-        #[cfg(test)]
-        __vitrina_on: u8,
-        #[cfg(any())]
-        __vitrina_off: u8,
-    ) -> Self {
+    pub fn new(plain: u8, #[cfg(test)] on: u8, #[cfg(any())] off: u8) -> Self {
         Self {
-            plain: __vitrina_plain,
+            plain,
             #[cfg(test)]
-            on: __vitrina_on,
+            on,
             #[cfg(any())]
-            off: __vitrina_off,
+            off,
         }
     }
 }

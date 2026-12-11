@@ -1,4 +1,4 @@
-#[repr(packed)]
+#[repr(C, packed)]
 pub struct S(u8, u8, u8, u8, u8, u32, bool);
 impl S {
     /// Creates a new instance.

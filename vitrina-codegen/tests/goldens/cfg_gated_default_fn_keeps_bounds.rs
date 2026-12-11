@@ -20,27 +20,127 @@ impl<T> S<T> {
         0
     }
     #[cfg(all(not(all()), not(any())))]
+    #[inline(always)]
+    #[allow(dead_code)]
+    fn __vitrina_ctor_0_0() -> T {
+        #[allow(clippy::match_single_binding)]
+        match () {
+            #[cfg(not(all()))]
+            () => T::make(),
+            #[cfg(all())]
+            () => Self::default_x(),
+        }
+    }
+    #[cfg(all(all(), not(any())))]
+    #[inline(always)]
+    #[allow(dead_code)]
+    fn __vitrina_ctor_0_0() -> T
+    where
+        T: Make,
+    {
+        #[allow(clippy::match_single_binding)]
+        match () {
+            #[cfg(not(all()))]
+            () => T::make(),
+            #[cfg(all())]
+            () => Self::default_x(),
+        }
+    }
+    #[cfg(all(not(all()), any()))]
+    #[inline(always)]
+    #[allow(dead_code)]
+    fn __vitrina_ctor_0_0() -> T
+    where
+        T: DisabledTrait,
+    {
+        #[allow(clippy::match_single_binding)]
+        match () {
+            #[cfg(not(all()))]
+            () => T::make(),
+            #[cfg(all())]
+            () => Self::default_x(),
+        }
+    }
+    #[cfg(all(all(), any()))]
+    #[inline(always)]
+    #[allow(dead_code)]
+    fn __vitrina_ctor_0_0() -> T
+    where
+        T: Make,
+        T: DisabledTrait,
+    {
+        #[allow(clippy::match_single_binding)]
+        match () {
+            #[cfg(not(all()))]
+            () => T::make(),
+            #[cfg(all())]
+            () => Self::default_x(),
+        }
+    }
+    #[cfg(all(not(all()), not(any())))]
+    #[inline(always)]
+    #[allow(dead_code)]
+    fn __vitrina_ctor_0_1() -> u8 {
+        #[allow(clippy::match_single_binding)]
+        match () {
+            #[cfg(not(any()))]
+            () => 0,
+            #[cfg(any())]
+            () => Self::default_y(),
+        }
+    }
+    #[cfg(all(all(), not(any())))]
+    #[inline(always)]
+    #[allow(dead_code)]
+    fn __vitrina_ctor_0_1() -> u8
+    where
+        T: Make,
+    {
+        #[allow(clippy::match_single_binding)]
+        match () {
+            #[cfg(not(any()))]
+            () => 0,
+            #[cfg(any())]
+            () => Self::default_y(),
+        }
+    }
+    #[cfg(all(not(all()), any()))]
+    #[inline(always)]
+    #[allow(dead_code)]
+    fn __vitrina_ctor_0_1() -> u8
+    where
+        T: DisabledTrait,
+    {
+        #[allow(clippy::match_single_binding)]
+        match () {
+            #[cfg(not(any()))]
+            () => 0,
+            #[cfg(any())]
+            () => Self::default_y(),
+        }
+    }
+    #[cfg(all(all(), any()))]
+    #[inline(always)]
+    #[allow(dead_code)]
+    fn __vitrina_ctor_0_1() -> u8
+    where
+        T: Make,
+        T: DisabledTrait,
+    {
+        #[allow(clippy::match_single_binding)]
+        match () {
+            #[cfg(not(any()))]
+            () => 0,
+            #[cfg(any())]
+            () => Self::default_y(),
+        }
+    }
+    #[cfg(all(not(all()), not(any())))]
     /// Creates a new instance.
     pub fn new() -> Self {
         Self {
-            x: {
-                #[allow(clippy::match_single_binding)]
-                match () {
-                    #[cfg(not(all()))]
-                    () => T::make(),
-                    #[cfg(all())]
-                    () => Self::default_x(),
-                }
-            },
-            y: {
-                #[allow(clippy::match_single_binding)]
-                match () {
-                    #[cfg(not(any()))]
-                    () => 0,
-                    #[cfg(any())]
-                    () => Self::default_y(),
-                }
-            },
+            x: Self::__vitrina_ctor_0_0(),
+            y: Self::__vitrina_ctor_0_1(),
         }
     }
     #[cfg(all(all(), not(any())))]
@@ -50,24 +150,8 @@ impl<T> S<T> {
         T: Make,
     {
         Self {
-            x: {
-                #[allow(clippy::match_single_binding)]
-                match () {
-                    #[cfg(not(all()))]
-                    () => T::make(),
-                    #[cfg(all())]
-                    () => Self::default_x(),
-                }
-            },
-            y: {
-                #[allow(clippy::match_single_binding)]
-                match () {
-                    #[cfg(not(any()))]
-                    () => 0,
-                    #[cfg(any())]
-                    () => Self::default_y(),
-                }
-            },
+            x: Self::__vitrina_ctor_0_0(),
+            y: Self::__vitrina_ctor_0_1(),
         }
     }
     #[cfg(all(not(all()), any()))]
@@ -77,24 +161,8 @@ impl<T> S<T> {
         T: DisabledTrait,
     {
         Self {
-            x: {
-                #[allow(clippy::match_single_binding)]
-                match () {
-                    #[cfg(not(all()))]
-                    () => T::make(),
-                    #[cfg(all())]
-                    () => Self::default_x(),
-                }
-            },
-            y: {
-                #[allow(clippy::match_single_binding)]
-                match () {
-                    #[cfg(not(any()))]
-                    () => 0,
-                    #[cfg(any())]
-                    () => Self::default_y(),
-                }
-            },
+            x: Self::__vitrina_ctor_0_0(),
+            y: Self::__vitrina_ctor_0_1(),
         }
     }
     #[cfg(all(all(), any()))]
@@ -105,24 +173,8 @@ impl<T> S<T> {
         T: DisabledTrait,
     {
         Self {
-            x: {
-                #[allow(clippy::match_single_binding)]
-                match () {
-                    #[cfg(not(all()))]
-                    () => T::make(),
-                    #[cfg(all())]
-                    () => Self::default_x(),
-                }
-            },
-            y: {
-                #[allow(clippy::match_single_binding)]
-                match () {
-                    #[cfg(not(any()))]
-                    () => 0,
-                    #[cfg(any())]
-                    () => Self::default_y(),
-                }
-            },
+            x: Self::__vitrina_ctor_0_0(),
+            y: Self::__vitrina_ctor_0_1(),
         }
     }
 }

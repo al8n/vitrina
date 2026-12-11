@@ -1814,11 +1814,11 @@ mod enum_cfg_gated_string_helpers {
   }
 }
 
-mod enum_ignore_case_digits_and_non_ascii_punct {
-  include!("enum_ignore_case_digits_and_non_ascii_punct.rs");
+mod enum_ignore_case_digits_and_non_ascii_letters {
+  include!("enum_ignore_case_digits_and_non_ascii_letters.rs");
 
   #[test]
-  fn ignore_case_handles_digits_and_non_ascii_punctuation() {
+  fn ignore_case_splits_words_as_heck_does() {
     assert_eq!(
       "http2xx_response".parse::<StatusCode>(),
       Ok(StatusCode::HTTP2XXResponse)
@@ -1827,7 +1827,6 @@ mod enum_ignore_case_digits_and_non_ascii_punct {
       "HTTP2XX-RESPONSE".parse::<StatusCode>(),
       Ok(StatusCode::HTTP2XXResponse)
     );
-    assert_eq!("a—b".parse::<StatusCode>(), Ok(StatusCode::Range));
     assert_eq!(
       "café-order".parse::<StatusCode>(),
       Ok(StatusCode::CafeOrder)
@@ -1836,6 +1835,13 @@ mod enum_ignore_case_digits_and_non_ascii_punct {
       "foo東京_bar".parse::<StatusCode>(),
       Ok(StatusCode::TokyoBar)
     );
+    for variant in [
+      StatusCode::HTTP2XXResponse,
+      StatusCode::CafeOrder,
+      StatusCode::TokyoBar,
+    ] {
+      assert_eq!(variant.as_str().parse::<StatusCode>(), Ok(variant));
+    }
   }
 }
 
@@ -1948,30 +1954,55 @@ mod enum_from_str_const_param_error {
 }
 
 mod generated_type_params_and_trait_object_downcast {
+  // What the setters and `contains` emit, by hand: the module's own `__V` and `__I`, and a type
+  // macro that expands to `__V`, stay the user's.
   type __V = u8;
   type __I = ::std::vec::Vec<u8>;
 
+  macro_rules! byte {
+    () => {
+      __V
+    };
+  }
+
   pub struct S {
     value: __V,
+    byte: byte!(),
     items: __I,
   }
 
   impl S {
-    pub fn set_value<__V_: ::core::convert::TryInto<__V>>(
+    pub fn set_value<__VitrinaV: ::core::convert::TryInto<__V>>(
       &mut self,
-      __vitrina_value: __V_,
-    ) -> ::core::result::Result<&mut Self, <__V_ as ::core::convert::TryInto<__V>>::Error> {
-      let __vitrina_value = <__V_ as ::core::convert::TryInto<__V>>::try_into(__vitrina_value)?;
+      __vitrina_value: __VitrinaV,
+    ) -> ::core::result::Result<&mut Self, <__VitrinaV as ::core::convert::TryInto<__V>>::Error>
+    {
+      let __vitrina_value =
+        <__VitrinaV as ::core::convert::TryInto<__V>>::try_into(__vitrina_value)?;
       self.value = __vitrina_value;
       ::core::result::Result::Ok(self)
     }
 
-    pub fn items_contains<__I_>(&self, __vitrina_value: &__I_) -> ::core::primitive::bool
-    where
-      __I: ::vitrina::Sequence<Item = __I_>,
-      __I_: ::core::cmp::PartialEq,
+    pub fn set_byte<__VitrinaV: ::core::convert::TryInto<byte!()>>(
+      &mut self,
+      __vitrina_value: __VitrinaV,
+    ) -> ::core::result::Result<&mut Self, <__VitrinaV as ::core::convert::TryInto<byte!()>>::Error>
     {
-      <[__I_]>::contains(
+      let __vitrina_value =
+        <__VitrinaV as ::core::convert::TryInto<byte!()>>::try_into(__vitrina_value)?;
+      self.byte = __vitrina_value;
+      ::core::result::Result::Ok(self)
+    }
+
+    pub fn items_contains<__VitrinaI>(
+      &self,
+      __vitrina_value: &__VitrinaI,
+    ) -> ::core::primitive::bool
+    where
+      __I: ::vitrina::Sequence<Item = __VitrinaI>,
+      __VitrinaI: ::core::cmp::PartialEq,
+    {
+      <[__VitrinaI]>::contains(
         <__I as ::vitrina::Sequence>::as_slice(&self.items),
         __vitrina_value,
       )
@@ -1996,10 +2027,12 @@ mod generated_type_params_and_trait_object_downcast {
   fn module_alias_try_into_and_contains_and_error_downcast_work() {
     let mut s = S {
       value: 0,
+      byte: 0,
       items: vec![1, 2, 3],
     };
     s.set_value(42u16).unwrap();
-    assert_eq!(s.value, 42);
+    s.set_byte(7u32).unwrap();
+    assert_eq!((s.value, s.byte), (42, 7));
     assert!(s.items_contains(&2));
     assert!(!s.items_contains(&9));
 

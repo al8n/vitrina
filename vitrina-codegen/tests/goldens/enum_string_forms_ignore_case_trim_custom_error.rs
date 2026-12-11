@@ -40,7 +40,9 @@ impl Kind {
             return ::core::result::Result::Ok(Self::UserPost);
         }
         ::core::result::Result::Err(
-            <BadKind<'__vitrina>>::__vitrina_new(
+            <BadKind<
+                '__vitrina,
+            >>::__vitrina_new(
                 ::vitrina::__private::Cow::<
                     '__vitrina,
                     ::core::primitive::str,

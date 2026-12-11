@@ -43,7 +43,9 @@ impl EmptyAfterCfg {
             b"Beta" => ::core::result::Result::Ok(Self::Beta),
             _ => {
                 ::core::result::Result::Err(
-                    <ParseEmptyAfterCfgError<'__vitrina>>::__vitrina_new(
+                    <ParseEmptyAfterCfgError<
+                        '__vitrina,
+                    >>::__vitrina_new(
                         ::vitrina::__private::Cow::<
                             '__vitrina,
                             ::core::primitive::str,

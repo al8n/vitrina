@@ -4,13 +4,19 @@ pub struct S {
     extra: u8,
 }
 impl S {
-    /// Creates a new instance.
-    pub fn new(#[cfg(any())] __vitrina_extra: u8) -> Self {
+    #[inline(always)]
+    #[allow(dead_code)]
+    #[allow(clippy::too_many_arguments)]
+    fn __vitrina_ctor_0(#[cfg(any())] __vitrina_extra: u8) -> Self {
         Self {
             x: 7,
             #[cfg(any())]
             extra: __vitrina_extra,
         }
+    }
+    /// Creates a new instance.
+    pub fn new(#[cfg(any())] extra: u8) -> Self {
+        Self::__vitrina_ctor_0(#[cfg(any())] extra)
     }
 }
 #[cfg(not(any()))]

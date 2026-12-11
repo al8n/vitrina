@@ -36,7 +36,9 @@ impl CfgText {
             b"Off" => ::core::result::Result::Ok(Self::Off),
             _ => {
                 ::core::result::Result::Err(
-                    <ParseCfgTextError<'__vitrina>>::__vitrina_new(
+                    <ParseCfgTextError<
+                        '__vitrina,
+                    >>::__vitrina_new(
                         ::vitrina::__private::Cow::<
                             '__vitrina,
                             ::core::primitive::str,

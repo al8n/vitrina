@@ -308,8 +308,11 @@ fn tuple_field_needs_rename() {
 fn generated_param_taken() {
   let try_into = SetterSpec::new().with_conversion(TryIntoConversion::new().into());
   let mut model = model(vec![field("a", parse_quote!(u8))]);
-  model.set_generics(parse_quote!(<__V>));
-  assert!(model.check().is_ok(), "no generated method declares `__V`");
+  model.set_generics(parse_quote!(<__VitrinaV>));
+  assert!(
+    model.check().is_ok(),
+    "no generated method declares `__VitrinaV`"
+  );
   model.fields_mut()[0].families_mut().push_setter(try_into);
   let (site, rule) = refusal(model.check());
   assert_eq!(rule, Rule::GeneratedParamTaken(GeneratedParam::Value));
@@ -319,7 +322,7 @@ fn generated_param_taken() {
   );
 
   let mut model = super::model(vec![vec_field("items")]);
-  model.set_generics(parse_quote!(<const __I: usize>));
+  model.set_generics(parse_quote!(<const __VitrinaI: usize>));
   assert!(model.check().is_ok(), "`contains` is opt-in");
   model.fields_mut()[0]
     .families_mut()
@@ -1094,5 +1097,80 @@ fn trimmed_string_whitespace_is_refused() {
   assert_eq!(
     rule_of(m_ic_punct.check()),
     Rule::TrimmedStringWhitespace(" ! ".into())
+  );
+}
+
+#[test]
+fn unparsable_string_is_refused() {
+  // `ignore_case` accepts the words of a string joined by nothing, `_`, `-` or a space, so a
+  // string with any other separator would not parse back from its own `as_str`.
+  let m = EnumModel::new(ident("Mime"))
+    .with_variants(vec![
+      VariantModel::new(ident("Text")).with_str(String::from("text/plain")),
+    ])
+    .with_parse(FromStrSpec::new().with_mode(FromStrMode::IgnoreCase));
+  let (site, rule) = refusal(m.check());
+  assert_eq!(rule, Rule::UnparsableString("text/plain".into()));
+  assert_eq!(site, Site::variant(0, ident("Text")));
+
+  let alias = EnumModel::new(ident("Mime"))
+    .with_variants(vec![
+      VariantModel::new(ident("Text")).with_alias(String::from("A—B")),
+    ])
+    .with_parse(FromStrSpec::new().with_mode(FromStrMode::IgnoreCase));
+  assert_eq!(rule_of(alias.check()), Rule::UnparsableString("A—B".into()));
+
+  // `strict` reads every string as itself, and `trim` lets `ignore_case` read `" open "`.
+  let strict = EnumModel::new(ident("Mime"))
+    .with_variants(vec![
+      VariantModel::new(ident("Text")).with_str(String::from("text/plain")),
+    ])
+    .with_parse(FromStrSpec::new());
+  assert!(strict.check().is_ok());
+  let trimmed = EnumModel::new(ident("Door"))
+    .with_variants(vec![
+      VariantModel::new(ident("Open")).with_str(String::from(" open ")),
+    ])
+    .with_parse(
+      FromStrSpec::new()
+        .with_mode(FromStrMode::IgnoreCase)
+        .with_trim(true),
+    );
+  assert!(trimmed.check().is_ok());
+}
+
+#[test]
+fn a_gated_parser_defers_its_string_rules_to_compile_time() {
+  // A parser with a `cfg` of its own may never be built, so the rules it breaks with a variant
+  // are left to a `compile_error!` under its gate, and the enum is accepted here.
+  let gated = || {
+    FromStrSpec::new()
+      .with_common(CommonOptions::new().with_attrs(vec![parse_quote!(#[cfg(feature = "parse")])]))
+  };
+  let untrimmed = EnumModel::new(ident("Door"))
+    .with_variants(vec![
+      VariantModel::new(ident("Open")).with_str(String::from(" open ")),
+    ])
+    .with_parse(gated().with_trim(true));
+  assert!(untrimmed.check().is_ok());
+  let unparsable = EnumModel::new(ident("Mime"))
+    .with_variants(vec![
+      VariantModel::new(ident("Text")).with_str(String::from("text/plain")),
+    ])
+    .with_parse(gated().with_mode(FromStrMode::IgnoreCase));
+  assert!(unparsable.check().is_ok());
+  let colliding = EnumModel::new(ident("Role"))
+    .with_variants(vec![
+      VariantModel::new(ident("A")).with_str(String::from("x")),
+      VariantModel::new(ident("B")).with_str(String::from("x")),
+    ])
+    .with_parse(gated());
+  assert!(colliding.check().is_ok());
+
+  // The same parser without its gate refuses each of them here.
+  let ungated = untrimmed.with_parse(FromStrSpec::new().with_trim(true));
+  assert_eq!(
+    rule_of(ungated.check()),
+    Rule::TrimmedStringWhitespace(" open ".into())
   );
 }

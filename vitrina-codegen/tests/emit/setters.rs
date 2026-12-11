@@ -223,14 +223,14 @@ fn into_try_into_fn_try() {
   });
   let text = golden("into_try_into_fn_try", &model(vec![port, name]));
   for part in [
-    "pub fn set_port<__V: ::core::convert::TryInto<u16>>(",
-    "<__V as ::core::convert::TryInto<u16>>::Error",
-    "pub fn set_port_mapped<__V: ::core::convert::TryInto<u16>>(",
-    "PortError: ::core::convert::From<<__V as ::core::convert::TryInto<u16>>::Error>,",
+    "pub fn set_port<__VitrinaV: ::core::convert::TryInto<u16>>(",
+    "<__VitrinaV as ::core::convert::TryInto<u16>>::Error",
+    "pub fn set_port_mapped<__VitrinaV: ::core::convert::TryInto<u16>>(",
+    "PortError: ::core::convert::From<",
     "pub fn set_port_str(",
     "pub const fn set_port_const(",
     "match check_port(__vitrina_value) {",
-    "pub fn with_port<__V: ::core::convert::TryInto<u16>>(",
+    "pub fn with_port<__VitrinaV: ::core::convert::TryInto<u16>>(",
     "pub fn set_name(",
     "__vitrina_value: impl ::core::convert::Into<String>",
   ] {
@@ -298,9 +298,9 @@ fn vec_table_and_singular() {
     "pub fn tags_len(&self) -> ::core::primitive::usize",
     "pub fn tag_at(",
     "::core::option::Option<&::vitrina::Item<Vec<String>>>",
-    "pub fn contains_tag<__I>(&self, __vitrina_value: &__I) -> ::core::primitive::bool",
-    "Vec<String>: ::vitrina::Sequence<Item = __I>,",
-    "__I: ::core::cmp::PartialEq,",
+    "pub fn contains_tag<__VitrinaI>(",
+    "Vec<String>: ::vitrina::Sequence<Item = __VitrinaI>,",
+    "__VitrinaI: ::core::cmp::PartialEq,",
     "pub fn add_tag(",
     "#[must_use]\n    pub fn with_tag(",
     "pub fn pop_tag(",
@@ -413,9 +413,10 @@ fn setter_fn_named_value() {
 }
 
 #[test]
-fn generated_method_type_params_avoid_module_type_aliases() {
-  // Module type aliases named `__V` or `__I` must not be captured by the generated method type
-  // parameter of `try_into` or `vec(contains)`.
+fn generated_method_type_params_take_the_reserved_prefix() {
+  // The type parameters of `try_into` and `vec(contains)` are `__VitrinaV` and `__VitrinaI`, so
+  // no name in the user's scope can be the one the signature means: not a module alias `__V`, and
+  // not the expansion of a type macro, which no scan of the field's type can see.
   let value = with_families(named("value", "__V"), |f| {
     f.with_setters(vec![
       SetterSpec::new().with_conversion(Conversion::from(TryIntoConversion::new())),
@@ -423,6 +424,12 @@ fn generated_method_type_params_avoid_module_type_aliases() {
     .with_withs(vec![WithSpec::new().with_conversion(Conversion::from(
       TryIntoConversion::new().with_error(ty("__V")),
     ))])
+    .with_skips(vec![Family::Get])
+  });
+  let byte = with_families(named("byte", "byte!()"), |f| {
+    f.with_setters(vec![
+      SetterSpec::new().with_conversion(Conversion::from(TryIntoConversion::new())),
+    ])
     .with_skips(vec![Family::Get])
   });
   let items = with_families(
@@ -433,15 +440,12 @@ fn generated_method_type_params_avoid_module_type_aliases() {
       f.with_vec(table).with_skips(vec![Family::Get])
     },
   );
-  let s = model(vec![value, items]).with_generics(parse_quote!(<__V_>));
+  let s = model(vec![value, byte, items]).with_generics(parse_quote!(<__V_>));
   let text = super::common::pretty(s.emit_item().unwrap());
-  assert!(text.contains("pub fn set_value<__V__: ::core::convert::TryInto<__V>>("));
-  assert!(text.contains("<__V__ as ::core::convert::TryInto<__V>>::try_into("));
-  assert!(text.contains("pub fn with_value<__V__: ::core::convert::TryInto<__V>>("));
-  assert!(
-    text.contains("__V: ::core::convert::From<<__V__ as ::core::convert::TryInto<__V>>::Error>")
-  );
-  assert!(text.contains("pub fn items_contains<__I_>("));
-  assert!(text.contains("__I: ::vitrina::Sequence<Item = __I_>,"));
-  assert!(text.contains("__I_: ::core::cmp::PartialEq,"));
+  assert!(text.contains("pub fn set_value<__VitrinaV: ::core::convert::TryInto<__V>>("));
+  assert!(text.contains("pub fn with_value<__VitrinaV: ::core::convert::TryInto<__V>>("));
+  assert!(text.contains("pub fn set_byte<__VitrinaV: ::core::convert::TryInto<byte!()>>("));
+  assert!(text.contains("pub fn items_contains<__VitrinaI>("));
+  assert!(text.contains("__I: ::vitrina::Sequence<Item = __VitrinaI>,"));
+  assert!(!text.contains("<__V_"));
 }

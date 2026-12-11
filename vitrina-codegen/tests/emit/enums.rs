@@ -268,14 +268,13 @@ fn enum_all_variants_cfg_off() {
 }
 
 #[test]
-fn enum_ignore_case_digits_and_non_ascii_punct() {
-  // Digits follow `heck` word boundaries (`HTTP2XXResponse` -> `http2xx_response`), and
-  // non-ASCII punctuation such as an em dash stays intact so canonical values round-trip.
+fn enum_ignore_case_digits_and_non_ascii_letters() {
+  // Words split as heck splits them: digits keep the case before them (`HTTP2XXResponse` ->
+  // `http2xx_response`), and so do letters with no case (`foo東京Bar` -> `foo東京_bar`).
   let model = enum_model(
     "StatusCode",
     vec![
       VariantModel::new(ident("HTTP2XXResponse")),
-      VariantModel::new(ident("Range")).with_str("A—B".to_owned()),
       VariantModel::new(ident("CafeOrder")).with_str("CaféOrder".to_owned()),
       VariantModel::new(ident("TokyoBar")).with_str("foo東京Bar".to_owned()),
     ],
@@ -289,12 +288,11 @@ fn enum_ignore_case_digits_and_non_ascii_punct() {
   ])
   .with_as_str(AsStrSpec::new())
   .with_parse(FromStrSpec::new().with_mode(FromStrMode::IgnoreCase));
-  let text = golden_enum("enum_ignore_case_digits_and_non_ascii_punct", &model);
+  let text = golden_enum("enum_ignore_case_digits_and_non_ascii_letters", &model);
   assert!(text.contains("b\"http2xx_response\""));
   assert!(text.contains("b\"http2xx-response\""));
   assert!(text.contains("b\"http2xx response\""));
   assert!(text.contains("b\"http2xxresponse\""));
-  assert!(text.contains("b\"a\\xE2\\x80\\x94b\""));
   assert!(text.contains("b\"caf\\xC3\\xA9_order\""));
   assert!(text.contains("b\"caf\\xC3\\xA9-order\""));
   assert!(text.contains("b\"caf\\xC3\\xA9 order\""));
@@ -457,7 +455,14 @@ fn enum_from_str_error_matching_const_param_uses_type_path_constructor() {
   let text = super::common::pretty(model.emit_item().unwrap());
   assert!(text.contains("impl<'a> N<'a>"));
   assert!(text.contains("const fn __vitrina_new("));
-  assert!(text.contains("<N<'__vitrina>>::__vitrina_new("));
+  // The type path `<N<'__vitrina>>::__vitrina_new`, which a const parameter `N` cannot take.
+  let tokens: String = model
+    .emit_item()
+    .unwrap()
+    .to_string()
+    .split_whitespace()
+    .collect();
+  assert!(tokens.contains("<N<'__vitrina>>::__vitrina_new("));
   assert!(!text.contains("::core::result::Result::Err(N("));
 }
 
@@ -503,4 +508,23 @@ fn enum_from_str_trim_rejects_untrimmed_variant_spellings() {
   let text = super::common::pretty(gated.emit_item().unwrap());
   assert!(text.contains("#[cfg(any())]"));
   assert!(text.contains("::core::compile_error!"));
+}
+
+#[test]
+fn a_gated_parser_checks_its_strings_under_its_gate() {
+  // `from_str` carries a `cfg` of its own: a configuration without it must still compile, so the
+  // strings it cannot read back are a `compile_error!` under its gate, not a refusal of the enum.
+  let model = enum_model(
+    "Mime",
+    vec![VariantModel::new(ident("Text")).with_str(String::from("text/plain"))],
+  )
+  .with_as_str(AsStrSpec::new())
+  .with_parse(
+    FromStrSpec::new()
+      .with_mode(FromStrMode::IgnoreCase)
+      .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(feature = "parse")]))])),
+  );
+  let text = super::common::pretty(model.emit_item().unwrap());
+  assert!(text.contains("#[cfg(feature = \"parse\")]"));
+  assert!(text.contains("cannot parse \\\"text/plain\\\" back"));
 }

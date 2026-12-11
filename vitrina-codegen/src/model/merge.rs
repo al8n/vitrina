@@ -179,6 +179,7 @@ impl StructModel {
     for (index, field) in self.fields().iter().enumerate() {
       let site = field_site(index, field);
       push_syntax(&mut out, site.clone(), field.ty());
+      attrs_syntax(field.cfgs(), &site, &mut out);
       attrs_syntax(field.attrs(), &site, &mut out);
       match field.shape() {
         FieldShape::Option(shape) => {
@@ -280,6 +281,12 @@ impl StructModel {
       for (at, name) in family_names(field.families()) {
         names.push((site.clone().with_entry(at), name));
       }
+      for (position, role) in field.ctor_roles().iter().enumerate() {
+        if let Some(ctor) = role.ctor() {
+          let at = EntrySite::new("new", position).with_option("ctor");
+          names.push((site.clone().with_entry(at), ctor));
+        }
+      }
       if let Some(default) = field.default() {
         let commons = [
           default.func().map(|spec| spec.common()),
@@ -300,6 +307,12 @@ impl StructModel {
       names.push((Site::item().with_entry(at), ctor.name()));
       for arg in ctor.args() {
         names.push((Site::item().with_entry(at.with_option("args")), arg.name()));
+      }
+    }
+    if let Some(default) = self.default() {
+      if let DefaultMode::Delegate(name) = default.mode() {
+        let at = EntrySite::new("default", 0).with_option("new");
+        names.push((Site::item().with_entry(at), name));
       }
     }
     names
@@ -798,6 +811,7 @@ impl EnumModel {
           }
         }
       }
+      attrs_syntax(variant.cfgs(), &site, &mut out);
       attrs_syntax(variant.attrs(), &site, &mut out);
       variant_families_syntax(variant.families(), &site, &mut out);
     }
@@ -821,6 +835,11 @@ impl EnumModel {
     for (index, variant) in self.variants().iter().enumerate() {
       let site = variant_site(index, variant);
       names.push((site.clone(), variant.ident()));
+      if let VariantShape::Named(fields) = variant.shape() {
+        for (name, _) in fields {
+          names.push((site.clone(), name));
+        }
+      }
       if let Some(rename) = variant.rename() {
         names.push((site.clone(), rename));
       }
@@ -1426,62 +1445,30 @@ fn check_reserved_syntax(syntax: Vec<(Site, TokenStream)>) -> Result<(), ModelEr
   Ok(())
 }
 
-/// The suffix of the first string literal in `tokens` that has one, `"abc"oops`, outside the
-/// tokens of a macro call, with the literal's span: Rust reads it as one literal, and its value
-/// would drop the suffix (§22.2).
-fn first_string_suffix(tokens: TokenStream) -> Option<Ident> {
+/// Walks `tokens` outside the argument groups of macro invocations (`path!(...)`), returning the
+/// first match `visit` produces. After a keyword (`if !(a)`) or a lifetime/loop label
+/// (`break 'done !(a)`), `!` is unary negation rather than a macro call, so the following group
+/// is walked too.
+fn find_outside_macros<T>(
+  tokens: TokenStream,
+  visit: &mut impl FnMut(&TokenTree) -> Option<T>,
+) -> Option<T> {
   let mut tokens = tokens.into_iter().peekable();
+  let mut after_tick = false;
   let mut after_name = false;
   while let Some(token) = tokens.next() {
-    match token {
-      TokenTree::Ident(ident) => {
-        after_name = !is_keyword(&ident);
-        continue;
-      }
-      TokenTree::Punct(punct) if punct.as_char() == '!' && after_name => {
-        if matches!(tokens.peek(), Some(TokenTree::Group(_))) {
-          tokens.next();
-        }
-      }
-      TokenTree::Group(group) => {
-        if let Some(found) = first_string_suffix(group.stream()) {
-          return Some(found);
-        }
-      }
-      TokenTree::Literal(literal) => {
-        let span = literal.span();
-        let suffix = match syn::Lit::new(literal) {
-          syn::Lit::Str(lit) => lit.suffix().to_owned(),
-          syn::Lit::ByteStr(lit) => lit.suffix().to_owned(),
-          syn::Lit::CStr(lit) => lit.suffix().to_owned(),
-          _ => String::new(),
-        };
-        // A suffix is lexed as an identifier, never a raw one.
-        if !suffix.is_empty() {
-          return Some(Ident::new(&suffix, span));
-        }
-      }
-      TokenTree::Punct(_) => {}
+    if let Some(found) = visit(&token) {
+      return Some(found);
     }
-    after_name = false;
-  }
-  None
-}
-
-/// The first identifier in `tokens` that begins with the reserved prefix, a lifetime's included.
-/// A macro call's path is read, and its tokens are not: a name that is no keyword, then `!`, then
-/// a group, as `format!(...)`. After a keyword, `!` is a negation, as in `if !(a)`, whose group is
-/// read.
-fn first_reserved(tokens: TokenStream) -> Option<Ident> {
-  let mut tokens = tokens.into_iter().peekable();
-  let mut after_name = false;
-  while let Some(token) = tokens.next() {
     match token {
+      TokenTree::Punct(punct) if punct.as_char() == '\'' => {
+        after_tick = true;
+        after_name = false;
+        continue;
+      }
       TokenTree::Ident(ident) => {
-        if is_reserved(&ident) {
-          return Some(ident);
-        }
-        after_name = !is_keyword(&ident);
+        after_name = !after_tick && !is_keyword(&ident);
+        after_tick = false;
         continue;
       }
       TokenTree::Punct(punct) if punct.as_char() == '!' && after_name => {
@@ -1490,21 +1477,53 @@ fn first_reserved(tokens: TokenStream) -> Option<Ident> {
         }
       }
       TokenTree::Group(group) => {
-        if let Some(found) = first_reserved(group.stream()) {
+        if let Some(found) = find_outside_macros(group.stream(), visit) {
           return Some(found);
         }
       }
       TokenTree::Punct(_) | TokenTree::Literal(_) => {}
     }
+    after_tick = false;
     after_name = false;
   }
   None
 }
 
+/// The suffix of the first string literal in `tokens` that has one, `"abc"oops`, outside the
+/// tokens of a macro call, with the literal's span: Rust reads it as one literal, and its value
+/// would drop the suffix (§22.2).
+fn first_string_suffix(tokens: TokenStream) -> Option<Ident> {
+  find_outside_macros(tokens, &mut |token| {
+    let TokenTree::Literal(literal) = token else {
+      return None;
+    };
+    let span = literal.span();
+    let suffix = match syn::Lit::new(literal.clone()) {
+      syn::Lit::Str(lit) => lit.suffix().to_owned(),
+      syn::Lit::ByteStr(lit) => lit.suffix().to_owned(),
+      syn::Lit::CStr(lit) => lit.suffix().to_owned(),
+      _ => String::new(),
+    };
+    // A suffix is lexed as an identifier, never a raw one.
+    (!suffix.is_empty()).then(|| Ident::new(&suffix, span))
+  })
+}
+
+/// The first identifier in `tokens` that begins with the reserved prefix, a lifetime's included.
+/// A macro call's path is read, and its tokens are not: a name that is no keyword or label, then
+/// `!`, then a group, as `format!(...)`. After a keyword or label, `!` is a negation, as in
+/// `if !(a)` or `break 'done !(a)`, whose group is read.
+fn first_reserved(tokens: TokenStream) -> Option<Ident> {
+  find_outside_macros(tokens, &mut |token| match token {
+    TokenTree::Ident(ident) if is_reserved(ident) => Some(ident.clone()),
+    _ => None,
+  })
+}
+
 /// Whether `ty` holds an `impl Trait` in a type position, at any depth: in a reference, a tuple, a
 /// slice or an array's element, a path's type arguments, an associated type or a bound. A const
 /// expression, an array's length and a macro hold none that this reads.
-fn holds_impl_trait(ty: &Type) -> bool {
+pub(crate) fn holds_impl_trait(ty: &Type) -> bool {
   match ty {
     Type::ImplTrait(_) => true,
     Type::Array(array) => holds_impl_trait(&array.elem),

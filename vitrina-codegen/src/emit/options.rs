@@ -10,10 +10,11 @@ use quote::{ToTokens, quote};
 use syn::Visibility;
 
 use super::{
-  ConditionalBounds, FieldCx, combined_cfgs, existence_predicates, has_deprecated_attr,
-  inherited_deprecation,
+  ConditionalBounds, FieldCx, ImplItem, combined_cfgs, deprecated_allow, emit_impl_item,
+  existence_predicates, has_deprecated_attr, inherited_deprecation,
   method::{Method, Receiver, doc_attrs, method_docs},
   names::{Registry, default_const_name, default_fn_name, method_ident},
+  push_unique_tokens,
 };
 use crate::{
   ModelError,
@@ -52,9 +53,13 @@ impl StructModel {
 /// Emits a field's generated default constant and default function, if its `FieldDefault` asks for
 /// either.
 pub(super) fn emit(
+  model: &StructModel,
   cx: &FieldCx<'_>,
+  item_cfgs: &[TokenStream],
+  item_deprecated: bool,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
+  extra_impls: &mut Vec<TokenStream>,
 ) -> Result<(), ModelError> {
   let Some(default) = cx.field.default() else {
     return Ok(());
@@ -78,12 +83,49 @@ pub(super) fn emit(
     attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
     let vis = common.vis().unwrap_or(cx.item.vis);
     let value = source_expr(default.source());
-    out.push(quote! {
-      #(#cfgs)*
-      #docs
-      #(#attrs)*
-      #vis const #name: #ty = #value;
-    });
+    if let Some(sized_bound) = cx.sized_bound() {
+      // An associated constant takes no `where` clause of its own on Rust 1.87, and its type must
+      // be `Sized` (E0277): isolate it in an inherent impl that carries the field's `Sized` bound,
+      // keeping the item's main inherent impl available to unsized instances.
+      let mut generics = model.generics().clone();
+      let bound_key = sized_bound.to_string();
+      let clause = generics.make_where_clause();
+      if !clause
+        .predicates
+        .iter()
+        .any(|existing| existing.to_token_stream().to_string() == bound_key)
+      {
+        clause.predicates.push(syn::parse_quote!(#sized_bound));
+      }
+      let mut outer_cfgs = item_cfgs.to_vec();
+      for cfg in &reg_cfgs {
+        push_unique_tokens(&mut outer_cfgs, cfg.clone());
+      }
+      // The item's generics may relax `?Sized` on the parameter this impl bounds `Sized`.
+      let dep_allow = deprecated_allow(item_deprecated);
+      extra_impls.push(emit_impl_item(ImplItem {
+        outer_cfgs: &outer_cfgs,
+        item_attrs: quote!(#[allow(clippy::needless_maybe_sized)] #dep_allow),
+        generics: &generics,
+        extra_impl_lt: None,
+        trait_prefix: TokenStream::new(),
+        ident: model.ident(),
+        body: quote! {
+          {
+            #docs
+            #(#attrs)*
+            #vis const #name: #ty = #value;
+          }
+        },
+      }));
+    } else {
+      out.push(quote! {
+        #(#cfgs)*
+        #docs
+        #(#attrs)*
+        #vis const #name: #ty = #value;
+      });
+    }
     Some((
       name,
       combine_preds(&existence_predicates(&[common.attrs()])),

@@ -133,7 +133,15 @@ impl StructModel {
     let mut methods = Vec::new();
     let mut extra_impls = Vec::new();
     for cx in fields {
-      options::emit(cx, registry, &mut methods)?;
+      options::emit(
+        self,
+        cx,
+        item_cfgs,
+        item_deprecated,
+        registry,
+        &mut methods,
+        &mut extra_impls,
+      )?;
     }
     ctors::emit(
       self,

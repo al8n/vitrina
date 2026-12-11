@@ -545,6 +545,25 @@ fn a_try_into_setter_names_its_receivers_lifetime() {
 }
 
 #[test]
+fn a_try_into_setter_replaces_an_explicit_wildcard_reference_lifetime() {
+  // `&'_ str` is an elided reference lifetime too, and must be rewritten to `'__vitrina` in both
+  // the return type and the `where`-clause predicate (avoiding E0637 on Rust 1.87).
+  let port = with_families(named("port", "u16"), |f| {
+    f.with_setters(vec![SetterSpec::new().with_conversion(Conversion::from(
+      TryIntoConversion::new().with_error(ty("&'_ str")),
+    ))])
+    .with_skips(vec![Family::Get])
+  });
+  let text = golden(
+    "a_try_into_setter_replaces_an_explicit_wildcard_reference_lifetime",
+    &model(vec![port]),
+  );
+  assert!(text.contains("&'__vitrina mut self,"));
+  assert!(text.contains("-> ::core::result::Result<&'__vitrina mut Self, &'__vitrina str>"));
+  assert!(!text.replace("'__vitrina", "").contains("'_"));
+}
+
+#[test]
 fn an_associated_type_tail_is_sized_for_consuming_methods() {
   // `A::Tail` may be unsized, and no `?Sized` is written: every method that takes `self` by value
   // on a generic item carries `Self: Sized`, and one that moves the tail's value carries

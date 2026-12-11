@@ -2458,3 +2458,75 @@ mod consuming_methods_on_a_possibly_unsized_item {
     assert_eq!(s.into_id(), 2);
   }
 }
+
+mod default_const_on_possibly_unsized_generic {
+  pub trait Seed {
+    const SEED: Self;
+  }
+
+  impl Seed for u8 {
+    const SEED: Self = 42;
+  }
+
+  fn read_unsized<T: Seed + ?Sized>(s: &S<T>) -> u8 {
+    s.head()
+  }
+
+  include!("default_const_on_possibly_unsized_generic.rs");
+
+  #[test]
+  fn sized_constant_and_unsized_borrow_both_work() {
+    assert_eq!(S::<u8>::DEFAULT_TAIL, 42);
+    let sized = S {
+      head: 7,
+      tail: 9_u8,
+    };
+    assert_eq!(read_unsized(&sized), 7);
+  }
+}
+
+mod a_try_into_setter_replaces_an_explicit_wildcard_reference_lifetime {
+  pub struct PortText<'a>(&'a str);
+
+  impl<'a> TryFrom<PortText<'a>> for u16 {
+    type Error = &'a str;
+
+    fn try_from(value: PortText<'a>) -> Result<Self, Self::Error> {
+      value.0.parse().map_err(|_| value.0)
+    }
+  }
+
+  include!("a_try_into_setter_replaces_an_explicit_wildcard_reference_lifetime.rs");
+
+  #[test]
+  fn explicit_wildcard_reference_error_borrows_receiver_or_input() {
+    let mut s = S { port: 0 };
+    let bad = String::from("nope");
+    assert_eq!(s.set_port(PortText(bad.as_str())).err(), Some("nope"));
+    assert!(s.set_port(PortText("8080")).is_ok());
+    assert_eq!(s.port, 8080);
+  }
+}
+
+#[allow(unknown_lints, mismatched_lifetime_syntaxes)]
+mod a_conversion_helper_preserves_a_hidden_input_lifetime {
+  pub struct Input<'a>(&'a str);
+
+  fn parse_n(value: u8) -> Result<u8, &'static str> {
+    (value != 0).then_some(value).ok_or("zero")
+  }
+
+  fn input_len(input: Input<'_>) -> usize {
+    input.0.len()
+  }
+
+  include!("a_conversion_helper_preserves_a_hidden_input_lifetime.rs");
+
+  #[test]
+  fn hidden_input_lifetime_resolves_constructor_error() {
+    let text = String::from("hello");
+    let ok = S::try_new(3, Input(text.as_str())).unwrap();
+    assert_eq!((ok.n, ok.len), (3, 5));
+    assert_eq!(S::try_new(0, Input(text.as_str())).err(), Some("zero"));
+  }
+}

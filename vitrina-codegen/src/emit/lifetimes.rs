@@ -84,7 +84,7 @@ pub(super) fn fill_elided(ty: &Type, lifetime: &Lifetime) -> Type {
   let mut ty = ty.clone();
   walk_lifetimes(&mut ty, &mut |slot| match slot {
     Slot::Reference(elided) => {
-      if elided.is_none() {
+      if elided.as_ref().is_none_or(|lt| lt.ident == "_") {
         *elided = Some(lifetime.clone());
       }
     }

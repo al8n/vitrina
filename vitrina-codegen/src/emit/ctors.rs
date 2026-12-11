@@ -38,7 +38,7 @@ use crate::{
   EntrySite, ModelError, NameCollision, Rule, Site,
   model::{
     Conversion, CtorModel, CtorRole, FieldIdent, Init, StructModel, StructShape,
-    merge::{is_parameter, role_for},
+    merge::{holds_impl_trait, is_parameter, role_for},
   },
 };
 
@@ -152,6 +152,7 @@ impl CtorScope<'_, '_> {
     extra_impls: &mut Vec<TokenStream>,
     field_idx: usize,
     cx: &FieldCx<'_>,
+    attrs: TokenStream,
     params: TokenStream,
     sigs: Vec<HelperSig>,
     body: TokenStream,
@@ -173,7 +174,7 @@ impl CtorScope<'_, '_> {
           scope: self,
           cfgs: &sig_cfgs,
           name: &name,
-          attrs: TokenStream::new(),
+          attrs: attrs.clone(),
           generics: sig.generics,
           params: params.clone(),
           ret_ty: sig.ret_ty,
@@ -268,17 +269,27 @@ fn emit_one(
     .map(|(field_idx, cx)| {
       let conversion =
         role_for(cx.field, ctor.name()).map_or(&Conversion::None, CtorRole::conversion);
-      let elision = match conversion {
-        Conversion::Fn(fn_conv) => Elision::of(fn_conv.ty().unwrap_or(cx.ty())),
+      let (elision, witness_ty) = match conversion {
+        Conversion::Fn(fn_conv) => {
+          let actual_ty = fn_conv.ty().unwrap_or(cx.ty());
+          (
+            Elision::of(actual_ty),
+            (!holds_impl_trait(actual_ty)).then(|| actual_ty.clone()),
+          )
+        }
         // Rust counts no lifetime of an `impl Trait` parameter.
-        Conversion::Into | Conversion::TryInto(_) => Elision::default(),
-        Conversion::None => Elision::of(cx.ty()),
+        Conversion::Into | Conversion::TryInto(_) => (Elision::default(), None),
+        Conversion::None => (
+          Elision::of(cx.ty()),
+          (!holds_impl_trait(cx.ty())).then(|| cx.ty().clone()),
+        ),
       };
       ParamElision {
         field_idx: Some(field_idx),
         cfgs: cx.cfgs(),
         preds: cx.raw_preds(),
         elision,
+        witness_ty,
       }
     })
     .chain(ctor.args().iter().map(|arg| ParamElision {
@@ -286,6 +297,7 @@ fn emit_one(
       cfgs: &[],
       preds: &[],
       elision: Elision::of(arg.ty()),
+      witness_ty: (!holds_impl_trait(arg.ty())).then(|| arg.ty().clone()),
     }))
     .collect();
 
@@ -365,20 +377,63 @@ fn emit_one(
                     ::core::result::Result::Ok(__vitrina_value)
                   }
                 };
-                let sigs = error_sigs(ctor_cx, &ctor_cfgs, cx, field_idx, &elisions, err_ty);
+                let needs_witnesses = Elision::of(err_ty).elided > 0
+                  && elisions.iter().any(|param| {
+                    param.elision.is_empty()
+                      && param
+                        .witness_ty
+                        .as_ref()
+                        .is_some_and(|wty| may_hide_lifetime(wty, model.generics()))
+                  });
+                let (helper_attrs, helper_params, sigs, call_args) = if needs_witnesses {
+                  let mut h_params = vec![quote!(__vitrina_value: #param_ty)];
+                  let mut c_args = vec![quote!(#binding)];
+                  for param in &elisions {
+                    if param.field_idx == Some(field_idx) {
+                      continue;
+                    }
+                    let Some(wty) = &param.witness_ty else {
+                      continue;
+                    };
+                    let p_cfgs = param.cfgs;
+                    let ptr_target = if needs_ptr_parens(wty) {
+                      quote!((#wty))
+                    } else {
+                      quote!(#wty)
+                    };
+                    h_params.push(quote!(
+                      #(#p_cfgs)* _: ::core::marker::PhantomData<*const #ptr_target>
+                    ));
+                    c_args.push(quote!(#(#p_cfgs)* ::core::marker::PhantomData));
+                  }
+                  (
+                    quote!(#[allow(clippy::too_many_arguments)]),
+                    quote!(#(#h_params),*),
+                    HelperSig::plain(quote!(::core::result::Result<#ty, #err_ty>)),
+                    quote!(#(#c_args),*),
+                  )
+                } else {
+                  (
+                    TokenStream::new(),
+                    quote!(__vitrina_value: #param_ty),
+                    error_sigs(ctor_cx, &ctor_cfgs, cx, field_idx, &elisions, err_ty),
+                    quote!(#binding),
+                  )
+                };
                 let helper = scope.isolate(
                   names,
                   out,
                   extra_impls,
                   field_idx,
                   cx,
-                  quote!(__vitrina_value: #param_ty),
+                  helper_attrs,
+                  helper_params,
                   sigs,
                   body,
                 );
                 if constness {
                   quote! {
-                    match Self::#helper(#binding) {
+                    match Self::#helper(#call_args) {
                       #[allow(unused_mut)]
                       ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
                       #[allow(unused_mut)]
@@ -388,7 +443,7 @@ fn emit_one(
                     }
                   }
                 } else {
-                  quote!(Self::#helper(#binding)?)
+                  quote!(Self::#helper(#call_args)?)
                 }
               }
             }
@@ -399,6 +454,7 @@ fn emit_one(
               extra_impls,
               field_idx,
               cx,
+              TokenStream::new(),
               quote!(__vitrina_value: #param_ty),
               HelperSig::plain(quote!(#ty)),
               quote!(#func(__vitrina_value)),
@@ -418,6 +474,7 @@ fn emit_one(
             field_idx,
             cx,
             TokenStream::new(),
+            TokenStream::new(),
             HelperSig::plain(quote!(#ty)),
             quote!(#path()),
           );
@@ -435,6 +492,7 @@ fn emit_one(
           extra_impls,
           field_idx,
           cx,
+          TokenStream::new(),
           TokenStream::new(),
           HelperSig::plain(quote!(#ty)),
           init.body,
@@ -807,6 +865,113 @@ struct ParamElision<'a> {
   cfgs: &'a [TokenStream],
   preds: &'a [TokenStream],
   elision: Elision,
+  witness_ty: Option<Type>,
+}
+
+/// Whether `*const ty` needs parentheses around `ty` to avoid ambiguity (`*const (dyn A + B)`).
+fn needs_ptr_parens(ty: &Type) -> bool {
+  match ty {
+    Type::Group(group) => needs_ptr_parens(&group.elem),
+    Type::TraitObject(obj) => obj.bounds.len() > 1 || obj.bounds.trailing_punct(),
+    Type::ImplTrait(imp) => imp.bounds.len() > 1 || imp.bounds.trailing_punct(),
+    _ => false,
+  }
+}
+
+/// Whether `ty` contains a type path or macro that may hide an elided input lifetime (`Input` for
+/// `Input<'a>`), which token-level `Elision` cannot see.
+fn may_hide_lifetime(ty: &Type, generics: &syn::Generics) -> bool {
+  const PRIMITIVES: [&str; 18] = [
+    "bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64",
+    "i128", "isize", "f32", "f64",
+  ];
+  match ty {
+    Type::Macro(_) => true,
+    Type::Path(path) => {
+      if let Some(qself) = &path.qself {
+        if may_hide_lifetime(&qself.ty, generics) {
+          return true;
+        }
+      }
+      if path.qself.is_none() && path.path.leading_colon.is_none() && path.path.segments.len() == 1
+      {
+        let seg = &path.path.segments[0];
+        if matches!(seg.arguments, syn::PathArguments::None) {
+          let raw = unraw(&seg.ident);
+          if seg.ident == "Self"
+            || PRIMITIVES.contains(&raw.as_str())
+            || generics.type_params().any(|p| unraw(&p.ident) == raw)
+          {
+            return false;
+          }
+        }
+      }
+      for (idx, seg) in path.path.segments.iter().enumerate() {
+        let is_last = idx + 1 == path.path.segments.len();
+        match &seg.arguments {
+          syn::PathArguments::None => {
+            if is_last {
+              return true;
+            }
+          }
+          syn::PathArguments::AngleBracketed(args) => {
+            let has_lt = args
+              .args
+              .iter()
+              .any(|a| matches!(a, syn::GenericArgument::Lifetime(_)));
+            if !has_lt && is_last {
+              return true;
+            }
+            for arg in &args.args {
+              match arg {
+                syn::GenericArgument::Type(t) if may_hide_lifetime(t, generics) => return true,
+                syn::GenericArgument::AssocType(a) if may_hide_lifetime(&a.ty, generics) => {
+                  return true;
+                }
+                _ => {}
+              }
+            }
+          }
+          // `Fn(&T) -> &U` binds its own lifetimes.
+          syn::PathArguments::Parenthesized(_) => {}
+        }
+      }
+      false
+    }
+    Type::Reference(r) => may_hide_lifetime(&r.elem, generics),
+    Type::Array(a) => may_hide_lifetime(&a.elem, generics),
+    Type::Group(g) => may_hide_lifetime(&g.elem, generics),
+    Type::Paren(p) => may_hide_lifetime(&p.elem, generics),
+    Type::Ptr(p) => may_hide_lifetime(&p.elem, generics),
+    Type::Slice(s) => may_hide_lifetime(&s.elem, generics),
+    Type::Tuple(t) => t.elems.iter().any(|e| may_hide_lifetime(e, generics)),
+    Type::TraitObject(o) => o.bounds.iter().any(|b| match b {
+      syn::TypeParamBound::Trait(tb) => {
+        tb.lifetimes.is_none()
+          && tb
+            .path
+            .segments
+            .last()
+            .is_some_and(|last| match &last.arguments {
+              syn::PathArguments::Parenthesized(_) => false,
+              syn::PathArguments::None => true,
+              syn::PathArguments::AngleBracketed(args) => {
+                !args
+                  .args
+                  .iter()
+                  .any(|a| matches!(a, syn::GenericArgument::Lifetime(_)))
+                  || args.args.iter().any(|a| match a {
+                    syn::GenericArgument::Type(t) => may_hide_lifetime(t, generics),
+                    syn::GenericArgument::AssocType(at) => may_hide_lifetime(&at.ty, generics),
+                    _ => false,
+                  })
+              }
+            })
+      }
+      _ => false,
+    }),
+    _ => false,
+  }
 }
 
 /// The signatures of the helper that converts the parameter of the field at `field_idx` and

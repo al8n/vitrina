@@ -4,8 +4,10 @@
 use quote::quote;
 use syn::{Generics, parse_quote};
 use vitrina_codegen::{
-  CommonOptions, Conversion, FieldIdent, FieldShape, MutSpec, OptionShape, PinnedView, RefSpec,
-  Rule, SetterSpec, Site, StructShape, Target, TryIntoConversion, ViewSpec,
+  CommonOptions, Conversion, CtorModel, CtorRole, DefaultMode, DefaultModel, DefaultSource,
+  EnumModel, FieldDefault, FieldIdent, FieldShape, Init, MutSpec, OptionShape, PinnedView, RefSpec,
+  Rule, SetterSpec, Site, StructShape, Target, TryIntoConversion, VariantModel, VariantShape,
+  ViewSpec,
 };
 
 use super::common::{attr, constant, getter, ident, model, named, ty, with_families};
@@ -175,4 +177,97 @@ fn a_mut_entry_on_an_option_field_is_the_trait_path() {
   let text = super::common::pretty(model(vec![field]).emit_impls().unwrap());
   assert!(text.contains("pub fn nick_mut(&mut self) -> ::vitrina::ViewMut<'_, Option<String>>"));
   assert!(!text.contains("nick_ref"));
+}
+
+#[test]
+fn negation_after_a_label_is_not_mistaken_for_a_macro() {
+  // `break 'done !(__vitrina_read())` negates a parenthesised call after a loop label rather than
+  // invoking a macro `done!(...)`: both the reserved-prefix scanner and the string-suffix scanner
+  // must inspect the negated group (§22.2).
+  let read = with_families(named("read", "fn() -> bool"), |f| {
+    f.with_getters(vec![
+      getter(CommonOptions::new()).with_view(ViewSpec::ByCopy),
+    ])
+  });
+  let computed = named("computed", "bool").with_ctor_role(CtorRole::new().with_init(Init::Value(
+    parse_quote!({
+      'done: loop {
+        break 'done !(__vitrina_read());
+      }
+    }),
+  )));
+  let s = model(vec![read, computed]).with_ctor(CtorModel::new(ident("new")));
+  assert_eq!(rule_of(&s).1, Rule::ReservedName(ident("__vitrina_read")));
+
+  let suffixed =
+    named("text", "bool").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!({
+      'done: loop {
+        break 'done !("abc"oops.is_empty());
+      }
+    }))));
+  assert_eq!(
+    rule_of(&model(vec![suffixed])).1,
+    Rule::LiteralSuffix(ident("oops"))
+  );
+
+  // An actual macro call's arguments stay outside vitrina's scanner (§22.3).
+  let mac = named("ok", "bool").with_default(FieldDefault::new(DefaultSource::Value(
+    parse_quote!(user_macro!(__vitrina_read, "abc"oops)),
+  )));
+  assert!(model(vec![mac]).check().is_ok());
+}
+
+#[test]
+fn reserved_prefix_on_named_variant_fields_and_cfg_attrs_is_refused() {
+  // §22.2: named enum variant fields, `cfgs` attribute paths, and constructor selector/delegate
+  // names are all checked for the reserved `__vitrina` prefix.
+  for bad_field in [
+    ident("__vitrina_payload"),
+    syn::parse_str("r#__vitrina_payload").unwrap(),
+  ] {
+    let variant = VariantModel::new(ident("Record"))
+      .with_shape(VariantShape::Named(vec![(bad_field.clone(), ty("u8"))]));
+    let e = EnumModel::new(ident("E")).with_variants(vec![variant]);
+    assert_eq!(
+      e.emit_item().unwrap_err(),
+      vitrina_codegen::ModelError::new(
+        Site::variant(0, ident("Record")),
+        Rule::ReservedName(bad_field.clone()),
+      )
+    );
+    assert_eq!(
+      e.emit_impls().unwrap_err().rule(),
+      &Rule::ReservedName(bad_field)
+    );
+  }
+
+  let bad_field_cfg = named("x", "u8").with_cfgs(vec![attr(quote!(#[__vitrina_gate]))]);
+  assert_eq!(
+    rule_of(&model(vec![bad_field_cfg])).1,
+    Rule::ReservedName(ident("__vitrina_gate"))
+  );
+
+  let bad_variant_cfg =
+    VariantModel::new(ident("A")).with_cfgs(vec![attr(quote!(#[__vitrina_gate]))]);
+  assert_eq!(
+    EnumModel::new(ident("E"))
+      .with_variants(vec![bad_variant_cfg])
+      .check()
+      .unwrap_err()
+      .rule(),
+    &Rule::ReservedName(ident("__vitrina_gate"))
+  );
+
+  let bad_role = named("x", "u8").with_ctor_role(CtorRole::new().with_ctor(ident("__vitrina_c")));
+  assert_eq!(
+    rule_of(&model(vec![bad_role]).with_ctor(CtorModel::new(ident("new")))).1,
+    Rule::ReservedName(ident("__vitrina_c"))
+  );
+
+  let bad_delegate = model(vec![named("x", "u8")])
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Delegate(ident("__vitrina_c"))));
+  assert_eq!(
+    rule_of(&bad_delegate).1,
+    Rule::ReservedName(ident("__vitrina_c"))
+  );
 }

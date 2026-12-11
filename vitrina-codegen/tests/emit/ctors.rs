@@ -1390,3 +1390,42 @@ fn ctor_helpers_carry_target_features() {
     2
   );
 }
+
+#[test]
+fn a_conversion_helper_preserves_a_hidden_input_lifetime() {
+  // When another parameter hides its lifetime in a path (`Input` for `Input<'a>`), the isolated
+  // conversion helper carries a `PhantomData<*const Input>` witness so Rust resolves the same
+  // elided error lifetime on the helper as on the constructor, including `&'_ str`.
+  let n = named("n", "u8").with_ctor_role(
+    CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(path("parse_n"))
+        .with_ty(ty("u8"))
+        .with_fallible(true),
+    )),
+  );
+  let len = named("len", "usize").with_ctor_role(CtorRole::new().with_conversion(
+    Conversion::from(FnConversion::new(path("input_len")).with_ty(ty("Input"))),
+  ));
+  let s = model(vec![n, len])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("&str")));
+  let text = golden("a_conversion_helper_preserves_a_hidden_input_lifetime", &s);
+  assert!(text.contains("_: ::core::marker::PhantomData<*const Input>,"));
+  assert!(text.contains("n: Self::__vitrina_ctor_0_0(n, ::core::marker::PhantomData)?,"));
+
+  // Explicit `&'_ str` in a constructor error is also rewritten when spelling a named lifetime.
+  let label = named("label", "&'a str");
+  let flag = named("flag", "bool").with_ctor_role(
+    CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(path("parse_flag"))
+        .with_ty(ty("u8"))
+        .with_fallible(true),
+    )),
+  );
+  let explicit_wildcard = model(vec![label, flag])
+    .with_generics(parse_quote!(<'a>))
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("&'_ str")));
+  let wc_text = super::common::pretty(explicit_wildcard.emit_item().unwrap());
+  assert!(wc_text.contains("-> ::core::result::Result<bool, &'a str>"));
+}

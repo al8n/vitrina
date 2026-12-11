@@ -4,10 +4,11 @@
 use syn::{ExprPath, parse_quote};
 use vitrina_codegen::{
   CommonOptions, CtorModel, DebugOut, DefaultConstSpec, DefaultFnSpec, DefaultModel, DefaultSource,
-  Families, FieldDefault, FieldIdent, FieldModel, Rule, StructModel, StructShape,
+  Families, FieldDefault, FieldIdent, FieldModel, GetterSpec, Rule, StructModel, StructShape,
+  ViewSpec,
 };
 
-use super::common::{constant, golden, ident, model, named, pub_vis};
+use super::common::{constant, golden, ident, model, named, pub_vis, with_families};
 
 fn path(text: &str) -> ExprPath {
   syn::parse_str(text).unwrap()
@@ -163,4 +164,23 @@ fn default_const_with_bound_is_refused() {
     s.emit_impls().unwrap_err().rule(),
     &Rule::OptionNotAllowed("bound")
   );
+}
+
+#[test]
+fn default_const_on_possibly_unsized_generic() {
+  // On `S<T: Seed + ?Sized>`, `const DEFAULT_TAIL: T` cannot sit in the unrestricted inherent
+  // impl (E0277 on Rust 1.87): it is emitted in an inherent impl carrying `where T: Sized`, while
+  // borrowing methods remain available on unsized instances such as `S<[u8]>`.
+  let head = with_families(named("head", "u8"), |f| {
+    f.with_getters(vec![GetterSpec::new().with_view(ViewSpec::ByCopy)])
+  });
+  let tail = with_families(named("tail", "T"), |f| f.with_skip_all(true)).with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(T::SEED)))
+      .with_constant(DefaultConstSpec::new()),
+  );
+  let s = model(vec![head, tail]).with_generics(parse_quote!(<T: Seed + ?Sized>));
+  let text = golden("default_const_on_possibly_unsized_generic", &s);
+  assert!(text.contains(
+    "#[allow(clippy::needless_maybe_sized)]\nimpl<T: Seed + ?Sized> S<T>\nwhere\n    T: ::core::marker::Sized,\n{\n    /// The default value of `tail`.\n    pub const DEFAULT_TAIL: T = T::SEED;\n}"
+  ));
 }

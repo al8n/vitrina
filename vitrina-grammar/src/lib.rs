@@ -27,6 +27,12 @@ use vitrina_codegen::ItemModel;
 /// constructor-parameter collisions, and `check(serde, clap)` constraints when requested,
 /// attaching each refusal to the offending token's span.
 ///
+/// This parser is designed for derive-style (`emit_impls`) expansion where the original item
+/// definition remains in source. Rust syntax that `vitrina-codegen`'s model does not carry
+/// (field visibilities, explicit enum variant discriminants, and non-`vitrina` attributes on a
+/// newtype variant's payload field) is accepted for `emit_impls` and is not re-emitted by
+/// `emit_item`.
+///
 /// # Errors
 ///
 /// Returns a [`syn::Error`] pointing at the offending attribute, option, field, or variant.

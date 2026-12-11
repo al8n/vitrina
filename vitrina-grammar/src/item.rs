@@ -63,7 +63,7 @@ fn parse_struct(input: &DeriveInput, data: &DataStruct) -> syn::Result<StructMod
 
   model
     .check()
-    .map_err(|err| spans.map_error(&err, model.generics()))?;
+    .map_err(|err| spans.map_struct_error(&err, &model))?;
   conflict::check_struct(&model, &spans)?;
 
   if state.check.serde || state.check.clap {
@@ -226,7 +226,7 @@ fn parse_enum(input: &DeriveInput, data: &DataEnum) -> syn::Result<EnumModel> {
 
   model
     .check()
-    .map_err(|err| spans.map_error(&err, model.generics()))?;
+    .map_err(|err| spans.map_enum_error(&err, &model))?;
   conflict::check_enum(&model, &spans)?;
 
   Ok(model)

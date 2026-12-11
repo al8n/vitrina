@@ -1,17 +1,18 @@
-//! Validation of `#[serde(...)]` and `#[arg(...)]` defaults under `check(serde, clap)` (§12,
-//! F26, F29).
+//! Validation of `#[serde(...)]` and `#[arg(...)]`/`#[clap(...)]` defaults under
+//! `check(serde, clap)` (§12, F26, F29).
 
-use proc_macro2::{Ident, Span, TokenStream};
+use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use syn::{
-  Data, DeriveInput, Expr, ExprPath, LitStr, PathArguments, Token, Type, ext::IdentExt,
-  parse::Parser, spanned::Spanned,
+  Data, DeriveInput, Expr, ExprLit, ExprPath, GenericArgument, GenericParam, Generics, Lit, LitStr,
+  PathArguments, Stmt, Token, Type, ext::IdentExt, parenthesized, parse::ParseStream,
+  parse::Parser, punctuated::Punctuated, spanned::Spanned, token,
 };
 use vitrina_codegen::{DefaultSource, FieldModel, Rule, StructModel};
 
 use crate::{conflict, entry::CheckConfig, value};
 
-/// Validates `#[serde(...)]` and `#[arg(...)]` attributes on `input` against `model`'s vitrina
-/// defaults.
+/// Validates `#[serde(...)]` and `#[arg(...)]`/`#[clap(...)]` attributes on `input` against
+/// `model`'s vitrina defaults.
 pub(crate) fn check_struct(
   input: &DeriveInput,
   model: &StructModel,
@@ -21,19 +22,38 @@ pub(crate) fn check_struct(
     return Ok(());
   };
   let type_name = conflict::unraw(model.ident());
+  let generics = model.generics();
+  let item_cfgs = value::existence_cfg_keys(&[input.attrs.as_slice()]);
 
   if config.serde {
-    check_serde_container(input, model)?;
+    check_serde_container(input, model, &item_cfgs)?;
   }
 
   let field_count = model.fields().len();
   for (syn_field, field_model) in data.fields.iter().zip(model.fields()) {
+    let field_cfgs = value::existence_cfg_keys(&[field_model.cfgs(), field_model.attrs()]);
     let expected = ExpectedDefaults::for_field(field_model, model, field_count);
     if config.serde {
-      check_serde_field(&syn_field.attrs, field_model, &type_name, &expected)?;
+      check_serde_field(
+        &item_cfgs,
+        &field_cfgs,
+        &syn_field.attrs,
+        field_model,
+        &type_name,
+        generics,
+        &expected,
+      )?;
     }
     if config.clap {
-      check_clap_field(&syn_field.attrs, field_model, &type_name, &expected)?;
+      check_clap_field(
+        &item_cfgs,
+        &field_cfgs,
+        &syn_field.attrs,
+        field_model,
+        &type_name,
+        generics,
+        &expected,
+      )?;
     }
   }
 
@@ -78,19 +98,34 @@ impl ExpectedDefaults {
   }
 }
 
-/// F26: refuses a container-level `#[serde(default)]` whenever any field lacks a vitrina `default`.
-fn check_serde_container(input: &DeriveInput, model: &StructModel) -> syn::Result<()> {
-  let has_required_field = model.fields().iter().any(|f| f.default().is_none());
-  if !has_required_field {
+/// F26: refuses a container-level `#[serde(default)]` whenever any required field can coexist
+/// with the attribute's `cfg_attr` conditions.
+fn check_serde_container(
+  input: &DeriveInput,
+  model: &StructModel,
+  item_cfgs: &[String],
+) -> syn::Result<()> {
+  let required_field_cfgs: Vec<Vec<String>> = model
+    .fields()
+    .iter()
+    .filter(|f| f.default().is_none())
+    .map(|f| value::existence_cfg_keys(&[f.cfgs(), f.attrs()]))
+    .collect();
+  if required_field_cfgs.is_empty() {
     return Ok(());
   }
-  for list in value::collect_attr_lists(&input.attrs, "serde") {
-    for segment in value::split_top_level_commas(&list.tokens) {
-      let Some((key_name, key_span)) = leading_ident(&segment) else {
+
+  for guarded in value::collect_attr_lists_with_cfgs(&input.attrs, &["serde"]) {
+    let items = parse_serde_items(&guarded.list.tokens);
+    for item in items {
+      if item.key != "default" {
         continue;
-      };
-      if key_name == "default" {
-        return Err(syn::Error::new(key_span, Rule::SerdeContainerDefault));
+      }
+      let applies_to_required = required_field_cfgs
+        .iter()
+        .any(|field_cfgs| !value::cfg_groups_contradict(&[item_cfgs, &guarded.conds, field_cfgs]));
+      if applies_to_required {
+        return Err(syn::Error::new(item.key_span, Rule::SerdeContainerDefault));
       }
     }
   }
@@ -98,35 +133,40 @@ fn check_serde_container(input: &DeriveInput, model: &StructModel) -> syn::Resul
 }
 
 fn check_serde_field(
+  item_cfgs: &[String],
+  field_cfgs: &[String],
   attrs: &[syn::Attribute],
   field: &FieldModel,
   type_name: &str,
+  generics: &Generics,
   expected: &ExpectedDefaults,
 ) -> syn::Result<()> {
-  for list in value::collect_attr_lists(attrs, "serde") {
-    for segment in value::split_top_level_commas(&list.tokens) {
-      let Some((key_name, key_span)) = leading_ident(&segment) else {
-        continue;
-      };
-      if key_name != "default" {
+  for guarded in value::collect_attr_lists_with_cfgs(attrs, &["serde"]) {
+    if value::cfg_groups_contradict(&[item_cfgs, field_cfgs, &guarded.conds]) {
+      continue;
+    }
+    for item in parse_serde_items(&guarded.list.tokens) {
+      if item.key != "default" {
         continue;
       }
 
-      let parsed = parse_key_rhs(segment)?;
       let Some(default) = field.default() else {
-        return Err(syn::Error::new(key_span, Rule::SerdeDefaultOnRequiredField));
+        return Err(syn::Error::new(
+          item.key_span,
+          Rule::SerdeDefaultOnRequiredField,
+        ));
       };
 
-      match parsed {
-        KeyRhs::Bare => {
+      match item.rhs {
+        SerdeRhs::Bare => {
           if !matches!(default.source(), DefaultSource::Default) {
-            return Err(syn::Error::new(key_span, Rule::SerdeDefaultElsewhere));
+            return Err(syn::Error::new(item.key_span, Rule::SerdeDefaultElsewhere));
           }
         }
-        KeyRhs::Eq(rhs) => {
-          let rhs_span = if rhs.is_empty() { key_span } else { rhs.span() };
-          let lit: LitStr =
-            syn::parse2(rhs).map_err(|_| syn::Error::new(rhs_span, Rule::SerdeDefaultElsewhere))?;
+        SerdeRhs::Eq(expr) => {
+          let Some(lit) = extract_lit_str(&expr) else {
+            return Err(syn::Error::new(expr.span(), Rule::SerdeDefaultElsewhere));
+          };
           let Some(expected_fn) = expected.func.as_deref() else {
             return Err(syn::Error::new(lit.span(), Rule::SerdeDefaultElsewhere));
           };
@@ -135,11 +175,11 @@ fn check_serde_field(
             .map_err(|_| syn::Error::new(lit.span(), Rule::SerdeDefaultElsewhere))?;
           // F26: serde splices the path into its visitor impl where `Self` is the visitor, so
           // `<Type>::default_<field>` is required (`Self::...` is refused).
-          if !path_matches_type_item(&expr_path, type_name, expected_fn, false) {
+          if !path_matches_type_item(&expr_path, type_name, generics, expected_fn, false) {
             return Err(syn::Error::new(lit.span(), Rule::SerdeDefaultElsewhere));
           }
         }
-        KeyRhs::Other(span) => {
+        SerdeRhs::Other(span) => {
           return Err(syn::Error::new(span, Rule::SerdeDefaultElsewhere));
         }
       }
@@ -149,31 +189,33 @@ fn check_serde_field(
 }
 
 fn check_clap_field(
+  item_cfgs: &[String],
+  field_cfgs: &[String],
   attrs: &[syn::Attribute],
   field: &FieldModel,
   type_name: &str,
+  generics: &Generics,
   expected: &ExpectedDefaults,
 ) -> syn::Result<()> {
-  for list in value::collect_attr_lists(attrs, "arg") {
-    for segment in value::split_top_level_commas(&list.tokens) {
-      let Some((key_name, key_span)) = leading_ident(&segment) else {
-        continue;
-      };
+  for guarded in value::collect_attr_lists_with_cfgs(attrs, &["arg", "clap"]) {
+    if value::cfg_groups_contradict(&[item_cfgs, field_cfgs, &guarded.conds]) {
+      continue;
+    }
+    for item in parse_clap_items(&guarded.list.tokens) {
       let is_typed_default = matches!(
-        key_name.as_str(),
+        item.key.as_str(),
         "default_value_t" | "default_value_os_t" | "default_values_t" | "default_values_os_t"
       );
       let is_str_default = matches!(
-        key_name.as_str(),
+        item.key.as_str(),
         "default_value" | "default_value_os" | "default_values" | "default_values_os"
       );
       if !is_typed_default && !is_str_default {
         continue;
       }
 
-      let parsed = parse_key_rhs(segment)?;
-      match parsed {
-        KeyRhs::Bare => {
+      match item.rhs {
+        ClapRhs::Bare => {
           // Bare `default_value_t` uses `Default::default()`, which agrees only with a field
           // whose vitrina default is `DefaultSource::Default`.
           let agrees = is_typed_default
@@ -181,23 +223,36 @@ fn check_clap_field(
               .default()
               .is_some_and(|fd| matches!(fd.source(), DefaultSource::Default));
           if !agrees {
-            return Err(syn::Error::new(key_span, Rule::ClapDefaultElsewhere));
+            return Err(syn::Error::new(item.key_span, Rule::ClapDefaultElsewhere));
           }
         }
-        KeyRhs::Eq(rhs) => {
-          let rhs_span = if rhs.is_empty() { key_span } else { rhs.span() };
-          let expr: Expr =
-            syn::parse2(rhs).map_err(|_| syn::Error::new(rhs_span, Rule::ClapDefaultElsewhere))?;
+        ClapRhs::Eq(expr) => {
           if !clap_expr_matches_vitrina(
             &expr,
             type_name,
+            generics,
             expected.constant.as_deref(),
             expected.func.as_deref(),
           ) {
             return Err(syn::Error::new(expr.span(), Rule::ClapDefaultElsewhere));
           }
         }
-        KeyRhs::Other(span) => {
+        ClapRhs::Call(paren_span, args) => {
+          if is_str_default && args.len() == 1 {
+            if !clap_expr_matches_vitrina(
+              &args[0],
+              type_name,
+              generics,
+              expected.constant.as_deref(),
+              expected.func.as_deref(),
+            ) {
+              return Err(syn::Error::new(args[0].span(), Rule::ClapDefaultElsewhere));
+            }
+          } else {
+            return Err(syn::Error::new(paren_span, Rule::ClapDefaultElsewhere));
+          }
+        }
+        ClapRhs::Malformed(span) => {
           return Err(syn::Error::new(span, Rule::ClapDefaultElsewhere));
         }
       }
@@ -206,37 +261,170 @@ fn check_clap_field(
   Ok(())
 }
 
-enum KeyRhs {
+struct SerdeAttrItem {
+  key: String,
+  key_span: Span,
+  rhs: SerdeRhs,
+}
+
+enum SerdeRhs {
   Bare,
-  Eq(TokenStream),
+  Eq(Expr),
   Other(Span),
 }
 
-fn leading_ident(segment: &TokenStream) -> Option<(String, Span)> {
-  let parser = |input: syn::parse::ParseStream<'_>| {
-    let ident = input.call(Ident::parse_any)?;
-    let _rest: TokenStream = input.parse()?;
-    Ok((ident.to_string(), ident.span()))
+fn parse_serde_items(tokens: &TokenStream) -> Vec<SerdeAttrItem> {
+  let mut items = Vec::new();
+  let parser = |input: ParseStream<'_>| -> syn::Result<()> {
+    while !input.is_empty() {
+      let Ok(key_ident) = input.call(Ident::parse_any) else {
+        skip_to_next_comma(input);
+        consume_optional_comma(input);
+        continue;
+      };
+      let key = key_ident.to_string();
+      let key_span = key_ident.span();
+      let rhs = if input.is_empty() || input.peek(Token![,]) {
+        SerdeRhs::Bare
+      } else if input.peek(Token![=]) {
+        let eq: Token![=] = input.parse()?;
+        match input.parse::<Expr>() {
+          Ok(expr) => {
+            if !input.is_empty() && !input.peek(Token![,]) {
+              let span = input.span();
+              skip_to_next_comma(input);
+              SerdeRhs::Other(span)
+            } else {
+              SerdeRhs::Eq(expr)
+            }
+          }
+          Err(_) => {
+            skip_to_next_comma(input);
+            SerdeRhs::Other(eq.span)
+          }
+        }
+      } else if input.peek(token::Paren) {
+        let content;
+        let paren = parenthesized!(content in input);
+        let _: TokenStream = content.parse()?;
+        if !input.is_empty() && !input.peek(Token![,]) {
+          skip_to_next_comma(input);
+        }
+        SerdeRhs::Other(paren.span.join())
+      } else {
+        let span = input.span();
+        skip_to_next_comma(input);
+        SerdeRhs::Other(span)
+      };
+      items.push(SerdeAttrItem { key, key_span, rhs });
+      consume_optional_comma(input);
+    }
+    Ok(())
   };
-  parser.parse2(segment.clone()).ok()
+  let _ = parser.parse2(tokens.clone());
+  items
 }
 
-fn parse_key_rhs(segment: TokenStream) -> syn::Result<KeyRhs> {
-  let parser = |input: syn::parse::ParseStream<'_>| {
-    let _ident = input.call(Ident::parse_any)?;
-    if input.is_empty() {
-      return Ok(KeyRhs::Bare);
+struct ClapAttrItem {
+  key: String,
+  key_span: Span,
+  rhs: ClapRhs,
+}
+
+enum ClapRhs {
+  Bare,
+  Eq(Expr),
+  Call(Span, Vec<Expr>),
+  Malformed(Span),
+}
+
+fn parse_clap_items(tokens: &TokenStream) -> Vec<ClapAttrItem> {
+  let mut items = Vec::new();
+  let parser = |input: ParseStream<'_>| -> syn::Result<()> {
+    while !input.is_empty() {
+      let Ok(key_ident) = input.call(Ident::parse_any) else {
+        skip_to_next_comma(input);
+        consume_optional_comma(input);
+        continue;
+      };
+      // Clap forwards raw identifiers as builder method calls (`.r#default_value(...)`), so
+      // normalize with `unraw()` while retaining the original token span.
+      let key = conflict::unraw(&key_ident);
+      let key_span = key_ident.span();
+      let rhs = if input.is_empty() || input.peek(Token![,]) {
+        ClapRhs::Bare
+      } else if input.peek(Token![=]) {
+        let eq: Token![=] = input.parse()?;
+        match input.parse::<Expr>() {
+          Ok(expr) => {
+            if !input.is_empty() && !input.peek(Token![,]) {
+              let span = input.span();
+              skip_to_next_comma(input);
+              ClapRhs::Malformed(span)
+            } else {
+              ClapRhs::Eq(expr)
+            }
+          }
+          Err(_) => {
+            skip_to_next_comma(input);
+            ClapRhs::Malformed(eq.span)
+          }
+        }
+      } else if input.peek(token::Paren) {
+        let content;
+        let paren = parenthesized!(content in input);
+        let paren_span = paren.span.join();
+        let parsed_args = Punctuated::<Expr, Token![,]>::parse_terminated(&content);
+        if !input.is_empty() && !input.peek(Token![,]) {
+          let span = input.span();
+          skip_to_next_comma(input);
+          ClapRhs::Malformed(span)
+        } else {
+          match parsed_args {
+            Ok(args) => ClapRhs::Call(paren_span, args.into_iter().collect()),
+            Err(_) => ClapRhs::Malformed(paren_span),
+          }
+        }
+      } else {
+        let span = input.span();
+        skip_to_next_comma(input);
+        ClapRhs::Malformed(span)
+      };
+      items.push(ClapAttrItem { key, key_span, rhs });
+      consume_optional_comma(input);
     }
-    if input.peek(Token![=]) {
-      let _eq: Token![=] = input.parse()?;
-      let rest: TokenStream = input.parse()?;
-      return Ok(KeyRhs::Eq(rest));
-    }
-    let span = input.span();
-    let _rest: TokenStream = input.parse()?;
-    Ok(KeyRhs::Other(span))
+    Ok(())
   };
-  parser.parse2(segment)
+  let _ = parser.parse2(tokens.clone());
+  items
+}
+
+fn skip_to_next_comma(input: ParseStream<'_>) {
+  while !input.is_empty() && !input.peek(Token![,]) {
+    let _ = input.parse::<TokenTree>();
+  }
+}
+
+fn consume_optional_comma(input: ParseStream<'_>) {
+  if input.peek(Token![,]) {
+    let _ = input.parse::<Token![,]>();
+  }
+}
+
+fn extract_lit_str(mut expr: &Expr) -> Option<&LitStr> {
+  while let Expr::Group(group) = expr {
+    if !group.attrs.is_empty() {
+      return None;
+    }
+    expr = &group.expr;
+  }
+  match expr {
+    Expr::Lit(ExprLit {
+      attrs,
+      lit: Lit::Str(lit),
+    }) if attrs.is_empty() => Some(lit),
+    _ => None,
+  }
 }
 
 fn unwrap_expr(mut expr: &Expr) -> &Expr {
@@ -260,19 +448,22 @@ fn unwrap_type(mut ty: &Type) -> &Type {
 }
 
 /// F26 / F29: accepts `<Type>::DEFAULT_<FIELD>`, `Self::DEFAULT_<FIELD>`,
-/// `<Type>::default_<field>()`, or `Self::default_<field>()` (respecting custom `name = …`).
+/// `<Type>::default_<field>()`, or `Self::default_<field>()` (respecting custom `name = …` and
+/// declaring generic parameters).
 fn clap_expr_matches_vitrina(
   expr: &Expr,
   type_name: &str,
+  generics: &Generics,
   expected_const: Option<&str>,
   expected_fn: Option<&str>,
 ) -> bool {
   match unwrap_expr(expr) {
     Expr::Path(ep) => expected_const
-      .is_some_and(|const_name| path_matches_type_item(ep, type_name, const_name, true)),
+      .is_some_and(|const_name| path_matches_type_item(ep, type_name, generics, const_name, true)),
     Expr::Call(call) if call.attrs.is_empty() && call.args.is_empty() => {
       if let Expr::Path(ep) = unwrap_expr(&call.func) {
-        expected_fn.is_some_and(|fn_name| path_matches_type_item(ep, type_name, fn_name, true))
+        expected_fn
+          .is_some_and(|fn_name| path_matches_type_item(ep, type_name, generics, fn_name, true))
       } else {
         false
       }
@@ -282,11 +473,14 @@ fn clap_expr_matches_vitrina(
 }
 
 /// Returns whether `ep` names `<Type>::<item_name>` (or `Self::<item_name>` when `allow_self`),
-/// including module-qualified paths (`crate::Pool::default_size`), turbofish generics
-/// (`Pool::<T>::default_size`), and angle-bracketed qualified types (`<Pool<T>>::default_size`).
+/// including module-qualified paths (`crate::Pool::default_size`), identity turbofish generics
+/// (`Pool::<T, N>::default_size`), and angle-bracketed qualified types
+/// (`<Pool<T, N>>::default_size`), while rejecting explicit substitutions that select another
+/// specialization.
 fn path_matches_type_item(
   ep: &ExprPath,
   type_name: &str,
+  generics: &Generics,
   item_name: &str,
   allow_self: bool,
 ) -> bool {
@@ -305,6 +499,15 @@ fn path_matches_type_item(
       if ep.path.segments.len() < 2 {
         return false;
       }
+      if !ep
+        .path
+        .segments
+        .iter()
+        .take(ep.path.segments.len() - 2)
+        .all(|seg| matches!(seg.arguments, PathArguments::None))
+      {
+        return false;
+      }
       let prev = &ep.path.segments[ep.path.segments.len() - 2];
       let prev_name = conflict::unraw(&prev.ident);
       if prev_name == "Self" {
@@ -313,7 +516,7 @@ fn path_matches_type_item(
           && ep.path.segments.len() == 2
           && matches!(prev.arguments, PathArguments::None)
       } else {
-        prev_name == type_name && !matches!(prev.arguments, PathArguments::Parenthesized(_))
+        prev_name == type_name && type_args_match_generics(&prev.arguments, generics, false)
       }
     }
     Some(qself) => {
@@ -326,6 +529,15 @@ fn path_matches_type_item(
       if tp.qself.is_some() {
         return false;
       }
+      if !tp
+        .path
+        .segments
+        .iter()
+        .take(tp.path.segments.len().saturating_sub(1))
+        .all(|seg| matches!(seg.arguments, PathArguments::None))
+      {
+        return false;
+      }
       let Some(seg) = tp.path.segments.last() else {
         return false;
       };
@@ -336,8 +548,141 @@ fn path_matches_type_item(
           && tp.path.segments.len() == 1
           && matches!(seg.arguments, PathArguments::None)
       } else {
-        seg_name == type_name && !matches!(seg.arguments, PathArguments::Parenthesized(_))
+        seg_name == type_name && type_args_match_generics(&seg.arguments, generics, true)
       }
     }
+  }
+}
+
+/// Verifies that generic arguments written on `<Type>` preserve the declaring `generics` rather
+/// than specializing a lifetime, type, or const parameter to another value.
+fn type_args_match_generics(args: &PathArguments, generics: &Generics, in_type_pos: bool) -> bool {
+  let mut declared_lifetimes = Vec::new();
+  let mut declared_tc = Vec::new();
+  for param in &generics.params {
+    match param {
+      GenericParam::Lifetime(lt) => declared_lifetimes.push(lt),
+      GenericParam::Type(_) | GenericParam::Const(_) => declared_tc.push(param),
+    }
+  }
+
+  match args {
+    PathArguments::None => {
+      // In `<Pool>::item` type position, omitting type/const arguments applies any generic
+      // defaults rather than forwarding `Self`'s parameters.
+      !in_type_pos || declared_tc.is_empty()
+    }
+    PathArguments::Parenthesized(_) => false,
+    PathArguments::AngleBracketed(ab) => {
+      let mut lt_args = Vec::new();
+      let mut tc_args = Vec::new();
+      for arg in &ab.args {
+        match arg {
+          GenericArgument::Lifetime(lt) => {
+            if !tc_args.is_empty() {
+              return false;
+            }
+            lt_args.push(lt);
+          }
+          GenericArgument::Type(_) | GenericArgument::Const(_) => {
+            tc_args.push(arg);
+          }
+          _ => return false,
+        }
+      }
+
+      if !lt_args.is_empty() {
+        if lt_args.len() != declared_lifetimes.len() {
+          return false;
+        }
+        for (lt_arg, lt_param) in lt_args.iter().zip(&declared_lifetimes) {
+          let arg_name = conflict::unraw(&lt_arg.ident);
+          let param_name = conflict::unraw(&lt_param.lifetime.ident);
+          if arg_name != "_" && arg_name != param_name {
+            return false;
+          }
+        }
+      }
+
+      if tc_args.len() != declared_tc.len() {
+        return false;
+      }
+
+      for (arg, param) in tc_args.iter().zip(&declared_tc) {
+        match param {
+          GenericParam::Type(tp) => {
+            if !generic_arg_matches_type_param(arg, &tp.ident) {
+              return false;
+            }
+          }
+          GenericParam::Const(cp) => {
+            if !generic_arg_matches_const_param(arg, &cp.ident) {
+              return false;
+            }
+          }
+          GenericParam::Lifetime(_) => unreachable!(),
+        }
+      }
+      true
+    }
+  }
+}
+
+fn generic_arg_matches_type_param(arg: &GenericArgument, param_ident: &Ident) -> bool {
+  let GenericArgument::Type(ty) = arg else {
+    return false;
+  };
+  type_matches_param_or_infer(ty, param_ident)
+}
+
+fn generic_arg_matches_const_param(arg: &GenericArgument, param_ident: &Ident) -> bool {
+  match arg {
+    // `syn` parses an unbraced const generic argument `N` or `_` as `GenericArgument::Type`.
+    GenericArgument::Type(ty) => type_matches_param_or_infer(ty, param_ident),
+    GenericArgument::Const(expr) => const_expr_matches_param(expr, param_ident),
+    _ => false,
+  }
+}
+
+fn type_matches_param_or_infer(ty: &Type, param_ident: &Ident) -> bool {
+  match unwrap_type(ty) {
+    Type::Infer(_) => true,
+    Type::Path(tp) => {
+      if tp.qself.is_some() || tp.path.leading_colon.is_some() || tp.path.segments.len() != 1 {
+        return false;
+      }
+      let seg = &tp.path.segments[0];
+      matches!(seg.arguments, PathArguments::None)
+        && conflict::unraw(&seg.ident) == conflict::unraw(param_ident)
+    }
+    _ => false,
+  }
+}
+
+fn const_expr_matches_param(expr: &Expr, param_ident: &Ident) -> bool {
+  let mut cur = unwrap_expr(expr);
+  while let Expr::Block(block) = cur {
+    if !block.attrs.is_empty() || block.label.is_some() || block.block.stmts.len() != 1 {
+      return false;
+    }
+    let Stmt::Expr(inner, None) = &block.block.stmts[0] else {
+      return false;
+    };
+    cur = unwrap_expr(inner);
+  }
+  match cur {
+    Expr::Path(ep) => {
+      if !ep.attrs.is_empty()
+        || ep.qself.is_some()
+        || ep.path.leading_colon.is_some()
+        || ep.path.segments.len() != 1
+      {
+        return false;
+      }
+      let seg = &ep.path.segments[0];
+      matches!(seg.arguments, PathArguments::None)
+        && conflict::unraw(&seg.ident) == conflict::unraw(param_ident)
+    }
+    _ => false,
   }
 }

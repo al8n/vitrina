@@ -26,6 +26,9 @@ pub(crate) fn parse_field(
     .map(Ident::span)
     .unwrap_or_else(|| field.ty.span());
   spans.push_field_span(field_span);
+  if let Some(cfg_span) = value::first_existence_cfg_span(&field.attrs) {
+    spans.record_field_cfg(index, cfg_span);
+  }
 
   let ident = match &field.ident {
     Some(name) => FieldIdent::Named(name.clone()),
@@ -36,22 +39,12 @@ pub(crate) fn parse_field(
   };
 
   let mut model = FieldModel::new(ident, field.ty.clone());
-  let mut shape_state = ShapeState::Plain;
-  let mut seen_vec_keys: Vec<&'static str> = Vec::new();
-  let mut has_rename = false;
+  let mut state = FieldParseState::default();
 
   for attr in &field.attrs {
     if attr.path().is_ident("vitrina") {
       attr.parse_args_with(|input: ParseStream<'_>| {
-        parse_field_vitrina_list(
-          input,
-          index,
-          &mut model,
-          &mut shape_state,
-          &mut seen_vec_keys,
-          &mut has_rename,
-          spans,
-        )
+        parse_field_vitrina_list(input, index, &mut model, &mut state, spans)
       })?;
     } else if let Some(lines) = value::extract_doc_attr(attr) {
       model.docs_extend(lines);
@@ -62,32 +55,154 @@ pub(crate) fn parse_field(
     }
   }
 
-  match shape_state {
+  state
+    .pending
+    .finalize(TargetKey::Field(index), model.families_mut(), spans)?;
+
+  match state.shape_state {
     ShapeState::Plain => {}
     ShapeState::Option => {
       model.set_shape(FieldShape::Option(OptionShape::new()));
     }
     ShapeState::Vec(vec_shape) => {
-      model.set_shape(FieldShape::Vec(vec_shape));
+      model.set_shape(FieldShape::Vec(*vec_shape));
     }
   }
 
   Ok(model)
 }
 
+#[derive(Default)]
+struct FieldParseState {
+  shape_state: ShapeState,
+  seen_vec_keys: Vec<&'static str>,
+  has_rename: bool,
+  pending: PendingFieldEntries,
+}
+
+#[derive(Default)]
 enum ShapeState {
+  #[default]
   Plain,
   Option,
-  Vec(VecShape),
+  Vec(Box<VecShape>),
+}
+
+#[derive(Default)]
+struct PendingFieldEntries {
+  get: Option<Box<entry::PendingViewRole>>,
+  mut_: Option<Box<entry::PendingViewRole>>,
+  ref_: Option<Box<entry::PendingViewRole>>,
+  ref_mut: Option<Box<entry::PendingViewRole>>,
+  set: Option<Box<entry::PendingSetter>>,
+  with: Option<Box<entry::PendingSetter>>,
+}
+
+impl PendingFieldEntries {
+  fn push_view_role(
+    slot: &mut Option<Box<entry::PendingViewRole>>,
+    raw: entry::RawViewRole,
+  ) -> syn::Result<()> {
+    match slot {
+      None => *slot = Some(Box::new(entry::PendingViewRole::new(raw))),
+      Some(acc) => acc.merge(raw)?,
+    }
+    Ok(())
+  }
+
+  fn push_setter(
+    slot: &mut Option<Box<entry::PendingSetter>>,
+    raw: entry::RawSetter,
+  ) -> syn::Result<()> {
+    match slot {
+      None => *slot = Some(Box::new(entry::PendingSetter::new(raw))),
+      Some(acc) => acc.merge(raw)?,
+    }
+    Ok(())
+  }
+
+  fn finalize(
+    self,
+    target: TargetKey,
+    families: &mut Families,
+    spans: &mut SpanMap,
+  ) -> syn::Result<()> {
+    macro_rules! finish_role {
+      ($pending:expr, $word:expr, $list:ident, $push:ident, $spec:ident) => {
+        if let Some(acc) = $pending {
+          let index = families.$list().len();
+          let ctx = EntryCtx {
+            target,
+            word: $word,
+            index,
+            at_type_level: false,
+          };
+          let (common, view) = acc.finalize(spans, ctx)?;
+          let mut spec = $spec::new().with_common(common);
+          if let Some(view) = view {
+            spec.set_view(view);
+          }
+          families.$push(spec);
+        }
+      };
+    }
+
+    finish_role!(
+      self.get,
+      Family::Get.word(),
+      getters,
+      push_getter,
+      GetterSpec
+    );
+    finish_role!(self.mut_, Family::Mut.word(), muts, push_mut, MutSpec);
+    finish_role!(self.ref_, Family::Ref.word(), refs, push_ref, RefSpec);
+    finish_role!(
+      self.ref_mut,
+      Family::RefMut.word(),
+      ref_muts,
+      push_ref_mut,
+      RefMutSpec
+    );
+
+    if let Some(acc) = self.set {
+      let index = families.setters().len();
+      let ctx = EntryCtx {
+        target,
+        word: Family::Set.word(),
+        index,
+        at_type_level: false,
+      };
+      let (common, conversion) = acc.finalize(spans, ctx)?;
+      let mut spec = SetterSpec::new().with_common(common);
+      if let Some(conversion) = conversion {
+        spec.set_conversion(conversion);
+      }
+      families.push_setter(spec);
+    }
+    if let Some(acc) = self.with {
+      let index = families.withs().len();
+      let ctx = EntryCtx {
+        target,
+        word: Family::With.word(),
+        index,
+        at_type_level: false,
+      };
+      let (common, conversion) = acc.finalize(spans, ctx)?;
+      let mut spec = WithSpec::new().with_common(common);
+      if let Some(conversion) = conversion {
+        spec.set_conversion(conversion);
+      }
+      families.push_with(spec);
+    }
+    Ok(())
+  }
 }
 
 fn parse_field_vitrina_list(
   input: ParseStream<'_>,
   field_index: usize,
   model: &mut FieldModel,
-  shape_state: &mut ShapeState,
-  seen_vec_keys: &mut Vec<&'static str>,
-  has_rename: &mut bool,
+  state: &mut FieldParseState,
   spans: &mut SpanMap,
 ) -> syn::Result<()> {
   let target = TargetKey::Field(field_index);
@@ -97,33 +212,33 @@ fn parse_field_vitrina_list(
     let word_span = word_ident.span();
 
     if let Some(family) = words::family_from_word(&word) {
-      parse_struct_family(
+      parse_field_family(
         family,
         word_span,
         input,
         model.families_mut(),
+        &mut state.pending,
         spans,
         target,
-        false,
       )?;
     } else {
       match word.as_str() {
         "rename" => {
-          if *has_rename {
+          if state.has_rename {
             return Err(syn::Error::new(word_span, Rule::DuplicateOption("rename")));
           }
           let _eq: Token![=] = input.parse()?;
           let ident = value::parse_ident(input)?;
           spans.record_entry(target, "rename", 0, word_span);
           model.set_rename(ident);
-          *has_rename = true;
+          state.has_rename = true;
         }
         "option" => {
           entry::reject_args_or_eq(input, "option")?;
-          match shape_state {
+          match state.shape_state {
             ShapeState::Plain => {
               spans.record_entry(target, "option", 0, word_span);
-              *shape_state = ShapeState::Option;
+              state.shape_state = ShapeState::Option;
             }
             ShapeState::Option => {
               return Err(syn::Error::new(word_span, Rule::DuplicateOption("option")));
@@ -134,25 +249,25 @@ fn parse_field_vitrina_list(
           }
         }
         "vec" => {
-          let vec_shape = match shape_state {
+          let vec_shape = match &mut state.shape_state {
             ShapeState::Option => {
               return Err(syn::Error::new(word_span, Rule::OptionWithVec));
             }
             ShapeState::Plain => {
-              *shape_state = ShapeState::Vec(VecShape::new());
-              match shape_state {
-                ShapeState::Vec(s) => s,
+              state.shape_state = ShapeState::Vec(Box::new(VecShape::new()));
+              match &mut state.shape_state {
+                ShapeState::Vec(s) => s.as_mut(),
                 _ => unreachable!(),
               }
             }
-            ShapeState::Vec(s) => s,
+            ShapeState::Vec(s) => s.as_mut(),
           };
           entry::parse_vec_field_level(
             word_span,
             input,
             vec_shape,
             model.families_mut(),
-            seen_vec_keys,
+            &mut state.seen_vec_keys,
             spans,
             field_index,
           )?;
@@ -205,6 +320,91 @@ fn parse_field_vitrina_list(
   Ok(())
 }
 
+/// Parses a field-level struct method family entry, buffering unnamed view-role and setter/with
+/// entries in `pending` so disjoint options merge before validation (F12 rule 6).
+fn parse_field_family(
+  family: Family,
+  word_span: Span,
+  input: ParseStream<'_>,
+  families: &mut Families,
+  pending: &mut PendingFieldEntries,
+  spans: &mut SpanMap,
+  target: TargetKey,
+) -> syn::Result<()> {
+  let word = family.word();
+  macro_rules! field_role {
+    ($slot:expr, $list:ident, $push:ident, $spec:ident) => {{
+      let raw = entry::RawViewRole::parse(word, word_span, input, false)?;
+      if raw.is_named() {
+        let index = families.$list().len();
+        let ctx = EntryCtx {
+          target,
+          word,
+          index,
+          at_type_level: false,
+        };
+        let (common, view) = raw.into_spec(spans, ctx)?;
+        let mut spec = $spec::new().with_common(common);
+        if let Some(view) = view {
+          spec.set_view(view);
+        }
+        families.$push(spec);
+      } else {
+        PendingFieldEntries::push_view_role($slot, raw)?;
+      }
+    }};
+  }
+
+  match family {
+    Family::Get => field_role!(&mut pending.get, getters, push_getter, GetterSpec),
+    Family::Mut => field_role!(&mut pending.mut_, muts, push_mut, MutSpec),
+    Family::Ref => field_role!(&mut pending.ref_, refs, push_ref, RefSpec),
+    Family::RefMut => field_role!(&mut pending.ref_mut, ref_muts, push_ref_mut, RefMutSpec),
+    Family::Set => {
+      let raw = entry::RawSetter::parse(word, word_span, input, false)?;
+      if raw.is_named() {
+        let index = families.setters().len();
+        let ctx = EntryCtx {
+          target,
+          word,
+          index,
+          at_type_level: false,
+        };
+        let (common, conversion) = raw.into_spec(spans, ctx)?;
+        let mut spec = SetterSpec::new().with_common(common);
+        if let Some(conversion) = conversion {
+          spec.set_conversion(conversion);
+        }
+        families.push_setter(spec);
+      } else {
+        PendingFieldEntries::push_setter(&mut pending.set, raw)?;
+      }
+    }
+    Family::With => {
+      let raw = entry::RawSetter::parse(word, word_span, input, false)?;
+      if raw.is_named() {
+        let index = families.withs().len();
+        let ctx = EntryCtx {
+          target,
+          word,
+          index,
+          at_type_level: false,
+        };
+        let (common, conversion) = raw.into_spec(spans, ctx)?;
+        let mut spec = WithSpec::new().with_common(common);
+        if let Some(conversion) = conversion {
+          spec.set_conversion(conversion);
+        }
+        families.push_with(spec);
+      } else {
+        PendingFieldEntries::push_setter(&mut pending.with, raw)?;
+      }
+    }
+    _ => parse_struct_family(family, word_span, input, families, spans, target, false)?,
+  }
+  Ok(())
+}
+
 /// Parses one of the 16 non-`vec` struct method families and appends it to `families`.
 pub(crate) fn parse_struct_family(
   family: Family,
@@ -219,14 +419,13 @@ pub(crate) fn parse_struct_family(
   macro_rules! role {
     ($list:ident, $push:ident, $spec:ident) => {{
       let index = families.$list().len();
-      spans.record_entry(target, word, index, word_span);
       let ctx = EntryCtx {
         target,
         word,
         index,
         at_type_level,
       };
-      let (common, view) = entry::parse_view_role_entry(input, spans, ctx)?;
+      let (common, view) = entry::parse_view_role_entry(word_span, input, spans, ctx)?;
       let mut spec = $spec::new().with_common(common);
       if let Some(view) = view {
         spec.set_view(view);
@@ -257,14 +456,13 @@ pub(crate) fn parse_struct_family(
     Family::Into => common_only!(intos, push_into, IntoSpec),
     Family::Set => {
       let index = families.setters().len();
-      spans.record_entry(target, word, index, word_span);
       let ctx = EntryCtx {
         target,
         word,
         index,
         at_type_level,
       };
-      let (common, conversion) = entry::parse_setter_entry(input, spans, ctx)?;
+      let (common, conversion) = entry::parse_setter_entry(word_span, input, spans, ctx)?;
       let mut spec = SetterSpec::new().with_common(common);
       if let Some(conversion) = conversion {
         spec.set_conversion(conversion);
@@ -273,14 +471,13 @@ pub(crate) fn parse_struct_family(
     }
     Family::With => {
       let index = families.withs().len();
-      spans.record_entry(target, word, index, word_span);
       let ctx = EntryCtx {
         target,
         word,
         index,
         at_type_level,
       };
-      let (common, conversion) = entry::parse_setter_entry(input, spans, ctx)?;
+      let (common, conversion) = entry::parse_setter_entry(word_span, input, spans, ctx)?;
       let mut spec = WithSpec::new().with_common(common);
       if let Some(conversion) = conversion {
         spec.set_conversion(conversion);

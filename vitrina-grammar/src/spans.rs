@@ -4,7 +4,9 @@ use std::collections::HashMap;
 
 use proc_macro2::Span;
 use syn::Generics;
-use vitrina_codegen::{ModelError, Rule, Site, Target};
+use vitrina_codegen::{
+  Conversion, EnumModel, Family, FromStrMode, ModelError, Rule, Site, StructModel, Target,
+};
 
 /// The target part of an item in [`SpanMap`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -27,7 +29,10 @@ struct SpanKey {
 pub(crate) struct SpanMap {
   item_span: Span,
   field_spans: Vec<Span>,
+  field_cfg_spans: HashMap<usize, Span>,
   variant_spans: Vec<Span>,
+  variant_str_spans: HashMap<usize, (String, Span)>,
+  variant_alias_spans: HashMap<usize, Vec<(String, Span)>>,
   entries: HashMap<SpanKey, Span>,
   /// Recorded in insertion order so merged unnamed field entries can locate an option span
   /// recorded on a later unnamed entry of the same family.
@@ -40,7 +45,10 @@ impl SpanMap {
     Self {
       item_span,
       field_spans: Vec::new(),
+      field_cfg_spans: HashMap::new(),
       variant_spans: Vec::new(),
+      variant_str_spans: HashMap::new(),
+      variant_alias_spans: HashMap::new(),
       entries: HashMap::new(),
       unnamed_entries: Vec::new(),
     }
@@ -51,9 +59,29 @@ impl SpanMap {
     self.field_spans.push(span);
   }
 
+  /// Records the span of the first existence `#[cfg]` / `#[cfg_attr(..., cfg(...))]` attribute on
+  /// field `field_index` (for mapping `Rule::CfgOnTupleField`).
+  pub(crate) fn record_field_cfg(&mut self, field_index: usize, span: Span) {
+    self.field_cfg_spans.entry(field_index).or_insert(span);
+  }
+
   /// Appends a variant's fallback span (its identifier).
   pub(crate) fn push_variant_span(&mut self, span: Span) {
     self.variant_spans.push(span);
+  }
+
+  /// Records the `str = "…"` literal value and span of variant `variant_index`.
+  pub(crate) fn record_variant_str(&mut self, variant_index: usize, value: String, span: Span) {
+    self.variant_str_spans.insert(variant_index, (value, span));
+  }
+
+  /// Records one `alias = "…"` literal value and span of variant `variant_index`.
+  pub(crate) fn record_variant_alias(&mut self, variant_index: usize, value: String, span: Span) {
+    self
+      .variant_alias_spans
+      .entry(variant_index)
+      .or_default()
+      .push((value, span));
   }
 
   /// Records the span of an attribute entry (`word` at `index` on `target`).
@@ -118,8 +146,6 @@ impl SpanMap {
       }) {
         return Some(span);
       }
-      // If an unnamed entry folded options from a later unnamed entry, locate the option span on
-      // any unnamed entry of the same family on this target.
       if self.unnamed_entries.contains(&(target, word, index)) {
         for &(t, w, idx) in &self.unnamed_entries {
           if t != target || w != word {
@@ -165,6 +191,41 @@ impl SpanMap {
     None
   }
 
+  /// Looks up an exact `(target, word, index, Some(option))` span without falling back to the
+  /// enclosing entry or target span.
+  fn lookup_exact_option(
+    &self,
+    target: TargetKey,
+    word: &'static str,
+    index: usize,
+    option: &'static str,
+  ) -> Option<Span> {
+    if let Some(&span) = self.entries.get(&SpanKey {
+      target,
+      word,
+      index,
+      option: Some(option),
+    }) {
+      return Some(span);
+    }
+    if self.unnamed_entries.contains(&(target, word, index)) {
+      for &(t, w, idx) in &self.unnamed_entries {
+        if t != target || w != word {
+          continue;
+        }
+        if let Some(&span) = self.entries.get(&SpanKey {
+          target,
+          word,
+          index: idx,
+          option: Some(option),
+        }) {
+          return Some(span);
+        }
+      }
+    }
+    None
+  }
+
   /// Returns the fallback span for `target`.
   pub(crate) fn target_span(&self, target: TargetKey) -> Span {
     match target {
@@ -176,47 +237,298 @@ impl SpanMap {
 
   /// Resolves the best source span for a `Site`.
   pub(crate) fn span_for_site(&self, site: &Site) -> Span {
-    let target = match site.target() {
-      Target::Item => TargetKey::Item,
-      Target::Field(field) => TargetKey::Field(field.index()),
-      Target::Variant(variant) => TargetKey::Variant(variant.index()),
-      _ => TargetKey::Item,
-    };
+    let target = target_key_of(site.target());
     site
       .entry()
       .and_then(|entry| self.lookup(target, entry.word(), entry.index(), entry.option()))
       .unwrap_or_else(|| self.target_span(target))
   }
 
-  /// Maps a `ModelError` from `vitrina-codegen` into a spanned `syn::Error`.
-  pub(crate) fn map_error(&self, err: &ModelError, generics: &Generics) -> syn::Error {
+  /// Maps a struct `ModelError` from `vitrina-codegen` into a spanned `syn::Error`.
+  pub(crate) fn map_struct_error(&self, err: &ModelError, model: &StructModel) -> syn::Error {
     let span = match err.rule() {
-      Rule::GeneratedParamTaken(param) => find_generic_param_span(generics, param.name())
+      Rule::GeneratedParamTaken(param) => find_generic_param_span(model.generics(), param.name())
         .unwrap_or_else(|| self.span_for_site(err.site())),
-      Rule::StringCollision(_) | Rule::TrimmedStringWhitespace(_) => {
+      Rule::CfgOnTupleField => {
+        if let Target::Field(f) = err.site().target() {
+          self
+            .field_cfg_spans
+            .get(&f.index())
+            .copied()
+            .unwrap_or_else(|| self.span_for_site(err.site()))
+        } else {
+          self.span_for_site(err.site())
+        }
+      }
+      Rule::ConstOnBareGeneric => self.const_on_bare_generic_span(err.site(), model),
+      Rule::ConstUpdate => self.inherited_const_span(err.site(), "update"),
+      Rule::ConstTake => self.inherited_const_span(err.site(), "take"),
+      Rule::ConstClear(word) => self.inherited_const_span(err.site(), word),
+      Rule::ConstWithInto => self.const_with_into_span(err.site(), model),
+      _ => self.span_for_site(err.site()),
+    };
+    format_model_error(span, err)
+  }
+
+  /// Maps an enum `ModelError` from `vitrina-codegen` into a spanned `syn::Error`.
+  pub(crate) fn map_enum_error(&self, err: &ModelError, model: &EnumModel) -> syn::Error {
+    let span = match err.rule() {
+      Rule::GeneratedParamTaken(param) => find_generic_param_span(model.generics(), param.name())
+        .unwrap_or_else(|| self.span_for_site(err.site())),
+      Rule::NameCollision(_)
+        if err
+          .site()
+          .entry()
+          .is_some_and(|entry| entry.word() == "from_str") =>
+      {
+        self
+          .lookup_exact_option(TargetKey::Item, "from_str", 0, "rename")
+          .unwrap_or_else(|| self.span_for_site(err.site()))
+      }
+      Rule::TrimmedStringWhitespace(bad_value) | Rule::UnparsableString(bad_value) => {
         if let Target::Variant(v) = err.site().target() {
-          let target = TargetKey::Variant(v.index());
-          if self.lookup(target, "alias", 0, None).is_none() {
-            self
-              .lookup(target, "str", 0, None)
-              .unwrap_or_else(|| self.target_span(target))
-          } else {
-            self.target_span(target)
-          }
+          self
+            .variant_literal_span(v.index(), bad_value)
+            .unwrap_or_else(|| self.target_span(TargetKey::Variant(v.index())))
+        } else {
+          self.span_for_site(err.site())
+        }
+      }
+      Rule::StringCollision(collision) => {
+        if let Target::Variant(v) = err.site().target() {
+          self
+            .variant_collision_span(model, v.index(), collision.value())
+            .unwrap_or_else(|| self.target_span(TargetKey::Variant(v.index())))
         } else {
           self.span_for_site(err.site())
         }
       }
       _ => self.span_for_site(err.site()),
     };
-    // For rules whose message references another site (such as `NameCollision`), include the
-    // full `site: rule` display so both sites are always named in the diagnostic.
-    let message = match err.rule() {
-      Rule::NameCollision(_) => err.to_string(),
-      _ => err.rule().to_string(),
-    };
-    syn::Error::new(span, message)
+    format_model_error(span, err)
   }
+
+  fn const_on_bare_generic_span(&self, site: &Site, model: &StructModel) -> Span {
+    if let Some(entry) = site.entry() {
+      return self.inherited_const_span(site, entry.word());
+    }
+    let field = match site.target() {
+      Target::Field(f) => model.fields().get(f.index()),
+      _ => None,
+    };
+    let defaults = model.defaults();
+    let roles: [(Family, bool, bool); 4] = [
+      (
+        Family::Get,
+        defaults
+          .getters()
+          .first()
+          .is_some_and(|s| s.common().constness() == Some(true)),
+        field.is_some_and(|f| {
+          f.families().skips_family(Family::Get)
+            || f
+              .families()
+              .getters()
+              .iter()
+              .any(|s| s.common().name().is_none())
+        }),
+      ),
+      (
+        Family::Mut,
+        defaults
+          .muts()
+          .first()
+          .is_some_and(|s| s.common().constness() == Some(true)),
+        field.is_some_and(|f| {
+          f.families().skips_family(Family::Mut)
+            || f
+              .families()
+              .muts()
+              .iter()
+              .any(|s| s.common().name().is_none())
+        }),
+      ),
+      (
+        Family::Ref,
+        defaults
+          .refs()
+          .first()
+          .is_some_and(|s| s.common().constness() == Some(true)),
+        field.is_some_and(|f| {
+          f.families().skips_family(Family::Ref)
+            || f
+              .families()
+              .refs()
+              .iter()
+              .any(|s| s.common().name().is_none())
+        }),
+      ),
+      (
+        Family::RefMut,
+        defaults
+          .ref_muts()
+          .first()
+          .is_some_and(|s| s.common().constness() == Some(true)),
+        field.is_some_and(|f| {
+          f.families().skips_family(Family::RefMut)
+            || f
+              .families()
+              .ref_muts()
+              .iter()
+              .any(|s| s.common().name().is_none())
+        }),
+      ),
+    ];
+    for (family, type_const, handled_on_field) in roles {
+      if !type_const || handled_on_field {
+        continue;
+      }
+      if let Some(span) = self.lookup_exact_option(TargetKey::Item, family.word(), 0, "const") {
+        return span;
+      }
+    }
+    self.span_for_site(site)
+  }
+
+  fn const_with_into_span(&self, site: &Site, model: &StructModel) -> Span {
+    if let Some(entry) = site.entry() {
+      if entry.word() == "new" {
+        return self.span_for_site(site);
+      }
+      return self.inherited_const_span(site, entry.word());
+    }
+    let field = match site.target() {
+      Target::Field(f) => model.fields().get(f.index()),
+      _ => None,
+    };
+    let defaults = model.defaults();
+    let set_handled = field.is_some_and(|f| {
+      f.families().skips_family(Family::Set)
+        || f
+          .families()
+          .setters()
+          .iter()
+          .any(|s| s.common().name().is_none())
+    });
+    let set_conflict = !set_handled
+      && defaults.setters().first().is_some_and(|s| {
+        s.common().constness() == Some(true)
+          && matches!(
+            s.conversion(),
+            Some(Conversion::Into | Conversion::TryInto(_))
+          )
+      });
+    if set_conflict {
+      if let Some(span) = self.lookup_exact_option(TargetKey::Item, "set", 0, "const") {
+        return span;
+      }
+    }
+    let with_handled = field.is_some_and(|f| {
+      f.families().skips_family(Family::With)
+        || f
+          .families()
+          .withs()
+          .iter()
+          .any(|s| s.common().name().is_none())
+    });
+    let with_conflict = !with_handled
+      && defaults.withs().first().is_some_and(|s| {
+        s.common().constness() == Some(true)
+          && matches!(
+            s.conversion(),
+            Some(Conversion::Into | Conversion::TryInto(_))
+          )
+      });
+    if with_conflict {
+      if let Some(span) = self.lookup_exact_option(TargetKey::Item, "with", 0, "const") {
+        return span;
+      }
+    }
+    self
+      .lookup_exact_option(TargetKey::Item, "set", 0, "const")
+      .or_else(|| self.lookup_exact_option(TargetKey::Item, "with", 0, "const"))
+      .unwrap_or_else(|| self.span_for_site(site))
+  }
+
+  /// Resolves the `const` option span for a family that cannot be `const` here, preferring an
+  /// explicit field-level `const` and falling back to an inherited type-level `const`.
+  fn inherited_const_span(&self, site: &Site, word: &'static str) -> Span {
+    let target = target_key_of(site.target());
+    if let Some(entry) = site.entry() {
+      if let Some(span) = self.lookup_exact_option(target, entry.word(), entry.index(), "const") {
+        return span;
+      }
+    }
+    if let Some(span) = self.lookup_exact_option(TargetKey::Item, word, 0, "const") {
+      return span;
+    }
+    self.span_for_site(site)
+  }
+
+  fn variant_literal_span(&self, variant_index: usize, raw_value: &str) -> Option<Span> {
+    if let Some((str_val, span)) = self.variant_str_spans.get(&variant_index) {
+      if str_val == raw_value {
+        return Some(*span);
+      }
+    }
+    if let Some(aliases) = self.variant_alias_spans.get(&variant_index) {
+      if let Some((_, span)) = aliases.iter().find(|(alias, _)| alias == raw_value) {
+        return Some(*span);
+      }
+    }
+    None
+  }
+
+  fn variant_collision_span(
+    &self,
+    model: &EnumModel,
+    variant_index: usize,
+    colliding_form: &str,
+  ) -> Option<Span> {
+    let mode = model
+      .parse()
+      .map(|spec| spec.mode())
+      .unwrap_or(FromStrMode::Strict);
+    let own = model.variant_string(variant_index);
+    if accepted_forms(&own, mode)
+      .iter()
+      .any(|form| form == colliding_form)
+    {
+      return self
+        .variant_str_spans
+        .get(&variant_index)
+        .map(|(_, span)| *span)
+        .or_else(|| Some(self.target_span(TargetKey::Variant(variant_index))));
+    }
+    if let Some(aliases) = self.variant_alias_spans.get(&variant_index) {
+      for (alias, span) in aliases {
+        if accepted_forms(alias, mode)
+          .iter()
+          .any(|form| form == colliding_form)
+        {
+          return Some(*span);
+        }
+      }
+    }
+    None
+  }
+}
+
+fn target_key_of(target: &Target) -> TargetKey {
+  match target {
+    Target::Item => TargetKey::Item,
+    Target::Field(field) => TargetKey::Field(field.index()),
+    Target::Variant(variant) => TargetKey::Variant(variant.index()),
+    _ => TargetKey::Item,
+  }
+}
+
+fn format_model_error(span: Span, err: &ModelError) -> syn::Error {
+  let message = match err.rule() {
+    Rule::NameCollision(_) => err.to_string(),
+    _ => err.rule().to_string(),
+  };
+  syn::Error::new(span, message)
 }
 
 fn find_generic_param_span(generics: &Generics, name: &str) -> Option<Span> {
@@ -238,4 +550,69 @@ fn find_generic_param_span(generics: &Generics, name: &str) -> Option<Span> {
           .map(|p| p.ident.span())
       })
   }
+}
+
+/// Mirrors `vitrina-codegen`'s `strings::accepted_forms` so collision diagnostics locate the exact
+/// `str = "…"` or `alias = "…"` literal that produced the colliding form.
+fn accepted_forms(value: &str, mode: FromStrMode) -> Vec<String> {
+  match mode {
+    FromStrMode::Strict => vec![value.to_owned()],
+    FromStrMode::IgnoreCase => {
+      let words = split_words(value);
+      if words.is_empty() {
+        return vec![value.to_ascii_lowercase()];
+      }
+      let mut forms: Vec<String> = ["", "_", "-", " "]
+        .into_iter()
+        .map(|sep| words.join(sep))
+        .collect();
+      forms.dedup();
+      forms
+    }
+    _ => vec![value.to_owned()],
+  }
+}
+
+fn split_words(value: &str) -> Vec<String> {
+  #[derive(Clone, Copy, PartialEq, Eq)]
+  enum WordMode {
+    Boundary,
+    Lowercase,
+    Uppercase,
+  }
+
+  let mut words = Vec::new();
+  for chunk in value.split(|ch: char| !ch.is_alphanumeric()) {
+    let mut char_indices = chunk.char_indices().peekable();
+    let mut init = 0;
+    let mut mode = WordMode::Boundary;
+
+    while let Some((index, ch)) = char_indices.next() {
+      if let Some(&(next_index, next)) = char_indices.peek() {
+        let next_mode = if ch.is_lowercase() {
+          WordMode::Lowercase
+        } else if ch.is_uppercase() {
+          WordMode::Uppercase
+        } else {
+          mode
+        };
+
+        if next_mode == WordMode::Lowercase && next.is_uppercase() {
+          words.push(chunk[init..next_index].to_ascii_lowercase());
+          init = next_index;
+          mode = WordMode::Boundary;
+        } else if mode == WordMode::Uppercase && ch.is_uppercase() && next.is_lowercase() {
+          words.push(chunk[init..index].to_ascii_lowercase());
+          init = index;
+          mode = WordMode::Boundary;
+        } else {
+          mode = next_mode;
+        }
+      } else {
+        words.push(chunk[init..].to_ascii_lowercase());
+        break;
+      }
+    }
+  }
+  words
 }

@@ -115,16 +115,20 @@ fn parse_variant_vitrina_list(
           }
           let _eq: Token![=] = input.parse()?;
           let lit = value::parse_string(input)?;
+          let text = lit.value();
           spans.record_entry(target, "str", 0, word_span);
-          model.set_str(lit.value());
+          spans.record_variant_str(variant_index, text.clone(), lit.span());
+          model.set_str(text);
           *has_str = true;
         }
         "alias" => {
           let _eq: Token![=] = input.parse()?;
           let lit = value::parse_string(input)?;
+          let text = lit.value();
           let alias_index = model.aliases().len();
           spans.record_entry(target, "alias", alias_index, word_span);
-          model.push_alias(lit.value());
+          spans.record_variant_alias(variant_index, text.clone(), lit.span());
+          model.push_alias(text);
         }
         "as_str" | "display" | "from_str" | "rename_all" | "crate" | "view" | "debug" => {
           return Err(syn::Error::new(

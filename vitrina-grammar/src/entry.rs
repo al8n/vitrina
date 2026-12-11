@@ -62,6 +62,78 @@ pub(crate) fn reject_args_or_eq(input: ParseStream<'_>, word: &str) -> syn::Resu
   Ok(())
 }
 
+/// Recorded spans of options parsed inside one entry, for span-preserving merging of unnamed
+/// field entries.
+#[derive(Default)]
+struct OptionSpans {
+  entries: Vec<(&'static str, Span)>,
+}
+
+impl OptionSpans {
+  fn push(&mut self, opt: &'static str, span: Span) {
+    self.entries.push((opt, span));
+  }
+
+  fn span_of(&self, opt: &'static str) -> Option<Span> {
+    self
+      .entries
+      .iter()
+      .find(|(k, _)| *k == opt)
+      .map(|(_, s)| *s)
+  }
+
+  fn flush_to(&self, spans: &mut SpanMap, target: TargetKey, word: &'static str, index: usize) {
+    for &(opt, span) in &self.entries {
+      spans.record_option(target, word, index, opt, span);
+    }
+  }
+}
+
+/// Folds a later unnamed entry's common options into `acc`, reporting the later entry's span on
+/// any duplicate single-value option.
+fn merge_unnamed_common(
+  acc: &mut CommonOptions,
+  acc_spans: &mut OptionSpans,
+  later: CommonOptions,
+  later_spans: &OptionSpans,
+  fallback_span: Span,
+) -> syn::Result<()> {
+  if let Some(rename) = later.rename() {
+    if acc.rename().is_some() {
+      let span = later_spans.span_of("rename").unwrap_or(fallback_span);
+      return Err(syn::Error::new(span, Rule::DuplicateOption("rename")));
+    }
+    acc.set_rename(rename.clone());
+  }
+  if let Some(constness) = later.constness() {
+    if acc.constness().is_some() {
+      let span = later_spans.span_of("const").unwrap_or(fallback_span);
+      return Err(syn::Error::new(span, Rule::DuplicateOption("const")));
+    }
+    acc.set_constness(constness);
+  }
+  if let Some(vis) = later.vis() {
+    if acc.vis().is_some() {
+      let span = later_spans.span_of("vis").unwrap_or(fallback_span);
+      return Err(syn::Error::new(span, Rule::DuplicateOption("vis")));
+    }
+    acc.set_vis(vis.clone());
+  }
+  if let Some(doc) = later.doc() {
+    if acc.doc().is_some() {
+      let span = later_spans.span_of("doc").unwrap_or(fallback_span);
+      return Err(syn::Error::new(span, Rule::DuplicateOption("doc")));
+    }
+    acc.set_doc(doc);
+  }
+  acc.attrs_extend(later.attrs().iter().cloned());
+  acc.bounds_extend(later.bounds().iter().cloned());
+  for &(opt, span) in &later_spans.entries {
+    acc_spans.push(opt, span);
+  }
+  Ok(())
+}
+
 /// Parses a known common option if `opt_name` matches one; returns `Ok(true)` if handled.
 fn try_parse_common_option(
   opt_name: &str,
@@ -71,9 +143,29 @@ fn try_parse_common_option(
   spans: &mut SpanMap,
   ctx: EntryCtx,
 ) -> syn::Result<bool> {
+  try_parse_common_option_with(
+    opt_name,
+    opt_span,
+    input,
+    common,
+    ctx.at_type_level,
+    |opt, span| {
+      spans.record_option(ctx.target, ctx.word, ctx.index, opt, span);
+    },
+  )
+}
+
+fn try_parse_common_option_with(
+  opt_name: &str,
+  opt_span: Span,
+  input: ParseStream<'_>,
+  common: &mut CommonOptions,
+  at_type_level: bool,
+  mut record_opt: impl FnMut(&'static str, Span),
+) -> syn::Result<bool> {
   match opt_name {
     "name" => {
-      if ctx.at_type_level {
+      if at_type_level {
         return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("name")));
       }
       if common.name().is_some() {
@@ -87,12 +179,12 @@ fn try_parse_common_option(
       }
       let _eq: Token![=] = input.parse()?;
       let ident = value::parse_ident(input)?;
-      spans.record_option(ctx.target, ctx.word, ctx.index, "name", opt_span);
+      record_opt("name", opt_span);
       common.set_name(ident);
       Ok(true)
     }
     "rename" => {
-      if ctx.at_type_level {
+      if at_type_level {
         return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("rename")));
       }
       if common.rename().is_some() {
@@ -106,7 +198,7 @@ fn try_parse_common_option(
       }
       let _eq: Token![=] = input.parse()?;
       let ident = value::parse_ident(input)?;
-      spans.record_option(ctx.target, ctx.word, ctx.index, "rename", opt_span);
+      record_opt("rename", opt_span);
       common.set_rename(ident);
       Ok(true)
     }
@@ -115,7 +207,7 @@ fn try_parse_common_option(
         return Err(syn::Error::new(opt_span, Rule::DuplicateOption("const")));
       }
       let flag = value::parse_bool_flag(input)?;
-      spans.record_option(ctx.target, ctx.word, ctx.index, "const", opt_span);
+      record_opt("const", opt_span);
       common.set_constness(flag);
       Ok(true)
     }
@@ -125,25 +217,25 @@ fn try_parse_common_option(
       }
       let _eq: Token![=] = input.parse()?;
       let vis = value::parse_vis(input)?;
-      spans.record_option(ctx.target, ctx.word, ctx.index, "vis", opt_span);
+      record_opt("vis", opt_span);
       common.set_vis(vis);
       Ok(true)
     }
     "attrs" => {
       let attrs = value::parse_attrs(input)?;
-      spans.record_option(ctx.target, ctx.word, ctx.index, "attrs", opt_span);
+      record_opt("attrs", opt_span);
       common.attrs_extend(attrs);
       Ok(true)
     }
     "bound" => {
       let _eq: Token![=] = input.parse()?;
       let bounds = value::parse_bounds(input)?;
-      spans.record_option(ctx.target, ctx.word, ctx.index, "bound", opt_span);
+      record_opt("bound", opt_span);
       common.bounds_extend(bounds);
       Ok(true)
     }
     "doc" => {
-      if ctx.at_type_level {
+      if at_type_level {
         return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("doc")));
       }
       if common.doc().is_some() {
@@ -151,7 +243,7 @@ fn try_parse_common_option(
       }
       let _eq: Token![=] = input.parse()?;
       let lit = value::parse_string(input)?;
-      spans.record_option(ctx.target, ctx.word, ctx.index, "doc", opt_span);
+      record_opt("doc", opt_span);
       common.set_doc(lit.value());
       Ok(true)
     }
@@ -232,308 +324,622 @@ pub(crate) fn parse_common_only_entry(
   Ok(common)
 }
 
-/// Parses a view-role entry (`get`, `mut`, `ref`, `ref_mut`).
+/// Parsed, unvalidated options of a single view-role entry (`get`, `mut`, `ref`, `ref_mut`).
+///
+/// Unnamed field entries can be merged through [`PendingViewRole`] before checking that `fn` has a
+/// matching `type` (F12 rule 6); named and type-level entries validate immediately.
+pub(crate) struct RawViewRole {
+  word_span: Span,
+  common: CommonOptions,
+  option_spans: OptionSpans,
+  by: Option<(ViewSpec, Span)>,
+  ty: Option<(Type, Span)>,
+  func: Option<(ExprPath, Span)>,
+}
+
+impl RawViewRole {
+  /// Parses a single view-role entry without yet enforcing cross-option dependencies (`fn` without
+  /// `type`).
+  pub(crate) fn parse(
+    word: &'static str,
+    word_span: Span,
+    input: ParseStream<'_>,
+    at_type_level: bool,
+  ) -> syn::Result<Self> {
+    reject_eq(input, word)?;
+    let mut common = CommonOptions::new();
+    let mut option_spans = OptionSpans::default();
+    let mut by: Option<(ViewSpec, Span)> = None;
+    let mut ty: Option<(Type, Span)> = None;
+    let mut func: Option<(ExprPath, Span)> = None;
+
+    if input.peek(token::Paren) {
+      let content;
+      let _paren = parenthesized!(content in input);
+      while !content.is_empty() {
+        let opt_ident = content.call(Ident::parse_any)?;
+        let opt_name = opt_ident.to_string();
+        let opt_span = opt_ident.span();
+        if try_parse_common_option_with(
+          &opt_name,
+          opt_span,
+          &content,
+          &mut common,
+          at_type_level,
+          |opt, span| option_spans.push(opt, span),
+        )? {
+          value::consume_comma_if_more(&content)?;
+          continue;
+        }
+        match opt_name.as_str() {
+          "by" => {
+            if by.is_some() {
+              return Err(syn::Error::new(opt_span, Rule::DuplicateOption("by")));
+            }
+            if ty.is_some() || func.is_some() {
+              return Err(syn::Error::new(
+                opt_span,
+                "`by` cannot be combined with `type` or `fn`",
+              ));
+            }
+            let _eq: Token![=] = content.parse()?;
+            let spec = value::parse_view_by(&content)?;
+            option_spans.push("by", opt_span);
+            by = Some((spec, opt_span));
+          }
+          "type" => {
+            if at_type_level {
+              return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("type")));
+            }
+            if ty.is_some() {
+              return Err(syn::Error::new(opt_span, Rule::DuplicateOption("type")));
+            }
+            if by.is_some() {
+              return Err(syn::Error::new(
+                opt_span,
+                "`type` cannot be combined with `by`",
+              ));
+            }
+            let _eq: Token![=] = content.parse()?;
+            let parsed_ty = value::parse_type(&content)?;
+            option_spans.push("type", opt_span);
+            ty = Some((parsed_ty, opt_span));
+          }
+          "fn" => {
+            if at_type_level {
+              return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("fn")));
+            }
+            if func.is_some() {
+              return Err(syn::Error::new(opt_span, Rule::DuplicateOption("fn")));
+            }
+            if by.is_some() {
+              return Err(syn::Error::new(
+                opt_span,
+                "`fn` cannot be combined with `by`",
+              ));
+            }
+            let _eq: Token![=] = content.parse()?;
+            let parsed_fn = value::parse_expr_path(&content)?;
+            option_spans.push("fn", opt_span);
+            func = Some((parsed_fn, opt_span));
+          }
+          _ => {
+            return Err(unexpected_entry_option(&opt_name, opt_span, at_type_level));
+          }
+        }
+        value::consume_comma_if_more(&content)?;
+      }
+    }
+
+    Ok(Self {
+      word_span,
+      common,
+      option_spans,
+      by,
+      ty,
+      func,
+    })
+  }
+
+  /// Returns whether this entry declares a named extra method (`name = …`).
+  pub(crate) fn is_named(&self) -> bool {
+    self.common.name().is_some()
+  }
+
+  /// Validates the collected view options and records the entry and option spans under `ctx`.
+  pub(crate) fn into_spec(
+    self,
+    spans: &mut SpanMap,
+    ctx: EntryCtx,
+  ) -> syn::Result<(CommonOptions, Option<ViewSpec>)> {
+    let view = match (self.by, self.ty, self.func) {
+      (Some((spec, _)), None, None) => Some(spec),
+      (None, Some((ret_ty, _)), None) => Some(ViewSpec::TraitAs(ret_ty)),
+      (None, Some((ret_ty, _)), Some((fn_path, _))) => {
+        Some(ViewSpec::Pinned(PinnedView::new(ret_ty, fn_path)))
+      }
+      (None, None, Some((_, fn_span))) => {
+        return Err(syn::Error::new(fn_span, Rule::FnWithoutType));
+      }
+      (None, None, None) => None,
+      _ => unreachable!("`by` conflict checked while parsing and merging options"),
+    };
+    spans.record_entry(ctx.target, ctx.word, ctx.index, self.word_span);
+    self
+      .option_spans
+      .flush_to(spans, ctx.target, ctx.word, ctx.index);
+    if !ctx.at_type_level && self.common.name().is_none() {
+      spans.mark_unnamed(ctx.target, ctx.word, ctx.index);
+    }
+    Ok((self.common, view))
+  }
+}
+
+/// Accumulator folding unnamed field-level entries of one view role in declaration order before
+/// validating combined options.
+pub(crate) struct PendingViewRole {
+  raw: RawViewRole,
+}
+
+impl PendingViewRole {
+  /// Starts an accumulator from the first unnamed entry.
+  pub(crate) fn new(first: RawViewRole) -> Self {
+    Self { raw: first }
+  }
+
+  /// Merges a later unnamed entry of the same family into `self`.
+  pub(crate) fn merge(&mut self, later: RawViewRole) -> syn::Result<()> {
+    merge_unnamed_common(
+      &mut self.raw.common,
+      &mut self.raw.option_spans,
+      later.common,
+      &later.option_spans,
+      later.word_span,
+    )?;
+    if let Some((spec, span)) = later.by {
+      if self.raw.by.is_some() {
+        return Err(syn::Error::new(span, Rule::DuplicateOption("by")));
+      }
+      if self.raw.ty.is_some() || self.raw.func.is_some() {
+        return Err(syn::Error::new(
+          span,
+          "`by` cannot be combined with `type` or `fn`",
+        ));
+      }
+      self.raw.by = Some((spec, span));
+    }
+    if let Some((ty, span)) = later.ty {
+      if self.raw.ty.is_some() {
+        return Err(syn::Error::new(span, Rule::DuplicateOption("type")));
+      }
+      if self.raw.by.is_some() {
+        return Err(syn::Error::new(span, "`type` cannot be combined with `by`"));
+      }
+      self.raw.ty = Some((ty, span));
+    }
+    if let Some((func, span)) = later.func {
+      if self.raw.func.is_some() {
+        return Err(syn::Error::new(span, Rule::DuplicateOption("fn")));
+      }
+      if self.raw.by.is_some() {
+        return Err(syn::Error::new(span, "`fn` cannot be combined with `by`"));
+      }
+      self.raw.func = Some((func, span));
+    }
+    Ok(())
+  }
+
+  /// Validates the merged unnamed entry and records its spans under `ctx`.
+  pub(crate) fn finalize(
+    self,
+    spans: &mut SpanMap,
+    ctx: EntryCtx,
+  ) -> syn::Result<(CommonOptions, Option<ViewSpec>)> {
+    self.raw.into_spec(spans, ctx)
+  }
+}
+
+/// Parses and immediately validates a single view-role entry (`get`, `mut`, `ref`, `ref_mut`).
 pub(crate) fn parse_view_role_entry(
+  word_span: Span,
   input: ParseStream<'_>,
   spans: &mut SpanMap,
   ctx: EntryCtx,
 ) -> syn::Result<(CommonOptions, Option<ViewSpec>)> {
-  reject_eq(input, ctx.word)?;
-  let mut common = CommonOptions::new();
-  let mut by: Option<(ViewSpec, Span)> = None;
-  let mut ty: Option<(Type, Span)> = None;
-  let mut func: Option<(ExprPath, Span)> = None;
-
-  if input.peek(token::Paren) {
-    let content;
-    let _paren = parenthesized!(content in input);
-    while !content.is_empty() {
-      let opt_ident = content.call(Ident::parse_any)?;
-      let opt_name = opt_ident.to_string();
-      let opt_span = opt_ident.span();
-      if try_parse_common_option(&opt_name, opt_span, &content, &mut common, spans, ctx)? {
-        value::consume_comma_if_more(&content)?;
-        continue;
-      }
-      match opt_name.as_str() {
-        "by" => {
-          if by.is_some() {
-            return Err(syn::Error::new(opt_span, Rule::DuplicateOption("by")));
-          }
-          if ty.is_some() || func.is_some() {
-            return Err(syn::Error::new(
-              opt_span,
-              "`by` cannot be combined with `type` or `fn`",
-            ));
-          }
-          let _eq: Token![=] = content.parse()?;
-          let spec = value::parse_view_by(&content)?;
-          spans.record_option(ctx.target, ctx.word, ctx.index, "by", opt_span);
-          by = Some((spec, opt_span));
-        }
-        "type" => {
-          if ctx.at_type_level {
-            return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("type")));
-          }
-          if ty.is_some() {
-            return Err(syn::Error::new(opt_span, Rule::DuplicateOption("type")));
-          }
-          if by.is_some() {
-            return Err(syn::Error::new(
-              opt_span,
-              "`type` cannot be combined with `by`",
-            ));
-          }
-          let _eq: Token![=] = content.parse()?;
-          let parsed_ty = value::parse_type(&content)?;
-          spans.record_option(ctx.target, ctx.word, ctx.index, "type", opt_span);
-          ty = Some((parsed_ty, opt_span));
-        }
-        "fn" => {
-          if ctx.at_type_level {
-            return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("fn")));
-          }
-          if func.is_some() {
-            return Err(syn::Error::new(opt_span, Rule::DuplicateOption("fn")));
-          }
-          if by.is_some() {
-            return Err(syn::Error::new(
-              opt_span,
-              "`fn` cannot be combined with `by`",
-            ));
-          }
-          let _eq: Token![=] = content.parse()?;
-          let parsed_fn = value::parse_expr_path(&content)?;
-          spans.record_option(ctx.target, ctx.word, ctx.index, "fn", opt_span);
-          func = Some((parsed_fn, opt_span));
-        }
-        _ => {
-          return Err(unexpected_entry_option(
-            &opt_name,
-            opt_span,
-            ctx.at_type_level,
-          ));
-        }
-      }
-      value::consume_comma_if_more(&content)?;
-    }
-  }
-
-  let view = match (by, ty, func) {
-    (Some((spec, _)), None, None) => Some(spec),
-    (None, Some((ret_ty, _)), None) => Some(ViewSpec::TraitAs(ret_ty)),
-    (None, Some((ret_ty, _)), Some((fn_path, _))) => {
-      Some(ViewSpec::Pinned(PinnedView::new(ret_ty, fn_path)))
-    }
-    (None, None, Some((_, fn_span))) => {
-      return Err(syn::Error::new(fn_span, Rule::FnWithoutType));
-    }
-    (None, None, None) => None,
-    _ => unreachable!("`by` conflict checked while parsing options"),
-  };
-  if !ctx.at_type_level && common.name().is_none() {
-    spans.mark_unnamed(ctx.target, ctx.word, ctx.index);
-  }
-  Ok((common, view))
+  RawViewRole::parse(ctx.word, word_span, input, ctx.at_type_level)?.into_spec(spans, ctx)
 }
 
-/// Parses a `set` or `with` entry (no `chain` option per §21 rev 5).
+/// Parsed, unvalidated options of a single `set` or `with` entry (no `chain` option per §21 rev 5).
+pub(crate) struct RawSetter {
+  word_span: Span,
+  common: CommonOptions,
+  option_spans: OptionSpans,
+  into: Option<(bool, Span)>,
+  try_into: Option<(bool, Span)>,
+  ty: Option<(Type, Span)>,
+  func: Option<(ExprPath, Span)>,
+  fallible: Option<(bool, Span)>,
+  error: Option<(Type, Span)>,
+}
+
+impl RawSetter {
+  /// Parses a single `set`/`with` entry without yet enforcing cross-option dependencies (`type` or
+  /// `try` without `fn`, `error` without `try`/`try_into`).
+  pub(crate) fn parse(
+    word: &'static str,
+    word_span: Span,
+    input: ParseStream<'_>,
+    at_type_level: bool,
+  ) -> syn::Result<Self> {
+    reject_eq(input, word)?;
+    let mut common = CommonOptions::new();
+    let mut option_spans = OptionSpans::default();
+    let mut into: Option<(bool, Span)> = None;
+    let mut try_into: Option<(bool, Span)> = None;
+    let mut ty: Option<(Type, Span)> = None;
+    let mut func: Option<(ExprPath, Span)> = None;
+    let mut fallible: Option<(bool, Span)> = None;
+    let mut error: Option<(Type, Span)> = None;
+
+    if input.peek(token::Paren) {
+      let content;
+      let _paren = parenthesized!(content in input);
+      while !content.is_empty() {
+        let opt_ident = content.call(Ident::parse_any)?;
+        let opt_name = opt_ident.to_string();
+        let opt_span = opt_ident.span();
+        if try_parse_common_option_with(
+          &opt_name,
+          opt_span,
+          &content,
+          &mut common,
+          at_type_level,
+          |opt, span| option_spans.push(opt, span),
+        )? {
+          value::consume_comma_if_more(&content)?;
+          continue;
+        }
+        match opt_name.as_str() {
+          "into" => {
+            if into.is_some() {
+              return Err(syn::Error::new(opt_span, Rule::DuplicateOption("into")));
+            }
+            let flag = value::parse_bool_flag(&content)?;
+            option_spans.push("into", opt_span);
+            into = Some((flag, opt_span));
+          }
+          "try_into" => {
+            if try_into.is_some() {
+              return Err(syn::Error::new(opt_span, Rule::DuplicateOption("try_into")));
+            }
+            let flag = value::parse_bool_flag(&content)?;
+            option_spans.push("try_into", opt_span);
+            try_into = Some((flag, opt_span));
+          }
+          "type" => {
+            if at_type_level {
+              return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("type")));
+            }
+            if ty.is_some() {
+              return Err(syn::Error::new(opt_span, Rule::DuplicateOption("type")));
+            }
+            let _eq: Token![=] = content.parse()?;
+            let parsed_ty = value::parse_type(&content)?;
+            option_spans.push("type", opt_span);
+            ty = Some((parsed_ty, opt_span));
+          }
+          "fn" => {
+            if at_type_level {
+              return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("fn")));
+            }
+            if func.is_some() {
+              return Err(syn::Error::new(opt_span, Rule::DuplicateOption("fn")));
+            }
+            let _eq: Token![=] = content.parse()?;
+            let parsed_fn = value::parse_expr_path(&content)?;
+            option_spans.push("fn", opt_span);
+            func = Some((parsed_fn, opt_span));
+          }
+          "try" => {
+            if at_type_level {
+              return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("try")));
+            }
+            if fallible.is_some() {
+              return Err(syn::Error::new(opt_span, Rule::DuplicateOption("try")));
+            }
+            let flag = value::parse_bool_flag(&content)?;
+            option_spans.push("try", opt_span);
+            fallible = Some((flag, opt_span));
+          }
+          "error" => {
+            if at_type_level {
+              return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("error")));
+            }
+            if error.is_some() {
+              return Err(syn::Error::new(opt_span, Rule::DuplicateOption("error")));
+            }
+            let _eq: Token![=] = content.parse()?;
+            let err_ty = value::parse_type(&content)?;
+            option_spans.push("error", opt_span);
+            error = Some((err_ty, opt_span));
+          }
+          _ => {
+            return Err(unexpected_entry_option(&opt_name, opt_span, at_type_level));
+          }
+        }
+        value::consume_comma_if_more(&content)?;
+      }
+    }
+
+    Ok(Self {
+      word_span,
+      common,
+      option_spans,
+      into,
+      try_into,
+      ty,
+      func,
+      fallible,
+      error,
+    })
+  }
+
+  /// Returns whether this entry declares a named extra method (`name = …`).
+  pub(crate) fn is_named(&self) -> bool {
+    self.common.name().is_some()
+  }
+
+  fn first_fn_part_span(&self) -> Option<Span> {
+    self
+      .func
+      .as_ref()
+      .map(|(_, s)| *s)
+      .or_else(|| self.ty.as_ref().map(|(_, s)| *s))
+      .or_else(|| self.fallible.map(|(_, s)| s))
+  }
+
+  /// Validates the collected conversion options and records the entry and option spans under `ctx`.
+  pub(crate) fn into_spec(
+    self,
+    spans: &mut SpanMap,
+    ctx: EntryCtx,
+  ) -> syn::Result<(CommonOptions, Option<Conversion>)> {
+    let fn_part_span = self.first_fn_part_span();
+    if let (Some(_), Some((_, try_into_span))) = (self.into, self.try_into) {
+      return Err(syn::Error::new(
+        try_into_span,
+        "`into` and `try_into` cannot both be set in one entry",
+      ));
+    }
+    if self.into.is_some() {
+      if let Some(conflict_span) = fn_part_span {
+        return Err(syn::Error::new(
+          conflict_span,
+          "`into` cannot be combined with `fn`, `type`, or `try`",
+        ));
+      }
+    }
+    if self.try_into.is_some() {
+      if let Some(conflict_span) = fn_part_span {
+        return Err(syn::Error::new(
+          conflict_span,
+          "`try_into` cannot be combined with `fn`, `type`, or `try`",
+        ));
+      }
+    }
+
+    let conversion = if let Some((flag, _)) = self.into {
+      if let Some((_, err_span)) = self.error {
+        return Err(syn::Error::new(err_span, Rule::ErrorWithoutTry));
+      }
+      Some(if flag {
+        Conversion::Into
+      } else {
+        Conversion::None
+      })
+    } else if let Some((flag, _)) = self.try_into {
+      if flag {
+        let mut conv = TryIntoConversion::new();
+        if let Some((err_ty, _)) = self.error {
+          conv.set_error(err_ty);
+        }
+        Some(Conversion::from(conv))
+      } else {
+        if let Some((_, err_span)) = self.error {
+          return Err(syn::Error::new(err_span, Rule::ErrorWithoutTry));
+        }
+        Some(Conversion::None)
+      }
+    } else if let Some((fn_path, _)) = self.func {
+      let mut conv = FnConversion::new(fn_path);
+      if let Some((param_ty, _)) = self.ty {
+        conv.set_ty(param_ty);
+      }
+      let is_try = self.fallible.is_some_and(|(b, _)| b);
+      conv.set_fallible(is_try);
+      if is_try {
+        match self.error {
+          Some((err_ty, _)) => {
+            conv.set_error(err_ty);
+          }
+          None => {
+            let try_span = self
+              .fallible
+              .map(|(_, s)| s)
+              .unwrap_or_else(Span::call_site);
+            return Err(syn::Error::new(try_span, Rule::TryWithoutError));
+          }
+        }
+      } else if let Some((_, err_span)) = self.error {
+        return Err(syn::Error::new(err_span, Rule::ErrorWithoutTry));
+      }
+      Some(Conversion::from(conv))
+    } else {
+      if let Some((_, ty_span)) = self.ty {
+        return Err(syn::Error::new(ty_span, Rule::TypeWithoutFn));
+      }
+      if let Some((_, try_span)) = self.fallible {
+        return Err(syn::Error::new(
+          try_span,
+          "`try` on `set` or `with` needs `fn`, the conversion function",
+        ));
+      }
+      if let Some((_, err_span)) = self.error {
+        return Err(syn::Error::new(err_span, Rule::ErrorWithoutTry));
+      }
+      None
+    };
+
+    spans.record_entry(ctx.target, ctx.word, ctx.index, self.word_span);
+    self
+      .option_spans
+      .flush_to(spans, ctx.target, ctx.word, ctx.index);
+    if !ctx.at_type_level && self.common.name().is_none() {
+      spans.mark_unnamed(ctx.target, ctx.word, ctx.index);
+    }
+    Ok((self.common, conversion))
+  }
+}
+
+/// Accumulator folding unnamed field-level `set` or `with` entries in declaration order before
+/// validating combined conversion options.
+pub(crate) struct PendingSetter {
+  raw: RawSetter,
+}
+
+impl PendingSetter {
+  /// Starts an accumulator from the first unnamed entry.
+  pub(crate) fn new(first: RawSetter) -> Self {
+    Self { raw: first }
+  }
+
+  /// Merges a later unnamed entry of the same family into `self`.
+  pub(crate) fn merge(&mut self, later: RawSetter) -> syn::Result<()> {
+    merge_unnamed_common(
+      &mut self.raw.common,
+      &mut self.raw.option_spans,
+      later.common,
+      &later.option_spans,
+      later.word_span,
+    )?;
+    if let Some((flag, span)) = later.into {
+      if self.raw.into.is_some() {
+        return Err(syn::Error::new(span, Rule::DuplicateOption("into")));
+      }
+      if self.raw.try_into.is_some() {
+        return Err(syn::Error::new(
+          span,
+          "`into` and `try_into` cannot both be set in one entry",
+        ));
+      }
+      if self.raw.first_fn_part_span().is_some() {
+        return Err(syn::Error::new(
+          span,
+          "`into` cannot be combined with `fn`, `type`, or `try`",
+        ));
+      }
+      self.raw.into = Some((flag, span));
+    }
+    if let Some((flag, span)) = later.try_into {
+      if self.raw.try_into.is_some() {
+        return Err(syn::Error::new(span, Rule::DuplicateOption("try_into")));
+      }
+      if self.raw.into.is_some() {
+        return Err(syn::Error::new(
+          span,
+          "`into` and `try_into` cannot both be set in one entry",
+        ));
+      }
+      if self.raw.first_fn_part_span().is_some() {
+        return Err(syn::Error::new(
+          span,
+          "`try_into` cannot be combined with `fn`, `type`, or `try`",
+        ));
+      }
+      self.raw.try_into = Some((flag, span));
+    }
+    if let Some((ty, span)) = later.ty {
+      if self.raw.ty.is_some() {
+        return Err(syn::Error::new(span, Rule::DuplicateOption("type")));
+      }
+      if self.raw.into.is_some() {
+        return Err(syn::Error::new(
+          span,
+          "`into` cannot be combined with `fn`, `type`, or `try`",
+        ));
+      }
+      if self.raw.try_into.is_some() {
+        return Err(syn::Error::new(
+          span,
+          "`try_into` cannot be combined with `fn`, `type`, or `try`",
+        ));
+      }
+      self.raw.ty = Some((ty, span));
+    }
+    if let Some((func, span)) = later.func {
+      if self.raw.func.is_some() {
+        return Err(syn::Error::new(span, Rule::DuplicateOption("fn")));
+      }
+      if self.raw.into.is_some() {
+        return Err(syn::Error::new(
+          span,
+          "`into` cannot be combined with `fn`, `type`, or `try`",
+        ));
+      }
+      if self.raw.try_into.is_some() {
+        return Err(syn::Error::new(
+          span,
+          "`try_into` cannot be combined with `fn`, `type`, or `try`",
+        ));
+      }
+      self.raw.func = Some((func, span));
+    }
+    if let Some((flag, span)) = later.fallible {
+      if self.raw.fallible.is_some() {
+        return Err(syn::Error::new(span, Rule::DuplicateOption("try")));
+      }
+      if self.raw.into.is_some() {
+        return Err(syn::Error::new(
+          span,
+          "`into` cannot be combined with `fn`, `type`, or `try`",
+        ));
+      }
+      if self.raw.try_into.is_some() {
+        return Err(syn::Error::new(
+          span,
+          "`try_into` cannot be combined with `fn`, `type`, or `try`",
+        ));
+      }
+      self.raw.fallible = Some((flag, span));
+    }
+    if let Some((err_ty, span)) = later.error {
+      if self.raw.error.is_some() {
+        return Err(syn::Error::new(span, Rule::DuplicateOption("error")));
+      }
+      self.raw.error = Some((err_ty, span));
+    }
+    Ok(())
+  }
+
+  /// Validates the merged unnamed entry and records its spans under `ctx`.
+  pub(crate) fn finalize(
+    self,
+    spans: &mut SpanMap,
+    ctx: EntryCtx,
+  ) -> syn::Result<(CommonOptions, Option<Conversion>)> {
+    self.raw.into_spec(spans, ctx)
+  }
+}
+
+/// Parses and immediately validates a single `set` or `with` entry (no `chain` option per §21 rev
+/// 5).
 pub(crate) fn parse_setter_entry(
+  word_span: Span,
   input: ParseStream<'_>,
   spans: &mut SpanMap,
   ctx: EntryCtx,
 ) -> syn::Result<(CommonOptions, Option<Conversion>)> {
-  reject_eq(input, ctx.word)?;
-  let mut common = CommonOptions::new();
-  let mut into: Option<(bool, Span)> = None;
-  let mut try_into: Option<(bool, Span)> = None;
-  let mut ty: Option<(Type, Span)> = None;
-  let mut func: Option<(ExprPath, Span)> = None;
-  let mut fallible: Option<(bool, Span)> = None;
-  let mut error: Option<(Type, Span)> = None;
-
-  if input.peek(token::Paren) {
-    let content;
-    let _paren = parenthesized!(content in input);
-    while !content.is_empty() {
-      let opt_ident = content.call(Ident::parse_any)?;
-      let opt_name = opt_ident.to_string();
-      let opt_span = opt_ident.span();
-      if try_parse_common_option(&opt_name, opt_span, &content, &mut common, spans, ctx)? {
-        value::consume_comma_if_more(&content)?;
-        continue;
-      }
-      match opt_name.as_str() {
-        "into" => {
-          if into.is_some() {
-            return Err(syn::Error::new(opt_span, Rule::DuplicateOption("into")));
-          }
-          let flag = value::parse_bool_flag(&content)?;
-          spans.record_option(ctx.target, ctx.word, ctx.index, "into", opt_span);
-          into = Some((flag, opt_span));
-        }
-        "try_into" => {
-          if try_into.is_some() {
-            return Err(syn::Error::new(opt_span, Rule::DuplicateOption("try_into")));
-          }
-          let flag = value::parse_bool_flag(&content)?;
-          spans.record_option(ctx.target, ctx.word, ctx.index, "try_into", opt_span);
-          try_into = Some((flag, opt_span));
-        }
-        "type" => {
-          if ctx.at_type_level {
-            return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("type")));
-          }
-          if ty.is_some() {
-            return Err(syn::Error::new(opt_span, Rule::DuplicateOption("type")));
-          }
-          let _eq: Token![=] = content.parse()?;
-          let parsed_ty = value::parse_type(&content)?;
-          spans.record_option(ctx.target, ctx.word, ctx.index, "type", opt_span);
-          ty = Some((parsed_ty, opt_span));
-        }
-        "fn" => {
-          if ctx.at_type_level {
-            return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("fn")));
-          }
-          if func.is_some() {
-            return Err(syn::Error::new(opt_span, Rule::DuplicateOption("fn")));
-          }
-          let _eq: Token![=] = content.parse()?;
-          let parsed_fn = value::parse_expr_path(&content)?;
-          spans.record_option(ctx.target, ctx.word, ctx.index, "fn", opt_span);
-          func = Some((parsed_fn, opt_span));
-        }
-        "try" => {
-          if ctx.at_type_level {
-            return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("try")));
-          }
-          if fallible.is_some() {
-            return Err(syn::Error::new(opt_span, Rule::DuplicateOption("try")));
-          }
-          let flag = value::parse_bool_flag(&content)?;
-          spans.record_option(ctx.target, ctx.word, ctx.index, "try", opt_span);
-          fallible = Some((flag, opt_span));
-        }
-        "error" => {
-          if ctx.at_type_level {
-            return Err(syn::Error::new(opt_span, Rule::NotAtTypeLevel("error")));
-          }
-          if error.is_some() {
-            return Err(syn::Error::new(opt_span, Rule::DuplicateOption("error")));
-          }
-          let _eq: Token![=] = content.parse()?;
-          let err_ty = value::parse_type(&content)?;
-          spans.record_option(ctx.target, ctx.word, ctx.index, "error", opt_span);
-          error = Some((err_ty, opt_span));
-        }
-        _ => {
-          return Err(unexpected_entry_option(
-            &opt_name,
-            opt_span,
-            ctx.at_type_level,
-          ));
-        }
-      }
-      value::consume_comma_if_more(&content)?;
-    }
-  }
-
-  let has_fn_part = func.is_some() || ty.is_some() || fallible.is_some();
-  if let (Some(_), Some((_, try_into_span))) = (into, try_into) {
-    return Err(syn::Error::new(
-      try_into_span,
-      "`into` and `try_into` cannot both be set in one entry",
-    ));
-  }
-  if into.is_some() && has_fn_part {
-    let conflict_span = func
-      .as_ref()
-      .map(|(_, s)| *s)
-      .or_else(|| ty.as_ref().map(|(_, s)| *s))
-      .or_else(|| fallible.map(|(_, s)| s))
-      .unwrap_or_else(Span::call_site);
-    return Err(syn::Error::new(
-      conflict_span,
-      "`into` cannot be combined with `fn`, `type`, or `try`",
-    ));
-  }
-  if try_into.is_some() && has_fn_part {
-    let conflict_span = func
-      .as_ref()
-      .map(|(_, s)| *s)
-      .or_else(|| ty.as_ref().map(|(_, s)| *s))
-      .or_else(|| fallible.map(|(_, s)| s))
-      .unwrap_or_else(Span::call_site);
-    return Err(syn::Error::new(
-      conflict_span,
-      "`try_into` cannot be combined with `fn`, `type`, or `try`",
-    ));
-  }
-
-  let conversion = if let Some((flag, _)) = into {
-    if let Some((_, err_span)) = error {
-      return Err(syn::Error::new(err_span, Rule::ErrorWithoutTry));
-    }
-    Some(if flag {
-      Conversion::Into
-    } else {
-      Conversion::None
-    })
-  } else if let Some((flag, _)) = try_into {
-    if flag {
-      let mut conv = TryIntoConversion::new();
-      if let Some((err_ty, _)) = error {
-        conv.set_error(err_ty);
-      }
-      Some(Conversion::from(conv))
-    } else {
-      if let Some((_, err_span)) = error {
-        return Err(syn::Error::new(err_span, Rule::ErrorWithoutTry));
-      }
-      Some(Conversion::None)
-    }
-  } else if let Some((fn_path, _)) = func {
-    let mut conv = FnConversion::new(fn_path);
-    if let Some((param_ty, _)) = ty {
-      conv.set_ty(param_ty);
-    }
-    let is_try = fallible.map(|(b, _)| b).unwrap_or(false);
-    conv.set_fallible(is_try);
-    if is_try {
-      match error {
-        Some((err_ty, _)) => {
-          conv.set_error(err_ty);
-        }
-        None => {
-          let try_span = fallible.map(|(_, s)| s).unwrap_or_else(Span::call_site);
-          return Err(syn::Error::new(try_span, Rule::TryWithoutError));
-        }
-      }
-    } else if let Some((_, err_span)) = error {
-      return Err(syn::Error::new(err_span, Rule::ErrorWithoutTry));
-    }
-    Some(Conversion::from(conv))
-  } else {
-    if let Some((_, ty_span)) = ty {
-      return Err(syn::Error::new(ty_span, Rule::TypeWithoutFn));
-    }
-    if let Some((_, try_span)) = fallible {
-      return Err(syn::Error::new(
-        try_span,
-        "`try` on `set` or `with` needs `fn`, the conversion function",
-      ));
-    }
-    if let Some((_, err_span)) = error {
-      return Err(syn::Error::new(err_span, Rule::ErrorWithoutTry));
-    }
-    None
-  };
-
-  if !ctx.at_type_level && common.name().is_none() {
-    spans.mark_unnamed(ctx.target, ctx.word, ctx.index);
-  }
-  Ok((common, conversion))
+  RawSetter::parse(ctx.word, word_span, input, ctx.at_type_level)?.into_spec(spans, ctx)
 }
 
 /// Parses a type-level `new` or `try_new` constructor declaration.

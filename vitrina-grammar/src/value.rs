@@ -302,6 +302,27 @@ fn normalize_cfg_predicate(tokens: &TokenStream) -> Option<String> {
   Some(stream.to_string())
 }
 
+/// Returns the span of the first direct `#[cfg(...)]` or nested `#[cfg_attr(..., cfg(...))]`
+/// existence attribute in `attrs`.
+pub(crate) fn first_existence_cfg_span(attrs: &[Attribute]) -> Option<Span> {
+  for attr in attrs {
+    let Meta::List(list) = &attr.meta else {
+      continue;
+    };
+    if list.path.is_ident("cfg") {
+      return Some(attr.span());
+    }
+    if list.path.is_ident("cfg_attr") {
+      let mut out = Vec::new();
+      collect_cfg_attr_existence_preds(&list.tokens, &mut out);
+      if !out.is_empty() {
+        return Some(attr.span());
+      }
+    }
+  }
+  None
+}
+
 /// Extracts canonicalized existence `cfg` predicate strings from direct `#[cfg(...)]` attributes
 /// and any `cfg(...)` nested inside `#[cfg_attr(...)]` (recursively).
 pub(crate) fn existence_cfg_keys(slices: &[&[Attribute]]) -> Vec<String> {
@@ -354,21 +375,40 @@ fn collect_cfg_attr_existence_preds(tokens: &TokenStream, out: &mut Vec<String>)
   }
 }
 
-/// Collects every `MetaList` matching `target_ident` directly in `attrs` or nested inside
-/// `#[cfg_attr(...)]` (recursively).
-pub(crate) fn collect_attr_lists(attrs: &[Attribute], target_ident: &str) -> Vec<syn::MetaList> {
+/// A collected `MetaList` paired with any enclosing `#[cfg_attr(cond, ...)]` conditions required
+/// for that attribute to apply.
+pub(crate) struct GuardedAttrList {
+  pub(crate) conds: Vec<String>,
+  pub(crate) list: syn::MetaList,
+}
+
+/// Collects every `MetaList` matching any ident in `target_idents` directly in `attrs` or nested
+/// inside `#[cfg_attr(...)]` (recursively), retaining the enclosing `cfg_attr` conditions.
+pub(crate) fn collect_attr_lists_with_cfgs(
+  attrs: &[Attribute],
+  target_idents: &[&str],
+) -> Vec<GuardedAttrList> {
   let mut out = Vec::new();
+  let mut conds = Vec::new();
   for attr in attrs {
     if let Meta::List(list) = &attr.meta {
-      collect_meta_list(list, target_ident, &mut out);
+      collect_meta_list_guarded(list, target_idents, &mut conds, &mut out);
     }
   }
   out
 }
 
-fn collect_meta_list(list: &syn::MetaList, target_ident: &str, out: &mut Vec<syn::MetaList>) {
-  if list.path.is_ident(target_ident) {
-    out.push(list.clone());
+fn collect_meta_list_guarded(
+  list: &syn::MetaList,
+  target_idents: &[&str],
+  conds: &mut Vec<String>,
+  out: &mut Vec<GuardedAttrList>,
+) {
+  if target_idents.iter().any(|ident| list.path.is_ident(ident)) {
+    out.push(GuardedAttrList {
+      conds: conds.clone(),
+      list: list.clone(),
+    });
     return;
   }
   if !list.path.is_ident("cfg_attr") {
@@ -378,13 +418,163 @@ fn collect_meta_list(list: &syn::MetaList, target_ident: &str, out: &mut Vec<syn
   if segments.len() < 2 {
     return;
   }
-  let _cond = segments.remove(0);
+  let Some(cond) = normalize_cfg_predicate(&segments.remove(0)) else {
+    return;
+  };
+  conds.push(cond);
   for segment in segments {
     if segment.is_empty() {
       continue;
     }
     if let Ok(Meta::List(inner)) = syn::parse2::<Meta>(segment) {
-      collect_meta_list(&inner, target_ident, out);
+      collect_meta_list_guarded(&inner, target_idents, conds, out);
     }
   }
+  conds.pop();
+}
+
+/// Simplified Boolean representation of a Rust `cfg` predicate for contradiction detection.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum CfgPred {
+  True,
+  False,
+  Atom(String),
+  Not(Box<CfgPred>),
+  All(Vec<CfgPred>),
+  Any(Vec<CfgPred>),
+}
+
+fn parse_cfg_pred(src: &str) -> CfgPred {
+  let Ok(tokens) = src.parse::<TokenStream>() else {
+    return CfgPred::Atom(src.to_owned());
+  };
+  parse_cfg_tokens(tokens)
+}
+
+fn parse_cfg_tokens(tokens: TokenStream) -> CfgPred {
+  let raw = tokens.to_string();
+  if raw == "true" {
+    return CfgPred::True;
+  }
+  if raw == "false" {
+    return CfgPred::False;
+  }
+  let Ok(meta) = syn::parse2::<Meta>(tokens.clone()) else {
+    return CfgPred::Atom(raw);
+  };
+  match meta {
+    Meta::List(list) if list.path.is_ident("all") => {
+      let items: Vec<CfgPred> = split_top_level_commas(&list.tokens)
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .map(parse_cfg_tokens)
+        .collect();
+      if items.is_empty() {
+        CfgPred::True
+      } else {
+        CfgPred::All(items)
+      }
+    }
+    Meta::List(list) if list.path.is_ident("any") => {
+      let items: Vec<CfgPred> = split_top_level_commas(&list.tokens)
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .map(parse_cfg_tokens)
+        .collect();
+      if items.is_empty() {
+        CfgPred::False
+      } else {
+        CfgPred::Any(items)
+      }
+    }
+    Meta::List(list) if list.path.is_ident("not") => {
+      let mut items: Vec<TokenStream> = split_top_level_commas(&list.tokens)
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
+      if items.len() == 1 {
+        negate_pred(parse_cfg_tokens(items.remove(0)))
+      } else {
+        CfgPred::Atom(tokens.to_string())
+      }
+    }
+    _ => CfgPred::Atom(tokens.to_string()),
+  }
+}
+
+fn negate_pred(pred: CfgPred) -> CfgPred {
+  match pred {
+    CfgPred::True => CfgPred::False,
+    CfgPred::False => CfgPred::True,
+    CfgPred::Not(inner) => *inner,
+    CfgPred::Any(items) => CfgPred::All(items.into_iter().map(negate_pred).collect()),
+    CfgPred::All(items) => CfgPred::Any(items.into_iter().map(negate_pred).collect()),
+    atom @ CfgPred::Atom(_) => CfgPred::Not(Box::new(atom)),
+  }
+}
+
+fn flatten_conjuncts(pred: CfgPred, out: &mut Vec<CfgPred>) {
+  match pred {
+    CfgPred::True => {}
+    CfgPred::All(items) => {
+      for item in items {
+        flatten_conjuncts(item, out);
+      }
+    }
+    other => out.push(other),
+  }
+}
+
+/// Returns `true` when the conjunction of all `cfg` predicate slices in `groups` is provably
+/// unsatisfiable (for example, contains `any()`, `P` together with `not(P)`, or a disjunction
+/// whose every branch contradicts the remaining conjuncts).
+pub(crate) fn cfg_groups_contradict(groups: &[&[String]]) -> bool {
+  let mut conjuncts = Vec::new();
+  for group in groups {
+    for raw in *group {
+      flatten_conjuncts(parse_cfg_pred(raw), &mut conjuncts);
+    }
+  }
+  conjuncts_contradict(&conjuncts)
+}
+
+fn conjuncts_contradict(conjuncts: &[CfgPred]) -> bool {
+  for pred in conjuncts {
+    if matches!(pred, CfgPred::False) {
+      return true;
+    }
+  }
+  for (i, a) in conjuncts.iter().enumerate() {
+    let neg_a = negate_pred(a.clone());
+    if conjuncts[i + 1..].iter().any(|b| *b == neg_a) {
+      return true;
+    }
+  }
+  for pred in conjuncts {
+    if let CfgPred::Any(branches) = pred {
+      if branches.iter().all(|branch| {
+        let mut extended = conjuncts.to_vec();
+        flatten_conjuncts(branch.clone(), &mut extended);
+        matches!(branch, CfgPred::False) || extended_has_direct_contradiction(&extended)
+      }) {
+        return true;
+      }
+    }
+  }
+  false
+}
+
+fn extended_has_direct_contradiction(conjuncts: &[CfgPred]) -> bool {
+  for pred in conjuncts {
+    if matches!(pred, CfgPred::False) {
+      return true;
+    }
+  }
+  for (i, a) in conjuncts.iter().enumerate() {
+    let neg_a = negate_pred(a.clone());
+    if conjuncts[i + 1..].iter().any(|b| *b == neg_a) {
+      return true;
+    }
+  }
+  false
 }

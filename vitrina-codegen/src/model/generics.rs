@@ -79,6 +79,41 @@ pub(crate) fn is_bare_param(ty: &Type, generics: &Generics) -> bool {
   }
 }
 
+/// Whether `ty` mentions a type, const or lifetime parameter of `generics`: the field types whose
+/// view or `Default` a method requires by a where-clause, since an impl may hold for some of the
+/// item's lifetimes only, as one for `Label<'static>` does.
+pub(crate) fn mentions_generic(ty: &Type, generics: &Generics) -> bool {
+  let lifetimes: Vec<Ident> = generics
+    .lifetimes()
+    .map(|param| param.lifetime.ident.unraw())
+    .collect();
+  mentions_param(ty, generics)
+    || (!lifetimes.is_empty() && names_lifetime(ty.to_token_stream(), &lifetimes))
+}
+
+/// Whether `tokens` hold one of `lifetimes`, by its name after the apostrophe.
+fn names_lifetime(tokens: TokenStream, lifetimes: &[Ident]) -> bool {
+  let mut iter = tokens.into_iter().peekable();
+  while let Some(token) = iter.next() {
+    match token {
+      TokenTree::Punct(punct) if punct.as_char() == '\'' => {
+        if let Some(TokenTree::Ident(ident)) = iter.peek() {
+          if lifetimes.contains(&ident.unraw()) {
+            return true;
+          }
+        }
+      }
+      TokenTree::Group(group) => {
+        if names_lifetime(group.stream(), lifetimes) {
+          return true;
+        }
+      }
+      TokenTree::Ident(_) | TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+    }
+  }
+  false
+}
+
 /// Whether `ty` mentions a type or const parameter of `generics`.
 pub(crate) fn mentions_param(ty: &Type, generics: &Generics) -> bool {
   let params: Vec<Ident> = generics

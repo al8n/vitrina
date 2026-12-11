@@ -458,26 +458,27 @@ fn pinned_inside_option() {
 
 #[test]
 fn pinned_inside_option_shadow_fn() {
-  // Even when a projection function and an in-scope constant share `__vitrina_inner`, the
-  // zero-binding `Option` projection introduces no local binding to capture or shadow them.
+  // The zero-binding `Option` projection introduces no local binding that could capture or shadow
+  // the pinned function. A function named like what an emitter binds, `__vitrina_inner`, is
+  // refused by the reserved prefix (`Rule::ReservedName`).
   let option = || FieldShape::Option(OptionShape::new());
   let pinned = |ty_text: &str, func: &str| {
     ViewSpec::Pinned(PinnedView::new(ty(ty_text), path(func)).with_inside_option(true))
   };
   let label = with_families(named("label", "Option<String>").with_shape(option()), |f| {
     f.with_getters(vec![view_getter(
-      pinned("&str", "__vitrina_inner"),
+      pinned("&str", "projected_inner"),
       constant(),
     )])
     .with_muts(vec![
       MutSpec::new()
         .with_common(constant())
-        .with_view(pinned("&mut str", "__vitrina_inner_mut")),
+        .with_view(pinned("&mut str", "projected_inner_mut")),
     ])
   });
   let text = golden("pinned_inside_option_shadow_fn", &model(vec![label]));
-  assert!(text.contains("__vitrina_inner("));
-  assert!(text.contains("__vitrina_inner_mut("));
+  assert!(text.contains("projected_inner("));
+  assert!(text.contains("projected_inner_mut("));
 }
 
 #[test]
@@ -624,6 +625,18 @@ fn a_borrowed_field_outlives_the_struct() {
     "a_borrowed_field_outlives_the_struct",
     &model(vec![named("src", "&'a str")]).with_generics(generics),
   );
+}
+
+#[test]
+fn a_getter_requires_viewable_for_a_lifetime_only_field() {
+  // A view may be implemented for some of the item's lifetimes only, as one for `Label<'static>`
+  // is: the getter's clause names the field's type, and the getter exists for those lifetimes.
+  let generics: Generics = parse_quote!(<'a>);
+  let text = golden(
+    "a_getter_requires_viewable_for_a_lifetime_only_field",
+    &model(vec![named("label", "Label<'a>")]).with_generics(generics),
+  );
+  assert!(text.contains("Label<'a>: ::vitrina::Viewable,"));
 }
 
 #[test]

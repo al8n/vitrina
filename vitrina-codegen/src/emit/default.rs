@@ -5,10 +5,10 @@
 //! active field has an `init` in `new` that differs from the field's own `default` (F16), and no
 //! `init` of a field without a `default` can leave `new()` early, past a sibling's `default`.
 //! Otherwise it builds field by field, adding `where FieldTy: ::core::default::Default` for each
-//! active field initialised by `Default::default()` whose type mentions a type or const parameter
-//! of the item (F17), and carrying any bounds required by a called `default_x()` helper.
+//! active field initialised by `Default::default()` whose type mentions a type, const or lifetime
+//! parameter of the item (F17), and carrying any bounds required by a called `default_x()` helper.
 
-use proc_macro2::{Spacing, TokenStream, TokenTree};
+use proc_macro2::TokenStream;
 use quote::{ToTokens, quote};
 use syn::{ext::IdentExt, parse_quote};
 
@@ -152,7 +152,7 @@ fn emit_fields_default(
         }
       }
       None => {
-        if field.mentions_param(cx.model.generics()) {
+        if field.mentions_generic(cx.model.generics()) {
           cond_bounds.push(
             field_cx.raw_preds(),
             [quote!(#ty: ::core::default::Default)],
@@ -517,46 +517,110 @@ fn auto_plan<'a>(model: &'a StructModel, fields: &[FieldCx<'_>]) -> AutoPlan<'a>
 }
 
 /// Whether evaluating `expr` may leave the function it is written in: it holds a `return`, a `?`,
-/// or a macro call, which may expand to either. The answer errs towards `true`: a `return` in a
-/// closure in `expr` counts too.
+/// a `yield` or a `become`, or a macro call, which may expand to one. A closure, an `async` block,
+/// a `const` block and an item declared in a block each have a body of their own, which nothing
+/// in them can leave the constructor through, so the walk does not enter them. A kind of syntax
+/// the walk does not know counts as leaving.
 ///
 /// `break` and `continue` need no check: an initialiser is written into no loop and under no
 /// label, so in one they can only target a loop or block of their own.
 fn may_leave_the_constructor(expr: &syn::Expr) -> bool {
-  fn scan(tokens: TokenStream) -> bool {
-    let mut previous_was_ident = false;
-    let mut tokens = tokens.into_iter().peekable();
-    while let Some(token) = tokens.next() {
-      match token {
-        TokenTree::Ident(ident) => {
-          if ident == "return" || ident == "yield" || ident == "become" {
-            return true;
-          }
-          previous_was_ident = true;
-          continue;
-        }
-        TokenTree::Punct(punct) if punct.as_char() == '?' => return true,
-        // `name!(…)`, `name![…]` or `name! {…}`: a macro call. `!=` and a prefix `!` are not.
-        TokenTree::Punct(punct)
-          if punct.as_char() == '!'
-            && previous_was_ident
-            && punct.spacing() == Spacing::Alone
-            && matches!(tokens.peek(), Some(TokenTree::Group(_))) =>
-        {
-          return true;
-        }
-        TokenTree::Group(group) => {
-          if scan(group.stream()) {
-            return true;
-          }
-        }
-        TokenTree::Punct(_) | TokenTree::Literal(_) => {}
+  exits::expr(expr)
+}
+
+/// The walk of [`may_leave_the_constructor`].
+mod exits {
+  use syn::{Block, Expr, Item, Pat, Stmt};
+
+  pub(super) fn expr(expr: &Expr) -> bool {
+    match expr {
+      Expr::Return(_) | Expr::Try(_) | Expr::Yield(_) | Expr::Macro(_) | Expr::Verbatim(_) => true,
+      // A body of its own: a `return` or `?` in it leaves the closure or the block.
+      Expr::Closure(_) | Expr::Async(_) | Expr::Const(_) => false,
+      Expr::Continue(_) | Expr::Infer(_) | Expr::Lit(_) | Expr::Path(_) => false,
+      Expr::Array(e) => e.elems.iter().any(self::expr),
+      Expr::Assign(e) => self::expr(&e.left) || self::expr(&e.right),
+      Expr::Await(e) => self::expr(&e.base),
+      Expr::Binary(e) => self::expr(&e.left) || self::expr(&e.right),
+      Expr::Block(e) => block(&e.block),
+      Expr::Break(e) => e.expr.as_deref().is_some_and(self::expr),
+      Expr::Call(e) => self::expr(&e.func) || e.args.iter().any(self::expr),
+      Expr::Cast(e) => self::expr(&e.expr),
+      Expr::Field(e) => self::expr(&e.base),
+      Expr::ForLoop(e) => pat(&e.pat) || self::expr(&e.expr) || block(&e.body),
+      Expr::Group(e) => self::expr(&e.expr),
+      Expr::If(e) => {
+        self::expr(&e.cond)
+          || block(&e.then_branch)
+          || e.else_branch.as_ref().is_some_and(|(_, e)| self::expr(e))
       }
-      previous_was_ident = false;
+      Expr::Index(e) => self::expr(&e.expr) || self::expr(&e.index),
+      Expr::Let(e) => pat(&e.pat) || self::expr(&e.expr),
+      Expr::Loop(e) => block(&e.body),
+      Expr::Match(e) => {
+        self::expr(&e.expr)
+          || e
+            .arms
+            .iter()
+            .any(|arm| pat(&arm.pat) || self::expr(&arm.body))
+      }
+      Expr::MethodCall(e) => self::expr(&e.receiver) || e.args.iter().any(self::expr),
+      Expr::Paren(e) => self::expr(&e.expr),
+      Expr::Range(e) => {
+        e.start.as_deref().is_some_and(self::expr) || e.end.as_deref().is_some_and(self::expr)
+      }
+      Expr::RawAddr(e) => self::expr(&e.expr),
+      Expr::Reference(e) => self::expr(&e.expr),
+      // The length is a constant, which nothing can leave a function from.
+      Expr::Repeat(e) => self::expr(&e.expr),
+      Expr::Struct(e) => {
+        e.fields.iter().any(|field| self::expr(&field.expr))
+          || e.rest.as_deref().is_some_and(self::expr)
+      }
+      Expr::TryBlock(e) => block(&e.block),
+      Expr::Tuple(e) => e.elems.iter().any(self::expr),
+      Expr::Unary(e) => self::expr(&e.expr),
+      Expr::Unsafe(e) => block(&e.block),
+      Expr::While(e) => self::expr(&e.cond) || block(&e.body),
+      _ => true,
     }
-    false
   }
-  scan(expr.to_token_stream())
+
+  fn block(block: &Block) -> bool {
+    block.stmts.iter().any(|stmt| match stmt {
+      Stmt::Local(local) => {
+        pat(&local.pat)
+          || local.init.as_ref().is_some_and(|init| {
+            expr(&init.expr) || init.diverge.as_ref().is_some_and(|(_, e)| expr(e))
+          })
+      }
+      // An item has a body of its own, but a macro call in item position may expand to anything.
+      Stmt::Item(Item::Macro(mac)) => mac.ident.is_none(),
+      Stmt::Item(_) => false,
+      Stmt::Expr(e, _) => expr(e),
+      Stmt::Macro(_) => true,
+    })
+  }
+
+  /// A pattern holds an expression in a guard, `x if …`.
+  fn pat(pat: &Pat) -> bool {
+    match pat {
+      Pat::Guard(p) => self::pat(&p.pat) || expr(&p.guard),
+      Pat::Ident(p) => p.subpat.as_ref().is_some_and(|(_, p)| self::pat(p)),
+      Pat::Or(p) => p.cases.iter().any(self::pat),
+      Pat::Paren(p) => self::pat(&p.pat),
+      Pat::Reference(p) => self::pat(&p.pat),
+      Pat::Slice(p) => p.elems.iter().any(self::pat),
+      Pat::Struct(p) => p.fields.iter().any(|field| self::pat(&field.pat)),
+      Pat::Tuple(p) => p.elems.iter().any(self::pat),
+      Pat::TupleStruct(p) => p.elems.iter().any(self::pat),
+      Pat::Type(p) => self::pat(&p.pat),
+      Pat::Const(_) | Pat::Lit(_) | Pat::Path(_) | Pat::Range(_) | Pat::Rest(_) | Pat::Wild(_) => {
+        false
+      }
+      _ => true,
+    }
+  }
 }
 
 /// Whether a field has an `init` in `new` that may disagree with its own `default` (F16).

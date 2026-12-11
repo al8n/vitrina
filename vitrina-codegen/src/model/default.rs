@@ -121,7 +121,8 @@ impl DefaultModel {
     ref mode: DefaultMode, "how `default()` builds the value" => mode_mut, set_mode, with_mode;
 
     /// `default(bound = …)`: they join the impl's where-clause, after the clauses on the field
-    /// types that are initialised by `Default::default()` and mention a type parameter.
+    /// types that are initialised by `Default::default()` and mention a parameter of the item, a
+    /// lifetime included.
     list bounds: WherePredicate, "the extra where-predicates of the impl" =>
       bounds_mut, set_bounds, with_bounds,
       push_bound, with_bound, bounds_extend, insert_bound, remove_bound, pop_bound,

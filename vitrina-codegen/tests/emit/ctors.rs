@@ -934,3 +934,219 @@ fn auto_default_delegates_when_ctor_only_init_cannot_leave() {
   assert!(text.contains("Self::new()"));
   assert!(text.contains("a: 2 + 3,"));
 }
+
+#[test]
+fn auto_default_delegates_past_a_closures_return() {
+  // The `return` is the closure's own: it cannot leave `new()`, so `Default` delegates and agrees
+  // with `new()`.
+  let a =
+    named("a", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!((|| {
+      return 7u8;
+    })()))));
+  let b = named("b", "u8").with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(9))).with_func(DefaultFnSpec::new()),
+  );
+  let s = model(vec![a, b])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_default(DefaultModel::new());
+  let text = golden("auto_default_delegates_past_a_closures_return", &s);
+  assert!(text.contains("Self::new()"));
+
+  let delegates = |init: syn::Expr| {
+    let a = named("a", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(init)));
+    let b = named("b", "u8").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(9))));
+    let s = model(vec![a, b])
+      .with_defaults(no_getters())
+      .with_ctor(CtorModel::new(ident("new")))
+      .with_default(DefaultModel::new());
+    super::common::pretty(s.emit_item().unwrap())
+      .contains("fn default() -> Self {\n        Self::new()\n    }")
+  };
+  // A body of its own: an item, an `async` block, a closure's `?`.
+  assert!(delegates(parse_quote!({
+    fn seven() -> u8 {
+      return 7;
+    }
+    seven()
+  })));
+  assert!(delegates(parse_quote!({
+    let _pending = async { return 1u8 };
+    7
+  })));
+  assert!(delegates(parse_quote!(
+    (|| Some(Some(7u8)?))().unwrap_or(0)
+  )));
+  // What can leave `new()`: a `?` in a match guard, a `return` in a `let … else`, and a macro.
+  assert!(!delegates(parse_quote!(match 7u8 {
+    n if Some(n)? > 0 => n,
+    _ => 0,
+  })));
+  assert!(!delegates(parse_quote!({
+    let Some(n) = Some(7u8) else {
+      return Self::new();
+    };
+    n
+  })));
+  assert!(!delegates(parse_quote!(seven!())));
+}
+
+#[test]
+fn a_conversion_helper_spells_the_constructors_error_lifetime() {
+  // `try_new(label: &'a str, flag: u8) -> Result<Self, &str>` gives its error `'a`. The helper
+  // takes `flag` alone, which has no lifetime to give, so it spells `'a`.
+  let label = named("label", "&'a str");
+  let flag = named("flag", "bool").with_ctor_role(
+    CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(path("parse_flag"))
+        .with_ty(ty("u8"))
+        .with_fallible(true),
+    )),
+  );
+  let generics: Generics = parse_quote!(<'a>);
+  let s = model(vec![label, flag])
+    .with_generics(generics)
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("&str")));
+
+  let text = golden(
+    "a_conversion_helper_spells_the_constructors_error_lifetime",
+    &s,
+  );
+  assert!(text.contains("-> ::core::result::Result<bool, &'a str>"));
+  assert!(
+    text.contains("pub fn try_new(label: &'a str, flag: u8) -> ::core::result::Result<Self, &str>")
+  );
+}
+
+#[test]
+fn a_conversion_helper_names_a_lifetime_of_its_own() {
+  // The error's lifetime is the extra argument's elided one, which the helper cannot name and its
+  // value cannot borrow from: it declares one of its own, which each call fills.
+  let flag = named("flag", "bool").with_ctor_role(
+    CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(path("parse_flag"))
+        .with_ty(ty("u8"))
+        .with_fallible(true),
+    )),
+  );
+  let n = named("n", "usize")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(src.len()))));
+  let s = model(vec![flag, n]).with_defaults(no_getters()).with_ctor(
+    CtorModel::new(ident("try_new"))
+      .with_error(ty("&str"))
+      .with_arg(CtorArg::new(ident("src"), ty("&str"))),
+  );
+
+  let text = golden("a_conversion_helper_names_a_lifetime_of_its_own", &s);
+  assert!(text.contains("fn __vitrina_ctor_0_0<'__vitrina>("));
+  assert!(text.contains(") -> ::core::result::Result<bool, &'__vitrina str> {"));
+}
+
+#[test]
+fn a_conversion_helper_follows_the_gated_parameters() {
+  // A borrowed parameter that may be absent: with `label` always there, `'a` is the lifetime
+  // wherever the constructor's signature has one.
+  let fallible_flag = || {
+    named("flag", "bool").with_ctor_role(
+      CtorRole::new().with_conversion(Conversion::from(
+        FnConversion::new(path("parse_flag"))
+          .with_ty(ty("u8"))
+          .with_fallible(true),
+      )),
+    )
+  };
+  let try_new = || CtorModel::new(ident("try_new")).with_error(ty("&str"));
+  let generics: Generics = parse_quote!(<'a, 'b>);
+  let gated_note = named("note", "&'b str").with_cfgs(vec![attr(quote!(#[cfg(feature = "note")]))]);
+  let s = model(vec![named("label", "&'a str"), gated_note, fallible_flag()])
+    .with_generics(generics.clone())
+    .with_defaults(no_getters())
+    .with_ctor(try_new());
+  let text: String = super::common::pretty(s.emit_item().unwrap())
+    .split_whitespace()
+    .collect();
+  assert!(text.contains("::core::result::Result<bool,&'astr>"));
+  assert!(!text.contains("::core::result::Result<bool,&str>"));
+  assert!(!text.contains("#[cfg(all("));
+
+  // Two borrowed parameters that exclude each other: the helper is written once for each, under
+  // the configurations where that one is the only one, and as written where neither is.
+  let only = |name: &str, ty_text: &str, cfg: proc_macro2::TokenStream| {
+    named(name, ty_text).with_cfgs(vec![attr(cfg)])
+  };
+  let s = model(vec![
+    only("a", "&'a str", quote!(#[cfg(feature = "a")])),
+    only("b", "&'b str", quote!(#[cfg(not(feature = "a"))])),
+    fallible_flag(),
+  ])
+  .with_generics(generics)
+  .with_defaults(no_getters())
+  .with_ctor(try_new());
+  let text: String = super::common::pretty(s.emit_item().unwrap())
+    .split_whitespace()
+    .collect();
+  for part in [
+    "#[cfg(all(feature=\"a\",not(not(feature=\"a\"))))]",
+    "#[cfg(all(not(feature=\"a\"),not(feature=\"a\")))]",
+    "->::core::result::Result<bool,&'astr>{",
+    "->::core::result::Result<bool,&'bstr>{",
+    "->::core::result::Result<bool,&str>{",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+}
+
+#[test]
+fn ctor_helpers_carry_the_constructors_evaluation_attributes() {
+  // An initialiser runs as it would in the constructor: `Location::caller()` sees the caller of
+  // `new`, and a deprecated function is allowed where the constructor allows it.
+  let at = named("at", "&'static ::core::panic::Location<'static>").with_ctor_role(
+    CtorRole::new().with_init(Init::Value(parse_quote!(::core::panic::Location::caller()))),
+  );
+  let n = named("n", "u8")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(old_seven()))));
+  let attrs = vec![
+    attr(quote!(#[track_caller])),
+    attr(quote!(#[cfg_attr(all(), allow(deprecated))])),
+  ];
+  let s = model(vec![at, n])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_common(CommonOptions::new().with_attrs(attrs)));
+  let text = golden(
+    "ctor_helpers_carry_the_constructors_evaluation_attributes",
+    &s,
+  );
+  assert_eq!(text.matches("#[track_caller]").count(), 2);
+  assert_eq!(
+    text
+      .matches("#[cfg_attr(all(), allow(deprecated))]")
+      .count(),
+    2
+  );
+
+  // A conversion's helper and a default's helper carry them too, an `expect` as an `allow`, and
+  // nothing that is not about how an expression runs.
+  let parsed = named("parsed", "u8").with_ctor_role(CtorRole::new().with_conversion(
+    Conversion::from(FnConversion::new(path("parse")).with_ty(ty("&str"))),
+  ));
+  let seeded = named("seeded", "u8").with_default(FieldDefault::new(DefaultSource::Value(
+    parse_quote!(seed()),
+  )));
+  let attrs = vec![
+    attr(quote!(#[expect(clippy::cast_possible_truncation, reason = "the seed is small")])),
+    attr(quote!(#[cfg_attr(feature = "trace", cfg_attr(debug_assertions, track_caller))])),
+    attr(quote!(#[must_use])),
+    attr(quote!(#[doc(alias = "make")])),
+  ];
+  let s = model(vec![parsed, seeded])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_common(CommonOptions::new().with_attrs(attrs)));
+  let text = super::common::pretty(s.emit_item().unwrap());
+  let allow = "#[allow(clippy::cast_possible_truncation, reason = \"the seed is small\")]";
+  let track = "#[cfg_attr(all(feature = \"trace\", debug_assertions), track_caller)]";
+  assert_eq!(text.matches(allow).count(), 2, "{text}");
+  assert_eq!(text.matches(track).count(), 2, "{text}");
+  assert_eq!(text.matches("#[must_use]").count(), 1, "{text}");
+  assert_eq!(text.matches("alias = \"make\"").count(), 1, "{text}");
+}

@@ -627,6 +627,40 @@ mod a_borrowed_field_outlives_the_struct {
   }
 }
 
+mod a_getter_requires_viewable_for_a_lifetime_only_field {
+  pub struct Label<'a>(&'a str);
+
+  // The view exists for the `'static` label only.
+  impl ::vitrina::Viewable for Label<'static> {
+    type View<'v>
+      = &'v str
+    where
+      Self: 'v;
+    type Ref<'v>
+      = &'v Self
+    where
+      Self: 'v;
+
+    fn view(&self) -> Self::View<'_> {
+      self.0
+    }
+
+    fn view_ref(&self) -> Self::Ref<'_> {
+      self
+    }
+  }
+
+  include!("a_getter_requires_viewable_for_a_lifetime_only_field.rs");
+
+  #[test]
+  fn the_getter_is_there_for_the_lifetime_with_a_view() {
+    let s = S {
+      label: Label("static"),
+    };
+    assert_eq!(s.label(), "static");
+  }
+}
+
 mod emit_item_keeps_fields_private_and_attrs {
   include!("emit_item_keeps_fields_private_and_attrs.rs");
 
@@ -1467,12 +1501,12 @@ mod default_fn_and_const_generated {
 mod pinned_inside_option_shadow_fn {
   // Pinned projections on `Option<String>` take `&String` / `&mut String` directly.
   #[allow(clippy::ptr_arg)]
-  const fn __vitrina_inner(s: &String) -> &str {
+  const fn projected_inner(s: &String) -> &str {
     s.as_str()
   }
 
   #[allow(clippy::ptr_arg)]
-  const fn __vitrina_inner_mut(s: &mut String) -> &mut str {
+  const fn projected_inner_mut(s: &mut String) -> &mut str {
     s.as_mut_str()
   }
 
@@ -1491,7 +1525,7 @@ mod pinned_inside_option_shadow_fn {
   }
 
   #[test]
-  fn projection_function_named_after_internal_binding_compiles() {
+  fn a_pinned_projection_inside_an_option_compiles() {
     let mut s = S {
       label: Some(String::from("ok")),
     };
@@ -2098,5 +2132,111 @@ mod auto_default_delegates_when_ctor_only_init_cannot_leave {
   fn default_agrees_with_new() {
     let (n, d) = (S::new(), S::default());
     assert_eq!((n.a, n.b, d.a, d.b), (5, 9, 5, 9));
+  }
+}
+
+mod auto_default_delegates_past_a_closures_return {
+  #![allow(clippy::needless_return, clippy::redundant_closure_call)]
+
+  include!("auto_default_delegates_past_a_closures_return.rs");
+
+  #[test]
+  fn default_agrees_with_new() {
+    let (n, d) = (S::new(), S::default());
+    assert_eq!((n.a, n.b, d.a, d.b), (7, 9, 7, 9));
+  }
+}
+
+/// The conversion that both lifetime goldens call: its error borrows nothing.
+fn parse_flag(value: u8) -> Result<bool, &'static str> {
+  match value {
+    0 => Ok(false),
+    1 => Ok(true),
+    _ => Err("not a flag"),
+  }
+}
+
+mod a_conversion_helper_spells_the_constructors_error_lifetime {
+  // `-> Result<Self, &str>` takes `'a`, as the item writes it. The lint that says so has another
+  // name on a newer toolchain, and the first lint level allows the name the toolchain lacks.
+  #![allow(unknown_lints, renamed_and_removed_lints)]
+  #![allow(elided_named_lifetimes, mismatched_lifetime_syntaxes)]
+
+  use super::parse_flag;
+
+  include!("a_conversion_helper_spells_the_constructors_error_lifetime.rs");
+
+  #[test]
+  fn the_error_takes_the_lifetime_of_the_label() {
+    let label = String::from("on");
+    let s = S::try_new(&label, 1).unwrap();
+    assert_eq!((s.label, s.flag), ("on", true));
+    assert_eq!(S::try_new(&label, 2).err(), Some("not a flag"));
+  }
+}
+
+mod a_conversion_helper_names_a_lifetime_of_its_own {
+  use super::parse_flag;
+
+  include!("a_conversion_helper_names_a_lifetime_of_its_own.rs");
+
+  #[test]
+  fn the_error_borrows_as_the_signature_says() {
+    let source = String::from("abc");
+    let s = S::try_new(1, &source).unwrap();
+    assert_eq!((s.flag, s.n), (true, 3));
+    assert_eq!(S::try_new(2, &source).err(), Some("not a flag"));
+  }
+}
+
+mod ctor_helpers_carry_the_constructors_evaluation_attributes {
+  #![deny(deprecated)]
+
+  #[deprecated = "a stand-in for a deprecated initialiser"]
+  fn old_seven() -> u8 {
+    7
+  }
+
+  include!("ctor_helpers_carry_the_constructors_evaluation_attributes.rs");
+
+  #[test]
+  fn an_initialiser_runs_as_in_the_constructor() {
+    let s = S::new();
+    let line = line!() - 1;
+    assert_eq!((s.at.line(), s.n), (line, 7));
+    assert!(s.at.file().ends_with("mod.rs"), "{}", s.at.file());
+  }
+}
+
+mod take_requires_default_for_a_lifetime_only_field {
+  pub struct Label<'a>(&'a str);
+
+  impl Default for Label<'static> {
+    fn default() -> Self {
+      Label("none")
+    }
+  }
+
+  include!("take_requires_default_for_a_lifetime_only_field.rs");
+
+  #[test]
+  fn take_is_there_for_the_lifetime_with_a_default() {
+    let mut s = S {
+      label: Label("first"),
+    };
+    assert_eq!(s.take_label().0, "first");
+    assert_eq!(s.label.0, "none");
+  }
+}
+
+mod a_conditional_must_use_replaces_the_default_one {
+  #![deny(unused_attributes)]
+
+  include!("a_conditional_must_use_replaces_the_default_one.rs");
+
+  #[test]
+  fn each_builder_has_one_must_use() {
+    let s = S { x: 0, y: 0, z: 0 }.with_x(1).with_y(2).with_z(3);
+    assert_eq!((s.x, s.y, s.z), (1, 2, 3));
   }
 }

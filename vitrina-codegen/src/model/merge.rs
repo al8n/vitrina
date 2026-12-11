@@ -13,13 +13,14 @@
 //! - a family that a shape word switches on merges like any other, so a type-level `skip(...)`
 //!   reaches it.
 
-use proc_macro2::{Ident, Span};
-use syn::{Generics, ext::IdentExt};
+use proc_macro2::{Ident, Span, TokenStream, TokenTree};
+use quote::ToTokens;
+use syn::{Generics, Path, Visibility, ext::IdentExt};
 
 use super::{
-  Conversion, CtorModel, CtorRole, DefaultMode, EnumModel, Families, Family, FieldIdent,
-  FieldModel, FieldShape, StructModel, StructShape, VariantFamilies, VariantFamily, VariantModel,
-  VecKey, VecTable, ViewSpec,
+  CommonOptions, Conversion, CtorModel, CtorRole, DefaultMode, DefaultSource, EnumModel, Families,
+  Family, FieldIdent, FieldModel, FieldShape, Init, SetterSpec, StructModel, StructShape,
+  VariantFamilies, VariantFamily, VariantModel, VecKey, VecTable, ViewSpec, WithSpec,
   spec::{FamilySpec, ViewRole},
   strings,
 };
@@ -73,9 +74,10 @@ impl StructModel {
       .collect()
   }
 
-  /// Checks the struct against every rule the model can see: the reserved prefix, the merge of
-  /// each field, the families of a unit struct, the `rename` of a tuple struct's fields, the names
-  /// of the generated helpers, the constructors and `Default`.
+  /// Checks the struct against every rule the model can see: the reserved prefix, the names of the
+  /// generic parameters, the merge of each field, the families of a unit struct, the `rename` of a
+  /// tuple struct's fields, the names of the constructors' parameters, the constructors and
+  /// `Default`.
   ///
   /// The check reads the model before any `#[cfg]` is evaluated, and reasons about no
   /// configuration: a rule that a `cfg`-gated field or constructor would break in some
@@ -87,6 +89,8 @@ impl StructModel {
   pub fn check(&self) -> Result<(), ModelError> {
     self.check_field_shape()?;
     check_reserved(self.user_names())?;
+    check_reserved_syntax(self.user_syntax())?;
+    check_item_name(self.ident(), self.generics())?;
     let merged = self.merge_fields()?;
 
     if self.shape() == StructShape::Unit {
@@ -112,9 +116,139 @@ impl StructModel {
       check_field_default(field, &site)?;
     }
 
-    // Two constructors with one name are `DuplicateCtor`; a helper against either is a collision.
-    self.check_ctors()?;
-    self.check_helper_names()
+    self.check_const_params()?;
+    self.check_ctors()
+  }
+
+  /// Refuses a constructor parameter, a field's or an extra argument, named like a const parameter
+  /// of the item: Rust reads the parameter's pattern as that constant (E0158).
+  fn check_const_params(&self) -> Result<(), ModelError> {
+    let consts: Vec<&Ident> = self
+      .generics()
+      .const_params()
+      .map(|param| &param.ident)
+      .collect();
+    let constant = |name: &str| {
+      consts
+        .iter()
+        .find(|constant| constant.unraw() == name)
+        .copied()
+    };
+    for (index, field) in self.fields().iter().enumerate() {
+      if !self.is_a_parameter(field) {
+        continue;
+      }
+      let Some(stem) = crate::emit::stem(field, self.shape(), self.fields().len()) else {
+        continue;
+      };
+      if let Some(constant) = constant(&stem) {
+        return Err(ModelError::new(
+          field_site(index, field),
+          Rule::ParamNamedLikeConst(constant.clone()),
+        ));
+      }
+    }
+    for (index, ctor) in self.ctors().iter().enumerate() {
+      for arg in ctor.args() {
+        if let Some(constant) = constant(&arg.name().unraw().to_string()) {
+          let at = EntrySite::new("new", index).with_option("args");
+          return Err(ModelError::new(
+            Site::item().with_entry(at),
+            Rule::ParamNamedLikeConst(constant.clone()),
+          ));
+        }
+      }
+    }
+    Ok(())
+  }
+
+  /// The user's expressions, paths, types and bounds that the emitters write into generated code,
+  /// each with its site: the item's generics, visibility and runtime path, each field's type, the
+  /// views, conversions and bounds of its entries, its constructor entries and its default, each
+  /// constructor's error, extra arguments and options, and the bounds of `Default`.
+  fn user_syntax(&self) -> Vec<(Site, TokenStream)> {
+    let mut out = Vec::new();
+    item_syntax(self.generics(), self.vis(), self.crate_path(), &mut out);
+    families_syntax(self.defaults(), &Site::item(), &mut out);
+    for (index, field) in self.fields().iter().enumerate() {
+      let site = field_site(index, field);
+      push_syntax(&mut out, site.clone(), field.ty());
+      match field.shape() {
+        FieldShape::Option(shape) => {
+          if let Some(inner) = shape.inner() {
+            push_syntax(&mut out, site.clone(), inner);
+          }
+        }
+        FieldShape::Vec(shape) => {
+          if let Some(element) = shape.element() {
+            push_syntax(&mut out, site.clone(), element);
+          }
+        }
+        FieldShape::Plain => {}
+      }
+      families_syntax(field.families(), &site, &mut out);
+      for (position, role) in field.ctor_roles().iter().enumerate() {
+        let at = EntrySite::new("new", position);
+        conversion_syntax(role.conversion(), &site, at, &mut out);
+        let init = site.clone().with_entry(at.with_option("init"));
+        match role.init() {
+          Some(Init::Path(path)) => push_syntax(&mut out, init, path),
+          Some(Init::Value(expr)) => push_syntax(&mut out, init, expr),
+          None => {}
+        }
+      }
+      if let Some(default) = field.default() {
+        let at = EntrySite::new("default", 0);
+        match default.source() {
+          DefaultSource::Default => {}
+          DefaultSource::Path(path) => {
+            push_syntax(
+              &mut out,
+              site.clone().with_entry(at.with_option("path")),
+              path,
+            );
+          }
+          DefaultSource::Value(expr) => {
+            push_syntax(
+              &mut out,
+              site.clone().with_entry(at.with_option("value")),
+              expr,
+            );
+          }
+        }
+        if let Some(func) = default.func() {
+          common_syntax(func.common(), &site, at, &mut out);
+        }
+        if let Some(constant) = default.constant() {
+          common_syntax(constant.common(), &site, at, &mut out);
+        }
+      }
+    }
+    for (index, ctor) in self.ctors().iter().enumerate() {
+      let at = EntrySite::new("new", index);
+      if let Some(error) = ctor.error() {
+        push_syntax(
+          &mut out,
+          Site::item().with_entry(at.with_option("error")),
+          error,
+        );
+      }
+      for arg in ctor.args() {
+        push_syntax(
+          &mut out,
+          Site::item().with_entry(at.with_option("args")),
+          arg.ty(),
+        );
+      }
+      common_syntax(ctor.common(), &Site::item(), at, &mut out);
+    }
+    if let Some(default) = self.default() {
+      let at = EntrySite::new("default", 0).with_option("bound");
+      for bound in default.bounds() {
+        push_syntax(&mut out, Site::item().with_entry(at), bound);
+      }
+    }
+    out
   }
 
   /// Every identifier of the user's that the struct gives the emitters, with its site: the item's
@@ -162,45 +296,6 @@ impl StructModel {
       }
     }
     names
-  }
-
-  /// Checks that the generated default functions, the generated default constants and the
-  /// constructors, which share the type's value namespace, have one name each, whatever their
-  /// `cfg`s: a path such as `#[serde(default = "Pool::shared")]` then names one function in every
-  /// configuration.
-  fn check_helper_names(&self) -> Result<(), ModelError> {
-    let mut taken: Vec<(String, Site)> = Vec::new();
-    let mut take = |name: Ident, site: Site| -> Result<(), ModelError> {
-      let raw = name.unraw().to_string();
-      if let Some((_, first)) = taken.iter().find(|(other, _)| *other == raw) {
-        return Err(ModelError::new(
-          site,
-          Rule::NameCollision(NameCollision::new(name, first.clone())),
-        ));
-      }
-      taken.push((raw, site));
-      Ok(())
-    };
-    for (index, ctor) in self.ctors().iter().enumerate() {
-      take(
-        ctor.name().clone(),
-        Site::item().with_entry(EntrySite::new("new", index)),
-      )?;
-    }
-    for (index, field) in self.fields().iter().enumerate() {
-      let site = field_site(index, field);
-      for (option, name) in
-        crate::emit::default_helper_names(field, self.shape(), self.fields().len())
-      {
-        take(
-          name,
-          site
-            .clone()
-            .with_entry(EntrySite::new("default", 0).with_option(option)),
-        )?;
-      }
-    }
-    Ok(())
   }
 
   /// Checks that every field's identifier matches the struct's shape and declaration order, and
@@ -456,6 +551,8 @@ impl EnumModel {
   /// The first rule the enum breaks.
   pub fn check(&self) -> Result<(), ModelError> {
     check_reserved(self.user_names())?;
+    check_reserved_syntax(self.user_syntax())?;
+    check_item_name(self.ident(), self.generics())?;
     self.merge_variants()?;
 
     if self.display() && self.as_str().is_none() {
@@ -588,6 +685,31 @@ impl EnumModel {
       }
     }
     Ok(())
+  }
+
+  /// The user's types and bounds that the emitters write into generated code, each with its site:
+  /// the item's generics, visibility and runtime path, each variant's payload type, and the bounds
+  /// of every entry.
+  fn user_syntax(&self) -> Vec<(Site, TokenStream)> {
+    let mut out = Vec::new();
+    item_syntax(self.generics(), self.vis(), self.crate_path(), &mut out);
+    variant_families_syntax(self.defaults(), &Site::item(), &mut out);
+    for (index, variant) in self.variants().iter().enumerate() {
+      let site = variant_site(index, variant);
+      if let Some(payload) = variant.payload() {
+        push_syntax(&mut out, site.clone(), payload);
+      }
+      variant_families_syntax(variant.families(), &site, &mut out);
+    }
+    if let Some(spec) = self.as_str() {
+      let at = EntrySite::new("as_str", 0);
+      common_syntax(spec.common(), &Site::item(), at, &mut out);
+    }
+    if let Some(spec) = self.parse() {
+      let at = EntrySite::new("from_str", 0);
+      common_syntax(spec.common(), &Site::item(), at, &mut out);
+    }
+    out
   }
 
   /// Every identifier of the user's that the enum gives the emitters, with its site: the item's
@@ -1180,9 +1302,201 @@ pub(crate) fn is_reserved(ident: &Ident) -> bool {
 
 /// Refuses the first of `names` that begins with the reserved prefix: then no name of the user's
 /// can be one an emitter introduces.
-fn check_reserved<'a>(names: Vec<(Site, &'a Ident)>) -> Result<(), ModelError> {
+fn check_reserved(names: Vec<(Site, &Ident)>) -> Result<(), ModelError> {
   match names.into_iter().find(|(_, name)| is_reserved(name)) {
     Some((site, name)) => Err(ModelError::new(site, Rule::ReservedName(name.clone()))),
+    None => Ok(()),
+  }
+}
+
+/// Refuses the first identifier in the user's syntax that begins with the reserved prefix: then no
+/// expression, path, type or bound of the user's can name what an emitter introduces, such as a
+/// builder's parameter or a generated type parameter.
+fn check_reserved_syntax(syntax: Vec<(Site, TokenStream)>) -> Result<(), ModelError> {
+  for (site, tokens) in syntax {
+    if let Some(name) = first_reserved(tokens) {
+      return Err(ModelError::new(site, Rule::ReservedName(name)));
+    }
+  }
+  Ok(())
+}
+
+/// The first identifier in `tokens` that begins with the reserved prefix, a lifetime's included.
+fn first_reserved(tokens: TokenStream) -> Option<Ident> {
+  tokens.into_iter().find_map(|token| match token {
+    TokenTree::Ident(ident) => is_reserved(&ident).then_some(ident),
+    TokenTree::Group(group) => first_reserved(group.stream()),
+    TokenTree::Punct(_) | TokenTree::Literal(_) => None,
+  })
+}
+
+fn push_syntax(out: &mut Vec<(Site, TokenStream)>, site: Site, syntax: &impl ToTokens) {
+  out.push((site, syntax.to_token_stream()));
+}
+
+/// The item's generic parameters, with their bounds and defaults, its where-clause, its
+/// visibility and the path of the runtime.
+fn item_syntax(
+  generics: &Generics,
+  vis: &Visibility,
+  crate_path: &Path,
+  out: &mut Vec<(Site, TokenStream)>,
+) {
+  push_syntax(out, Site::item(), generics);
+  if let Some(where_clause) = &generics.where_clause {
+    push_syntax(out, Site::item(), where_clause);
+  }
+  push_syntax(out, Site::item(), vis);
+  push_syntax(out, Site::item(), crate_path);
+}
+
+/// The bounds and the visibility of an entry.
+fn common_syntax(
+  common: &CommonOptions,
+  site: &Site,
+  at: EntrySite,
+  out: &mut Vec<(Site, TokenStream)>,
+) {
+  for bound in common.bounds() {
+    push_syntax(out, site.clone().with_entry(at.with_option("bound")), bound);
+  }
+  if let Some(vis) = common.vis() {
+    push_syntax(out, site.clone().with_entry(at.with_option("vis")), vis);
+  }
+}
+
+/// The types and the function of a conversion.
+fn conversion_syntax(
+  conversion: &Conversion,
+  site: &Site,
+  at: EntrySite,
+  out: &mut Vec<(Site, TokenStream)>,
+) {
+  match conversion {
+    Conversion::None | Conversion::Into => {}
+    Conversion::TryInto(conversion) => {
+      if let Some(error) = conversion.error() {
+        push_syntax(out, site.clone().with_entry(at.with_option("error")), error);
+      }
+    }
+    Conversion::Fn(conversion) => {
+      if let Some(ty) = conversion.ty() {
+        push_syntax(out, site.clone().with_entry(at.with_option("type")), ty);
+      }
+      push_syntax(
+        out,
+        site.clone().with_entry(at.with_option("fn")),
+        conversion.func(),
+      );
+      if let Some(error) = conversion.error() {
+        push_syntax(out, site.clone().with_entry(at.with_option("error")), error);
+      }
+    }
+  }
+}
+
+/// The bounds and visibility of each entry of a family.
+fn entries_syntax<S: FamilySpec>(specs: &[S], site: &Site, out: &mut Vec<(Site, TokenStream)>) {
+  for (index, spec) in specs.iter().enumerate() {
+    common_syntax(
+      spec.spec_common(),
+      site,
+      EntrySite::new(S::WORD, index),
+      out,
+    );
+  }
+}
+
+/// The bounds, visibility and view of each entry of a view role.
+fn roles_syntax<S: ViewRole>(specs: &[S], site: &Site, out: &mut Vec<(Site, TokenStream)>) {
+  entries_syntax(specs, site, out);
+  for (index, spec) in specs.iter().enumerate() {
+    let at = EntrySite::new(S::WORD, index);
+    match spec.role_view() {
+      Some(ViewSpec::TraitAs(ty)) => {
+        push_syntax(out, site.clone().with_entry(at.with_option("type")), ty);
+      }
+      Some(ViewSpec::Pinned(pinned)) => {
+        push_syntax(
+          out,
+          site.clone().with_entry(at.with_option("type")),
+          pinned.ty(),
+        );
+        push_syntax(
+          out,
+          site.clone().with_entry(at.with_option("fn")),
+          pinned.func(),
+        );
+      }
+      _ => {}
+    }
+  }
+}
+
+/// The conversion of each `set` or `with` entry.
+fn conversions_syntax<S: FamilySpec>(
+  specs: &[S],
+  conversion: impl Fn(&S) -> Option<&Conversion>,
+  site: &Site,
+  out: &mut Vec<(Site, TokenStream)>,
+) {
+  entries_syntax(specs, site, out);
+  for (index, spec) in specs.iter().enumerate() {
+    if let Some(conversion) = conversion(spec) {
+      conversion_syntax(conversion, site, EntrySite::new(S::WORD, index), out);
+    }
+  }
+}
+
+/// Everything a field's families hold, the rows of its `vec` table included.
+fn families_syntax(families: &Families, site: &Site, out: &mut Vec<(Site, TokenStream)>) {
+  roles_syntax(families.getters(), site, out);
+  roles_syntax(families.muts(), site, out);
+  roles_syntax(families.refs(), site, out);
+  roles_syntax(families.ref_muts(), site, out);
+  entries_syntax(families.intos(), site, out);
+  conversions_syntax(families.setters(), SetterSpec::conversion, site, out);
+  conversions_syntax(families.withs(), WithSpec::conversion, site, out);
+  entries_syntax(families.clears(), site, out);
+  entries_syntax(families.updates(), site, out);
+  entries_syntax(families.maybe_sets(), site, out);
+  entries_syntax(families.maybe_withs(), site, out);
+  entries_syntax(families.withouts(), site, out);
+  entries_syntax(families.takes(), site, out);
+  entries_syntax(families.toggles(), site, out);
+  entries_syntax(families.set_ifs(), site, out);
+  entries_syntax(families.with_ifs(), site, out);
+  for key in VecKey::ALL {
+    let at = EntrySite::new(key.key(), 0);
+    common_syntax(families.vec().row(key).common(), site, at, out);
+  }
+}
+
+/// Everything a variant's families hold.
+fn variant_families_syntax(
+  families: &VariantFamilies,
+  site: &Site,
+  out: &mut Vec<(Site, TokenStream)>,
+) {
+  entries_syntax(families.predicates(), site, out);
+  entries_syntax(families.unwraps(), site, out);
+  entries_syntax(families.try_unwraps(), site, out);
+}
+
+/// Refuses a type or const parameter with the item's name: every impl the emitters write names
+/// the item, as `impl<State> State<State>`, and there the parameter would hide it (E0109, E0747).
+fn check_item_name(item: &Ident, generics: &Generics) -> Result<(), ModelError> {
+  let item = item.unraw();
+  let shadow = generics
+    .type_params()
+    .map(|param| &param.ident)
+    .chain(generics.const_params().map(|param| &param.ident))
+    .find(|param| param.unraw() == item);
+  match shadow {
+    Some(param) => Err(ModelError::new(
+      Site::item(),
+      Rule::ParamNamedLikeItem(param.clone()),
+    )),
     None => Ok(()),
   }
 }

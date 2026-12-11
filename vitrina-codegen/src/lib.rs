@@ -23,7 +23,8 @@
 //! nothing in the user's scope can change what it means: every runtime name goes through the
 //! model's crate path, and every other one is absolute. A field's getters are `const fn`s through
 //! the runtime's viewers where the model asks for `const`, and none carries a clause on the
-//! field's type except the runtime path of a field whose type names a type parameter of the item.
+//! field's type except the runtime path of a field whose type names a parameter of the item, a
+//! lifetime included.
 //!
 //! Two limits belong to the language. A getter that takes a reference is refused by rustc on a
 //! `#[repr(packed)]` struct (E0793), so such a struct takes `by = copy`; and `into_x` moves out of

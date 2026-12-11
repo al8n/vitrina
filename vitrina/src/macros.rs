@@ -35,8 +35,9 @@
 ///   `__vitrina_view_ref`, `__vitrina_view_mut`, `__vitrina_view_ref_mut`; `const fn` in the const
 ///   modes and plain `fn` in `runtime` mode) inside an anonymous constant that the trait impls and
 ///   viewers all call by path. Because it is a free function, `return` stays inside the projection
-///   and `Self` is not in scope (name `Type` directly inside a body instead of `Self`). The
-///   `__vitrina_*` identifier prefix is reserved by the crate.
+///   and `Self` is not in scope in a body (name `Type` there instead). The result type may say
+///   `Self`, as the trait impl reads it: the function returns the trait's associated type, such as
+///   `<Type as Viewable>::Ref<'a>`. The `__vitrina_*` identifier prefix is reserved by the crate.
 ///
 /// The first word selects what is written, and may be left out:
 ///
@@ -139,28 +140,28 @@ macro_rules! viewable {
       #[inline]
       const fn __vitrina_view<$v_lt, $($g)*>(
         $v: &$v_lt $crate::__private::Identity<$ty>,
-      ) -> $view $($w)* {
+      ) -> <$ty as $crate::Viewable>::View<$v_lt> $($w)* {
         $($view_body)*
       }
 
       #[inline]
       const fn __vitrina_view_ref<$r_lt, $($g)*>(
         $r: &$r_lt $crate::__private::Identity<$ty>,
-      ) -> $rf $($w)* {
+      ) -> <$ty as $crate::Viewable>::Ref<$r_lt> $($w)* {
         $($ref_body)*
       }
 
       #[inline]
       const fn __vitrina_view_mut<$m_lt, $($g)*>(
         $m: &$m_lt mut $crate::__private::Identity<$ty>,
-      ) -> $view_mut $($w)* {
+      ) -> <$ty as $crate::ViewableMut>::ViewMut<$m_lt> $($w)* {
         $($mut_body)*
       }
 
       #[inline]
       const fn __vitrina_view_ref_mut<$rm_lt, $($g)*>(
         $rm: &$rm_lt mut $crate::__private::Identity<$ty>,
-      ) -> $rf_mut $($w)* {
+      ) -> <$ty as $crate::ViewableMut>::RefMut<$rm_lt> $($w)* {
         $($ref_mut_body)*
       }
 
@@ -270,28 +271,28 @@ macro_rules! viewable {
       #[inline]
       fn __vitrina_view<$v_lt, $($g)*>(
         $v: &$v_lt $crate::__private::Identity<$ty>,
-      ) -> $view $($w)* {
+      ) -> <$ty as $crate::Viewable>::View<$v_lt> $($w)* {
         $($view_body)*
       }
 
       #[inline]
       fn __vitrina_view_ref<$r_lt, $($g)*>(
         $r: &$r_lt $crate::__private::Identity<$ty>,
-      ) -> $rf $($w)* {
+      ) -> <$ty as $crate::Viewable>::Ref<$r_lt> $($w)* {
         $($ref_body)*
       }
 
       #[inline]
       const fn __vitrina_view_mut<$m_lt, $($g)*>(
         $m: &$m_lt mut $crate::__private::Identity<$ty>,
-      ) -> $view_mut $($w)* {
+      ) -> <$ty as $crate::ViewableMut>::ViewMut<$m_lt> $($w)* {
         $($mut_body)*
       }
 
       #[inline]
       const fn __vitrina_view_ref_mut<$rm_lt, $($g)*>(
         $rm: &$rm_lt mut $crate::__private::Identity<$ty>,
-      ) -> $rf_mut $($w)* {
+      ) -> <$ty as $crate::ViewableMut>::RefMut<$rm_lt> $($w)* {
         $($ref_mut_body)*
       }
 
@@ -364,28 +365,28 @@ macro_rules! viewable {
       #[inline]
       fn __vitrina_view<$v_lt, $($g)*>(
         $v: &$v_lt $crate::__private::Identity<$ty>,
-      ) -> $view $($w)* {
+      ) -> <$ty as $crate::Viewable>::View<$v_lt> $($w)* {
         $($view_body)*
       }
 
       #[inline]
       fn __vitrina_view_ref<$r_lt, $($g)*>(
         $r: &$r_lt $crate::__private::Identity<$ty>,
-      ) -> $rf $($w)* {
+      ) -> <$ty as $crate::Viewable>::Ref<$r_lt> $($w)* {
         $($ref_body)*
       }
 
       #[inline]
       fn __vitrina_view_mut<$m_lt, $($g)*>(
         $m: &$m_lt mut $crate::__private::Identity<$ty>,
-      ) -> $view_mut $($w)* {
+      ) -> <$ty as $crate::ViewableMut>::ViewMut<$m_lt> $($w)* {
         $($mut_body)*
       }
 
       #[inline]
       fn __vitrina_view_ref_mut<$rm_lt, $($g)*>(
         $rm: &$rm_lt mut $crate::__private::Identity<$ty>,
-      ) -> $rf_mut $($w)* {
+      ) -> <$ty as $crate::ViewableMut>::RefMut<$rm_lt> $($w)* {
         $($ref_mut_body)*
       }
 

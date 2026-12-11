@@ -621,7 +621,7 @@ fn enum_refusals_with_spans() {
   assert!(err.to_string().contains("as_str"), "got: {err}");
   assert_eq!(span_text(src, &err), "rename_all");
 
-  // `from_str` string collision.
+  // `from_str` string collision spans the colliding `str` literal.
   let src = r#"
     #[vitrina(from_str(ignore_case))]
     pub enum E {
@@ -632,7 +632,7 @@ fn enum_refusals_with_spans() {
   "#;
   let err = parse_err(src);
   assert!(err.to_string().contains("UserPost"), "got: {err}");
-  assert_eq!(span_text(src, &err), "str");
+  assert_eq!(span_text(src, &err), r#""user-post""#);
 
   // `unwrap` on unit variant.
   let src = "pub enum E { #[vitrina(unwrap)] A }";
@@ -744,11 +744,11 @@ fn grammar_and_model_refusals_preserve_spans() {
   assert!(err.to_string().contains("try"), "got: {err}");
   assert_eq!(span_text(src, &err), "error");
 
-  // Bare generic under type-level `const` maps to the field span.
+  // Bare generic under type-level `const` maps back to the originating type-level `const`.
   let src = "#[vitrina(get(const))] pub struct S<T> { any: T }";
   let err = parse_err(src);
   assert!(err.to_string().contains("const = false"), "got: {err}");
-  assert_eq!(span_text(src, &err), "any");
+  assert_eq!(span_text(src, &err), "const");
 
   // `const` with `into`.
   let src = "pub struct S { #[vitrina(set(const, into))] x: String }";
@@ -820,11 +820,16 @@ fn grammar_and_model_refusals_preserve_spans() {
   let err = parse_err(src);
   assert!(err.to_string().contains("visibility"), "got: {err}");
 
-  // Generated generic parameter collision (`__V`, `__I`, `'__vitrina`).
-  let src = "pub struct S<__V> { #[vitrina(set(try_into))] x: __V }";
+  // Generated generic parameter collision (`__VitrinaV`, `__VitrinaI`, `'__vitrina`).
+  let src = "pub struct S<__VitrinaV> { #[vitrina(set(try_into))] x: __VitrinaV }";
   let err = parse_err(src);
-  assert!(err.to_string().contains("__V"), "got: {err}");
-  assert_eq!(span_text(src, &err), "__V");
+  assert!(err.to_string().contains("__VitrinaV"), "got: {err}");
+  assert_eq!(span_text(src, &err), "__VitrinaV");
+
+  let src = "pub struct S<const __VitrinaI: usize> { #[vitrina(vec(contains))] items: Vec<u8> }";
+  let err = parse_err(src);
+  assert!(err.to_string().contains("__VitrinaI"), "got: {err}");
+  assert_eq!(span_text(src, &err), "__VitrinaI");
 
   let src = "#[vitrina(from_str)] pub enum E<'__vitrina> { A }";
   let err = parse_err(src);
@@ -1023,4 +1028,311 @@ fn default_modes_and_type_level_skip() {
   // Field entry switches `get` back on despite type-level `skip(get)`.
   let f1 = model.merge_field(1).unwrap();
   assert_eq!(f1.families().getters().len(), 1);
+}
+
+// ---- Round 1 regression tests ----
+
+#[test]
+fn disjoint_unnamed_entries_merge_before_validation() {
+  // Getter `type` and `fn` split across unnamed entries and across attributes (F12 rule 6).
+  let model = parse_struct(
+    r#"
+    pub struct S {
+      #[vitrina(get(type = &str))]
+      #[vitrina(get(fn = String::as_str, vis = pub(crate)))]
+      a: String,
+      #[vitrina(
+        set(type = &str),
+        set(fn = parse_b),
+        set(try),
+        set(error = ParseErr),
+      )]
+      b: u32,
+      #[vitrina(with(try_into), with(error = ConvErr))]
+      c: u64,
+    }
+    "#,
+  );
+
+  let fa = model.merge_field(0).unwrap();
+  assert_eq!(fa.families().getters().len(), 1);
+  assert!(matches!(
+    fa.families().getters()[0].view(),
+    Some(ViewSpec::Pinned(_))
+  ));
+  assert_eq!(
+    fa.families().getters()[0].common().vis(),
+    Some(&parse_quote!(pub(crate)))
+  );
+
+  let fb = model.merge_field(1).unwrap();
+  assert_eq!(fb.families().setters().len(), 1);
+  match fb.families().setters()[0].conversion() {
+    Some(Conversion::Fn(fc)) => {
+      assert_eq!(fc.ty(), Some(&parse_quote!(&str)));
+      assert!(fc.fallible());
+      assert_eq!(fc.error(), Some(&parse_quote!(ParseErr)));
+    }
+    other => panic!("expected Fn conversion, got {other:?}"),
+  }
+
+  let fc = model.merge_field(2).unwrap();
+  assert_eq!(fc.families().withs().len(), 1);
+  match fc.families().withs()[0].conversion() {
+    Some(Conversion::TryInto(ti)) => {
+      assert_eq!(ti.error(), Some(&parse_quote!(ConvErr)));
+    }
+    other => panic!("expected TryInto conversion, got {other:?}"),
+  }
+
+  // Named entries stay independent of unnamed entries.
+  let src = r#"
+    pub struct S {
+      #[vitrina(get(type = &str), get(name = raw_str, fn = String::as_str))]
+      a: String,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("type"), "got: {err}");
+  assert_eq!(span_text(src, &err), "fn");
+
+  let src = r#"
+    pub struct S {
+      #[vitrina(set(name = from_str, fn = parse_b), set(type = &str))]
+      b: u32,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("fn"), "got: {err}");
+  assert_eq!(span_text(src, &err), "type");
+
+  // Duplicate single-value option across unnamed entries spans the second token.
+  let src = "pub struct S { #[vitrina(get(type = &str), get(type = &[u8]))] a: String }";
+  let err = parse_err(src);
+  assert!(err.to_string().contains("twice"), "got: {err}");
+  assert_eq!(span_text(src, &err), "type");
+
+  // Conflicting conversion across unnamed entries spans the second option.
+  let src = "pub struct S { #[vitrina(set(fn = parse), set(into))] a: u32 }";
+  let err = parse_err(src);
+  assert!(err.to_string().contains("into"), "got: {err}");
+  assert_eq!(span_text(src, &err), "into");
+}
+
+#[test]
+fn conditional_ctor_param_overlap_defers_to_codegen() {
+  // Equal `#[cfg(any())]` gates do not cause an unconditional constructor parameter collision.
+  let model = parse_struct(
+    r#"
+    #[vitrina(new, skip(get))]
+    pub struct S {
+      #[cfg(any())]
+      r#type: u8,
+      #[cfg(any())]
+      type_: u8,
+    }
+    "#,
+  );
+  assert!(
+    model.emit_impls().is_ok(),
+    "codegen should emit cfg-guarded constructor without error"
+  );
+}
+
+#[test]
+fn enum_and_struct_hidden_helper_collisions_refused() {
+  // Enum unwrap panic helper `__vitrina_variant_name` collision on multi-variant enum.
+  let src = r#"
+    pub enum E {
+      #[vitrina(unwrap(rename = __vitrina_variant_name))]
+      A(u8),
+      B,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(
+    err.to_string().contains("__vitrina_variant_name"),
+    "got: {err}"
+  );
+  assert_eq!(span_text(src, &err), "__vitrina_variant_name");
+
+  // Variant named `__vitrina_variant_name` shifts the panic helper to `__vitrina_variant_name_`.
+  let src = r#"
+    pub enum E {
+      #[vitrina(unwrap(rename = __vitrina_variant_name_))]
+      __vitrina_variant_name(u8),
+      B,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(
+    err.to_string().contains("__vitrina_variant_name_"),
+    "got: {err}"
+  );
+  assert_eq!(span_text(src, &err), "__vitrina_variant_name_");
+
+  // Single unconditional variant emits no panic helper, so `__vitrina_variant_name` is free.
+  let single = parse_enum(
+    r#"
+    pub enum Single {
+      #[vitrina(unwrap(rename = __vitrina_variant_name))]
+      Only(u8),
+    }
+    "#,
+  );
+  assert!(single.emit_impls().is_ok());
+
+  // `display` reserves `__vitrina_as_str` before `from_str`.
+  let src = r#"
+    #[vitrina(as_str, display, from_str(rename = __vitrina_as_str))]
+    pub enum E {
+      A,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("__vitrina_as_str"), "got: {err}");
+  assert_eq!(span_text(src, &err), "__vitrina_as_str");
+
+  // Struct constructor helper `__vitrina_ctor_0_0` collides with getter renamed to it.
+  let src = r#"
+    #[vitrina(new)]
+    pub struct S {
+      #[vitrina(default(value = 1 + 1), get(rename = __vitrina_ctor_0_0))]
+      x: u8,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("__vitrina_ctor_0_0"), "got: {err}");
+  assert_eq!(span_text(src, &err), "__vitrina_ctor_0_0");
+}
+
+#[test]
+fn inherited_type_const_and_variant_alias_spans() {
+  // Type-level `update(const)` underlines `const`, not field `x`.
+  let src = "#[vitrina(update(const))] pub struct S { x: u8 }";
+  let err = parse_err(src);
+  assert!(err.to_string().contains("update"), "got: {err}");
+  assert_eq!(span_text(src, &err), "const");
+
+  // Type-level `take(const)` underlines `const`.
+  let src = "#[vitrina(take(const))] pub struct S { x: u8 }";
+  let err = parse_err(src);
+  assert!(err.to_string().contains("take"), "got: {err}");
+  assert_eq!(span_text(src, &err), "const");
+
+  // Type-level `clear(const)` on non-option field underlines `const`.
+  let src = "#[vitrina(clear(const))] pub struct S { x: u8 }";
+  let err = parse_err(src);
+  assert!(err.to_string().contains("clear"), "got: {err}");
+  assert_eq!(span_text(src, &err), "const");
+
+  // Type-level `set(const)` combined with field `set(into)` underlines `const`.
+  let src = "#[vitrina(set(const))] pub struct S { #[vitrina(set(into))] x: String }";
+  let err = parse_err(src);
+  assert!(err.to_string().contains("const = false"), "got: {err}");
+  assert_eq!(span_text(src, &err), "const");
+
+  // `from_str(trim)` + `alias = " bad"` underlines the alias string literal.
+  let src = r#"
+    #[vitrina(from_str(trim))]
+    pub enum E {
+      #[vitrina(alias = " bad")]
+      A,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("whitespace"), "got: {err}");
+  assert_eq!(span_text(src, &err), r#"" bad""#);
+
+  // `from_str(trim)` + `str = " bad"` underlines the `str` literal.
+  let src = r#"
+    #[vitrina(from_str(trim))]
+    pub enum E {
+      #[vitrina(str = " bad")]
+      A,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("whitespace"), "got: {err}");
+  assert_eq!(span_text(src, &err), r#"" bad""#);
+
+  // `from_str(ignore_case)` unparsable string/alias underlines the exact literal.
+  let src = r#"
+    #[vitrina(from_str(ignore_case))]
+    pub enum E {
+      #[vitrina(str = "text/plain")]
+      Plain,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("text/plain"), "got: {err}");
+  assert_eq!(span_text(src, &err), r#""text/plain""#);
+
+  let src = r#"
+    #[vitrina(from_str(ignore_case))]
+    pub enum E {
+      #[vitrina(alias = "a/b")]
+      Plain,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("a/b"), "got: {err}");
+  assert_eq!(span_text(src, &err), r#""a/b""#);
+
+  // `from_str(ignore_case)` alias collision underlines the colliding alias literal.
+  let src = r#"
+    #[vitrina(from_str(ignore_case))]
+    pub enum E {
+      Alpha,
+      #[vitrina(alias = "alpha")]
+      Beta,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("Alpha"), "got: {err}");
+  assert_eq!(span_text(src, &err), r#""alpha""#);
+}
+
+#[test]
+fn cfg_on_tuple_field_refused_with_cfg_span() {
+  let src = r#"
+    pub struct Pair(
+      #[cfg(feature = "a")]
+      #[vitrina(rename = first)]
+      u8,
+      #[vitrina(rename = second)]
+      u16,
+    );
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("#[cfg]"), "got: {err}");
+  assert_eq!(span_text(src, &err), r#"#[cfg(feature = "a")]"#);
+
+  let src_nested = r#"
+    pub struct Single(
+      #[cfg_attr(feature = "a", cfg(feature = "b"))]
+      u8,
+    );
+  "#;
+  let err = parse_err(src_nested);
+  assert!(err.to_string().contains("#[cfg]"), "got: {err}");
+  assert_eq!(
+    span_text(src_nested, &err),
+    r#"#[cfg_attr(feature = "a", cfg(feature = "b"))]"#
+  );
+}
+
+#[test]
+fn derive_mode_enum_with_discriminants_emits_impls() {
+  let model = parse_enum(
+    r#"
+    #[repr(u8)]
+    #[vitrina(as_str, from_str)]
+    pub enum Code {
+      Ok = 7,
+      Bad = 9,
+    }
+    "#,
+  );
+  assert!(model.emit_impls().is_ok());
 }

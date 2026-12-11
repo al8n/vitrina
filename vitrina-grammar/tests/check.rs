@@ -342,3 +342,249 @@ fn check_unwraps_cfg_attr_and_respects_selected_targets() {
     "#,
   );
 }
+
+// ---- Round 1 regression tests ----
+
+#[test]
+fn check_rejects_specialized_generic_defaults_and_accepts_identity() {
+  // Const generic specialization `Pool::<8>` is refused; identity `N`, `{ N }`, `_`, and bare
+  // `Pool::default_size` are accepted.
+  for bad in [
+    r#""Pool::<8>::default_size""#,
+    r#""<Pool<8>>::default_size""#,
+    r#""Pool::<{ 8 }>::default_size""#,
+    r#""Pool::<{ N + 1 }>::default_size""#,
+  ] {
+    let src = format!(
+      r#"
+      #[vitrina(check(serde))]
+      pub struct Pool<const N: usize> {{
+        #[vitrina(default(value = N, fn))]
+        #[serde(default = {bad})]
+        size: usize,
+      }}
+      "#
+    );
+    let err = parse_err(&src);
+    assert!(
+      err.to_string().contains("default_<field>"),
+      "for {bad}: {err}"
+    );
+  }
+
+  for good in [
+    r#""Pool::<N>::default_size""#,
+    r#""Pool::<{ N }>::default_size""#,
+    r#""Pool::<_>::default_size""#,
+    r#""<Pool<N>>::default_size""#,
+    r#""<Pool<{ N }>>::default_size""#,
+    r#""Pool::default_size""#,
+  ] {
+    let src = format!(
+      r#"
+      #[vitrina(check(serde))]
+      pub struct Pool<const N: usize> {{
+        #[vitrina(default(value = N, fn))]
+        #[serde(default = {good})]
+        size: usize,
+      }}
+      "#
+    );
+    parse_ok(&src);
+  }
+
+  // Omitting defaulted const param in type position `<Pool>::default_size` would pick `8`.
+  let src_defaulted = r#"
+    #[vitrina(check(serde))]
+    pub struct Pool<const N: usize = 8> {
+      #[vitrina(default(value = N, fn))]
+      #[serde(default = "<Pool>::default_size")]
+      size: usize,
+    }
+  "#;
+  assert!(
+    parse_err(src_defaulted)
+      .to_string()
+      .contains("default_<field>")
+  );
+
+  // Swapped or concrete type params refused; identity order accepted.
+  for bad in [
+    r#""Pool::<U, T>::default_size""#,
+    r#""Pool::<u8, U>::default_size""#,
+    r#""Pool::<T>::default_size""#,
+  ] {
+    let src = format!(
+      r#"
+      #[vitrina(check(serde))]
+      pub struct Pool<T, U> {{
+        #[vitrina(default(value = 8, fn))]
+        #[serde(default = {bad})]
+        size: usize,
+        marker: core::marker::PhantomData<(T, U)>,
+      }}
+      "#
+    );
+    assert!(parse_err(&src).to_string().contains("default_<field>"));
+  }
+  parse_ok(
+    r#"
+    #[vitrina(check(serde))]
+    pub struct Pool<T, U> {
+      #[vitrina(default(value = 8, fn))]
+      #[serde(default = "Pool::<T, U>::default_size")]
+      size: usize,
+      marker: core::marker::PhantomData<(T, U)>,
+    }
+    "#,
+  );
+
+  // Explicit `'static` lifetime specialization refused; `'a`, `'_`, and elided lifetime accepted.
+  let src_lt_bad = r#"
+    #[vitrina(check(serde))]
+    pub struct Pool<'a, T> {
+      #[vitrina(default(value = 8, fn))]
+      #[serde(default = "Pool::<'static, T>::default_size")]
+      size: usize,
+      marker: core::marker::PhantomData<&'a T>,
+    }
+  "#;
+  assert!(
+    parse_err(src_lt_bad)
+      .to_string()
+      .contains("default_<field>")
+  );
+
+  parse_ok(
+    r#"
+    #[vitrina(check(serde))]
+    pub struct Pool<'a, T> {
+      #[vitrina(default(value = 8, fn))]
+      #[serde(default = "Pool::<'a, T>::default_size")]
+      a: usize,
+      #[vitrina(default(value = 8, fn))]
+      #[serde(default = "Pool::<'_, T>::default_size")]
+      b: usize,
+      #[vitrina(default(value = 8, fn))]
+      #[serde(default = "Pool::<T>::default_size")]
+      c: usize,
+      marker: core::marker::PhantomData<&'a T>,
+    }
+    "#,
+  );
+}
+
+#[test]
+fn check_clap_raw_identifiers_multi_arg_generics_and_builder_call() {
+  // Raw `r#default_value` in `#[arg(...)]` and `#[clap(...)]` is caught.
+  let src_raw = r#"
+    #[vitrina(check(clap))]
+    pub struct Config {
+      #[arg(r#default_value = "other")]
+      host: String,
+    }
+  "#;
+  let err = parse_err(src_raw);
+  assert!(err.to_string().contains("clap default"), "got: {err}");
+  assert_eq!(span_text(src_raw, &err), r#""other""#);
+
+  let src_clap_raw = r#"
+    #[vitrina(check(clap))]
+    pub struct Config {
+      #[clap(r#default_value("other"))]
+      host: String,
+    }
+  "#;
+  let err = parse_err(src_clap_raw);
+  assert!(err.to_string().contains("clap default"), "got: {err}");
+  assert_eq!(span_text(src_clap_raw, &err), r#""other""#);
+
+  // Multi-generic turbofish expression `Pool::<T, U>::default_size()` parses cleanly without
+  // splitting on the comma inside `<T, U>`, and single-arg builder calls are accepted.
+  parse_ok(
+    r#"
+    #[vitrina(check(clap))]
+    pub struct Pool<T, U> {
+      #[vitrina(default(value = 8, fn))]
+      #[arg(long, value_parser = parse::<T, U>, default_value_t = Pool::<T, U>::default_size(), short)]
+      size: usize,
+
+      #[vitrina(default(value = "localhost", const))]
+      #[arg(default_value(Pool::DEFAULT_HOST))]
+      host: String,
+
+      #[vitrina(default(value = "127.0.0.1", const))]
+      #[clap(r#default_value(Self::DEFAULT_ADDR))]
+      addr: String,
+
+      #[vitrina(default(value = "default", fn))]
+      #[arg(default_value(Pool::<T, U>::default_label()))]
+      label: String,
+
+      marker: core::marker::PhantomData<(T, U)>,
+    }
+    "#,
+  );
+
+  // Specialization in clap turbofish is refused.
+  let src_clap_spec = r#"
+    #[vitrina(check(clap))]
+    pub struct Pool<const N: usize> {
+      #[vitrina(default(value = N, fn))]
+      #[arg(default_value_t = Pool::<8>::default_size())]
+      size: usize,
+    }
+  "#;
+  let err = parse_err(src_clap_spec);
+  assert!(err.to_string().contains("clap default"), "got: {err}");
+}
+
+#[test]
+fn check_respects_disjoint_cfg_attr_guards() {
+  // Container `#[cfg_attr(feature = "wire", serde(default))]` does not apply to a required field
+  // gated by `#[cfg(not(feature = "wire"))]`.
+  parse_ok(
+    r#"
+    #[vitrina(check(serde))]
+    #[cfg_attr(feature = "wire", serde(default))]
+    pub struct Config {
+      #[cfg(not(feature = "wire"))]
+      required_only_offline: String,
+      #[vitrina(default(value = 80))]
+      port: u16,
+    }
+    "#,
+  );
+
+  // When a required field CAN coexist with the `cfg_attr`, container default is still refused.
+  let src = r#"
+    #[vitrina(check(serde))]
+    #[cfg_attr(feature = "wire", serde(default))]
+    pub struct Config {
+      #[cfg(feature = "wire")]
+      required_when_wire: String,
+      #[vitrina(default(value = 80))]
+      port: u16,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("container-level"), "got: {err}");
+  assert_eq!(span_text(src, &err), "default");
+
+  // Field-level `cfg_attr` contradicting the field's own `#[cfg(...)]` is ignored.
+  parse_ok(
+    r#"
+    #[vitrina(check(serde, clap))]
+    pub struct Config {
+      #[cfg(not(feature = "wire"))]
+      #[cfg_attr(feature = "wire", serde(default))]
+      #[cfg_attr(feature = "wire", arg(default_value_t = 99))]
+      offline_only: u16,
+
+      #[cfg(any())]
+      #[serde(default)]
+      never_exists: u16,
+    }
+    "#,
+  );
+}

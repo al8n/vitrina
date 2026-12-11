@@ -1628,3 +1628,121 @@ fn vec_with_row_keeps_distinct_span_from_ordinary_with_family() {
   assert!(err.to_string().contains("never const"), "got: {err}");
   assert_eq!(span_text(src_const, &err), "const");
 }
+
+#[test]
+fn surviving_derive_field_cfgs_exclude_disjoint_ctors_and_methods() {
+  // On Unix, `#[cfg(unix)] fd: u32` survives and its `#[cfg(unix)]` is dropped from the model,
+  // while `new(attrs(cfg(not(unix))), args(fd: u32))` never exists on Unix -> no collision.
+  let model = parse_struct(
+    r#"
+    #[vitrina(new(attrs(cfg(not(unix))), args(fd: u32)))]
+    pub struct Handle {
+      #[cfg(unix)]
+      fd: u32,
+    }
+    "#,
+  );
+  assert!(model.fields()[0].cfgs().is_empty());
+  assert_eq!(model.ctors().len(), 1);
+
+  // An unconditional constructor (or one gated by `unix`) still collides with surviving `fd`.
+  let src_uncond = r#"
+    #[vitrina(new(args(fd: u32)))]
+    pub struct Handle {
+      #[cfg(unix)]
+      fd: u32,
+    }
+  "#;
+  let err = parse_err(src_uncond);
+  assert!(err.to_string().contains("fd"), "got: {err}");
+  assert_eq!(span_text(src_uncond, &err), "fd");
+
+  // Sibling method case: surviving `#[cfg(unix)] fd` does not collide with a `not(unix)` getter.
+  let sibling = parse_struct(
+    r#"
+    pub struct Handle {
+      #[cfg(unix)]
+      fd: u32,
+      #[vitrina(get(name = fd, attrs(cfg(not(unix)))))]
+      fallback: u32,
+    }
+    "#,
+  );
+  assert!(sibling.fields()[0].cfgs().is_empty());
+
+  // Enum variant sibling: surviving `#[cfg(unix)]` variant does not collide with `not(unix)` method.
+  let en = parse_enum(
+    r#"
+    #[vitrina(as_str(rename = is_posix, attrs(cfg(not(unix)))))]
+    pub enum Os {
+      #[cfg(unix)]
+      Posix,
+    }
+    "#,
+  );
+  assert!(en.variants()[0].cfgs().is_empty());
+}
+
+#[test]
+fn unreachable_getters_do_not_reserve_or_collide_with_active_names() {
+  // `cfg(any())` getter after or before an active getter with the same name is allowed.
+  let after = parse_struct(
+    r#"
+    pub struct S {
+      read: u8,
+      #[vitrina(get(name = read, attrs(cfg(any()))))]
+      other: u8,
+    }
+    "#,
+  );
+  assert_eq!(after.fields().len(), 2);
+
+  let before = parse_struct(
+    r#"
+    pub struct S {
+      #[vitrina(get(name = read, attrs(cfg(any()))))]
+      other: u8,
+      read: u8,
+    }
+    "#,
+  );
+  assert_eq!(before.fields().len(), 2);
+
+  // Two unreachable getters with equal `cfg(any())` guards do not collide either.
+  let both_dead = parse_struct(
+    r#"
+    pub struct S {
+      #[vitrina(get(name = read, attrs(cfg(any()))))]
+      a: u8,
+      #[vitrina(get(name = read, attrs(cfg(any()))))]
+      b: u8,
+    }
+    "#,
+  );
+  assert_eq!(both_dead.fields().len(), 2);
+
+  // Active `cfg(all())` getter still collides with an unconditional getter.
+  let src_all = r#"
+    pub struct S {
+      read: u8,
+      #[vitrina(get(name = read, attrs(cfg(all()))))]
+      other: u8,
+    }
+  "#;
+  let err = parse_err(src_all);
+  assert!(err.to_string().contains("read"), "got: {err}");
+  assert_eq!(span_text(src_all, &err), "read");
+
+  // Default helpers and constructors still enforce item-wide uniqueness even under `cfg(any())`.
+  let src_helper = r#"
+    pub struct S {
+      #[vitrina(default(value = 1, fn(name = shared, attrs(cfg(any())))))]
+      a: u8,
+      #[vitrina(default(value = 2, fn(name = shared)))]
+      b: u8,
+    }
+  "#;
+  let err = parse_err(src_helper);
+  assert!(err.to_string().contains("shared"), "got: {err}");
+  assert_eq!(span_text(src_helper, &err), "shared");
+}

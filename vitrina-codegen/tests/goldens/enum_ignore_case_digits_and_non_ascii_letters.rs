@@ -1,7 +1,6 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusCode {
     HTTP2XXResponse,
-    Range,
     CafeOrder,
     TokyoBar,
 }
@@ -9,10 +8,6 @@ impl StatusCode {
     /// Returns whether `self` is `HTTP2XXResponse`.
     pub const fn is_http2xx_response(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::HTTP2XXResponse)
-    }
-    /// Returns whether `self` is `Range`.
-    pub const fn is_range(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::Range)
     }
     /// Returns whether `self` is `CafeOrder`.
     pub const fn is_cafe_order(&self) -> ::core::primitive::bool {
@@ -26,7 +21,6 @@ impl StatusCode {
     pub const fn as_str(&self) -> &'static ::core::primitive::str {
         match *self {
             Self::HTTP2XXResponse => "HTTP2XXResponse",
-            Self::Range => "A—B",
             Self::CafeOrder => "CaféOrder",
             Self::TokyoBar => "foo東京Bar",
         }
@@ -55,12 +49,6 @@ impl StatusCode {
             )
         {
             return ::core::result::Result::Ok(Self::HTTP2XXResponse);
-        }
-        if ::vitrina::__private::eq_ignore_ascii_case(
-            __vitrina_bytes,
-            b"a\xE2\x80\x94b",
-        ) {
-            return ::core::result::Result::Ok(Self::Range);
         }
         if ::vitrina::__private::eq_ignore_ascii_case(
             __vitrina_bytes,
@@ -101,7 +89,9 @@ impl StatusCode {
             return ::core::result::Result::Ok(Self::TokyoBar);
         }
         ::core::result::Result::Err(
-            <ParseStatusCodeError<'__vitrina>>::__vitrina_new(
+            <ParseStatusCodeError<
+                '__vitrina,
+            >>::__vitrina_new(
                 ::vitrina::__private::Cow::<
                     '__vitrina,
                     ::core::primitive::str,
@@ -165,7 +155,7 @@ impl ::core::fmt::Display for ParseStatusCodeError<'_> {
             __vitrina_f,
             "StatusCode",
             ::vitrina::__private::cow_as_str(&self.0),
-            &["HTTP2XXResponse", "A—B", "CaféOrder", "foo東京Bar"],
+            &["HTTP2XXResponse", "CaféOrder", "foo東京Bar"],
         )
     }
 }

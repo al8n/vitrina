@@ -4,7 +4,8 @@ use syn::parse_quote;
 
 use super::ident;
 use crate::{
-  AsStrSpec, EnumModel, FromStrMode, RenameRule, VariantModel, model::strings::accepted_forms,
+  AsStrSpec, EnumModel, FromStrMode, RenameRule, VariantModel,
+  model::strings::{accepted_forms, parses_back},
 };
 
 #[test]
@@ -128,7 +129,11 @@ fn accepted_forms_preserves_non_ascii_bytes_and_folds_ascii_only() {
     accepted_forms("É_Post", FromStrMode::IgnoreCase),
     ["Épost", "É_post", "É-post", "É post"]
   );
-  assert_eq!(accepted_forms("A—B", FromStrMode::IgnoreCase), ["a—b"]);
+  // As heck does, a character that is not alphanumeric separates words, an ASCII one or not.
+  assert_eq!(
+    accepted_forms("A—B", FromStrMode::IgnoreCase),
+    ["ab", "a_b", "a-b", "a b"]
+  );
   assert_eq!(accepted_forms("", FromStrMode::IgnoreCase), [""]);
 }
 
@@ -151,4 +156,51 @@ fn a_variants_string() {
     "`str` wins over `rename_all`"
   );
   assert_eq!(model.variant_string(2), "TYPE");
+}
+
+#[test]
+fn accepted_forms_split_words_as_heck_does() {
+  // heck 0.5's `ToSnakeCase` is the reference: the forms' `_` joining is its output, in ASCII
+  // lowercase.
+  for value in [
+    "UserPost",
+    "HTTPRequest",
+    "HTTP2XXResponse",
+    "V2Api",
+    "foo2Bar",
+    "CaféOrder",
+    "foo東京Bar",
+    "A—B",
+    "text/plain",
+    "__a__b__",
+    "XMLHttpRequest",
+    "ABC",
+    "abc",
+    "a1B2c3",
+  ] {
+    let snake = heck::ToSnakeCase::to_snake_case(value);
+    let forms = accepted_forms(value, FromStrMode::IgnoreCase);
+    assert!(
+      forms
+        .iter()
+        .any(|form| form.as_bytes().eq_ignore_ascii_case(snake.as_bytes())),
+      "{value}: {forms:?} lacks heck's {snake}"
+    );
+  }
+}
+
+#[test]
+fn parses_back_is_whether_a_string_reads_as_itself() {
+  for value in ["UserPost", "user_post", "USER-POST", "User Post", "CaféOrder", "foo東京Bar"] {
+    assert!(parses_back(value, FromStrMode::IgnoreCase, false), "{value}");
+  }
+  for value in ["text/plain", "A—B", "a__b", "_a", "a-b_c"] {
+    assert!(!parses_back(value, FromStrMode::IgnoreCase, false), "{value}");
+  }
+  // `trim` applies to the input first: `" open "` reads as `open` under `ignore_case`.
+  assert!(parses_back(" open ", FromStrMode::IgnoreCase, true));
+  assert!(!parses_back(" open ", FromStrMode::IgnoreCase, false));
+  assert!(parses_back("open", FromStrMode::Strict, true));
+  assert!(!parses_back(" open ", FromStrMode::Strict, true));
+  assert!(parses_back(" open ", FromStrMode::Strict, false));
 }

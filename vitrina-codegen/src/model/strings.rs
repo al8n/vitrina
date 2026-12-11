@@ -193,14 +193,15 @@ pub(crate) fn variant_string(
 /// The forms of `value` that `from_str` accepts, compared as they are listed: the string itself
 /// under `strict`, and under `ignore_case` the four joinings of its words with ASCII case folding.
 ///
-/// Words split at non-alphanumeric separators and ASCII case transitions while preserving
-/// non-ASCII bytes verbatim, so `UserPost`, `user_post` and `USER-POST` all give `user` and
-/// `post`, whereas non-ASCII strings such as `"É"` and `"é"` stay distinct.
+/// The words are heck's: `value` splits at every character that is not alphanumeric, and at
+/// heck's case transitions, so `UserPost`, `user_post` and `USER-POST` all give `user` and `post`.
+/// Each word is lowercased in ASCII only, and its other bytes stay as they are: the comparison
+/// folds ASCII and compares every other byte exactly, so `"É"` and `"é"` stay distinct.
 pub(crate) fn accepted_forms(value: &str, mode: FromStrMode) -> Vec<String> {
   match mode {
     FromStrMode::Strict => vec![value.to_owned()],
     FromStrMode::IgnoreCase => {
-      let words = split_words_ascii(value);
+      let words = split_words(value);
       if words.is_empty() {
         return vec![value.to_ascii_lowercase()];
       }
@@ -214,9 +215,28 @@ pub(crate) fn accepted_forms(value: &str, mode: FromStrMode) -> Vec<String> {
   }
 }
 
-/// Splits `value` into words on ASCII non-alphanumeric separators and `heck`-compatible Unicode
-/// case transitions, ASCII-lowercasing each word while preserving all non-ASCII bytes verbatim.
-fn split_words_ascii(value: &str) -> Vec<String> {
+/// Whether `from_str` accepts `value` itself as input, after the `trim` it applies to every
+/// input. Under `ignore_case` it does not when `value` has a separator that is none of `_`, `-` and
+/// a space, two separators in a row, or one at an end: `"text/plain"` gives the words `text` and
+/// `plain`, and no joining of them spells it.
+pub(crate) fn parses_back(value: &str, mode: FromStrMode, trim: bool) -> bool {
+  let input = if trim { value.trim_ascii() } else { value };
+  match mode {
+    FromStrMode::Strict => input == value,
+    FromStrMode::IgnoreCase => accepted_forms(value, mode)
+      .iter()
+      .any(|form| form.as_bytes().eq_ignore_ascii_case(input.as_bytes())),
+  }
+}
+
+/// Splits `value` into words by heck's rule (`heck` 0.5, the `transform` its cases share), each
+/// lowercased in ASCII only.
+///
+/// A word ends at every character that is not alphanumeric, which is dropped; before an
+/// uppercase character that follows a lowercase one; and before the last of a run of uppercase
+/// characters that a lowercase one follows (`HTTPRequest` gives `HTTP` and `Request`). A character
+/// with no case, a digit or `東`, keeps the case of the one before it.
+fn split_words(value: &str) -> Vec<String> {
   #[derive(Clone, Copy, PartialEq, Eq)]
   enum WordMode {
     Boundary,
@@ -225,10 +245,7 @@ fn split_words_ascii(value: &str) -> Vec<String> {
   }
 
   let mut words = Vec::new();
-  for chunk in value.split(|ch: char| ch.is_ascii() && !ch.is_ascii_alphanumeric()) {
-    if chunk.is_empty() {
-      continue;
-    }
+  for chunk in value.split(|ch: char| !ch.is_alphanumeric()) {
     let mut char_indices = chunk.char_indices().peekable();
     let mut init = 0;
     let mut mode = WordMode::Boundary;
@@ -239,10 +256,8 @@ fn split_words_ascii(value: &str) -> Vec<String> {
           WordMode::Lowercase
         } else if ch.is_uppercase() {
           WordMode::Uppercase
-        } else if ch.is_alphanumeric() {
-          mode
         } else {
-          WordMode::Boundary
+          mode
         };
 
         if next_mode == WordMode::Lowercase && next.is_uppercase() {

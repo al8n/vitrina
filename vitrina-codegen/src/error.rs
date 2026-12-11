@@ -349,6 +349,9 @@ pub enum Rule {
   /// A variant string or alias has leading or trailing ASCII whitespace while `from_str(trim)`
   /// trims its input, making that spelling unreachable.
   TrimmedStringWhitespace(String),
+  /// A variant's string or alias that `from_str(ignore_case)` would not accept as input: no
+  /// joining of its words spells it.
+  UnparsableString(String),
 
   // ---- `check(serde, clap)` ----
   /// `serde(default)` on a field with no vitrina `default` (grammar).
@@ -527,6 +530,12 @@ impl fmt::Display for Rule {
         f,
         "\"{value}\" has leading or trailing ASCII whitespace, which `from_str(trim)` strips \
          from every input"
+      ),
+      Self::UnparsableString(value) => write!(
+        f,
+        "`from_str(ignore_case)` cannot parse \"{value}\" back: it accepts the words of a string \
+         joined by nothing, `_`, `-` or a space; use `strict`, or a string whose words are so \
+         joined"
       ),
       Self::SerdeDefaultOnRequiredField => f.write_str(
         "`serde(default)` on a field with no vitrina `default` turns missing input into a silent \

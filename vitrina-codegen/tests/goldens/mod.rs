@@ -1814,11 +1814,11 @@ mod enum_cfg_gated_string_helpers {
   }
 }
 
-mod enum_ignore_case_digits_and_non_ascii_punct {
-  include!("enum_ignore_case_digits_and_non_ascii_punct.rs");
+mod enum_ignore_case_digits_and_non_ascii_letters {
+  include!("enum_ignore_case_digits_and_non_ascii_letters.rs");
 
   #[test]
-  fn ignore_case_handles_digits_and_non_ascii_punctuation() {
+  fn ignore_case_splits_words_as_heck_does() {
     assert_eq!(
       "http2xx_response".parse::<StatusCode>(),
       Ok(StatusCode::HTTP2XXResponse)
@@ -1827,7 +1827,6 @@ mod enum_ignore_case_digits_and_non_ascii_punct {
       "HTTP2XX-RESPONSE".parse::<StatusCode>(),
       Ok(StatusCode::HTTP2XXResponse)
     );
-    assert_eq!("a—b".parse::<StatusCode>(), Ok(StatusCode::Range));
     assert_eq!(
       "café-order".parse::<StatusCode>(),
       Ok(StatusCode::CafeOrder)
@@ -1836,6 +1835,13 @@ mod enum_ignore_case_digits_and_non_ascii_punct {
       "foo東京_bar".parse::<StatusCode>(),
       Ok(StatusCode::TokyoBar)
     );
+    for variant in [
+      StatusCode::HTTP2XXResponse,
+      StatusCode::CafeOrder,
+      StatusCode::TokyoBar,
+    ] {
+      assert_eq!(variant.as_str().parse::<StatusCode>(), Ok(variant));
+    }
   }
 }
 

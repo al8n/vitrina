@@ -239,34 +239,13 @@ fn emit_one(
       }
       match conversion {
         Conversion::None => quote!(#binding),
-        Conversion::Into => {
-          if constness {
-            let ctor_name = ctor.name();
-            extra_impls.push(guard(
-              item_cfgs,
-              &ctor_cfgs,
-              cfgs,
-              &format!("`into` conversion cannot be used in `const` constructor `{ctor_name}`"),
-            ));
-          }
-          quote!(::core::convert::Into::into(#binding))
-        }
+        Conversion::Into => quote!(::core::convert::Into::into(#binding)),
         Conversion::Fn(fn_conv) => {
           let func = fn_conv.func();
           if fn_conv.fallible() {
+            // `check` refuses a fallible conversion that reaches an infallible constructor.
             match ctor.error() {
-              None => {
-                let ctor_name = ctor.name();
-                extra_impls.push(guard(
-                  item_cfgs,
-                  &ctor_cfgs,
-                  cfgs,
-                  &format!(
-                    "fallible conversion cannot be used in infallible constructor `{ctor_name}`"
-                  ),
-                ));
-                quote!(::core::unreachable!())
-              }
+              None => return Err(ModelError::new(cx.site(), Rule::TryOutsideTryNew)),
               Some(err_ty) => {
                 // A `const` constructor cannot call `From::from`, so its conversion must return the
                 // constructor's error exactly (§9 rule 5).

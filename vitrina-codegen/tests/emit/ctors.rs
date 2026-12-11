@@ -588,9 +588,9 @@ fn cfg_gated_generic_param_syncs_impl_and_ty_args() {
 }
 
 #[test]
-fn delegate_default_mutually_exclusive_cfg_param() {
-  // When `make` is `#[cfg(all())]` and the only parameter field is `#[cfg(any())]`, `make` takes
-  // zero arguments whenever active so `default = make` is accepted and emits `impl Default`.
+fn delegate_default_to_a_ctor_with_a_cfg_gated_param_is_refused() {
+  // `check` reasons about no configuration (Escalation 2, option B): `make`'s only parameter is
+  // gated on a `cfg` that excludes `make`'s own, and the delegation is still refused.
   let x = named("x", "u8").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(7))));
   let extra = named("extra", "u8").with_cfgs(vec![attr(quote!(#[cfg(any())]))]);
   let s = model(vec![x, extra])
@@ -600,11 +600,10 @@ fn delegate_default_mutually_exclusive_cfg_param() {
         .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(all())]))])),
     )
     .with_default(DefaultModel::new().with_mode(DefaultMode::Delegate(ident("make"))));
-
-  let text = golden("delegate_default_mutually_exclusive_cfg_param", &s);
-  assert!(text.contains("#[cfg(not(any()))]"));
-  assert!(text.contains("Self::make()"));
-  assert!(text.contains("::core::compile_error!"));
+  assert_eq!(
+    s.emit_item().unwrap_err().rule(),
+    &Rule::DelegateToCtorWithParams(ident("make"))
+  );
 }
 
 #[test]
@@ -658,32 +657,32 @@ fn ctor_cfg_disjoint_arg_and_field_param_allowed() {
 }
 
 #[test]
-fn ctor_cfg_disjoint_conversions_allowed() {
-  // A `#[cfg(all())]` field with general `new(into)` and another with `try, fn = parse` must not
-  // be rejected when a `#[cfg(not(all()))]` `const` / infallible constructor can never see them;
-  // conditional overlaps emit cfg-gated `compile_error!` guards.
+fn ctor_conversions_are_checked_whatever_the_cfgs() {
+  // `check` reasons about no configuration: `into` on a field that a `const` constructor takes is
+  // refused even when the field and the constructor are gated on `cfg`s that exclude each other,
+  // and so is `try` on a field that an infallible constructor takes.
   let name = named("name", "String")
     .with_cfgs(vec![attr(quote!(#[cfg(all())]))])
     .with_ctor_role(CtorRole::new().with_conversion(Conversion::Into));
+  let s = model(vec![name]).with_defaults(no_getters()).with_ctor(
+    CtorModel::new(ident("empty")).with_common(
+      CommonOptions::new()
+        .with_constness(true)
+        .with_attrs(vec![attr(quote!(#[cfg(not(all()))]))]),
+    ),
+  );
+  assert_eq!(s.emit_item().unwrap_err().rule(), &Rule::ConstWithInto);
+
   let port = named("port", "u16")
     .with_cfgs(vec![attr(quote!(#[cfg(all())]))])
     .with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
       FnConversion::new(path("parse_port")).with_fallible(true),
     )));
-  let s = model(vec![name, port])
-    .with_defaults(no_getters())
-    .with_ctor(CtorModel::new(ident("from_parts")).with_error(ty("ParseError")))
-    .with_ctor(
-      CtorModel::new(ident("empty")).with_common(
-        CommonOptions::new()
-          .with_constness(true)
-          .with_attrs(vec![attr(quote!(#[cfg(not(all()))]))]),
-      ),
-    );
-  let text = super::common::pretty(s.emit_item().unwrap());
-  assert!(text.contains("pub const fn empty("));
-  assert!(text.contains("pub fn from_parts("));
-  assert_eq!(text.matches("::core::compile_error!").count(), 2);
+  let s = model(vec![port]).with_defaults(no_getters()).with_ctor(
+    CtorModel::new(ident("empty"))
+      .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(not(all()))]))])),
+  );
+  assert_eq!(s.emit_item().unwrap_err().rule(), &Rule::TryOutsideTryNew);
 }
 
 #[test]

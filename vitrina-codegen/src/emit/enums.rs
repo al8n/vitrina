@@ -456,7 +456,6 @@ pub(super) fn emit(
   let inherent = (!methods.is_empty()).then(|| {
     emit_impl_item(ImplItem {
       outer_cfgs: item_cfgs,
-      prefix_items: TokenStream::new(),
       item_attrs: quote!(#dep_allow),
       generics: model.generics(),
       extra_impl_lt: None,
@@ -483,7 +482,6 @@ pub(super) fn emit(
     let display_cfgs = existence_cfgs(&[model.item_attrs(), as_str_spec.common().attrs()]);
     emit_impl_item(ImplItem {
       outer_cfgs: &display_cfgs,
-      prefix_items: TokenStream::new(),
       item_attrs: quote!(#d_dep_allow),
       generics: &display_generics,
       extra_impl_lt: None,
@@ -874,7 +872,6 @@ fn emit_from_str(
 
   let from_str_impl = emit_impl_item(ImplItem {
     outer_cfgs: &parse_cfgs,
-    prefix_items: TokenStream::new(),
     item_attrs: quote!(#dep_allow),
     generics: &parse_generics,
     extra_impl_lt: None,
@@ -896,7 +893,6 @@ fn emit_from_str(
   let try_from_impl = if spec.try_from() {
     emit_impl_item(ImplItem {
       outer_cfgs: &parse_cfgs,
-      prefix_items: TokenStream::new(),
       item_attrs: quote!(#dep_allow),
       generics: &parse_generics,
       extra_impl_lt: Some(Lifetime::new("'__vitrina", Span::call_site())),

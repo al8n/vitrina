@@ -60,40 +60,9 @@ pub(super) fn emit(
         .iter()
         .find(|ctor| ctor.name().unraw() == raw_name)
         .expect("`check` ensures the delegate constructor exists");
-      let mut delegate_cfgs = existence_cfgs(&[model.item_attrs(), ctor.common().attrs()]);
-      let mut param_errors = Vec::new();
-      for field_cx in fields {
-        if !is_parameter(field_cx.field, role_for(field_cx.field, ctor.name())) {
-          continue;
-        }
-        let f_preds = field_cx.raw_preds();
-        if f_preds.is_empty() {
-          continue;
-        }
-        let field_cfgs = field_cx.cfgs();
-        let label = field_cx.stem.as_deref().unwrap_or("a field");
-        let msg = format!(
-          "`default = {name}` cannot delegate to `{name}` while `{label}` is a constructor parameter"
-        );
-        param_errors.push(quote! {
-          #(#delegate_cfgs)*
-          #(#field_cfgs)*
-          const _: () = {
-            ::core::compile_error!(#msg);
-          };
-        });
-        let f_combined = if f_preds.len() == 1 {
-          f_preds[0].clone()
-        } else {
-          quote!(all(#(#f_preds),*))
-        };
-        delegate_cfgs.push(quote!(#[cfg(not(#f_combined))]));
-      }
-      let impl_tokens = emit_delegate_default(&cx, ctor, &delegate_cfgs)?;
-      Ok(quote! {
-        #(#param_errors)*
-        #impl_tokens
-      })
+      // `check` refuses a delegate that takes a parameter, `cfg`-gated or not.
+      let delegate_cfgs = existence_cfgs(&[model.item_attrs(), ctor.common().attrs()]);
+      emit_delegate_default(&cx, ctor, &delegate_cfgs)
     }
     DefaultMode::Auto => match auto_plan(model, fields) {
       AutoPlan::FieldsOnly => emit_fields_default(&cx, item_cfgs, names),
@@ -303,7 +272,6 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
     }
     emit_impl_item(ImplItem {
       outer_cfgs: &cfgs,
-      prefix_items: TokenStream::new(),
       item_attrs: quote!(#dep_allow),
       generics: model.generics(),
       extra_impl_lt: None,
@@ -387,7 +355,6 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
     }
     emit_impl_item(ImplItem {
       outer_cfgs: &cfgs,
-      prefix_items: TokenStream::new(),
       item_attrs: quote!(#[automatically_derived] #dep_allow),
       generics: &generics,
       extra_impl_lt: None,

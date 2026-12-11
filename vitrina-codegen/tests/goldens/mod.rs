@@ -1762,16 +1762,6 @@ mod default_fn_bound_propagates {
   }
 }
 
-mod delegate_default_mutually_exclusive_cfg_param {
-  include!("delegate_default_mutually_exclusive_cfg_param.rs");
-
-  #[test]
-  fn delegate_default_calls_ctor_when_cfg_param_disabled() {
-    assert_eq!(S::make().x, 7);
-    assert_eq!(S::default().x, 7);
-  }
-}
-
 mod deprecated_enum_allows_deny_deprecated {
   #![deny(deprecated, warnings)]
 
@@ -1849,66 +1839,8 @@ mod enum_ignore_case_digits_and_non_ascii_punct {
   }
 }
 
-mod tuple_cfg_field_24_gates_all_active {
-  include!("tuple_cfg_field_24_gates_all_active.rs");
-
-  const fn read_tail() -> u32 {
-    S::new(
-      0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 999,
-    )
-    .tail()
-  }
-
-  const _: () = assert!(read_tail() == 999);
-
-  #[test]
-  fn twenty_four_active_gates_index_tail() {
-    assert_eq!(read_tail(), 999);
-  }
-}
-
-mod tuple_cfg_field_active_lead {
-  include!("tuple_cfg_field_active_lead.rs");
-
-  const fn check_const() -> u32 {
-    let mut s = S::new(1, 20, 300);
-    s.set_mid(25);
-    let s = s.with_mid(30);
-    s.lead() as u32 + s.mid() as u32 + s.tail()
-  }
-
-  const _: () = assert!(check_const() == 331);
-
-  #[test]
-  fn active_lead_shifts_tuple_indices() {
-    let mut s = S::new(1, 20, 300);
-    assert_eq!((s.lead(), s.mid(), s.tail()), (1, 20, 300));
-    *s.mid_mut() = 44;
-    assert_eq!(s.into_mid(), 44);
-  }
-}
-
-mod tuple_cfg_field_many_gates {
-  include!("tuple_cfg_field_many_gates.rs");
-
-  const fn check_const() -> u32 {
-    let mut s = S::new(1, 2, 3, 40);
-    s.set_target(55);
-    s.into_target()
-  }
-
-  const _: () = assert!(check_const() == 55);
-
-  #[test]
-  fn five_mixed_tuple_gates_dispatch_accurately() {
-    let s = S::new(10, 20, 30, 400);
-    assert_eq!((s.b(), s.d(), s.e(), s.target()), (10, 20, 30, 400));
-    assert_eq!(check_const(), 55);
-  }
-}
-
-mod tuple_cfg_field_packed_copy_and_assign {
-  include!("tuple_cfg_field_packed_copy_and_assign.rs");
+mod packed_tuple_copy_and_assign {
+  include!("packed_tuple_copy_and_assign.rs");
 
   const fn check_packed() -> (u32, bool) {
     let mut s = S::new(1, 2, 3, 4, 5, 77, false);
@@ -1929,35 +1861,6 @@ mod tuple_cfg_field_packed_copy_and_assign {
     let flag = s.6;
     assert_eq!(s.tail(), 20);
     assert!(!flag);
-  }
-}
-
-mod tuple_cfg_field_shifts_access {
-  include!("tuple_cfg_field_shifts_access.rs");
-
-  #[test]
-  fn shifted_tuple_accessors_and_mutators_work() {
-    let mut s = S::new(5, Some(String::from("hi")), vec![1, 2], false);
-    assert_eq!(s.mid(), 5);
-    *s.mid_mut() = 6;
-    s.set_mid(7);
-    assert_eq!(s.label(), Some("hi"));
-    assert_eq!(s.label_ref().map(String::as_str), Some("hi"));
-    if let Some(label) = s.label_ref_mut() {
-      label.push('!');
-    }
-    assert_eq!(s.label(), Some("hi!"));
-    s.push_item(3).items_extend([4]).insert_item(0, 0);
-    assert_eq!(s.remove_item(0), 0);
-    assert_eq!(s.pop_item(), Some(4));
-    s.items_retain(|x| *x >= 2).items_truncate(1);
-    assert_eq!(s.items(), &[2]);
-    assert_eq!(s.take_items(), vec![2]);
-    s.toggle_flag();
-    assert!(s.3);
-    let s = s.with_mid(9).with_item(8);
-    assert_eq!(s.items(), &[8]);
-    assert_eq!(s.into_mid(), 9);
   }
 }
 

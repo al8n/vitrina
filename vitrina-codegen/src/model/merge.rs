@@ -77,6 +77,10 @@ impl StructModel {
   /// families of a unit struct, the `rename` of a tuple struct's fields, the generated type
   /// parameters, the constructors and `Default`.
   ///
+  /// The check reads the model before any `#[cfg]` is evaluated, and reasons about no
+  /// configuration: a rule that a `cfg`-gated field or constructor would break in some
+  /// configuration is refused whether or not that configuration is ever built.
+  ///
   /// # Errors
   ///
   /// The first rule the struct breaks.
@@ -111,7 +115,8 @@ impl StructModel {
     self.check_ctors()
   }
 
-  /// Checks that every field's identifier matches the struct's shape and declaration order.
+  /// Checks that every field's identifier matches the struct's shape and declaration order, and
+  /// that no field of a tuple struct is `cfg`-gated.
   fn check_field_shape(&self) -> Result<(), ModelError> {
     match self.shape() {
       StructShape::Unit => {
@@ -140,6 +145,13 @@ impl StructModel {
             return Err(ModelError::new(
               field_site(index, field),
               Rule::FieldShapeMismatch,
+            ));
+          }
+          // A derive never meets one: rustc removes `#[cfg]` before a derive reads the item.
+          if !crate::emit::existence_predicates(&[field.cfgs(), field.attrs()]).is_empty() {
+            return Err(ModelError::new(
+              field_site(index, field),
+              Rule::CfgOnTupleField,
             ));
           }
         }
@@ -261,18 +273,12 @@ impl StructModel {
         });
         match role.conversion() {
           Conversion::Fn(conversion) => {
-            if conversion.fallible()
-              && applies
-                .any(|ctor| !ctor.is_fallible() && self.field_always_active_in_ctor(field, ctor))
-            {
+            if conversion.fallible() && applies.any(|ctor| !ctor.is_fallible()) {
               return Err(refuse(&site, at.with_option("try"), Rule::TryOutsideTryNew));
             }
           }
           Conversion::Into => {
-            if applies.any(|ctor| {
-              ctor.common().constness() == Some(true)
-                && self.field_always_active_in_ctor(field, ctor)
-            }) {
+            if applies.any(|ctor| ctor.common().constness() == Some(true)) {
               return Err(refuse(&site, at.with_option("into"), Rule::ConstWithInto));
             }
           }
@@ -293,7 +299,7 @@ impl StructModel {
               Rule::DelegateToFallibleCtor(name.clone()),
             ));
           }
-          Some(ctor) if self.ctor_always_takes_params(ctor) => {
+          Some(ctor) if self.ctor_takes_params(ctor) => {
             return Err(ModelError::new(
               at,
               Rule::DelegateToCtorWithParams(name.clone()),
@@ -306,33 +312,13 @@ impl StructModel {
     Ok(())
   }
 
-  /// Whether `field` is guaranteed active in every configuration where `ctor` exists.
-  pub(crate) fn field_always_active_in_ctor(&self, field: &FieldModel, ctor: &CtorModel) -> bool {
-    let field_preds = crate::emit::existence_predicates(&[field.cfgs(), field.attrs()]);
-    if field_preds.is_empty() {
-      return true;
-    }
-    let ctor_preds: Vec<String> =
-      crate::emit::existence_predicates(&[self.item_attrs(), ctor.common().attrs()])
-        .into_iter()
-        .map(|p| p.to_string())
-        .collect();
-    field_preds
-      .iter()
-      .all(|pred| ctor_preds.contains(&pred.to_string()))
-  }
-
-  /// Whether `ctor` takes at least one parameter in every configuration where `ctor` exists
-  /// (either an `args(...)` parameter, an unconditional parameter field, or a parameter field
-  /// whose `cfg` predicates are already implied by `ctor`'s own `cfg`s).
-  pub(crate) fn ctor_always_takes_params(&self, ctor: &CtorModel) -> bool {
-    if !ctor.args().is_empty() {
-      return true;
-    }
-    self.fields().iter().any(|field| {
-      is_parameter(field, role_for(field, ctor.name()))
-        && self.field_always_active_in_ctor(field, ctor)
-    })
+  /// Whether `ctor` takes a parameter: an extra argument, or a field, `cfg`-gated or not.
+  fn ctor_takes_params(&self, ctor: &CtorModel) -> bool {
+    !ctor.args().is_empty()
+      || self
+        .fields()
+        .iter()
+        .any(|field| is_parameter(field, role_for(field, ctor.name())))
   }
 }
 

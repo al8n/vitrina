@@ -30,13 +30,19 @@ impl<T> S<T> {
     pub const fn maybe_with_timeout(
         mut self,
         __vitrina_value: ::core::option::Option<::vitrina::Inner<Option<u64>>>,
-    ) -> Self {
+    ) -> Self
+    where
+        Self: ::core::marker::Sized,
+    {
         self.timeout = __vitrina_value;
         self
     }
     /// Clears `timeout` and returns `self`.
     #[must_use]
-    pub const fn without_timeout(mut self) -> Self {
+    pub const fn without_timeout(mut self) -> Self
+    where
+        Self: ::core::marker::Sized,
+    {
         ::vitrina::__private::__assert_optional::<Option<u64>>();
         self.timeout = ::core::option::Option::None;
         self
@@ -66,6 +72,7 @@ impl<T> S<T> {
     pub fn without_value(mut self) -> Self
     where
         T: ::core::default::Default,
+        Self: ::core::marker::Sized,
     {
         self.value = ::core::default::Default::default();
         self

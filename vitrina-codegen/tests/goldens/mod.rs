@@ -2208,6 +2208,34 @@ mod ctor_helpers_carry_the_constructors_evaluation_attributes {
   }
 }
 
+mod take_requires_default_for_a_type_macro_field {
+  pub struct Label<'a>(&'a str);
+
+  impl Default for Label<'static> {
+    fn default() -> Self {
+      Label("none")
+    }
+  }
+
+  // The expansion names the item's lifetime, which the field's tokens do not show.
+  macro_rules! label {
+    () => {
+      Label<'a>
+    };
+  }
+
+  include!("take_requires_default_for_a_type_macro_field.rs");
+
+  #[test]
+  fn take_is_there_for_the_lifetime_with_a_default() {
+    let mut s = S {
+      label: Label("first"),
+    };
+    assert_eq!(s.take_label().0, "first");
+    assert_eq!(s.label.0, "none");
+  }
+}
+
 mod take_requires_default_for_a_lifetime_only_field {
   pub struct Label<'a>(&'a str);
 
@@ -2333,6 +2361,37 @@ mod a_try_into_setter_names_its_receivers_lifetime {
     );
     assert!(s.set_port(80_u32).is_ok());
     assert_eq!(s.port, 80);
+  }
+}
+
+mod an_associated_type_tail_is_sized_for_consuming_methods {
+  pub trait Store {
+    type Tail: ?Sized;
+  }
+
+  pub struct Words;
+
+  impl Store for Words {
+    type Tail = u32;
+  }
+
+  pub struct Bytes;
+
+  impl Store for Bytes {
+    type Tail = [u8];
+  }
+
+  include!("an_associated_type_tail_is_sized_for_consuming_methods.rs");
+
+  #[test]
+  fn a_sized_instance_consumes() {
+    let s: S<Words> = S { head: 1, tail: 2 };
+    let s = s.with_head(3).with_tail(4);
+    assert_eq!(s.with_head(5).into_head(), 5);
+    let s: S<Words> = S { head: 1, tail: 9 };
+    assert_eq!(s.into_tail(), 9);
+    let unsized_one: Option<&S<Bytes>> = None;
+    assert!(unsized_one.is_none());
   }
 }
 

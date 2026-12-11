@@ -175,6 +175,31 @@ fn default_delegates_to_zero_param_new() {
 }
 
 #[test]
+fn auto_default_builds_fields_beside_a_target_feature_new() {
+  // The safe `Default::default` cannot call a `new` with `target_feature` (E0133), plain or under
+  // a `cfg_attr`: automatic `Default` builds field by field, which keeps the declared defaults.
+  for feature in [
+    quote!(#[target_feature(enable = "avx2")]),
+    quote!(#[cfg_attr(unix, target_feature(enable = "avx2"))]),
+  ] {
+    let count = named("count", "usize")
+      .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(4))));
+    let s = model(vec![count])
+      .with_defaults(no_getters())
+      .with_ctor(
+        CtorModel::new(ident("new"))
+          .with_common(CommonOptions::new().with_attrs(vec![attr(feature)])),
+      )
+      .with_default(DefaultModel::new());
+    let text: String = super::common::pretty(s.emit_item().unwrap())
+      .split_whitespace()
+      .collect();
+    assert!(!text.contains("Self::new()"), "{text}");
+    assert!(text.contains("fndefault()->Self{Self{count:"), "{text}");
+  }
+}
+
+#[test]
 fn default_fields_when_new_has_params() {
   // 1. Generic struct with `new` taking a parameter: `Auto` builds field by field and adds
   //    `where T: ::core::default::Default` plus `default(bound = …)` (F17).
@@ -1203,6 +1228,34 @@ fn a_conversion_helper_reads_a_free_lifetime_inside_a_for_bound() {
     text.contains("->::core::result::Result<u8,&'astr>{"),
     "{text}"
   );
+}
+
+#[test]
+fn a_raw_lifetime_is_the_lifetime_it_names() {
+  // `'r#a` is `'a`: `(&'a str, &'r#a str)` holds one lifetime, which the error takes, and a binder
+  // `for<'r#b>` binds `'b`, leaving `'a` free.
+  for rule_ty in ["(&'a str, &'r#a str)", "Box<dyn for<'r#b> Pair<'a, 'b>>"] {
+    let rule = named("rule", rule_ty);
+    let n = named("n", "u8").with_ctor_role(
+      CtorRole::new().with_conversion(Conversion::from(
+        FnConversion::new(path("check"))
+          .with_ty(ty("u8"))
+          .with_fallible(true),
+      )),
+    );
+    let generics: Generics = parse_quote!(<'a>);
+    let s = model(vec![rule, n])
+      .with_generics(generics)
+      .with_defaults(no_getters())
+      .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("&str")));
+    let text: String = super::common::pretty(s.emit_item().unwrap())
+      .split_whitespace()
+      .collect();
+    assert!(
+      text.contains("->::core::result::Result<u8,&'astr>{"),
+      "{rule_ty}: {text}"
+    );
+  }
 }
 
 #[test]

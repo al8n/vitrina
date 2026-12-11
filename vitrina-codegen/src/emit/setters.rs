@@ -264,6 +264,12 @@ fn assign(
     }
   };
 
+  // The value moves into the field: the field's type is sized. Inside `Some(..)` it is, as
+  // `Option` requires.
+  if !wrap_some {
+    predicates.extend(cx.sized_bound());
+  }
+
   let label = cx.stem.as_deref().unwrap_or("this field");
   let summary = if consuming {
     format!("Sets `{label}` and returns `self`.")
@@ -935,7 +941,7 @@ fn finish(
   let reg_cfgs = combined_cfgs(cx.cfgs(), common.attrs());
   names.take(&name, cx.site(), &reg_cfgs)?;
 
-  if cx.item.possibly_unsized && matches!(receiver, Receiver::Value | Receiver::MutValue) {
+  if cx.item.generic && matches!(receiver, Receiver::Value | Receiver::MutValue) {
     predicates.push(quote!(Self: ::core::marker::Sized));
   }
   predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));

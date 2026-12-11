@@ -247,7 +247,7 @@ fn into(
       constness: common.constness().unwrap_or(false),
       receiver: Receiver::Value,
       ret: quote!(-> #ty),
-      predicates: Vec::new(),
+      predicates: cx.sized_bound().into_iter().collect(),
       attrs: Vec::new(),
       body: cx.move_body(),
     },
@@ -289,7 +289,7 @@ fn finish(
   let reg_cfgs = combined_cfgs(cx.cfgs(), common.attrs());
   names.take(&name, cx.site(), &reg_cfgs)?;
 
-  if cx.item.possibly_unsized && matches!(receiver, Receiver::Value | Receiver::MutValue) {
+  if cx.item.generic && matches!(receiver, Receiver::Value | Receiver::MutValue) {
     predicates.push(quote!(Self: ::core::marker::Sized));
   }
   predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));

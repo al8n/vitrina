@@ -14,7 +14,10 @@ impl<T> S<T> {
     }
     /// Sets `item` and returns `self`.
     #[must_use]
-    pub fn with_item(mut self, __vitrina_value: ::vitrina::Inner<Option<T>>) -> Self {
+    pub fn with_item(mut self, __vitrina_value: ::vitrina::Inner<Option<T>>) -> Self
+    where
+        Self: ::core::marker::Sized,
+    {
         self.item = ::core::option::Option::Some(__vitrina_value);
         self
     }
@@ -34,7 +37,10 @@ impl<T> S<T> {
     pub fn with_nick(
         mut self,
         __vitrina_value: &str,
-    ) -> ::core::result::Result<Self, NickError> {
+    ) -> ::core::result::Result<Self, NickError>
+    where
+        Self: ::core::marker::Sized,
+    {
         ::vitrina::__private::__assert_optional::<Option<String>>();
         let __vitrina_value = parse_nick(__vitrina_value)?;
         self.nick = ::core::option::Option::Some(__vitrina_value);

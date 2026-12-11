@@ -1,9 +1,10 @@
 //! `impl ::core::default::Default` emission (§10, F16, F17, F23).
 //!
 //! Under `DefaultMode::Auto`, `Default` delegates to `Self::new()` only when a constructor named
-//! `new` exists in the active `cfg` configuration, is infallible, takes no active parameters, no
-//! active field has an `init` in `new` that differs from the field's own `default` (F16), and no
-//! `init` of a field without a `default` can leave `new()` early, past a sibling's `default`.
+//! `new` exists in the active `cfg` configuration, is infallible, takes no active parameters, has
+//! no `target_feature` (which the safe `default` cannot call, E0133), no active field has an
+//! `init` in `new` that differs from the field's own `default` (F16), and no `init` of a field
+//! without a `default` can leave `new()` early, past a sibling's `default`.
 //! Otherwise it builds field by field, adding `where FieldTy: ::core::default::Default` for each
 //! active field initialised by `Default::default()` whose type mentions a type, const or lifetime
 //! parameter of the item (F17), and carrying any bounds required by a called `default_x()` helper.
@@ -15,7 +16,7 @@ use syn::{ext::IdentExt, parse_quote};
 use super::{
   ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, ctors::ctor_default_bounds,
   deprecated_allow, emit_impl_item, existence_cfgs, existence_predicates, has_deprecated_attr,
-  names::Registry, options, push_unique_tokens,
+  has_target_feature, names::Registry, options, push_unique_tokens,
 };
 use crate::{
   ModelError,
@@ -432,7 +433,7 @@ fn auto_plan<'a>(model: &'a StructModel, fields: &[FieldCx<'_>]) -> AutoPlan<'a>
   else {
     return AutoPlan::FieldsOnly;
   };
-  if ctor.is_fallible() || !ctor.args().is_empty() {
+  if ctor.is_fallible() || !ctor.args().is_empty() || has_target_feature(ctor.common().attrs()) {
     return AutoPlan::FieldsOnly;
   }
 

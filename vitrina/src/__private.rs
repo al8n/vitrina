@@ -7,7 +7,10 @@ pub use cower::Cow;
 /// Type-level identity that preserves the default trait-object lifetime bound of `T` when `T` is
 /// placed behind `&` or `&mut` (so `&Identity<dyn Error + Send>` keeps `'static` instead of
 /// shortening the object lifetime to the borrow lifetime).
-pub type Identity<T: ?Sized> = T;
+///
+/// A type alias checks no bound on its parameters, the implicit `Sized` included, so `T` may be
+/// unsized without a `?Sized` that `type_alias_bounds` would reject.
+pub type Identity<T> = T;
 
 use crate::{Optional, Sequence};
 

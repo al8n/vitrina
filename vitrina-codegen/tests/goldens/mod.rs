@@ -2240,3 +2240,114 @@ mod a_conditional_must_use_replaces_the_default_one {
     assert_eq!((s.x, s.y, s.z), (1, 2, 3));
   }
 }
+
+mod a_fallible_conversion_keeps_the_fields_coercion {
+  const fn magic(input: u8) -> Result<&'static [u8; 4], ()> {
+    match input {
+      0 => Ok(b"VITR"),
+      _ => Err(()),
+    }
+  }
+
+  include!("a_fallible_conversion_keeps_the_fields_coercion.rs");
+
+  const MADE: Result<S, ()> = S::try_make(0);
+
+  #[test]
+  fn the_array_coerces_to_the_slice() {
+    assert_eq!(S::try_new(0).map(|s| s.tag), Ok(&b"VITR"[..]));
+    assert!(S::try_new(1).is_err());
+    assert_eq!(MADE.map(|s| s.tag), Ok(&b"VITR"[..]));
+  }
+}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+mod ctor_helpers_carry_target_features {
+  #[target_feature(enable = "aes")]
+  fn aes_seed() -> u8 {
+    7
+  }
+
+  include!("ctor_helpers_carry_target_features.rs");
+
+  #[test]
+  fn the_initialiser_runs_with_the_feature() {
+    #[cfg(target_arch = "x86_64")]
+    let enabled = std::arch::is_x86_feature_detected!("aes");
+    #[cfg(target_arch = "aarch64")]
+    let enabled = std::arch::is_aarch64_feature_detected!("aes");
+    if enabled {
+      // SAFETY: the processor has the feature the constructor enables.
+      let s = unsafe { S::new() };
+      assert_eq!(s.n, 7);
+    }
+  }
+}
+
+mod take_requires_default_for_a_self_projection {
+  pub trait Storage {
+    type Slot;
+  }
+
+  pub struct Label<'a>(&'a str);
+
+  impl Default for Label<'static> {
+    fn default() -> Self {
+      Label("none")
+    }
+  }
+
+  impl<'a> Storage for S<'a> {
+    type Slot = Label<'a>;
+  }
+
+  include!("take_requires_default_for_a_self_projection.rs");
+
+  #[test]
+  fn take_is_there_for_the_lifetime_with_a_default() {
+    let mut s: S<'static> = S {
+      slot: Label("first"),
+    };
+    assert_eq!(s.take_slot().0, "first");
+    assert_eq!(s.slot.0, "none");
+  }
+}
+
+mod a_try_into_setter_names_its_receivers_lifetime {
+  pub struct Failure<'a>(&'a str);
+
+  impl<'a> From<::core::num::TryFromIntError> for Failure<'a> {
+    fn from(_: ::core::num::TryFromIntError) -> Self {
+      Failure("out of range")
+    }
+  }
+
+  include!("a_try_into_setter_names_its_receivers_lifetime.rs");
+
+  #[test]
+  fn the_error_borrows_for_the_receivers_lifetime() {
+    let mut s = S { port: 0 };
+    assert_eq!(
+      s.set_port(70_000_u32).err().map(|failure| failure.0),
+      Some("out of range")
+    );
+    assert!(s.set_port(80_u32).is_ok());
+    assert_eq!(s.port, 80);
+  }
+}
+
+mod consuming_methods_on_a_possibly_unsized_item {
+  include!("consuming_methods_on_a_possibly_unsized_item.rs");
+
+  #[test]
+  fn a_sized_instance_consumes_and_an_unsized_one_reads() {
+    let s = S {
+      id: 1,
+      body: [0_u8; 4],
+    }
+    .with_id(2);
+    let unsized_view: &S<[u8]> = &s;
+    assert_eq!(unsized_view.id(), 2);
+    assert_eq!(s.into_id(), 2);
+  }
+}

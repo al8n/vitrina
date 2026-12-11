@@ -8,7 +8,15 @@ impl S {
     const fn __vitrina_ctor_0_0(
         __vitrina_value: u16,
     ) -> ::core::result::Result<u16, PortError> {
-        validate_port(__vitrina_value)
+        let __vitrina_value = match validate_port(__vitrina_value) {
+            #[allow(unused_mut)]
+            ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
+            #[allow(unused_mut)]
+            ::core::result::Result::Err(mut __vitrina_err) => {
+                return ::core::result::Result::Err(__vitrina_err);
+            }
+        };
+        ::core::result::Result::Ok(__vitrina_value)
     }
     #[inline(always)]
     #[allow(dead_code)]

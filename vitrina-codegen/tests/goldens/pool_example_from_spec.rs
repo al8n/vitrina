@@ -53,10 +53,8 @@ impl Pool {
     fn __vitrina_ctor_2_0(
         __vitrina_value: &str,
     ) -> ::core::result::Result<Name, ConfigError> {
-        ::core::result::Result::map_err(
-            parse_name(__vitrina_value),
-            ::core::convert::From::from,
-        )
+        let __vitrina_value = parse_name(__vitrina_value)?;
+        ::core::result::Result::Ok(__vitrina_value)
     }
     #[inline(always)]
     #[allow(dead_code)]

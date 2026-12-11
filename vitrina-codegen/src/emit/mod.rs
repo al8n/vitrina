@@ -24,6 +24,7 @@ mod default;
 mod enums;
 mod getters;
 mod item;
+mod lifetimes;
 mod method;
 mod names;
 mod options;
@@ -84,6 +85,7 @@ impl StructModel {
       crate_path: self.crate_path(),
       generics: self.generics(),
       vis: self.vis(),
+      possibly_unsized: possibly_unsized(self.generics()),
     };
     let field_cxs: Vec<FieldCx<'_>> = fields
       .iter()
@@ -227,6 +229,25 @@ pub(crate) struct ItemCx<'a> {
   pub generics: &'a Generics,
   /// The item's visibility, the default of every method.
   pub vis: &'a Visibility,
+  /// Whether the item may be unsized: a type parameter of it is `?Sized`. A method that takes
+  /// `self` by value then carries `Self: Sized`, and exists for the sized instances.
+  pub possibly_unsized: bool,
+}
+
+/// Whether a type parameter of `generics` is `?Sized`, in its list or in the where-clause.
+fn possibly_unsized(generics: &Generics) -> bool {
+  let relaxed = |bounds: &syn::punctuated::Punctuated<syn::TypeParamBound, syn::Token![+]>| {
+    bounds
+      .iter()
+      .any(|bound| matches!(bound, syn::TypeParamBound::Trait(bound) if bound.maybe.is_some()))
+  };
+  generics.type_params().any(|param| relaxed(&param.bounds))
+    || generics.where_clause.as_ref().is_some_and(|clause| {
+      clause
+        .predicates
+        .iter()
+        .any(|pred| matches!(pred, syn::WherePredicate::Type(pred) if relaxed(&pred.bounds)))
+    })
 }
 
 /// What every method of a field reads from the field: the merged field, its existence `cfg`s, and
@@ -428,7 +449,8 @@ fn normalize_cfg_predicate(tokens: &TokenStream) -> Option<TokenStream> {
 /// Whether `path` names the built-in attribute `name`: a lone identifier, compared without its
 /// `r#`, since rustc reads `#[r#cfg(...)]` as `#[cfg(...)]` and `#[r#deprecated]` as
 /// `#[deprecated]`. Every built-in attribute the emitters read (`cfg`, `cfg_attr`, `deprecated`,
-/// `doc`, `must_use`, `track_caller` and the lint levels) is recognised here and nowhere else.
+/// `doc`, `must_use`, `track_caller`, `target_feature` and the lint levels) is recognised here and
+/// nowhere else.
 pub(crate) fn is_builtin(path: &Path, name: &str) -> bool {
   path.get_ident().is_some_and(|ident| unraw(ident) == name)
 }
@@ -501,6 +523,16 @@ fn split_top_level_commas(tokens: &TokenStream) -> Vec<TokenStream> {
   }
   parts.push(current.into_iter().collect());
   parts
+}
+
+/// The name of a field's parameter in a constructor, as the emitted signature spells it: its stem,
+/// with `_` appended to a keyword.
+pub(crate) fn ctor_param_name(
+  field: &FieldModel,
+  shape: StructShape,
+  field_count: usize,
+) -> Option<String> {
+  stem(field, shape, field_count).map(|stem| unraw(&names::method_ident(&stem, Span::call_site())))
 }
 
 /// The stem of a field's method names: its `rename`, or its name, or `inner` for the only field of
@@ -599,14 +631,16 @@ pub(crate) fn deprecation_attrs(attrs: &[Attribute]) -> Vec<TokenStream> {
   }))
 }
 
-/// The attributes of a constructor that govern how the expressions it runs behave: `track_caller`
-/// and the lint levels, each under its `cfg_attr`s. The hidden helpers that run the expressions
-/// carry them, so that an expression runs as it would in the constructor's body. An `expect`
-/// becomes an `allow` there, since a helper need not trip the lint that the constructor expects.
+/// The attributes of a constructor that govern how the expressions it runs behave: `track_caller`,
+/// `target_feature` and the lint levels, each under its `cfg_attr`s. The hidden helpers that run
+/// the expressions carry them, so that an expression runs as it would in the constructor's body.
+/// An `expect` becomes an `allow` there, since a helper need not trip the lint that the
+/// constructor expects.
 pub(crate) fn evaluation_attrs(attrs: &[Attribute]) -> Vec<TokenStream> {
   const LEVELS: [&str; 5] = ["allow", "warn", "deny", "forbid", "expect"];
   let selected = select_attrs(attrs, &|meta| {
     is_builtin(meta.path(), "track_caller")
+      || is_builtin(meta.path(), "target_feature")
       || LEVELS.iter().any(|level| is_builtin(meta.path(), level))
   });
   write_selected(
@@ -760,7 +794,8 @@ pub(crate) struct ConditionalBounds {
 
 impl ConditionalBounds {
   /// Maximum number of distinct gated predicates emitted as direct mutually-exclusive `#[cfg]`
-  /// branches; larger counts use an O(k) `const _: () = { macro_rules! … }` chain.
+  /// branches; larger counts use an O(k) `const _: () = { macro_rules! … }` chain, one level of
+  /// macro recursion per predicate, which rustc's default limit of 128 bounds at about 120.
   const DIRECT_LIMIT: usize = 4;
 
   /// Records `bounds`, gated by `field_preds` when non-empty.

@@ -289,6 +289,9 @@ fn finish(
   let reg_cfgs = combined_cfgs(cx.cfgs(), common.attrs());
   names.take(&name, cx.site(), &reg_cfgs)?;
 
+  if cx.item.possibly_unsized && matches!(receiver, Receiver::Value | Receiver::MutValue) {
+    predicates.push(quote!(Self: ::core::marker::Sized));
+  }
   predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));
   let mut attrs = deprecated(cx);
   attrs.extend(extra_attrs);

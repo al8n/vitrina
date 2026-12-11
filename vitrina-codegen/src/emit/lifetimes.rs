@@ -1,0 +1,188 @@
+//! How Rust's lifetime elision reads a type: which lifetimes of a parameter it counts, and where
+//! an elided lifetime sits, for the signatures the emitters spell out.
+
+use proc_macro2::Ident;
+use syn::{
+  GenericArgument, GenericParam, Lifetime, Path, PathArguments, Token, Type, TypeParamBound,
+  punctuated::Punctuated,
+};
+
+/// The lifetimes of a type that Rust's elision counts: each named one once, and each elided one,
+/// `&T` or `'_`, on its own. Rust counts none inside a function pointer, an `Fn(…)` bound or an
+/// `impl Trait`, nor one that a `for<…>` binder introduces, while a free lifetime inside a
+/// `for<…>` bound counts. A lifetime hidden in a path, `Error` for `Error<'a>`, cannot be seen in
+/// the tokens, and is not counted here.
+#[derive(Default)]
+pub(super) struct Elision {
+  named: Vec<Lifetime>,
+  pub(super) elided: usize,
+}
+
+/// The one lifetime of a type that has exactly one.
+pub(super) enum Single<'a> {
+  Named(&'a Lifetime),
+  Elided,
+}
+
+impl Elision {
+  pub(super) fn of(ty: &Type) -> Self {
+    let mut this = Self::default();
+    let mut ty = ty.clone();
+    walk_lifetimes(&mut ty, &mut |slot| {
+      let lifetime = match slot {
+        Slot::Reference(lifetime) => lifetime.clone(),
+        Slot::Lifetime(lifetime) => Some(lifetime.clone()),
+      };
+      match lifetime.filter(|lifetime| lifetime.ident != "_") {
+        Some(lifetime) => {
+          if !this.named.iter().any(|seen| seen.ident == lifetime.ident) {
+            this.named.push(lifetime);
+          }
+        }
+        None => this.elided += 1,
+      }
+    });
+    this
+  }
+
+  pub(super) fn is_empty(&self) -> bool {
+    self.named.is_empty() && self.elided == 0
+  }
+
+  pub(super) fn single(&self) -> Option<Single<'_>> {
+    match (self.named.as_slice(), self.elided) {
+      ([lifetime], 0) => Some(Single::Named(lifetime)),
+      ([], 1) => Some(Single::Elided),
+      _ => None,
+    }
+  }
+}
+
+/// A place in a type that holds a lifetime: a reference's, which may be elided, or a named one,
+/// which may be `'_`.
+pub(super) enum Slot<'a> {
+  Reference(&'a mut Option<Lifetime>),
+  Lifetime(&'a mut Lifetime),
+}
+
+/// Calls `f` on each place of `ty` whose lifetime Rust's elision reads, as [`Elision`] describes.
+pub(super) fn walk_lifetimes(ty: &mut Type, f: &mut dyn FnMut(Slot<'_>)) {
+  Walk {
+    binders: Vec::new(),
+    f,
+  }
+  .ty(ty);
+}
+
+/// `ty` with `lifetime` written in each of its elided lifetimes that Rust's elision reads.
+pub(super) fn fill_elided(ty: &Type, lifetime: &Lifetime) -> Type {
+  let mut ty = ty.clone();
+  walk_lifetimes(&mut ty, &mut |slot| match slot {
+    Slot::Reference(elided) => {
+      if elided.is_none() {
+        *elided = Some(lifetime.clone());
+      }
+    }
+    Slot::Lifetime(elided) => {
+      if elided.ident == "_" {
+        *elided = lifetime.clone();
+      }
+    }
+  });
+  ty
+}
+
+/// The walk of [`walk_lifetimes`], with the lifetimes the enclosing `for<…>` binders introduce.
+struct Walk<'f> {
+  binders: Vec<Ident>,
+  f: &'f mut dyn for<'s> FnMut(Slot<'s>),
+}
+
+impl Walk<'_> {
+  /// Whether `lifetime` is not one an enclosing binder introduces.
+  fn free(&self, lifetime: &Lifetime) -> bool {
+    !self.binders.contains(&lifetime.ident)
+  }
+
+  fn ty(&mut self, ty: &mut Type) {
+    match ty {
+      Type::Reference(reference) => {
+        if reference
+          .lifetime
+          .as_ref()
+          .is_none_or(|lifetime| self.free(lifetime))
+        {
+          (self.f)(Slot::Reference(&mut reference.lifetime));
+        }
+        self.ty(&mut reference.elem);
+      }
+      Type::Path(path) => {
+        if let Some(qself) = &mut path.qself {
+          self.ty(&mut qself.ty);
+        }
+        self.path(&mut path.path);
+      }
+      Type::TraitObject(object) => self.bounds(&mut object.bounds),
+      Type::Array(array) => self.ty(&mut array.elem),
+      Type::Group(group) => self.ty(&mut group.elem),
+      Type::Paren(paren) => self.ty(&mut paren.elem),
+      Type::Ptr(ptr) => self.ty(&mut ptr.elem),
+      Type::Slice(slice) => self.ty(&mut slice.elem),
+      Type::Tuple(tuple) => {
+        for elem in &mut tuple.elems {
+          self.ty(elem);
+        }
+      }
+      // A function pointer or an `impl Trait` binds its own lifetimes, and a macro cannot be read.
+      _ => {}
+    }
+  }
+
+  fn path(&mut self, path: &mut Path) {
+    for segment in &mut path.segments {
+      // `Fn(&T) -> &U` binds its own lifetimes.
+      let PathArguments::AngleBracketed(arguments) = &mut segment.arguments else {
+        continue;
+      };
+      for argument in &mut arguments.args {
+        match argument {
+          GenericArgument::Lifetime(lifetime) => {
+            if self.free(lifetime) {
+              (self.f)(Slot::Lifetime(lifetime));
+            }
+          }
+          GenericArgument::Type(ty) => self.ty(ty),
+          GenericArgument::AssocType(assoc) => self.ty(&mut assoc.ty),
+          GenericArgument::Constraint(constraint) => self.bounds(&mut constraint.bounds),
+          _ => {}
+        }
+      }
+    }
+  }
+
+  fn bounds(&mut self, bounds: &mut Punctuated<TypeParamBound, Token![+]>) {
+    for bound in bounds {
+      match bound {
+        TypeParamBound::Trait(bound) => {
+          let depth = self.binders.len();
+          if let Some(binder) = &bound.lifetimes {
+            self
+              .binders
+              .extend(binder.lifetimes.iter().filter_map(|param| match param {
+                GenericParam::Lifetime(param) => Some(param.lifetime.ident.clone()),
+                _ => None,
+              }));
+          }
+          self.path(&mut bound.path);
+          self.binders.truncate(depth);
+        }
+        TypeParamBound::Lifetime(lifetime) => {
+          if self.free(lifetime) {
+            (self.f)(Slot::Lifetime(lifetime));
+          }
+        }
+        _ => {}
+      }
+    }
+  }
+}

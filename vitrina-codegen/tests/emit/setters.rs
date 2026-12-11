@@ -4,7 +4,7 @@
 use quote::quote;
 use syn::{ExprPath, Generics, parse_quote};
 use vitrina_codegen::{
-  ClearSpec, CommonOptions, Conversion, Family, FieldShape, FnConversion, MaybeSetSpec,
+  ClearSpec, CommonOptions, Conversion, Family, FieldShape, FnConversion, IntoSpec, MaybeSetSpec,
   MaybeWithSpec, OptionShape, SetIfSpec, SetterSpec, StructModel, StructShape, TakeSpec,
   ToggleSpec, TryIntoConversion, UpdateSpec, VecKey, VecMethodSpec, VecShape, ViewImpl, WithIfSpec,
   WithSpec, WithoutSpec,
@@ -492,4 +492,55 @@ fn a_conditional_must_use_replaces_the_default_one() {
   assert!(text.contains("#[cfg_attr(not(all()), must_use)]"));
   assert!(text.contains("#[cfg_attr(not(all(all(), any())), must_use)]"));
   assert_eq!(text.matches("must_use").count(), 5);
+}
+
+#[test]
+fn take_requires_default_for_a_self_projection() {
+  // A projection through `Self` may name the item's lifetimes without writing them: the clause
+  // names the field's type, as for a lifetime written out.
+  let slot = with_families(named("slot", "<Self as Storage>::Slot"), |f| {
+    f.with_takes(vec![TakeSpec::new()])
+      .with_skips(vec![Family::Get])
+  });
+  let generics: Generics = parse_quote!(<'a>);
+  let text = golden(
+    "take_requires_default_for_a_self_projection",
+    &model(vec![slot]).with_generics(generics),
+  );
+  assert!(text.contains("<Self as Storage>::Slot: ::core::default::Default,"));
+}
+
+#[test]
+fn a_try_into_setter_names_its_receivers_lifetime() {
+  // `Failure<'_>` takes the receiver's lifetime, and the where-clause, which cannot elide one,
+  // names it: the receiver names it too.
+  let port = with_families(named("port", "u16"), |f| {
+    f.with_setters(vec![SetterSpec::new().with_conversion(Conversion::from(
+      TryIntoConversion::new().with_error(ty("Failure<'_>")),
+    ))])
+    .with_skips(vec![Family::Get])
+  });
+  let text = golden(
+    "a_try_into_setter_names_its_receivers_lifetime",
+    &model(vec![port]),
+  );
+  assert!(text.contains("&'__vitrina mut self,"));
+  assert!(!text.contains("'_"));
+}
+
+#[test]
+fn consuming_methods_on_a_possibly_unsized_item() {
+  // On `S<T: ?Sized>` a method that takes `self` exists for the sized instances: it carries
+  // `Self: Sized`, and the methods that borrow serve `S<[u8]>` too.
+  let id = with_families(named("id", "u8"), |f| {
+    f.with_intos(vec![IntoSpec::new()])
+      .with_withs(vec![WithSpec::new()])
+  });
+  let body = with_families(named("body", "T"), |f| f.with_skip_all(true));
+  let generics: Generics = parse_quote!(<T: ?Sized>);
+  let text = golden(
+    "consuming_methods_on_a_possibly_unsized_item",
+    &model(vec![id, body]).with_generics(generics),
+  );
+  assert_eq!(text.matches("Self: ::core::marker::Sized,").count(), 2);
 }

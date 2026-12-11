@@ -1150,3 +1150,98 @@ fn ctor_helpers_carry_the_constructors_evaluation_attributes() {
   assert_eq!(text.matches("#[must_use]").count(), 1, "{text}");
   assert_eq!(text.matches("alias = \"make\"").count(), 1, "{text}");
 }
+
+#[test]
+fn a_fallible_conversion_keeps_the_fields_coercion() {
+  // `Ok(…)` is the coercion site of the field's type: a conversion that returns `&[u8; 4]` fills a
+  // field of `&[u8]`, at run time and in a `const` constructor.
+  let tag = named("tag", "&'static [u8]").with_ctor_role(
+    CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(path("magic"))
+        .with_ty(ty("u8"))
+        .with_fallible(true),
+    )),
+  );
+  let s = model(vec![tag])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("()")))
+    .with_ctor(
+      CtorModel::new(ident("try_make"))
+        .with_common(constant())
+        .with_error(ty("()")),
+    );
+  let text = golden("a_fallible_conversion_keeps_the_fields_coercion", &s);
+  assert!(text.contains("let __vitrina_value = magic(__vitrina_value)?;"));
+  assert_eq!(
+    text
+      .matches("::core::result::Result::Ok(__vitrina_value)\n")
+      .count(),
+    2
+  );
+}
+
+#[test]
+fn a_conversion_helper_reads_a_free_lifetime_inside_a_for_bound() {
+  // `Box<dyn for<'b> Pair<'a, 'b>>` gives the error `'a`: `'b` is the binder's, and `'a` is free.
+  let rule = named("rule", "Box<dyn for<'b> Pair<'a, 'b>>");
+  let n = named("n", "u8").with_ctor_role(
+    CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(path("check"))
+        .with_ty(ty("u8"))
+        .with_fallible(true),
+    )),
+  );
+  let generics: Generics = parse_quote!(<'a>);
+  let s = model(vec![rule, n])
+    .with_generics(generics)
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("&str")));
+  let text: String = super::common::pretty(s.emit_item().unwrap())
+    .split_whitespace()
+    .collect();
+  assert!(
+    text.contains("->::core::result::Result<u8,&'astr>{"),
+    "{text}"
+  );
+}
+
+#[test]
+fn ctor_helpers_carry_target_features() {
+  // An initialiser that needs the constructor's target feature runs where the feature is enabled,
+  // and a helper with one takes `inline`, since rustc refuses it beside `inline(always)`.
+  let n = named("n", "u8")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(aes_seed()))));
+  let attrs = vec![attr(quote!(#[target_feature(enable = "aes")]))];
+  let s = model(vec![n])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_common(CommonOptions::new().with_attrs(attrs)));
+  let text = golden("ctor_helpers_carry_target_features", &s);
+  assert_eq!(
+    text.matches("#[target_feature(enable = \"aes\")]").count(),
+    2
+  );
+  assert!(!text.contains("inline(always)"));
+
+  // Under a `cfg_attr`, `inline(always)` stays where the feature is off.
+  let n = named("n", "u8")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(aes_seed()))));
+  let attrs = vec![attr(
+    quote!(#[cfg_attr(feature = "fast", target_feature(enable = "aes"))]),
+  )];
+  let s = model(vec![n])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_common(CommonOptions::new().with_attrs(attrs)));
+  let text = super::common::pretty(s.emit_item().unwrap());
+  for part in [
+    "#[cfg_attr(not(feature = \"fast\"), inline(always))]",
+    "#[cfg_attr(feature = \"fast\", inline)]",
+  ] {
+    assert!(text.contains(part), "{part}\n{text}");
+  }
+  assert_eq!(
+    text
+      .matches("#[cfg_attr(feature = \"fast\", target_feature(enable = \"aes\"))]")
+      .count(),
+    2
+  );
+}

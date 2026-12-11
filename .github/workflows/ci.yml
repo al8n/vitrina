@@ -384,6 +384,11 @@ jobs:
             ${{ runner.os }}-publish-dry-run-
       - name: Install Rust
         run: rustup update stable --no-self-update && rustup default stable
+      # Every crate stays at 0.0.0, and cargo builds a crate's packaged dependency from the copy it
+      # unpacked before under `~/.cargo/registry/src` when one is there. The cache restores the copy
+      # of an older commit, so drop it, and the dry run builds this commit's packages.
+      - name: Drop restored copies of the workspace's packages
+        run: rm -rf target/package ~/.cargo/registry/src/*/vitrina-*
       - name: cargo publish --workspace --dry-run
         run: cargo publish --workspace --dry-run
 

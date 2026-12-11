@@ -1015,6 +1015,11 @@ fn grammar_rules_name_their_cause() {
       Rule::TrimmedStringWhitespace(" open ".into()),
       "leading or trailing ASCII whitespace",
     ),
+    (
+      Rule::UnparsableString("text/plain".into()),
+      "cannot parse \"text/plain\" back",
+    ),
+    (Rule::CfgOnTupleField, "use a struct with named fields"),
     (Rule::SerdeDefaultOnRequiredField, "silent default"),
     (Rule::SerdeDefaultElsewhere, "`<Type>::default_<field>`"),
     (Rule::ClapDefaultElsewhere, "constant or the function"),

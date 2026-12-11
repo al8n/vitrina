@@ -1,8 +1,9 @@
 //! `impl ::core::default::Default` emission (§10, F16, F17, F23).
 //!
 //! Under `DefaultMode::Auto`, `Default` delegates to `Self::new()` only when a constructor named
-//! `new` exists in the active `cfg` configuration, is infallible, takes no active parameters, and
-//! no active field has an `init` in `new` that differs from the field's own `default` (F16).
+//! `new` exists in the active `cfg` configuration, is infallible, takes no active parameters, no
+//! active field has an `init` in `new` that differs from the field's own `default` (F16), and no
+//! `init` of a field without a `default` can leave `new()` early, past a sibling's `default`.
 //! Otherwise it builds field by field, adding `where FieldTy: ::core::default::Default` for each
 //! active field initialised by `Default::default()` whose type mentions a type or const parameter
 //! of the item (F17), and carrying any bounds required by a called `default_x()` helper.

@@ -44,3 +44,12 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   structs and enums, are written from `ViewImpl`. Generated code has no method-call syntax on the
   runtime and no relative path. The goldens are files that the tests compare and that two test
   packages, one of them in edition 2021, compile against the real runtime.
+- The `vitrina-codegen` emitters for the mutators, constructors, `Default`, the enum helpers and
+  the options pattern. Every mutator returns what its receiver gives: `&mut Self` from `&mut self`,
+  `Self` from `self`, and the value it takes out otherwise. A constructor names its parameters after
+  the fields, and evaluates every expression of the user's, a conversion, an initialiser or a
+  default, in a hidden helper that carries its whole where-clause, so no parameter can capture a
+  name in it. `from_str(ignore_case)` splits words as heck does, and a string it could not read
+  back is refused. A `#[cfg]` on a field of a tuple struct is refused, since the positions after it
+  would depend on the configuration. The type parameters that generated methods declare are
+  `__VitrinaV` and `__VitrinaI`, under the reserved prefix.

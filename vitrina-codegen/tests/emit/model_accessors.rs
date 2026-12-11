@@ -9,7 +9,7 @@
 
 use proc_macro2::Ident;
 use syn::{
-  Attribute, FnArg, ImplItem, Item, LitStr, ReturnType, Token, Type,
+  Attribute, FnArg, ImplItem, Item, LitStr, ReceiverKind, ReturnType, Token, Type,
   ext::IdentExt,
   parse::{Parse, ParseStream},
 };
@@ -132,7 +132,7 @@ fn entries(file: &str, source: &str) -> Vec<Entry> {
 }
 
 /// What a method takes as `self`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Receiver {
   Ref,
   Mut,
@@ -140,7 +140,7 @@ enum Receiver {
 }
 
 /// What a method returns, as far as the check compares it: `&mut Self`, `Self`, or anything else.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Returns {
   MutSelf,
   OwnedSelf,
@@ -299,9 +299,11 @@ fn generated(entry: &Entry) -> Vec<(String, Receiver, Returns)> {
         continue;
       };
       let receiver = match method.sig.inputs.first() {
-        Some(FnArg::Receiver(receiver)) if receiver.reference.is_none() => Receiver::Value,
-        Some(FnArg::Receiver(receiver)) if receiver.mutability.is_some() => Receiver::Mut,
-        Some(FnArg::Receiver(_)) => Receiver::Ref,
+        Some(FnArg::Receiver(receiver)) => match &receiver.kind {
+          ReceiverKind::Reference(_, _, Some(_)) => Receiver::Mut,
+          ReceiverKind::Reference(_, _, None) => Receiver::Ref,
+          _ => Receiver::Value,
+        },
         _ => panic!("`{}`: `{}` takes no `self`", entry.field, method.sig.ident),
       };
       let returns = match &method.sig.output {

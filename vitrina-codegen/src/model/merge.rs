@@ -112,8 +112,9 @@ impl StructModel {
       check_field_default(field, &site)?;
     }
 
-    self.check_helper_names()?;
-    self.check_ctors()
+    // Two constructors with one name are `DuplicateCtor`; a helper against either is a collision.
+    self.check_ctors()?;
+    self.check_helper_names()
   }
 
   /// Every identifier of the user's that the struct gives the emitters, with its site: the item's

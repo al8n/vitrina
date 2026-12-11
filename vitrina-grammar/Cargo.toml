@@ -15,6 +15,10 @@ categories = ["development-tools::procedural-macro-helpers", "parser-implementat
 vitrina-codegen.workspace = true
 syn.workspace = true
 proc-macro2.workspace = true
+heck.workspace = true
+
+[dev-dependencies]
+proc-macro2 = { workspace = true, features = ["span-locations"] }
 
 [lints]
 workspace = true

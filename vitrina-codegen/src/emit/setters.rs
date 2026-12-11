@@ -16,7 +16,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
 
 use super::{
-  FieldCx, borrow_target, combined_cfgs, fresh_param_ident,
+  FieldCx, Presence, borrow_target, cfg_any, combined_cfgs, fresh_param_ident,
   getters::{assert_optional, deprecated},
   is_builtin,
   method::{Method, Receiver, method_docs},
@@ -24,6 +24,7 @@ use super::{
     Registry, clear_name, maybe_set_name, maybe_with_name, method_ident, set_if_name, set_name,
     take_name, toggle_name, unraw, update_name, with_if_name, with_name, without_name,
   },
+  presence,
 };
 use crate::{
   ModelError, Rule,
@@ -312,7 +313,7 @@ fn clear(
       }
     }
     FieldShape::Plain => {
-      if cx.field.mentions_param(cx.item.generics) {
+      if cx.field.mentions_generic(cx.item.generics) {
         predicates.push(quote!(#ty: ::core::default::Default));
       }
       let assign = cx.assign_stmt(quote!(::core::default::Default::default()));
@@ -478,7 +479,7 @@ fn take(
 ) -> Result<(), ModelError> {
   let ty = cx.ty();
   let mut predicates = Vec::new();
-  if cx.field.mentions_param(cx.item.generics) {
+  if cx.field.mentions_generic(cx.item.generics) {
     predicates.push(quote!(#ty: ::core::default::Default));
   }
   let label = cx.stem.as_deref().unwrap_or("this field");
@@ -868,14 +869,17 @@ fn entry_name(
   }
 }
 
-/// Adds `#[must_use]` unless the entry already carries one.
+/// Adds `#[must_use]` where the entry gives none of its own: nowhere when one of its attributes is
+/// `must_use`, and under `not(…)` of their conditions when each one sits in a `cfg_attr`, nested
+/// ones included, since rustc warns of a second `must_use` and ignores its message.
 fn push_must_use(common: &CommonOptions, attrs: &mut Vec<TokenStream>) {
-  if !common
-    .attrs()
-    .iter()
-    .any(|attr| is_builtin(attr.path(), "must_use"))
-  {
-    attrs.push(quote!(#[must_use]));
+  match presence(common.attrs(), &|meta| is_builtin(meta.path(), "must_use")) {
+    Presence::Always => {}
+    Presence::Never => attrs.push(quote!(#[must_use])),
+    Presence::Under(conds) => {
+      let given = cfg_any(conds);
+      attrs.push(quote!(#[cfg_attr(not(#given), must_use)]));
+    }
   }
 }
 

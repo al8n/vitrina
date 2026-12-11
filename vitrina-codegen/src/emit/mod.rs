@@ -32,7 +32,7 @@ mod views;
 
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::quote;
-use syn::{Attribute, ExprPath, Generics, Index, Meta, Path, Type, Visibility};
+use syn::{Attribute, ExprPath, Generics, Index, Meta, Path, Type, Visibility, parse_quote};
 
 use crate::{
   ModelError, Rule, Site,
@@ -428,7 +428,7 @@ fn normalize_cfg_predicate(tokens: &TokenStream) -> Option<TokenStream> {
 /// Whether `path` names the built-in attribute `name`: a lone identifier, compared without its
 /// `r#`, since rustc reads `#[r#cfg(...)]` as `#[cfg(...)]` and `#[r#deprecated]` as
 /// `#[deprecated]`. Every built-in attribute the emitters read (`cfg`, `cfg_attr`, `deprecated`,
-/// `allow`, `doc` and `must_use`) is recognised here and nowhere else.
+/// `doc`, `must_use`, `track_caller` and the lint levels) is recognised here and nowhere else.
 pub(crate) fn is_builtin(path: &Path, name: &str) -> bool {
   path.get_ident().is_some_and(|ident| unraw(ident) == name)
 }
@@ -571,19 +571,27 @@ pub(crate) fn lifetime_allows(generics: &Generics) -> Option<TokenStream> {
     .map(|_| quote!(#[allow(single_use_lifetimes, clippy::needless_lifetimes)]))
 }
 
-/// Extracts `#[deprecated...]` attributes from `attrs`, preserving any enclosing `#[cfg_attr(...)]`
-/// conditions (recursively) while filtering out unrelated attributes in the same `cfg_attr`.
-pub(crate) fn deprecation_attrs(attrs: &[Attribute]) -> Vec<TokenStream> {
+/// Every attribute of `attrs` whose meta `wanted` accepts, written directly or in a `cfg_attr`,
+/// nested ones included, with the condition it applies under: `None` when it always applies.
+pub(crate) fn select_attrs(
+  attrs: &[Attribute],
+  wanted: &dyn Fn(&Meta) -> bool,
+) -> Vec<(Option<TokenStream>, Meta)> {
   let mut out = Vec::new();
   for attr in attrs {
-    collect_deprecation_meta(&attr.meta, &mut out);
+    select_meta(&attr.meta, None, wanted, &mut out);
   }
   out
 }
 
-fn collect_deprecation_meta(meta: &Meta, out: &mut Vec<TokenStream>) {
-  if is_builtin(meta.path(), "deprecated") {
-    out.push(quote!(#[#meta]));
+fn select_meta(
+  meta: &Meta,
+  cond: Option<&TokenStream>,
+  wanted: &dyn Fn(&Meta) -> bool,
+  out: &mut Vec<(Option<TokenStream>, Meta)>,
+) {
+  if wanted(meta) {
+    out.push((cond.cloned(), meta.clone()));
     return;
   }
   let Meta::List(list) = meta else {
@@ -596,49 +604,109 @@ fn collect_deprecation_meta(meta: &Meta, out: &mut Vec<TokenStream>) {
   if segments.len() < 2 {
     return;
   }
-  let cond = segments.remove(0);
-  if cond.is_empty() {
+  let inner = segments.remove(0);
+  if inner.is_empty() {
     return;
   }
+  let combined = match cond {
+    Some(outer) => quote!(all(#outer, #inner)),
+    None => inner,
+  };
   for segment in segments {
     if segment.is_empty() {
       continue;
     }
-    let Ok(inner) = syn::parse2::<Meta>(segment) else {
+    let Ok(meta) = syn::parse2::<Meta>(segment) else {
       continue;
     };
-    collect_deprecation_under_cfg(&cond, &inner, out);
+    select_meta(&meta, Some(&combined), wanted, out);
   }
 }
 
-fn collect_deprecation_under_cfg(cond: &TokenStream, meta: &Meta, out: &mut Vec<TokenStream>) {
-  if is_builtin(meta.path(), "deprecated") {
-    out.push(quote!(#[cfg_attr(#cond, #meta)]));
-    return;
+/// Writes what [`select_attrs`] found back as attributes, each under its `cfg_attr` condition.
+fn write_selected(selected: Vec<(Option<TokenStream>, Meta)>) -> Vec<TokenStream> {
+  selected
+    .into_iter()
+    .map(|(cond, meta)| match cond {
+      Some(cond) => quote!(#[cfg_attr(#cond, #meta)]),
+      None => quote!(#[#meta]),
+    })
+    .collect()
+}
+
+/// Extracts `#[deprecated...]` attributes from `attrs`, preserving any enclosing `#[cfg_attr(...)]`
+/// conditions (recursively) while filtering out unrelated attributes in the same `cfg_attr`.
+pub(crate) fn deprecation_attrs(attrs: &[Attribute]) -> Vec<TokenStream> {
+  write_selected(select_attrs(attrs, &|meta| {
+    is_builtin(meta.path(), "deprecated")
+  }))
+}
+
+/// The attributes of a constructor that govern how the expressions it runs behave: `track_caller`
+/// and the lint levels, each under its `cfg_attr`s. The hidden helpers that run the expressions
+/// carry them, so that an expression runs as it would in the constructor's body. An `expect`
+/// becomes an `allow` there, since a helper need not trip the lint that the constructor expects.
+pub(crate) fn evaluation_attrs(attrs: &[Attribute]) -> Vec<TokenStream> {
+  const LEVELS: [&str; 5] = ["allow", "warn", "deny", "forbid", "expect"];
+  let selected = select_attrs(attrs, &|meta| {
+    is_builtin(meta.path(), "track_caller")
+      || LEVELS.iter().any(|level| is_builtin(meta.path(), level))
+  });
+  write_selected(
+    selected
+      .into_iter()
+      .map(|(cond, meta)| match meta {
+        Meta::List(list) if is_builtin(&list.path, "expect") => {
+          let lints = list.tokens;
+          (cond, parse_quote!(allow(#lints)))
+        }
+        meta => (cond, meta),
+      })
+      .collect(),
+  )
+}
+
+/// `all(…)` of `preds`, or the one predicate alone, as Clippy's `non_minimal_cfg` asks.
+pub(crate) fn cfg_all(mut preds: Vec<TokenStream>) -> TokenStream {
+  if preds.len() == 1 {
+    preds.pop().expect("one predicate")
+  } else {
+    quote!(all(#(#preds),*))
   }
-  let Meta::List(list) = meta else {
-    return;
-  };
-  if !is_builtin(&list.path, "cfg_attr") {
-    return;
+}
+
+/// `any(…)` of `preds`, or the one predicate alone, as Clippy's `non_minimal_cfg` asks.
+pub(crate) fn cfg_any(mut preds: Vec<TokenStream>) -> TokenStream {
+  if preds.len() == 1 {
+    preds.pop().expect("one predicate")
+  } else {
+    quote!(any(#(#preds),*))
   }
-  let mut segments = split_top_level_commas(&list.tokens);
-  if segments.len() < 2 {
-    return;
-  }
-  let inner_cond = segments.remove(0);
-  if inner_cond.is_empty() {
-    return;
-  }
-  let combined = quote!(all(#cond, #inner_cond));
-  for segment in segments {
-    if segment.is_empty() {
-      continue;
+}
+
+/// Where the attributes that a predicate accepts apply.
+pub(crate) enum Presence {
+  /// One of them applies in every configuration.
+  Always,
+  /// There is none.
+  Never,
+  /// Each one sits in a `cfg_attr`, and applies under its condition.
+  Under(Vec<TokenStream>),
+}
+
+/// Where the attributes of `attrs` that `wanted` accepts apply.
+pub(crate) fn presence(attrs: &[Attribute], wanted: &dyn Fn(&Meta) -> bool) -> Presence {
+  let mut conds = Vec::new();
+  for (cond, _) in select_attrs(attrs, wanted) {
+    match cond {
+      None => return Presence::Always,
+      Some(cond) => conds.push(cond),
     }
-    let Ok(inner) = syn::parse2::<Meta>(segment) else {
-      continue;
-    };
-    collect_deprecation_under_cfg(&combined, &inner, out);
+  }
+  if conds.is_empty() {
+    Presence::Never
+  } else {
+    Presence::Under(conds)
   }
 }
 

@@ -53,3 +53,10 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   back is refused. A `#[cfg]` on a field of a tuple struct is refused, since the positions after it
   would depend on the configuration. The type parameters that generated methods declare are
   `__VitrinaV` and `__VitrinaI`, under the reserved prefix.
+- The model refuses the reserved prefix `__vitrina` in every identifier of the user's, those in its
+  expressions, paths, types and bounds included; a generic parameter with the item's name; and a
+  constructor parameter named like a const parameter of the item. The helpers that run a
+  constructor's expressions carry its `track_caller` and lint attributes, and spell the lifetime its
+  error type elides. A `Default` bound counts the item's lifetimes, a user's conditional
+  `must_use` replaces the default one where it applies, and `viewable!` accepts `Self` in a
+  projection's result type.

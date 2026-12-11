@@ -86,7 +86,7 @@ pub(super) fn emit(
       .map(ToTokens::to_token_stream)
       .collect();
     let needs_default_bound = matches!(default.source(), DefaultSource::Default)
-      && cx.field.mentions_param(cx.item.generics);
+      && cx.field.mentions_generic(cx.item.generics);
 
     let emit_fn = |extra_cfg: Option<TokenStream>, use_const: Option<&Ident>| {
       let mut cfgs = cx.cfgs().to_vec();
@@ -190,8 +190,8 @@ pub(super) fn default_init(
   in_const: bool,
 ) -> Result<DefaultInit, ModelError> {
   let ty = cx.ty();
-  let mentions_param = cx.field.mentions_param(cx.item.generics);
-  let raw_needs_default = matches!(default.source(), DefaultSource::Default) && mentions_param;
+  let mentions_generic = cx.field.mentions_generic(cx.item.generics);
+  let raw_needs_default = matches!(default.source(), DefaultSource::Default) && mentions_generic;
   let raw_is_user_expr = !matches!(default.source(), DefaultSource::Default);
   let raw_expr = source_expr(default.source());
   let default_pred = || quote!(#ty: ::core::default::Default);

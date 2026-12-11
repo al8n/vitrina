@@ -120,6 +120,12 @@ impl FieldModel {
   pub fn mentions_param(&self, generics: &Generics) -> bool {
     generics::mentions_param(&self.ty, generics)
   }
+
+  /// Returns whether the field's type mentions a type, const or lifetime parameter of
+  /// `generics`: the fields whose `Default` a method requires by a where-clause.
+  pub(crate) fn mentions_generic(&self, generics: &Generics) -> bool {
+    generics::mentions_generic(&self.ty, generics)
+  }
 }
 
 /// What identifies a field: its name, or its position in a tuple struct.

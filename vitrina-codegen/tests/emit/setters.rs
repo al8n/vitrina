@@ -450,3 +450,46 @@ fn generated_method_type_params_take_the_reserved_prefix() {
   // A scan of the item's names would have picked `__V__`, past the item's own `__V_`.
   assert!(!text.contains("__V__"));
 }
+
+#[test]
+fn take_requires_default_for_a_lifetime_only_field() {
+  // `Default` may hold for some of the item's lifetimes only, as one for `Label<'static>` does: the
+  // clause names the field's type, and `take_label` exists for those lifetimes.
+  let label = with_families(named("label", "Label<'a>"), |f| {
+    f.with_takes(vec![TakeSpec::new()])
+      .with_skips(vec![Family::Get])
+  });
+  let generics: Generics = parse_quote!(<'a>);
+  let text = golden(
+    "take_requires_default_for_a_lifetime_only_field",
+    &model(vec![label]).with_generics(generics),
+  );
+  assert!(text.contains("Label<'a>: ::core::default::Default,"));
+}
+
+#[test]
+fn a_conditional_must_use_replaces_the_default_one() {
+  // The default `#[must_use]` applies where the entry's own does not, a nested `cfg_attr`
+  // included: rustc warns of a second one and ignores its message.
+  let with_attr = |name: &str, tokens: proc_macro2::TokenStream| {
+    with_families(named(name, "u8"), |f| {
+      f.with_withs(vec![
+        WithSpec::new().with_common(CommonOptions::new().with_attrs(vec![attr(tokens)])),
+      ])
+      .with_skips(vec![Family::Get])
+    })
+  };
+  let x = with_attr(
+    "x",
+    quote!(#[cfg_attr(all(), must_use = "keep the updated value")]),
+  );
+  let y = with_attr("y", quote!(#[cfg_attr(all(), cfg_attr(any(), must_use))]));
+  let z = with_attr("z", quote!(#[must_use = "keep it"]));
+  let text = golden(
+    "a_conditional_must_use_replaces_the_default_one",
+    &model(vec![x, y, z]),
+  );
+  assert!(text.contains("#[cfg_attr(not(all()), must_use)]"));
+  assert!(text.contains("#[cfg_attr(not(all(all(), any())), must_use)]"));
+  assert_eq!(text.matches("must_use").count(), 5);
+}

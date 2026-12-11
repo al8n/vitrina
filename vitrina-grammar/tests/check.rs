@@ -833,3 +833,95 @@ fn check_simplifies_nested_cfg_attr_predicates() {
     "got: {err}"
   );
 }
+
+#[test]
+fn check_rejects_sibling_helper_sharing_name_regardless_of_cfg() {
+  // Two default functions sharing one name under complementary cfgs are refused at model check.
+  let src_fn = r#"
+    #[vitrina(check(serde))]
+    pub struct Pool {
+      #[vitrina(default(value = 8, fn(name = shared, attrs(cfg(feature = "wire")))))]
+      #[serde(default = "Pool::shared")]
+      size: usize,
+      #[vitrina(default(value = 99, fn(name = shared, attrs(cfg(not(feature = "wire"))))))]
+      limit: usize,
+    }
+  "#;
+  let err = parse_err(src_fn);
+  assert!(err.to_string().contains("shared"), "got: {err}");
+  assert_eq!(span_text(src_fn, &err), "shared");
+  assert_eq!(err.span().start().line, 7);
+
+  // Same for two default constants sharing one name under complementary cfgs.
+  let src_const = r#"
+    #[vitrina(check(clap))]
+    pub struct Pool {
+      #[vitrina(default(value = 8, const(name = SHARED, attrs(cfg(feature = "wire")))))]
+      #[arg(default_value_t = Pool::SHARED)]
+      size: usize,
+      #[vitrina(default(value = 99, const(name = SHARED, attrs(cfg(not(feature = "wire"))))))]
+      limit: usize,
+    }
+  "#;
+  let err = parse_err(src_const);
+  assert!(err.to_string().contains("SHARED"), "got: {err}");
+  assert_eq!(span_text(src_const, &err), "SHARED");
+  assert_eq!(err.span().start().line, 7);
+}
+
+#[test]
+fn check_canonicalizes_cfg_atoms_and_matches_outer_serde_clap_strictly() {
+  // Raw key identifiers (`r#feature`, `r#unix`) and raw string literals (`r#"wire"#`) canonicalize
+  // to the same cfg atom, so contradictory helper guards are refused.
+  for bad_guard in [
+    r#"cfg(all(feature = "wire", not(r#feature = "wire")))"#,
+    r##"cfg(all(feature = "wire", not(feature = r#"wire"#)))"##,
+    r#"cfg(all(unix, not(r#unix)))"#,
+  ] {
+    let src = format!(
+      r#"
+      #[vitrina(check(serde))]
+      pub struct Pool {{
+        #[vitrina(default(value = 8, fn(attrs({bad_guard}))))]
+        #[serde(default = "Pool::default_size")]
+        size: usize,
+      }}
+      "#
+    );
+    let err = parse_err(&src);
+    assert!(
+      err.to_string().contains("default_<field>"),
+      "for {bad_guard}: {err}"
+    );
+    assert_eq!(span_text(&src, &err), r#""Pool::default_size""#);
+  }
+
+  // Outer `#[r#serde(...)]`, `#[r#arg(...)]`, `#[r#clap(...)]`, and `#[r#structopt(...)]` are
+  // ignored by serde_derive and clap_derive, so vitrina ignores them too.
+  parse_ok(
+    r#"
+    #[vitrina(check(serde, clap))]
+    #[r#serde(default)]
+    pub struct Config {
+      #[r#serde(default)]
+      #[cfg_attr(feature = "wire", r#serde(default))]
+      #[r#arg(default_value = "99")]
+      #[r#clap(default_value_t = 99)]
+      #[r#structopt(default_value = "99")]
+      port: u16,
+    }
+    "#,
+  );
+
+  // Built-in `#[r#cfg_attr(...)]` wrapping a real `arg(...)` or `serde(...)` is still checked.
+  let src_raw_cfg_attr = r#"
+    #[vitrina(check(clap))]
+    pub struct Config {
+      #[r#cfg_attr(feature = "cli", arg(default_value = "99"))]
+      port: u16,
+    }
+  "#;
+  let err = parse_err(src_raw_cfg_attr);
+  assert!(err.to_string().contains("clap default"), "got: {err}");
+  assert_eq!(span_text(src_raw_cfg_attr, &err), r#""99""#);
+}

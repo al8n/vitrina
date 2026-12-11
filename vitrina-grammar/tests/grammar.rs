@@ -833,7 +833,8 @@ fn grammar_and_model_refusals_preserve_spans() {
 
   let src = "#[vitrina(from_str)] pub enum E<'__vitrina> { A }";
   let err = parse_err(src);
-  assert!(err.to_string().contains("'__vitrina"), "got: {err}");
+  assert!(err.to_string().contains("__vitrina"), "got: {err}");
+  assert_eq!(span_text(src, &err), "__vitrina");
 }
 
 // ---- Extended conflict checks ----
@@ -1120,15 +1121,16 @@ fn disjoint_unnamed_entries_merge_before_validation() {
 }
 
 #[test]
-fn conditional_ctor_param_overlap_defers_to_codegen() {
-  // Equal `#[cfg(any())]` gates do not cause an unconditional constructor parameter collision.
+fn conditional_ctor_param_overlap_under_cfg_attr_defers_to_codegen() {
+  // Two named fields whose `cfg_attr` existence predicates do not both always hold do not trigger
+  // an unconditional constructor parameter collision at parse time.
   let model = parse_struct(
     r#"
     #[vitrina(new, skip(get))]
     pub struct S {
-      #[cfg(any())]
+      #[cfg_attr(feature = "a", cfg(any()))]
       r#type: u8,
-      #[cfg(any())]
+      #[cfg_attr(feature = "a", cfg(any()))]
       type_: u8,
     }
     "#,
@@ -1140,70 +1142,85 @@ fn conditional_ctor_param_overlap_defers_to_codegen() {
 }
 
 #[test]
-fn enum_and_struct_hidden_helper_collisions_refused() {
-  // Enum unwrap panic helper `__vitrina_variant_name` collision on multi-variant enum.
-  let src = r#"
-    pub enum E {
-      #[vitrina(unwrap(rename = __vitrina_variant_name))]
-      A(u8),
-      B,
-    }
-  "#;
-  let err = parse_err(src);
-  assert!(
-    err.to_string().contains("__vitrina_variant_name"),
-    "got: {err}"
-  );
-  assert_eq!(span_text(src, &err), "__vitrina_variant_name");
+fn reserved_vitrina_prefix_is_refused_with_exact_spans() {
+  // User identifiers starting with `__vitrina` (case-insensitive, after unrawing) are refused
+  // centrally by `ModelError` (`Rule::ReservedName`) with the offending identifier's span.
+  let cases: &[(&str, &str)] = &[
+    (
+      r#"
+      pub enum E {
+        #[vitrina(unwrap(rename = __vitrina_variant_name))]
+        A(u8),
+        B,
+      }
+      "#,
+      "__vitrina_variant_name",
+    ),
+    (
+      r#"
+      pub enum E {
+        __vitrina_variant_name(u8),
+        B,
+      }
+      "#,
+      "__vitrina_variant_name",
+    ),
+    (
+      r#"
+      #[vitrina(as_str, display, from_str(rename = __vitrina_as_str))]
+      pub enum E {
+        A,
+      }
+      "#,
+      "__vitrina_as_str",
+    ),
+    (
+      r#"
+      #[vitrina(new)]
+      pub struct S {
+        #[vitrina(default(value = 1 + 1), get(rename = __vitrina_ctor_0_0))]
+        x: u8,
+      }
+      "#,
+      "__vitrina_ctor_0_0",
+    ),
+    (
+      r#"
+      #[vitrina(new(args(__vitrina_x: u8)))]
+      pub struct S {
+        x: u8,
+      }
+      "#,
+      "__vitrina_x",
+    ),
+    (
+      r#"
+      #[vitrina(new)]
+      pub struct Pool<const __vitrina_value: usize> {
+        #[vitrina(new(fn = core::convert::identity))]
+        x: u8,
+      }
+      "#,
+      "__vitrina_value",
+    ),
+    (
+      r#"
+      pub struct S {
+        r#__VITRINA_field: u8,
+      }
+      "#,
+      "r#__VITRINA_field",
+    ),
+  ];
 
-  // Variant named `__vitrina_variant_name` shifts the panic helper to `__vitrina_variant_name_`.
-  let src = r#"
-    pub enum E {
-      #[vitrina(unwrap(rename = __vitrina_variant_name_))]
-      __vitrina_variant_name(u8),
-      B,
-    }
-  "#;
-  let err = parse_err(src);
-  assert!(
-    err.to_string().contains("__vitrina_variant_name_"),
-    "got: {err}"
-  );
-  assert_eq!(span_text(src, &err), "__vitrina_variant_name_");
-
-  // Single unconditional variant emits no panic helper, so `__vitrina_variant_name` is free.
-  let single = parse_enum(
-    r#"
-    pub enum Single {
-      #[vitrina(unwrap(rename = __vitrina_variant_name))]
-      Only(u8),
-    }
-    "#,
-  );
-  assert!(single.emit_impls().is_ok());
-
-  // `display` reserves `__vitrina_as_str` before `from_str`.
-  let src = r#"
-    #[vitrina(as_str, display, from_str(rename = __vitrina_as_str))]
-    pub enum E {
-      A,
-    }
-  "#;
-  let err = parse_err(src);
-  assert!(err.to_string().contains("__vitrina_as_str"), "got: {err}");
-  assert_eq!(span_text(src, &err), "__vitrina_as_str");
-
-  // Struct constructor helper `__vitrina_ctor_0_0` collides with getter renamed to it.
-  let src = r#"
-    #[vitrina(new)]
-    pub struct S {
-      #[vitrina(default(value = 1 + 1), get(rename = __vitrina_ctor_0_0))]
-      x: u8,
-    }
-  "#;
-  let err = parse_err(src);
-  assert!(err.to_string().contains("__vitrina_ctor_0_0"), "got: {err}");
-  assert_eq!(span_text(src, &err), "__vitrina_ctor_0_0");
+  for &(src, expected_span) in cases {
+    let err = parse_err(src);
+    assert!(
+      err.to_string().contains("__vitrina"),
+      "for {expected_span}: {err}"
+    );
+    assert_eq!(span_text(src, &err), expected_span);
+  }
 }
 
 #[test]
@@ -1294,20 +1311,54 @@ fn inherited_type_const_and_variant_alias_spans() {
 }
 
 #[test]
-fn cfg_on_tuple_field_refused_with_cfg_span() {
-  let src = r#"
+fn derive_input_drops_surviving_field_and_variant_cfgs() {
+  // In derive mode, rustc removes disabled fields/variants and leaves enabled `#[cfg(...)]` on
+  // surviving ones. `parse` drops those top-level `#[cfg]` / `#[r#cfg]` attributes so surviving
+  // tuple fields do not trigger whole-item `Rule::CfgOnTupleField`.
+  let pair = parse_struct(
+    r#"
     pub struct Pair(
-      #[cfg(feature = "a")]
+      #[cfg(all())]
       #[vitrina(rename = first)]
       u8,
+      #[r#cfg(feature = "a")]
       #[vitrina(rename = second)]
       u16,
     );
-  "#;
-  let err = parse_err(src);
-  assert!(err.to_string().contains("#[cfg]"), "got: {err}");
-  assert_eq!(span_text(src, &err), r#"#[cfg(feature = "a")]"#);
+    "#,
+  );
+  assert!(pair.fields()[0].cfgs().is_empty());
+  assert!(pair.fields()[1].cfgs().is_empty());
+  assert!(pair.emit_impls().is_ok());
 
+  let named = parse_struct(
+    r#"
+    pub struct Named {
+      #[cfg(all())]
+      x: u8,
+    }
+    "#,
+  );
+  assert!(named.fields()[0].cfgs().is_empty());
+  assert!(named.emit_impls().is_ok());
+
+  let en = parse_enum(
+    r#"
+    #[vitrina(as_str, from_str)]
+    pub enum Mode {
+      #[cfg(all())]
+      Fast,
+      #[r#cfg(feature = "slow")]
+      Slow,
+    }
+    "#,
+  );
+  assert!(en.variants()[0].cfgs().is_empty());
+  assert!(en.variants()[1].cfgs().is_empty());
+  assert!(en.emit_impls().is_ok());
+
+  // Unexpanded `#[cfg_attr(..., cfg(...))]` on a tuple field still triggers `CfgOnTupleField`
+  // with the exact `cfg_attr` span.
   let src_nested = r#"
     pub struct Single(
       #[cfg_attr(feature = "a", cfg(feature = "b"))]
@@ -1337,49 +1388,7 @@ fn derive_mode_enum_with_discriminants_emits_impls() {
   assert!(model.emit_impls().is_ok());
 }
 
-// ---- Constructor builder bindings, error types, and unnamed-entry spans ----
-
-#[test]
-fn ctor_builder_binding_collision_with_args_refused() {
-  // With `init(value = 0)`, the builder binds parameter `x` as `__vitrina_x`, colliding with
-  // `args(__vitrina_x: u8)`.
-  let src = r#"
-    #[vitrina(new(args(__vitrina_x: u8)))]
-    pub struct S {
-      x: u8,
-      #[vitrina(new(init(value = 0)))]
-      y: u8,
-    }
-  "#;
-  let err = parse_err(src);
-  assert!(err.to_string().contains("__vitrina_x"), "got: {err}");
-  assert_eq!(span_text(src, &err), "__vitrina_x");
-
-  // Without `init(value = ...)`, no builder helper is emitted so `__vitrina_x` does not collide.
-  let ok = parse_struct(
-    r#"
-    #[vitrina(new(args(__vitrina_x: u8)))]
-    pub struct S {
-      x: u8,
-    }
-    "#,
-  );
-  assert!(ok.emit_impls().is_ok());
-
-  // When field `x` is cfg-gated, the conditional overlap is not refused unconditionally.
-  let cond = parse_struct(
-    r#"
-    #[vitrina(new(args(__vitrina_x: u8)))]
-    pub struct S {
-      #[cfg(feature = "extra")]
-      x: u8,
-      #[vitrina(new(init(value = 0)))]
-      y: u8,
-    }
-    "#,
-  );
-  assert!(cond.emit_impls().is_ok());
-}
+// ---- Error types and unnamed-entry spans ----
 
 #[test]
 fn from_str_error_reusing_enum_name_refused() {
@@ -1466,14 +1475,14 @@ fn default_method_collision_ignores_independent_named_entry() {
   assert_eq!(err.span().start().line, 5);
 }
 
-// ---- Raw cfg normalization, const-generic collisions, and vec(with) spans ----
+// ---- Raw built-in attributes, const-generic collisions, and vec(with) spans ----
 
 #[test]
-fn raw_cfg_attributes_are_normalized_for_grammar_and_codegen() {
-  // Raw `#[r#cfg(...)]` on a tuple field triggers `CfgOnTupleField` with exact span.
+fn raw_builtin_attributes_are_recognized_for_grammar_and_codegen() {
+  // Raw `#[r#cfg_attr(..., r#cfg(...))]` on a tuple field still triggers `CfgOnTupleField`.
   let src = r#"
     pub struct Pair(
-      #[r#cfg(feature = "a")]
+      #[r#cfg_attr(feature = "a", r#cfg(feature = "b"))]
       #[vitrina(rename = first)]
       u8,
       #[vitrina(rename = second)]
@@ -1482,26 +1491,34 @@ fn raw_cfg_attributes_are_normalized_for_grammar_and_codegen() {
   "#;
   let err = parse_err(src);
   assert!(err.to_string().contains("#[cfg]"), "got: {err}");
-  assert_eq!(span_text(src, &err), r#"#[r#cfg(feature = "a")]"#);
+  assert_eq!(
+    span_text(src, &err),
+    r#"#[r#cfg_attr(feature = "a", r#cfg(feature = "b"))]"#
+  );
 
-  // Raw `r#cfg` inside `attrs(...)`, `#[r#cfg_attr(..., r#cfg(...))]`, and generic parameter
-  // attributes are normalized to `cfg` / `cfg_attr`.
+  // Raw `r#deprecated`, `r#doc`, `r#cfg` on generic params, and `r#cfg` inside `attrs(...)`
+  // are recognized by grammar and codegen without losing deprecation allowances.
   let model = parse_struct(
     r#"
     pub struct S<#[r#cfg(feature = "cap")] const CAP: usize> {
-      #[r#cfg_attr(feature = "a", r#cfg(feature = "b"))]
+      #[r#doc = " old field"]
+      #[r#deprecated = "old"]
       #[vitrina(default(value = 8, fn(attrs(r#cfg(feature = "c")))))]
       x: usize,
     }
     "#,
   );
-  let f = &model.fields()[0];
-  let fn_attrs = f.default().unwrap().func().unwrap().common().attrs();
-  assert!(fn_attrs[0].path().is_ident("cfg"));
-  assert!(f.attrs()[0].path().is_ident("cfg_attr"));
-  let cp_attrs = &model.generics().const_params().next().unwrap().attrs;
-  assert!(cp_attrs[0].path().is_ident("cfg"));
-  assert!(model.emit_impls().is_ok());
+  assert_eq!(model.fields()[0].docs(), &["old field"]);
+  let tokens = model.emit_impls().expect("emit_impls should succeed");
+  let emitted = tokens.to_string();
+  assert!(
+    emitted.contains("allow (deprecated)"),
+    "expected deprecated allow in emitted code: {emitted}"
+  );
+  assert!(
+    emitted.contains("r#deprecated"),
+    "expected forwarded deprecated attr in emitted code: {emitted}"
+  );
 }
 
 #[test]
@@ -1518,38 +1535,48 @@ fn ctor_params_and_args_cannot_collide_with_enclosing_const_generics() {
   assert_eq!(span_text(src_arg, &err), "CAP");
   assert_eq!(err.span().start().line, 2);
 
-  // Field parameter named after const generic `CAP`.
+  // Field parameter named after const generic `CAP` (even with `#[cfg(all())]`).
   let src_field = r#"
     #[vitrina(new)]
     pub struct Pool<const CAP: usize> {
+      #[cfg(all())]
       CAP: usize,
     }
   "#;
   let err = parse_err(src_field);
   assert!(err.to_string().contains("CAP"), "got: {err}");
   assert_eq!(span_text(src_field, &err), "CAP");
-  assert_eq!(err.span().start().line, 4);
+  assert_eq!(err.span().start().line, 5);
 
-  // Builder binding `__vitrina_x` colliding with `const __vitrina_x: usize`.
-  let src_builder = r#"
+  // Const generic guarded by `#[cfg(all())]` is always active and still collides.
+  let src_all_cp = r#"
     #[vitrina(new)]
-    pub struct Pool<const __vitrina_x: usize> {
-      x: u8,
-      #[vitrina(new(init(value = 0)))]
-      y: u8,
+    pub struct Pool<#[cfg(all())] const CAP: usize> {
+      CAP: usize,
     }
   "#;
-  let err = parse_err(src_builder);
-  assert!(err.to_string().contains("__vitrina_x"), "got: {err}");
-  assert_eq!(span_text(src_builder, &err), "x");
+  let err = parse_err(src_all_cp);
+  assert!(err.to_string().contains("CAP"), "got: {err}");
+  assert_eq!(span_text(src_all_cp, &err), "CAP");
 
-  // Mutually exclusive `cfg`-gated const generic and field parameter are allowed; matching `cfg`
-  // on the constructor still refuses the collision.
+  // Unreachable constructor (`cfg(any())` or canonical contradiction) is skipped cleanly.
+  let dead = parse_struct(
+    r##"
+    #[vitrina(new(attrs(cfg(any())), args(CAP: usize)))]
+    #[vitrina(new(name = dead_raw, attrs(cfg(all(feature = "a", not(r#feature = r#"a"#)))), args(CAP: usize)))]
+    pub struct Pool<const CAP: usize> {
+      size: usize,
+    }
+    "##,
+  );
+  assert_eq!(dead.ctors().len(), 2);
+
+  // `#[cfg(feature = "a")] const CAP` does not collide with an unguarded `new` parameter unless
+  // implied by the constructor's `cfg` (including `all(a, b) => a`).
   let ok = parse_struct(
     r#"
     #[vitrina(new)]
     pub struct Pool<#[cfg(feature = "a")] const CAP: usize> {
-      #[cfg(not(feature = "a"))]
       CAP: usize,
       size: usize,
     }
@@ -1557,15 +1584,15 @@ fn ctor_params_and_args_cannot_collide_with_enclosing_const_generics() {
   );
   assert_eq!(ok.fields().len(), 2);
 
-  let src_gated_arg = r#"
-    #[vitrina(new(attrs(cfg(feature = "a")), args(CAP: usize)))]
-    pub struct Pool<#[cfg(feature = "a")] const CAP: usize> {
+  let src_implied = r##"
+    #[vitrina(new(attrs(cfg(all(feature = "a", feature = "b"))), args(CAP: usize)))]
+    pub struct Pool<#[cfg(r#feature = r#"a"#)] const CAP: usize> {
       size: usize,
     }
-  "#;
-  let err = parse_err(src_gated_arg);
+  "##;
+  let err = parse_err(src_implied);
   assert!(err.to_string().contains("CAP"), "got: {err}");
-  assert_eq!(span_text(src_gated_arg, &err), "CAP");
+  assert_eq!(span_text(src_implied, &err), "CAP");
 }
 
 #[test]

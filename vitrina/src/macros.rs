@@ -27,7 +27,9 @@
 ///
 /// - The generics go in the brackets exactly as they would go between `impl<` and `>`, bounds and
 ///   const parameters included, and the brackets stay when they are empty. The `where [..]` part
-///   is optional.
+///   is optional. The type may not hold `'_`: the hidden functions repeat it in their signatures,
+///   where rustc cannot tell which lifetime it means (E0106), so declare and name the lifetime,
+///   `impl ['s] Label<'s>`.
 /// - Each line names the value (`v`, `r`, `m`, `rm`) the expression reads, which is `&Type` or
 ///   `&mut Type`, and gives the type of the result. Write `'a` for the lifetime of the borrow, or
 ///   name another borrow lifetime as in `view<'x>(v) -> &'x [T]` when the impl itself declares `'a`.
@@ -81,6 +83,21 @@
 /// }
 ///
 /// assert_eq!(label(&Tagged { label: "x" }), "x");
+/// ```
+///
+/// An anonymous lifetime in the type does not compile:
+///
+/// ```compile_fail,E0106
+/// pub struct Label<'s>(&'s str);
+///
+/// vitrina::viewable! {
+///   runtime impl [] Label<'_> {
+///     view(l) -> &'a str { l.0 }
+///     view_ref(l) -> &'a str { l.0 }
+///     view_mut(l) -> &'a str { l.0 }
+///     view_ref_mut(l) -> &'a str { l.0 }
+///   }
+/// }
 /// ```
 ///
 /// `Self` in a predicate, or in a bound of the generics, does not compile:

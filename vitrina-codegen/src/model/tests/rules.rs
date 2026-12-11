@@ -1,16 +1,17 @@
 //! One test per rule the model refuses, and the messages of the rules a grammar refuses.
 
+use proc_macro2::Ident;
 use syn::parse_quote;
 
 use super::{field, ident, model, refusal, rule_of};
 use crate::{
-  AsStrSpec, ClearSpec, CommonOptions, Conversion, CtorModel, CtorRole, DefaultConstSpec,
+  AsStrSpec, ClearSpec, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultConstSpec,
   DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, EntrySite, EnumModel, Family,
   FieldDefault, FieldIdent, FieldModel, FieldShape, FnConversion, FromStrMode, FromStrSpec,
-  GeneratedParam, GetterSpec, Init, MaybeSetSpec, MaybeWithSpec, MutSpec, NameCollision,
-  OptionShape, PinnedView, RefSpec, RenameRule, Rule, SetterSpec, Site, StringCollision,
-  StructModel, StructShape, TakeSpec, TryIntoConversion, TryUnwrapSpec, UnwrapSpec, UpdateSpec,
-  VariantModel, VecKey, VecMethodSpec, VecShape, ViewSpec, WithSpec, WithoutSpec,
+  GetterSpec, Init, MaybeSetSpec, MaybeWithSpec, MutSpec, NameCollision, OptionShape, PinnedView,
+  RefSpec, RenameRule, Rule, SetterSpec, Site, StringCollision, StructModel, StructShape, TakeSpec,
+  TryIntoConversion, TryUnwrapSpec, UnwrapSpec, UpdateSpec, VariantModel, VecKey, VecMethodSpec,
+  VecShape, ViewSpec, WithSpec, WithoutSpec,
 };
 
 fn constness() -> CommonOptions {
@@ -305,40 +306,160 @@ fn tuple_field_needs_rename() {
 }
 
 #[test]
-fn generated_param_taken() {
-  let try_into = SetterSpec::new().with_conversion(TryIntoConversion::new().into());
-  let mut model = model(vec![field("a", parse_quote!(u8))]);
-  model.set_generics(parse_quote!(<__VitrinaV>));
-  assert!(
-    model.check().is_ok(),
-    "no generated method declares `__VitrinaV`"
+fn reserved_names_are_refused() {
+  // E3: every identifier of the user's that the emitters receive is refused when it begins with
+  // `__vitrina`, without its `r#` and without regard to ASCII case. The generated parameters are
+  // among them, so an item that declares one is refused before any family asks for it.
+  let reserved = |name: &str| Rule::ReservedName(syn::parse_str::<Ident>(name).unwrap());
+
+  let mut generic = model(vec![field("a", parse_quote!(u8))]);
+  generic.set_generics(parse_quote!(<__VitrinaV>));
+  let (site, rule) = refusal(generic.check());
+  assert_eq!((site, rule), (Site::item(), reserved("__VitrinaV")));
+  generic.set_generics(parse_quote!(<const __VitrinaI: usize>));
+  assert_eq!(rule_of(generic.check()), reserved("__VitrinaI"));
+  generic.set_generics(parse_quote!(<'__vitrina_a, T>));
+  assert_eq!(rule_of(generic.check()), reserved("__vitrina_a"));
+
+  let named = model(vec![field("__vitrina_x", parse_quote!(u8))]);
+  assert_eq!(
+    refusal(named.check()),
+    (
+      Site::field(0, Some(ident("__vitrina_x"))),
+      reserved("__vitrina_x")
+    )
   );
-  model.fields_mut()[0].families_mut().push_setter(try_into);
-  let (site, rule) = refusal(model.check());
-  assert_eq!(rule, Rule::GeneratedParamTaken(GeneratedParam::Value));
+  let raw_and_cased = model(vec![FieldModel::new(
+    FieldIdent::Named(syn::parse_str("r#__VITRINA_X").unwrap()),
+    parse_quote!(u8),
+  )]);
+  assert_eq!(rule_of(raw_and_cased.check()), reserved("r#__VITRINA_X"));
+  let renamed = model(vec![
+    field("a", parse_quote!(u8)).with_rename(ident("__vitrina_a")),
+  ]);
+  assert_eq!(rule_of(renamed.check()), reserved("__vitrina_a"));
+
+  let mut entry = field("a", parse_quote!(u8));
+  entry.families_mut().push_getter(
+    GetterSpec::new().with_common(CommonOptions::new().with_name(ident("__vitrina_get"))),
+  );
+  let (site, rule) = refusal(model(vec![entry]).check());
+  assert_eq!(rule, reserved("__vitrina_get"));
   assert_eq!(
     site,
-    Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("set", 0))
+    Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("get", 0).with_option("name"))
   );
 
-  let mut model = super::model(vec![vec_field("items")]);
-  model.set_generics(parse_quote!(<const __VitrinaI: usize>));
-  assert!(model.check().is_ok(), "`contains` is opt-in");
-  model.fields_mut()[0]
-    .families_mut()
-    .vec_mut()
-    .set_row(VecKey::Contains, VecMethodSpec::new().with_enabled(true));
+  let helper =
+    field("a", parse_quote!(u8)).with_default(FieldDefault::new(DefaultSource::Default).with_func(
+      DefaultFnSpec::new().with_common(CommonOptions::new().with_name(ident("__vitrina_d"))),
+    ));
   assert_eq!(
-    rule_of(model.check()),
-    Rule::GeneratedParamTaken(GeneratedParam::Item)
+    rule_of(model(vec![helper]).check()),
+    reserved("__vitrina_d")
   );
 
-  let mut model = unit_enum(&["A"]).with_parse(FromStrSpec::new());
-  model.set_generics(parse_quote!(<'__vitrina>));
+  let singular = vec_field("items").with_shape(FieldShape::Vec(
+    VecShape::new().with_singular(ident("__vitrina_item")),
+  ));
   assert_eq!(
-    rule_of(model.check()),
-    Rule::GeneratedParamTaken(GeneratedParam::Lifetime)
+    rule_of(model(vec![singular]).check()),
+    reserved("__vitrina_item")
   );
+
+  let ctor =
+    model(vec![field("a", parse_quote!(u8))]).with_ctor(CtorModel::new(ident("__vitrina_new")));
+  assert_eq!(rule_of(ctor.check()), reserved("__vitrina_new"));
+  let arg = model(vec![field("a", parse_quote!(u8))]).with_ctor(
+    CtorModel::new(ident("new"))
+      .with_arg(CtorArg::new(ident("__vitrina_cap"), parse_quote!(usize))),
+  );
+  assert_eq!(
+    refusal(arg.check()),
+    (
+      Site::item().with_entry(EntrySite::new("new", 0).with_option("args")),
+      reserved("__vitrina_cap")
+    )
+  );
+
+  let mut lifetime = unit_enum(&["A"]).with_parse(FromStrSpec::new());
+  lifetime.set_generics(parse_quote!(<'__vitrina>));
+  assert_eq!(rule_of(lifetime.check()), reserved("__vitrina"));
+  let variant = unit_enum(&["__VitrinaA"]);
+  assert_eq!(rule_of(variant.check()), reserved("__VitrinaA"));
+  let error_name =
+    unit_enum(&["A"]).with_parse(FromStrSpec::new().with_error(ident("__VitrinaError")));
+  assert_eq!(rule_of(error_name.check()), reserved("__VitrinaError"));
+
+  // A name that only contains the prefix, or is shorter than it, is the user's.
+  let fine = model(vec![
+    field("my__vitrina", parse_quote!(u8)),
+    field("__vit", parse_quote!(u8)),
+  ]);
+  assert!(fine.check().is_ok());
+}
+
+#[test]
+fn generated_helper_names_are_unique_whatever_their_cfgs() {
+  // E2: the default helpers and the constructors share the type's value namespace, and a
+  // `serde(default = "S::shared")` names one of them, so two of them with one name are refused
+  // even under `cfg`s that exclude each other.
+  let gated = |name: &str, cfg: syn::Attribute| {
+    field(name, parse_quote!(u8))
+      .with_cfgs(vec![cfg])
+      .with_default(FieldDefault::new(DefaultSource::Default).with_func(
+        DefaultFnSpec::new().with_common(CommonOptions::new().with_name(ident("shared"))),
+      ))
+  };
+  let twins = model(vec![
+    gated("a", parse_quote!(#[cfg(unix)])),
+    gated("b", parse_quote!(#[cfg(not(unix))])),
+  ]);
+  let (site, rule) = refusal(twins.check());
+  assert_eq!(
+    rule,
+    Rule::NameCollision(NameCollision::new(
+      ident("shared"),
+      Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("default", 0).with_option("fn")),
+    ))
+  );
+  assert_eq!(
+    site,
+    Site::field(1, Some(ident("b"))).with_entry(EntrySite::new("default", 0).with_option("fn"))
+  );
+
+  // A default constant against a default function, and a default function against a constructor.
+  let constant = field("a", parse_quote!(u8)).with_default(
+    FieldDefault::new(DefaultSource::Default).with_constant(
+      DefaultConstSpec::new().with_common(CommonOptions::new().with_name(ident("default_b"))),
+    ),
+  );
+  let func = field("b", parse_quote!(u8))
+    .with_cfgs(vec![parse_quote!(#[cfg(any())])])
+    .with_default(FieldDefault::new(DefaultSource::Default).with_func(DefaultFnSpec::new()));
+  assert!(matches!(
+    rule_of(model(vec![constant, func]).check()),
+    Rule::NameCollision(collision) if collision.name() == "default_b"
+  ));
+  let make =
+    field("a", parse_quote!(u8))
+      .with_default(FieldDefault::new(DefaultSource::Default).with_func(
+        DefaultFnSpec::new().with_common(CommonOptions::new().with_name(ident("make"))),
+      ));
+  let ctor = CtorModel::new(ident("make"))
+    .with_common(CommonOptions::new().with_attrs(vec![parse_quote!(#[cfg(any())])]));
+  assert!(matches!(
+    rule_of(model(vec![make]).with_ctor(ctor).check()),
+    Rule::NameCollision(collision) if collision.name() == "make"
+  ));
+
+  // Distinct names pass.
+  let fine = model(vec![
+    gated("a", parse_quote!(#[cfg(unix)])),
+    field("b", parse_quote!(u8))
+      .with_default(FieldDefault::new(DefaultSource::Default).with_func(DefaultFnSpec::new())),
+  ]);
+  assert!(fine.check().is_ok());
 }
 
 // ---- getters ----

@@ -425,17 +425,25 @@ fn normalize_cfg_predicate(tokens: &TokenStream) -> Option<TokenStream> {
   Some(tts.into_iter().collect())
 }
 
+/// Whether `path` names the built-in attribute `name`: a lone identifier, compared without its
+/// `r#`, since rustc reads `#[r#cfg(...)]` as `#[cfg(...)]` and `#[r#deprecated]` as
+/// `#[deprecated]`. Every built-in attribute the emitters read (`cfg`, `cfg_attr`, `deprecated`,
+/// `allow`, `doc` and `must_use`) is recognised here and nowhere else.
+pub(crate) fn is_builtin(path: &Path, name: &str) -> bool {
+  path.get_ident().is_some_and(|ident| unraw(ident) == name)
+}
+
 /// Extracts the raw `cfg` predicates governing whether an item, field or variant exists.
 pub(crate) fn existence_predicates(slices: &[&[Attribute]]) -> Vec<TokenStream> {
   let mut out = Vec::new();
   for attrs in slices {
     for attr in *attrs {
       if let Meta::List(list) = &attr.meta {
-        if list.path.is_ident("cfg") {
+        if is_builtin(&list.path, "cfg") {
           if let Some(pred) = normalize_cfg_predicate(&list.tokens) {
             out.push(pred);
           }
-        } else if list.path.is_ident("cfg_attr") {
+        } else if is_builtin(&list.path, "cfg_attr") {
           out.extend(cfg_attr_existence_preds(&list.tokens));
         }
       }
@@ -465,11 +473,11 @@ fn cfg_attr_existence_preds(tokens: &TokenStream) -> Vec<TokenStream> {
     let Ok(Meta::List(list)) = syn::parse2::<Meta>(segment) else {
       continue;
     };
-    if list.path.is_ident("cfg") {
+    if is_builtin(&list.path, "cfg") {
       if let Some(inner) = normalize_cfg_predicate(&list.tokens) {
         preds.push(quote!(any(not(#cond), #inner)));
       }
-    } else if list.path.is_ident("cfg_attr") {
+    } else if is_builtin(&list.path, "cfg_attr") {
       for inner in cfg_attr_existence_preds(&list.tokens) {
         preds.push(quote!(any(not(#cond), #inner)));
       }
@@ -493,6 +501,49 @@ fn split_top_level_commas(tokens: &TokenStream) -> Vec<TokenStream> {
   }
   parts.push(current.into_iter().collect());
   parts
+}
+
+/// The names of the helpers a field's default generates, each with the `default` option that
+/// asks for it: `DEFAULT_<STEM>` for `const` and `default_<stem>()` for `fn`, or the names the
+/// entries give them. A field with no stem, a tuple field without a `rename`, gives no default
+/// name here; the check refuses it on its own.
+pub(crate) fn default_helper_names(
+  field: &FieldModel,
+  shape: StructShape,
+  field_count: usize,
+) -> Vec<(&'static str, Ident)> {
+  let Some(default) = field.default() else {
+    return Vec::new();
+  };
+  let stem = stem(field, shape, field_count);
+  let span = match field.ident() {
+    FieldIdent::Named(name) => name.span(),
+    FieldIdent::Index(_) => Span::call_site(),
+  };
+  let mut out = Vec::new();
+  let helpers = [
+    (
+      "const",
+      default.constant().map(|spec| spec.common()),
+      names::default_const_name as fn(&str) -> String,
+    ),
+    (
+      "fn",
+      default.func().map(|spec| spec.common()),
+      names::default_fn_name,
+    ),
+  ];
+  for (option, common, default_name) in helpers {
+    let Some(common) = common else {
+      continue;
+    };
+    match (common.name(), stem.as_deref()) {
+      (Some(name), _) => out.push((option, name.clone())),
+      (None, Some(stem)) => out.push((option, names::method_ident(&default_name(stem), span))),
+      (None, None) => {}
+    }
+  }
+  out
 }
 
 /// The stem of a field's method names: its `rename`, or its name, or `inner` for the only field of
@@ -531,14 +582,14 @@ pub(crate) fn deprecation_attrs(attrs: &[Attribute]) -> Vec<TokenStream> {
 }
 
 fn collect_deprecation_meta(meta: &Meta, out: &mut Vec<TokenStream>) {
-  if meta.path().is_ident("deprecated") {
+  if is_builtin(meta.path(), "deprecated") {
     out.push(quote!(#[#meta]));
     return;
   }
   let Meta::List(list) = meta else {
     return;
   };
-  if !list.path.is_ident("cfg_attr") {
+  if !is_builtin(&list.path, "cfg_attr") {
     return;
   }
   let mut segments = split_top_level_commas(&list.tokens);
@@ -561,14 +612,14 @@ fn collect_deprecation_meta(meta: &Meta, out: &mut Vec<TokenStream>) {
 }
 
 fn collect_deprecation_under_cfg(cond: &TokenStream, meta: &Meta, out: &mut Vec<TokenStream>) {
-  if meta.path().is_ident("deprecated") {
+  if is_builtin(meta.path(), "deprecated") {
     out.push(quote!(#[cfg_attr(#cond, #meta)]));
     return;
   }
   let Meta::List(list) = meta else {
     return;
   };
-  if !list.path.is_ident("cfg_attr") {
+  if !is_builtin(&list.path, "cfg_attr") {
     return;
   }
   let mut segments = split_top_level_commas(&list.tokens);
@@ -1328,7 +1379,7 @@ fn strip_plain_cfg_attrs(param: &mut syn::GenericParam) {
     syn::GenericParam::Type(p) => &mut p.attrs,
     syn::GenericParam::Const(p) => &mut p.attrs,
   };
-  attrs.retain(|attr| !attr.path().is_ident("cfg"));
+  attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
 }
 
 /// Renders the target generic arguments (`<...>`) for `generics`, bracing every const-generic
@@ -1376,18 +1427,18 @@ fn generic_param_tokens(param: &syn::GenericParam) -> (TokenStream, TokenStream)
   let decl = match param {
     syn::GenericParam::Lifetime(lt) => {
       let mut decl = lt.clone();
-      decl.attrs.retain(|attr| !attr.path().is_ident("cfg"));
+      decl.attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
       quote!(#decl,)
     }
     syn::GenericParam::Type(tp) => {
       let mut decl = tp.clone();
-      decl.attrs.retain(|attr| !attr.path().is_ident("cfg"));
+      decl.attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
       decl.default = None;
       quote!(#decl,)
     }
     syn::GenericParam::Const(cp) => {
       let mut decl = cp.clone();
-      decl.attrs.retain(|attr| !attr.path().is_ident("cfg"));
+      decl.attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
       decl.default = None;
       quote!(#decl,)
     }

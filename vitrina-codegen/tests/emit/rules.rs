@@ -4,8 +4,8 @@
 use quote::quote;
 use syn::{Generics, parse_quote};
 use vitrina_codegen::{
-  CommonOptions, Conversion, FieldIdent, FieldShape, GeneratedParam, MutSpec, OptionShape,
-  PinnedView, RefSpec, Rule, SetterSpec, Site, StructShape, Target, TryIntoConversion, ViewSpec,
+  CommonOptions, Conversion, FieldIdent, FieldShape, MutSpec, OptionShape, PinnedView, RefSpec,
+  Rule, SetterSpec, Site, StructShape, Target, TryIntoConversion, ViewSpec,
 };
 
 use super::common::{attr, constant, getter, ident, model, named, ty, with_families};
@@ -29,14 +29,18 @@ fn field_name(site: &Site) -> String {
 
 #[test]
 fn a_generated_parameter_the_item_declares_is_refused() {
-  // The `try_into` conversion of a setter declares `__VitrinaV`, which the item must not declare
-  // too.
+  // The `try_into` conversion of a setter declares `__VitrinaV`. The prefix is reserved, so the
+  // item may not declare it, with a setter that would or without one.
   let setter = SetterSpec::new().with_conversion(Conversion::from(TryIntoConversion::new()));
   let field = with_families(named("port", "u16"), |f| f.with_setters(vec![setter]));
   let generics: Generics = parse_quote!(<__VitrinaV>);
-  let (site, rule) = rule_of(&model(vec![field]).with_generics(generics));
-  assert_eq!(rule, Rule::GeneratedParamTaken(GeneratedParam::Value));
-  assert_eq!(field_name(&site), "port");
+  let (site, rule) = rule_of(&model(vec![field]).with_generics(generics.clone()));
+  assert_eq!(rule, Rule::ReservedName(ident("__VitrinaV")));
+  assert_eq!(site, Site::item());
+  assert_eq!(
+    rule_of(&model(vec![named("port", "u16")]).with_generics(generics)).1,
+    Rule::ReservedName(ident("__VitrinaV"))
+  );
 }
 
 #[test]

@@ -10,12 +10,12 @@ use syn::{
   GenericArgument, Generics, Path, PathArguments, ReturnType, Type, TypeParamBound, ext::IdentExt,
 };
 
-/// A generic parameter that a generated method declares, which the item's own generics must not
-/// declare too.
+/// A generic parameter that a generated method declares.
 ///
 /// Each takes the prefix vitrina reserves, `__vitrina` (`__Vitrina` for a type parameter, as Rust
 /// spells those), so that no name in the user's scope, an alias or a type macro's expansion
-/// included, can be the one a generated signature means.
+/// included, can be the one a generated signature means, and the model refuses an item that
+/// declares a parameter with that prefix (`Rule::ReservedName`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum GeneratedParam {

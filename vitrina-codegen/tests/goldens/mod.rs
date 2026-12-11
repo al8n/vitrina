@@ -598,6 +598,21 @@ mod a_deprecated_field_gives_deprecated_methods {
   }
 }
 
+mod raw_builtin_attributes_are_recognised {
+  #![deny(deprecated, warnings)]
+
+  include!("raw_builtin_attributes_are_recognised.rs");
+
+  // `r#deprecated` deprecates the getter and allows its body, and `r#cfg` removes the field and its
+  // getter together.
+  #[test]
+  #[allow(deprecated)]
+  fn raw_builtins_mean_what_rustc_reads() {
+    let s = S { old: 1, current: 2 };
+    assert_eq!((s.old(), s.current()), (1, 2));
+  }
+}
+
 mod a_borrowed_field_outlives_the_struct {
   include!("a_borrowed_field_outlives_the_struct.rs");
 

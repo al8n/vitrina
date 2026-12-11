@@ -18,8 +18,8 @@ use syn::{Generics, ext::IdentExt};
 
 use super::{
   Conversion, CtorModel, CtorRole, DefaultMode, EnumModel, Families, Family, FieldIdent,
-  FieldModel, FieldShape, GeneratedParam, StructModel, StructShape, VariantFamilies, VariantFamily,
-  VariantModel, VecKey, VecTable, ViewSpec,
+  FieldModel, FieldShape, StructModel, StructShape, VariantFamilies, VariantFamily, VariantModel,
+  VecKey, VecTable, ViewSpec,
   spec::{FamilySpec, ViewRole},
   strings,
 };
@@ -73,9 +73,9 @@ impl StructModel {
       .collect()
   }
 
-  /// Checks the struct against every rule the model can see: the merge of each field, the
-  /// families of a unit struct, the `rename` of a tuple struct's fields, the generated type
-  /// parameters, the constructors and `Default`.
+  /// Checks the struct against every rule the model can see: the reserved prefix, the merge of
+  /// each field, the families of a unit struct, the `rename` of a tuple struct's fields, the names
+  /// of the generated helpers, the constructors and `Default`.
   ///
   /// The check reads the model before any `#[cfg]` is evaluated, and reasons about no
   /// configuration: a rule that a `cfg`-gated field or constructor would break in some
@@ -86,6 +86,7 @@ impl StructModel {
   /// The first rule the struct breaks.
   pub fn check(&self) -> Result<(), ModelError> {
     self.check_field_shape()?;
+    check_reserved(self.user_names())?;
     let merged = self.merge_fields()?;
 
     if self.shape() == StructShape::Unit {
@@ -108,11 +109,101 @@ impl StructModel {
       {
         return Err(ModelError::new(site, Rule::TupleFieldNeedsRename));
       }
-      check_generated_params(self.generics(), merged, &site)?;
       check_field_default(field, &site)?;
     }
 
-    self.check_ctors()
+    // Two constructors with one name are `DuplicateCtor`; a helper against either is a collision.
+    self.check_ctors()?;
+    self.check_helper_names()
+  }
+
+  /// Every identifier of the user's that the struct gives the emitters, with its site: the item's
+  /// name and generic parameters, each field's name, `rename`, singular and the names of its
+  /// entries, and each constructor's name and extra arguments.
+  fn user_names(&self) -> Vec<(Site, &Ident)> {
+    let mut names = vec![(Site::item(), self.ident())];
+    names.extend(generic_names(self.generics()));
+    for (index, field) in self.fields().iter().enumerate() {
+      let site = field_site(index, field);
+      if let FieldIdent::Named(name) = field.ident() {
+        names.push((site.clone(), name));
+      }
+      if let Some(rename) = field.rename() {
+        names.push((site.clone(), rename));
+      }
+      if let FieldShape::Vec(shape) = field.shape() {
+        if let Some(singular) = shape.singular() {
+          names.push((site.clone(), singular));
+        }
+      }
+      for (at, name) in family_names(field.families()) {
+        names.push((site.clone().with_entry(at), name));
+      }
+      if let Some(default) = field.default() {
+        let commons = [
+          default.func().map(|spec| spec.common()),
+          default.constant().map(|spec| spec.common()),
+        ];
+        for common in commons.into_iter().flatten() {
+          for (option, name) in [("name", common.name()), ("rename", common.rename())] {
+            if let Some(name) = name {
+              let at = EntrySite::new("default", 0).with_option(option);
+              names.push((site.clone().with_entry(at), name));
+            }
+          }
+        }
+      }
+    }
+    for (index, ctor) in self.ctors().iter().enumerate() {
+      let at = EntrySite::new("new", index);
+      names.push((Site::item().with_entry(at.clone()), ctor.name()));
+      for arg in ctor.args() {
+        names.push((
+          Site::item().with_entry(at.clone().with_option("args")),
+          arg.name(),
+        ));
+      }
+    }
+    names
+  }
+
+  /// Checks that the generated default functions, the generated default constants and the
+  /// constructors, which share the type's value namespace, have one name each, whatever their
+  /// `cfg`s: a path such as `#[serde(default = "Pool::shared")]` then names one function in every
+  /// configuration.
+  fn check_helper_names(&self) -> Result<(), ModelError> {
+    let mut taken: Vec<(String, Site)> = Vec::new();
+    let mut take = |name: Ident, site: Site| -> Result<(), ModelError> {
+      let raw = name.unraw().to_string();
+      if let Some((_, first)) = taken.iter().find(|(other, _)| *other == raw) {
+        return Err(ModelError::new(
+          site,
+          Rule::NameCollision(NameCollision::new(name, first.clone())),
+        ));
+      }
+      taken.push((raw, site));
+      Ok(())
+    };
+    for (index, ctor) in self.ctors().iter().enumerate() {
+      take(
+        ctor.name().clone(),
+        Site::item().with_entry(EntrySite::new("new", index)),
+      )?;
+    }
+    for (index, field) in self.fields().iter().enumerate() {
+      let site = field_site(index, field);
+      for (option, name) in
+        crate::emit::default_helper_names(field, self.shape(), self.fields().len())
+      {
+        take(
+          name,
+          site
+            .clone()
+            .with_entry(EntrySite::new("default", 0).with_option(option)),
+        )?;
+      }
+    }
+    Ok(())
   }
 
   /// Checks that every field's identifier matches the struct's shape and declaration order, and
@@ -367,6 +458,7 @@ impl EnumModel {
   ///
   /// The first rule the enum breaks.
   pub fn check(&self) -> Result<(), ModelError> {
+    check_reserved(self.user_names())?;
     self.merge_variants()?;
 
     if self.display() && self.as_str().is_none() {
@@ -425,12 +517,6 @@ impl EnumModel {
     }
 
     if let Some(parse) = self.parse() {
-      if GeneratedParam::Lifetime.is_declared_in(self.generics()) {
-        return Err(ModelError::new(
-          Site::item().with_entry(EntrySite::new("from_str", 0)),
-          Rule::GeneratedParamTaken(GeneratedParam::Lifetime),
-        ));
-      }
       // Each accepted form, with the variant that accepts it. A rule that `from_str` breaks with a
       // variant is refused here when both always exist with the enum; when either carries a
       // `cfg` of its own, `emit/enums.rs` checks it at compile time with a `compile_error!` under
@@ -505,6 +591,43 @@ impl EnumModel {
       }
     }
     Ok(())
+  }
+
+  /// Every identifier of the user's that the enum gives the emitters, with its site: the item's
+  /// name and generic parameters, each variant's name, `rename` and the names of its entries, and
+  /// the names `as_str` and `from_str` take.
+  fn user_names(&self) -> Vec<(Site, &Ident)> {
+    let mut names = vec![(Site::item(), self.ident())];
+    names.extend(generic_names(self.generics()));
+    for (index, variant) in self.variants().iter().enumerate() {
+      let site = variant_site(index, variant);
+      names.push((site.clone(), variant.ident()));
+      if let Some(rename) = variant.rename() {
+        names.push((site.clone(), rename));
+      }
+      let families = variant.families();
+      let entries = entry_names(families.predicates())
+        .chain(entry_names(families.unwraps()))
+        .chain(entry_names(families.try_unwraps()));
+      for (at, name) in entries {
+        names.push((site.clone().with_entry(at), name));
+      }
+    }
+    if let Some(rename) = self.as_str().and_then(|spec| spec.common().rename()) {
+      let at = EntrySite::new("as_str", 0).with_option("rename");
+      names.push((Site::item().with_entry(at), rename));
+    }
+    if let Some(parse) = self.parse() {
+      if let Some(rename) = parse.common().rename() {
+        let at = EntrySite::new("from_str", 0).with_option("rename");
+        names.push((Site::item().with_entry(at), rename));
+      }
+      if let Some(error) = parse.error() {
+        let at = EntrySite::new("from_str", 0).with_option("error");
+        names.push((Site::item().with_entry(at), error));
+      }
+    }
+    names
   }
 
   /// Whether an enum string helper carrying `helper_attrs` and `variant` both exist in every
@@ -1043,43 +1166,83 @@ fn type_level_family<S: FamilySpec>(entries: &[S], skipped: bool) -> Result<(), 
 }
 
 /// The generated type parameters that a merged field's methods declare, against the item's own.
-fn check_generated_params(
-  generics: &Generics,
-  merged: &FieldModel,
-  site: &Site,
-) -> Result<(), ModelError> {
-  let families = merged.families();
-  let is_try_into =
-    |conversion: Option<&Conversion>| matches!(conversion, Some(Conversion::TryInto(_)));
-  if GeneratedParam::Value.is_declared_in(generics) {
-    let setter = families
-      .setters()
-      .iter()
-      .position(|spec| is_try_into(spec.conversion()))
-      .map(|index| EntrySite::new(Family::Set.word(), index));
-    let with = families
-      .withs()
-      .iter()
-      .position(|spec| is_try_into(spec.conversion()))
-      .map(|index| EntrySite::new(Family::With.word(), index));
-    if let Some(at) = setter.or(with) {
-      return Err(refuse(
-        site,
-        at,
-        Rule::GeneratedParamTaken(GeneratedParam::Value),
-      ));
+/// The prefix vitrina reserves for the names its emitters introduce: the `__vitrina_*` locals,
+/// parameters and helpers, the type parameters `__VitrinaV` and `__VitrinaI`, and the lifetime
+/// `'__vitrina`.
+const RESERVED_PREFIX: &str = "__vitrina";
+
+/// Whether `ident` begins with the reserved prefix, without its `r#` and without regard to ASCII
+/// case, so that it covers every spelling an emitter uses.
+pub(crate) fn is_reserved(ident: &Ident) -> bool {
+  let name = ident.unraw().to_string();
+  name
+    .as_bytes()
+    .get(..RESERVED_PREFIX.len())
+    .is_some_and(|prefix| prefix.eq_ignore_ascii_case(RESERVED_PREFIX.as_bytes()))
+}
+
+/// Refuses the first of `names` that begins with the reserved prefix: then no name of the user's
+/// can be one an emitter introduces.
+fn check_reserved<'a>(names: Vec<(Site, &'a Ident)>) -> Result<(), ModelError> {
+  match names.into_iter().find(|(_, name)| is_reserved(name)) {
+    Some((site, name)) => Err(ModelError::new(site, Rule::ReservedName(name.clone()))),
+    None => Ok(()),
+  }
+}
+
+/// The names of an item's generic parameters, lifetimes included, at the item's site.
+fn generic_names(generics: &Generics) -> impl Iterator<Item = (Site, &Ident)> {
+  generics.params.iter().map(|param| {
+    let name = match param {
+      syn::GenericParam::Lifetime(param) => &param.lifetime.ident,
+      syn::GenericParam::Type(param) => &param.ident,
+      syn::GenericParam::Const(param) => &param.ident,
+    };
+    (Site::item(), name)
+  })
+}
+
+/// The `name` and `rename` of each entry of a family, with the entry's site.
+fn entry_names<S: FamilySpec>(specs: &[S]) -> impl Iterator<Item = (EntrySite, &Ident)> {
+  specs.iter().enumerate().flat_map(|(index, spec)| {
+    let common = spec.spec_common();
+    [("name", common.name()), ("rename", common.rename())]
+      .into_iter()
+      .filter_map(move |(option, name)| {
+        name.map(|name| (EntrySite::new(S::WORD, index).with_option(option), name))
+      })
+  })
+}
+
+/// The `name` and `rename` of every entry of a field's families, the rows of its `vec` table
+/// included.
+fn family_names(families: &Families) -> Vec<(EntrySite, &Ident)> {
+  let mut names: Vec<(EntrySite, &Ident)> = entry_names(families.getters())
+    .chain(entry_names(families.muts()))
+    .chain(entry_names(families.refs()))
+    .chain(entry_names(families.ref_muts()))
+    .chain(entry_names(families.intos()))
+    .chain(entry_names(families.setters()))
+    .chain(entry_names(families.withs()))
+    .chain(entry_names(families.clears()))
+    .chain(entry_names(families.updates()))
+    .chain(entry_names(families.maybe_sets()))
+    .chain(entry_names(families.maybe_withs()))
+    .chain(entry_names(families.withouts()))
+    .chain(entry_names(families.takes()))
+    .chain(entry_names(families.toggles()))
+    .chain(entry_names(families.set_ifs()))
+    .chain(entry_names(families.with_ifs()))
+    .collect();
+  for key in VecKey::ALL {
+    let common = families.vec().row(key).common();
+    for (option, name) in [("name", common.name()), ("rename", common.rename())] {
+      if let Some(name) = name {
+        names.push((EntrySite::new(key.key(), 0).with_option(option), name));
+      }
     }
   }
-  if GeneratedParam::Item.is_declared_in(generics)
-    && families.vec().row(VecKey::Contains).enabled() == Some(true)
-  {
-    return Err(refuse(
-      site,
-      EntrySite::new(VecKey::Contains.key(), 0),
-      Rule::GeneratedParamTaken(GeneratedParam::Item),
-    ));
-  }
-  Ok(())
+  names
 }
 
 /// The function and the constant generated from a field's default have one name each, and the

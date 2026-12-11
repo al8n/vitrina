@@ -301,7 +301,7 @@ fn parse_field_vitrina_list(
             "`ctor` is only allowed inside a field's `new(...)`",
           ));
         }
-        "crate" | "view" | "debug" | "check" => {
+        "crate" | "view" | "debug" => {
           return Err(syn::Error::new(
             word_span,
             format!("`{word}` belongs at type level, not on a field"),

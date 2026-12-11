@@ -698,8 +698,9 @@ fn duplicate_ctor_args_are_refused() {
 }
 
 #[test]
-fn a_constructor_parameter_named_like_a_const_parameter_is_refused() {
-  // `fn new(n: usize)` under `impl<const n: usize>` reads the pattern `n` as the constant (E0158).
+fn a_constructor_parameter_named_like_a_generic_parameter_is_refused() {
+  // `fn new(n: usize)` under `impl<const n: usize>` reads the pattern `n` as the constant (E0158),
+  // and §22.2 refuses a type parameter so named too, compared unrawed.
   let mut buffer =
     model(vec![field("n", parse_quote!(usize))]).with_ctor(CtorModel::new(ident("new")));
   buffer.set_generics(parse_quote!(<const n: usize>));
@@ -707,13 +708,22 @@ fn a_constructor_parameter_named_like_a_const_parameter_is_refused() {
     refusal(buffer.check()),
     (
       Site::field(0, Some(ident("n"))),
-      Rule::ParamNamedLikeConst(ident("n"))
+      Rule::ParamNamedLikeGeneric(ident("n"))
     )
   );
   assert!(
-    Rule::ParamNamedLikeConst(ident("n"))
+    Rule::ParamNamedLikeGeneric(ident("n"))
       .to_string()
       .contains("E0158")
+  );
+  let mut typed = model(vec![field("T", parse_quote!(T))]).with_ctor(CtorModel::new(ident("new")));
+  typed.set_generics(parse_quote!(<T>));
+  assert_eq!(
+    refusal(typed.check()),
+    (
+      Site::field(0, Some(ident("T"))),
+      Rule::ParamNamedLikeGeneric(ident("T"))
+    )
   );
 
   // A `rename` names the parameter otherwise, and a field that is no parameter takes none.
@@ -731,7 +741,7 @@ fn a_constructor_parameter_named_like_a_const_parameter_is_refused() {
   initialised.set_generics(parse_quote!(<const n: usize>));
   assert!(initialised.check().is_ok());
 
-  // The emitted name decides: the field `r#type` is the parameter `type_`.
+  // The field `r#type` is the parameter `r#type`, compared as `type`: `type_` is another name.
   let keyword = || {
     model(vec![FieldModel::new(
       FieldIdent::Named(syn::parse_str("r#type").unwrap()),
@@ -740,31 +750,33 @@ fn a_constructor_parameter_named_like_a_const_parameter_is_refused() {
     .with_ctor(CtorModel::new(ident("new")))
   };
   let mut taken = keyword();
-  taken.set_generics(parse_quote!(<const type_: usize>));
+  taken.set_generics(parse_quote!(<const r#type: usize>));
   assert_eq!(
     rule_of(taken.check()),
-    Rule::ParamNamedLikeConst(ident("type_"))
+    Rule::ParamNamedLikeGeneric(syn::parse_str("r#type").unwrap())
   );
   let mut apart = keyword();
-  apart.set_generics(parse_quote!(<const r#type: usize>));
+  apart.set_generics(parse_quote!(<const type_: usize>));
   assert!(apart.check().is_ok());
 
-  // An extra argument takes its own name.
-  let mut argued =
-    model(vec![field("len", parse_quote!(usize)).with_ctor_role(
-      CtorRole::new().with_init(Init::Value(parse_quote!(n))),
-    )])
-    .with_ctor(
-      CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("n"), parse_quote!(usize))),
+  // An extra argument takes its own name, against type parameters too.
+  for generics in [parse_quote!(<const n: usize>), parse_quote!(<n>)] {
+    let mut argued =
+      model(vec![field("len", parse_quote!(usize)).with_ctor_role(
+        CtorRole::new().with_init(Init::Value(parse_quote!(0))),
+      )])
+      .with_ctor(
+        CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("n"), parse_quote!(usize))),
+      );
+    argued.set_generics(generics);
+    assert_eq!(
+      refusal(argued.check()),
+      (
+        Site::item().with_entry(EntrySite::new("new", 0).with_option("args")),
+        Rule::ParamNamedLikeGeneric(ident("n"))
+      )
     );
-  argued.set_generics(parse_quote!(<const n: usize>));
-  assert_eq!(
-    refusal(argued.check()),
-    (
-      Site::item().with_entry(EntrySite::new("new", 0).with_option("args")),
-      Rule::ParamNamedLikeConst(ident("n"))
-    )
-  );
+  }
 }
 
 // ---- getters ----
@@ -1202,6 +1214,129 @@ fn delegate_to_fallible_ctor() {
 }
 
 #[test]
+fn generated_callers_refuse_a_target_feature_callee() {
+  // A field's default function or constant, which constructors and `Default` call, and an enum's
+  // parser, which `FromStr` and `TryFrom` call, may not have `target_feature`, plain or under a
+  // `cfg_attr` (E0133).
+  let features: [syn::Attribute; 2] = [
+    parse_quote!(#[target_feature(enable = "neon")]),
+    parse_quote!(#[cfg_attr(unix, target_feature(enable = "neon"))]),
+  ];
+  let featured = |attr: &syn::Attribute| CommonOptions::new().with_attrs(vec![attr.clone()]);
+  for attr in &features {
+    let default = FieldDefault::new(DefaultSource::Value(parse_quote!(1)))
+      .with_func(DefaultFnSpec::new().with_common(featured(attr)));
+    let model = super::model(vec![field("level", parse_quote!(u8)).with_default(default)]);
+    assert_eq!(
+      refusal(model.check()),
+      (
+        Site::field(0, Some(ident("level")))
+          .with_entry(EntrySite::new("default", 0).with_option("fn")),
+        Rule::TargetFeatureOnCalledItem(ident("default_level"))
+      )
+    );
+
+    let default = FieldDefault::new(DefaultSource::Value(parse_quote!(1)))
+      .with_constant(DefaultConstSpec::new().with_common(featured(attr)));
+    let model = super::model(vec![field("level", parse_quote!(u8)).with_default(default)]);
+    assert_eq!(
+      rule_of(model.check()),
+      Rule::TargetFeatureOnCalledItem(ident("DEFAULT_LEVEL"))
+    );
+
+    let model = unit_enum(&["A"]).with_parse(FromStrSpec::new().with_common(featured(attr)));
+    assert_eq!(
+      refusal(model.check()),
+      (
+        Site::item().with_entry(EntrySite::new("from_str", 0)),
+        Rule::TargetFeatureOnCalledItem(ident("try_from_str"))
+      )
+    );
+  }
+
+  // A constructor that only the user calls may have it.
+  let made = super::model(vec![field("level", parse_quote!(u8))]).with_ctor(
+    CtorModel::new(ident("new"))
+      .with_common(CommonOptions::new().with_attrs(vec![features[0].clone()])),
+  );
+  assert!(made.check().is_ok());
+}
+
+#[test]
+fn an_opaque_ctor_error_is_refused() {
+  // Each hidden helper that returns `impl Trait` mints an opaque type of its own. An `impl` in a
+  // const argument's block is an item, not a type, and the error type is concrete.
+  let concrete = super::model(vec![field("a", parse_quote!(u8))]).with_ctor(
+    CtorModel::new(ident("try_new")).with_error(parse_quote!(
+      DecodeError<
+        {
+          struct Tag;
+          impl Tag {
+            const N: usize = 1;
+          }
+          Tag::N
+        },
+      >
+    )),
+  );
+  assert!(concrete.check().is_ok());
+  for error in [
+    parse_quote!(impl ::core::fmt::Debug + Copy),
+    parse_quote!(Box<impl ::core::error::Error>),
+  ] {
+    let model = super::model(vec![field("a", parse_quote!(u8))])
+      .with_ctor(CtorModel::new(ident("try_new")).with_error(error));
+    assert_eq!(
+      refusal(model.check()),
+      (
+        Site::item().with_entry(EntrySite::new("new", 0).with_option("error")),
+        Rule::OpaqueCtorError(ident("try_new"))
+      )
+    );
+  }
+}
+
+#[test]
+fn same_named_ctors_collide_only_under_the_same_cfgs() {
+  // §22.1: two `new`s under `cfg`s the user makes exclusive may share the name; under the same
+  // `cfg` text, or with one of them under none, they collide.
+  let gated = |cfg: syn::Attribute| {
+    CtorModel::new(ident("new")).with_common(CommonOptions::new().with_attrs(vec![cfg]))
+  };
+  let apart = super::model(vec![field("a", parse_quote!(u8))])
+    .with_ctor(gated(parse_quote!(#[cfg(unix)])))
+    .with_ctor(gated(parse_quote!(#[cfg(not(unix))])));
+  assert!(apart.check().is_ok());
+  for second in [
+    gated(parse_quote!(#[cfg(unix)])),
+    CtorModel::new(ident("new")),
+  ] {
+    let together = super::model(vec![field("a", parse_quote!(u8))])
+      .with_ctor(gated(parse_quote!(#[cfg(unix)])))
+      .with_ctor(second);
+    assert_eq!(rule_of(together.check()), Rule::DuplicateCtor(ident("new")));
+  }
+}
+
+#[test]
+fn auto_default_refuses_a_fallible_new() {
+  // A `new` that takes no parameter is what `Default` calls (§10), and a fallible one cannot be
+  // called from `default`: refused, with no fallback.
+  let model = super::model(vec![
+    field("a", parse_quote!(u8)).with_default(FieldDefault::new(DefaultSource::Default)),
+  ])
+  .with_ctor(CtorModel::new(ident("new")).with_error(parse_quote!(E)))
+  .with_default(DefaultModel::new());
+  assert_eq!(
+    refusal(model.check()),
+    (
+      Site::item().with_entry(EntrySite::new("default", 0)),
+      Rule::DelegateToFallibleCtor(ident("new"))
+    )
+  );
+}
+
+#[test]
 fn delegate_to_target_feature_ctor() {
   // The safe `Default::default` cannot call a constructor with `target_feature` (E0133), whether
   // the attribute is plain or under a `cfg_attr`.
@@ -1219,7 +1354,7 @@ fn delegate_to_target_feature_ctor() {
       refusal(model.check()),
       (
         Site::item().with_entry(EntrySite::new("default", 0).with_option("new")),
-        Rule::DelegateToTargetFeatureCtor(ident("make"))
+        Rule::TargetFeatureOnCalledItem(ident("make"))
       )
     );
   }
@@ -1470,10 +1605,6 @@ fn grammar_rules_name_their_cause() {
       "cannot parse \"text/plain\" back",
     ),
     (Rule::CfgOnTupleField, "use a struct with named fields"),
-    (Rule::SerdeDefaultOnRequiredField, "silent default"),
-    (Rule::SerdeDefaultElsewhere, "`<Type>::default_<field>`"),
-    (Rule::ClapDefaultElsewhere, "constant or the function"),
-    (Rule::SerdeContainerDefault, "container-level"),
     (
       Rule::NameCollision(NameCollision::new(
         ident("x_ref"),

@@ -8,7 +8,6 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
-mod check;
 mod conflict;
 mod entry;
 mod field;
@@ -23,16 +22,17 @@ use vitrina_codegen::ItemModel;
 
 /// Parses `#[vitrina(...)]` attributes on `input` into a validated [`ItemModel`].
 ///
-/// Validates all grammar rules, model inheritance and consistency rules, method-name and
-/// constructor-parameter collisions, and `check(serde, clap)` constraints when requested,
-/// attaching each refusal to the offending token's span.
+/// Validates all grammar rules, model inheritance and consistency rules, and method-name and
+/// constructor-parameter collisions, attaching each refusal to the offending token's span. It
+/// reads no `#[serde(...)]`, `#[arg(...)]` or `#[clap(...)]` attribute: a user who points one at
+/// a generated default writes it, `#[serde(default = "Self::default_port")]` or
+/// `#[arg(default_value_t = Self::DEFAULT_PORT)]`, and rustc reports a reference that does not
+/// resolve.
 ///
 /// The parser reasons about no configuration. Generated items may share a name under `cfg`s the
 /// user makes exclusive, and a real overlap is rustc's duplicate-definition error in the
 /// configuration where both exist; a pair under the same `cfg` text, or with one of the two under
-/// none, is refused here. A `serde` or `clap` default that names a helper vitrina generates for
-/// another field is refused by name, since in a configuration without the field's own helper it
-/// would take the other field's.
+/// none, is refused here.
 ///
 /// This parser targets derive-style (`emit_impls`) expansion where the original item definition
 /// remains in source. Because `rustc` removes disabled fields and variants and expands

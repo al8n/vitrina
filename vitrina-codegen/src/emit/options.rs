@@ -2,7 +2,8 @@
 //! generated from a field's `FieldDefault` (§12, F13).
 //!
 //! When either is generated, constructors and `Default` reference it instead of repeating the
-//! default expression, keeping one source of truth across `new`, `Default`, serde and clap.
+//! default expression, keeping one source of truth across `new` and `Default`, which a user's
+//! `#[serde(default = …)]` or `#[arg(default_value_t = …)]` can name too (§23).
 
 use proc_macro2::{Ident, TokenStream};
 use quote::{ToTokens, quote};
@@ -16,8 +17,37 @@ use super::{
 };
 use crate::{
   ModelError,
-  model::{DefaultConstSpec, DefaultFnSpec, DefaultSource, FieldDefault},
+  model::{
+    DefaultConstSpec, DefaultFnSpec, DefaultSource, DefaultSources, FieldDefault, StructModel,
+  },
 };
+
+impl StructModel {
+  /// The sources vitrina generates for the default of the field at `index`: its function and its
+  /// constant, named as the emitters name them, a `rename`, a custom `name` and a newtype's
+  /// `inner` included. `None` for a field with no default, or with none of the two, or one whose
+  /// names vitrina cannot form (a field of a tuple struct with several fields and no `rename`).
+  pub fn default_sources(&self, index: usize) -> Option<DefaultSources> {
+    let field = self.fields().get(index)?;
+    let default = field.default()?;
+    let stem = super::stem(field, self.shape(), self.fields().len());
+    let named = |name: Option<&Ident>, default_name: fn(&str) -> String| match name {
+      Some(name) => Some(name.clone()),
+      None => stem
+        .as_deref()
+        .map(|stem| method_ident(&default_name(stem), proc_macro2::Span::call_site())),
+    };
+    let function = default
+      .func()
+      .and_then(|spec| named(spec.common().name(), default_fn_name))
+      .map(|name| quote!(Self::#name));
+    let constant = default
+      .constant()
+      .and_then(|spec| named(spec.common().name(), default_const_name))
+      .map(|name| quote!(Self::#name));
+    (function.is_some() || constant.is_some()).then(|| DefaultSources::new(function, constant))
+  }
+}
 
 /// Emits a field's generated default constant and default function, if its `FieldDefault` asks for
 /// either.
@@ -99,7 +129,7 @@ pub(super) fn emit(
       }
       attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
-      let mut predicates = Vec::new();
+      let mut predicates: Vec<TokenStream> = cx.sized_bound().into_iter().collect();
       let body = match use_const {
         Some(const_ident) => quote!(Self::#const_ident),
         None => {
@@ -426,16 +456,6 @@ pub(super) fn default_init(
     gated_bounds,
     runs_user_expr: used_raw && raw_is_user_expr,
   })
-}
-
-/// Returns whether `expr` is a plain literal token with no attributes or macro expansion, which
-/// cannot reference or capture constructor parameters.
-pub(super) fn is_pure_literal(expr: &syn::Expr) -> bool {
-  matches!(
-    expr,
-    syn::Expr::Lit(lit)
-      if lit.attrs.is_empty() && !matches!(lit.lit, syn::Lit::Verbatim(_))
-  )
 }
 
 fn combine_preds(preds: &[TokenStream]) -> Option<TokenStream> {

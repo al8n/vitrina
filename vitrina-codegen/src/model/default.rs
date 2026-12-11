@@ -1,7 +1,7 @@
 //! `Default`: a field's own default value, the function and constant generated from it, and the
 //! type's `impl Default`.
 
-use proc_macro2::Ident;
+use proc_macro2::{Ident, TokenStream};
 use syn::{Expr, ExprPath, WherePredicate};
 
 use super::CommonOptions;
@@ -9,7 +9,8 @@ use super::CommonOptions;
 /// A field's `default`: its default value, and the function and constant generated from it.
 ///
 /// When either is generated, `new` and `Default` call it, so the value has one source, which
-/// `#[serde(default = …)]` and clap's `default_value_t` can name too.
+/// `#[serde(default = …)]` and clap's `default_value_t` can name too:
+/// [`StructModel::default_sources`](crate::StructModel::default_sources) names them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldDefault {
   source: DefaultSource,
@@ -146,11 +147,40 @@ impl Default for DefaultModel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DefaultMode {
-  /// `default`: `Self::new()` when a constructor `new` takes no parameters and no field's `init`
-  /// in it differs from the field's `default`; otherwise field by field.
+  /// `default`: `Self::new()` whenever a constructor `new` takes no parameter, in any
+  /// configuration, whatever its initialisers give; such a `new` must be infallible and have no
+  /// `target_feature`. Without one, field by field from the declared defaults, every field
+  /// declaring one.
   Auto,
-  /// `default(new = n)`: `Self::n()`. `n` must take no parameters and must not be fallible.
+  /// `default(new = n)`: `Self::n()`. `n` must take no parameters, must not be fallible, and must
+  /// have no `target_feature`.
   Delegate(Ident),
   /// `default(fields)`: field by field, each from its `default` or `Default::default()`.
   Fields,
+}
+
+/// The sources vitrina generates for a field's default, each as a path through `Self`:
+/// `Self::default_port` for its function and `Self::DEFAULT_PORT` for its constant, where the
+/// default asks for them. A generator that writes the item points `#[serde(default = "…")]` or
+/// `#[arg(default_value_t = …)]` at them without knowing how vitrina names them.
+#[derive(Clone, Debug)]
+pub struct DefaultSources {
+  function: Option<TokenStream>,
+  constant: Option<TokenStream>,
+}
+
+impl DefaultSources {
+  pub(crate) const fn new(function: Option<TokenStream>, constant: Option<TokenStream>) -> Self {
+    Self { function, constant }
+  }
+
+  /// The path of the generated default function, `Self::default_port`, if there is one.
+  pub const fn function(&self) -> Option<&TokenStream> {
+    self.function.as_ref()
+  }
+
+  /// The path of the generated default constant, `Self::DEFAULT_PORT`, if there is one.
+  pub const fn constant(&self) -> Option<&TokenStream> {
+    self.constant.as_ref()
+  }
 }

@@ -16,7 +16,6 @@ mod field;
 mod generics;
 mod item;
 pub(crate) mod merge;
-mod options;
 mod spec;
 pub(crate) mod strings;
 mod variant;
@@ -26,12 +25,13 @@ mod words;
 pub use common::CommonOptions;
 pub use ctor::{CtorArg, CtorModel, CtorRole, Init};
 pub use default::{
-  DefaultConstSpec, DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, FieldDefault,
+  DefaultConstSpec, DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, DefaultSources,
+  FieldDefault,
 };
 pub use field::{Families, FieldIdent, FieldModel, FieldShape, OptionShape, VecShape};
 pub use generics::GeneratedParam;
+pub(crate) use generics::mentions_generic;
 pub use item::{DebugOut, EnumModel, ItemModel, StructModel, StructShape, ViewImpl};
-pub use options::OptionsSpec;
 pub use spec::{
   ClearSpec, Conversion, FnConversion, GetterSpec, IntoSpec, MaybeSetSpec, MaybeWithSpec, MutSpec,
   PinnedView, RefMutSpec, RefSpec, SetIfSpec, SetterSpec, TakeSpec, ToggleSpec, TryIntoConversion,

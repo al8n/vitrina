@@ -60,7 +60,6 @@ pub(crate) fn is_struct_only_word(word: &str) -> Option<&'static str> {
     "new" => Some("new"),
     "try_new" => Some("try_new"),
     "default" => Some("default"),
-    "check" => Some("check"),
     _ => None,
   }
 }

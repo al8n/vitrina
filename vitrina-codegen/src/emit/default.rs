@@ -1,30 +1,28 @@
 //! `impl ::core::default::Default` emission (§10, F16, F17, F23).
 //!
-//! Under `DefaultMode::Auto`, `Default` delegates to `Self::new()` only when a constructor named
-//! `new` exists in the active `cfg` configuration, is infallible, takes no active parameters, has
-//! no `target_feature` (which the safe `default` cannot call, E0133), no active field has an
-//! `init` in `new` that differs from the field's own `default` (F16), and no `init` of a field
-//! without a `default` can leave `new()` early, past a sibling's `default`.
-//! Otherwise it builds field by field, adding `where FieldTy: ::core::default::Default` for each
-//! active field initialised by `Default::default()` whose type mentions a type, const or lifetime
-//! parameter of the item (F17), and carrying any bounds required by a called `default_x()` helper.
+//! Under `DefaultMode::Auto` (§10), `Default` is `Self::new()` whenever a constructor named `new`
+//! takes no parameter, in any configuration: one source of truth, whatever its initialisers say.
+//! Each such `new` gets a delegating impl under its own `cfg`s. A `new` that `default` cannot call,
+//! a fallible one or one with `target_feature`, is refused by `check`, with no fallback. Without
+//! such a `new`, `Default` builds field by field from the declared defaults, and `check` refuses
+//! a field that has none. `DefaultMode::Delegate` delegates the same way to the constructor it
+//! names, and `DefaultMode::Fields` builds field by field, a field without a `default` taking
+//! `Default::default()`, with `where FieldTy: ::core::default::Default` when its type mentions a
+//! type, const or lifetime parameter of the item (F17), and carrying any bounds required by a
+//! called `default_x()` helper.
 
 use proc_macro2::TokenStream;
 use quote::{ToTokens, quote};
 use syn::{ext::IdentExt, parse_quote};
 
 use super::{
-  ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, ctors::ctor_default_bounds,
-  deprecated_allow, emit_impl_item, existence_cfgs, existence_predicates, has_deprecated_attr,
-  has_target_feature, names::Registry, options, push_unique_tokens,
+  ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, ctors::ctor_field_bounds,
+  deprecated_allow, emit_impl_item, existence_cfgs, has_deprecated_attr, names::Registry, options,
+  push_unique_tokens,
 };
 use crate::{
   ModelError,
-  model::{
-    CtorModel, CtorRole, DefaultMode, DefaultModel, DefaultSource, FieldIdent, FieldModel, Init,
-    StructModel, StructShape,
-    merge::{is_parameter, role_for},
-  },
+  model::{CtorModel, DefaultMode, DefaultModel, FieldIdent, StructModel, StructShape},
 };
 
 /// Shared context for emitting `impl Default` variants of `model`.
@@ -53,40 +51,33 @@ pub(super) fn emit(
     item_deprecated,
   };
 
-  match default_model.mode() {
-    DefaultMode::Fields => emit_fields_default(&cx, item_cfgs, names),
+  // §10: an automatic `Default` delegates to each `new` that takes no parameter, under its
+  // `cfg`s, so `Self::new()` names the active one; without any it builds field by field. `check`
+  // has refused a delegate that cannot be called.
+  let delegates: Vec<&CtorModel> = match default_model.mode() {
+    DefaultMode::Fields => return emit_fields_default(&cx, item_cfgs, names),
     DefaultMode::Delegate(name) => {
       let raw_name = name.unraw();
-      let ctor = model
+      model
         .ctors()
         .iter()
-        .find(|ctor| ctor.name().unraw() == raw_name)
-        .expect("`check` ensures the delegate constructor exists");
-      // `check` refuses a delegate that takes a parameter, `cfg`-gated or not.
-      let delegate_cfgs = existence_cfgs(&[model.item_attrs(), ctor.common().attrs()]);
-      emit_delegate_default(&cx, ctor, &delegate_cfgs)
+        .filter(|ctor| ctor.name().unraw() == raw_name)
+        .collect()
     }
-    DefaultMode::Auto => match auto_plan(model, fields) {
-      AutoPlan::FieldsOnly => emit_fields_default(&cx, item_cfgs, names),
-      AutoPlan::DelegateOnly(ctor) => emit_delegate_default(&cx, ctor, item_cfgs),
-      AutoPlan::Conditional {
-        ctor,
-        delegate_pred,
-        fields_pred,
-      } => {
-        let mut del_cfgs = item_cfgs.to_vec();
-        del_cfgs.push(quote!(#[cfg(#delegate_pred)]));
-        let mut fld_cfgs = item_cfgs.to_vec();
-        fld_cfgs.push(quote!(#[cfg(#fields_pred)]));
-        let delegate_impl = emit_delegate_default(&cx, ctor, &del_cfgs)?;
-        let fields_impl = emit_fields_default(&cx, &fld_cfgs, names)?;
-        Ok(quote! {
-          #delegate_impl
-          #fields_impl
-        })
+    DefaultMode::Auto => {
+      let delegates = model.auto_delegates();
+      if delegates.is_empty() {
+        return emit_fields_default(&cx, item_cfgs, names);
       }
-    },
+      delegates
+    }
+  };
+  let mut impls = TokenStream::new();
+  for ctor in delegates {
+    let delegate_cfgs = existence_cfgs(&[model.item_attrs(), ctor.common().attrs()]);
+    impls.extend(emit_delegate_default(&cx, ctor, &delegate_cfgs)?);
   }
+  Ok(impls)
 }
 
 fn emit_delegate_default(
@@ -95,7 +86,7 @@ fn emit_delegate_default(
   outer_cfgs: &[TokenStream],
 ) -> Result<TokenStream, ModelError> {
   let ctor_const = ctor.common().constness().unwrap_or(false);
-  let cond_bounds = ctor_default_bounds(cx.model, cx.fields, ctor, ctor_const)?;
+  let cond_bounds = ctor_field_bounds(cx.model, cx.fields, ctor, ctor_const)?;
   let mut extra_uncond: Vec<TokenStream> = Vec::new();
   for bound in ctor.common().bounds() {
     push_unique_tokens(&mut extra_uncond, bound.to_token_stream());
@@ -140,6 +131,7 @@ fn emit_fields_default(
 
   let mut planned = Vec::with_capacity(cx.fields.len());
   for field_cx in cx.fields {
+    cond_bounds.push(field_cx.raw_preds(), field_cx.sized_bound());
     let field = field_cx.field;
     let ty = field_cx.ty();
     match field.default() {
@@ -409,236 +401,5 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
       base_preds: &base_preds,
       impl_body,
     })
-  }
-}
-
-/// How `DefaultMode::Auto` selects between delegating to `Self::new()` and initialising fields.
-enum AutoPlan<'a> {
-  FieldsOnly,
-  DelegateOnly(&'a CtorModel),
-  Conditional {
-    ctor: &'a CtorModel,
-    delegate_pred: TokenStream,
-    fields_pred: TokenStream,
-  },
-}
-
-/// Determines whether `DefaultMode::Auto` delegates to `new()` unconditionally, never, or under a
-/// configuration-dependent `#[cfg]` condition (F16).
-fn auto_plan<'a>(model: &'a StructModel, fields: &[FieldCx<'_>]) -> AutoPlan<'a> {
-  let Some(ctor) = model
-    .ctors()
-    .iter()
-    .find(|ctor| ctor.name().unraw() == "new")
-  else {
-    return AutoPlan::FieldsOnly;
-  };
-  if ctor.is_fallible() || !ctor.args().is_empty() || has_target_feature(ctor.common().attrs()) {
-    return AutoPlan::FieldsOnly;
-  }
-
-  let must_hold = existence_predicates(&[ctor.common().attrs()]);
-  let mut must_not_hold: Vec<TokenStream> = Vec::new();
-  for cx in fields {
-    let role = role_for(cx.field, ctor.name());
-    let blocks_delegate = is_parameter(cx.field, role) || init_differs_from_default(cx.field, role);
-    if blocks_delegate {
-      let preds = cx.raw_preds();
-      if preds.is_empty() {
-        return AutoPlan::FieldsOnly;
-      }
-      let combined = if preds.len() == 1 {
-        preds[0].clone()
-      } else {
-        quote!(all(#(#preds),*))
-      };
-      push_unique_tokens(&mut must_not_hold, combined);
-    } else if cx.field.default().is_none()
-      && matches!(
-        role.and_then(CtorRole::init),
-        Some(Init::Value(expr)) if may_leave_the_constructor(expr)
-      )
-    {
-      // An initialiser of `new()` runs in `new()`'s own builder, so a `return` or `?` in it, or a
-      // macro that may expand to one, can leave `new()` with a value that skips an active
-      // sibling's declared default. Delegation is then blocked whenever such a sibling is active
-      // alongside this field. An initialiser that cannot leave still delegates (F16).
-      for sib in fields {
-        if sib.index == cx.index || sib.field.default().is_none() {
-          continue;
-        }
-        let mut pair_preds = cx.raw_preds().to_vec();
-        for pred in sib.raw_preds() {
-          push_unique_tokens(&mut pair_preds, pred.clone());
-        }
-        if pair_preds.is_empty() {
-          return AutoPlan::FieldsOnly;
-        }
-        let combined = if pair_preds.len() == 1 {
-          pair_preds.pop().expect("non-empty")
-        } else {
-          quote!(all(#(#pair_preds),*))
-        };
-        push_unique_tokens(&mut must_not_hold, combined);
-      }
-    }
-  }
-
-  if must_hold.is_empty() && must_not_hold.is_empty() {
-    return AutoPlan::DelegateOnly(ctor);
-  }
-
-  let mut del_terms: Vec<TokenStream> = Vec::with_capacity(must_hold.len() + must_not_hold.len());
-  let mut fld_terms: Vec<TokenStream> = Vec::with_capacity(must_hold.len() + must_not_hold.len());
-  for pred in &must_hold {
-    del_terms.push(pred.clone());
-    fld_terms.push(quote!(not(#pred)));
-  }
-  for pred in &must_not_hold {
-    del_terms.push(quote!(not(#pred)));
-    fld_terms.push(pred.clone());
-  }
-
-  let delegate_pred = if del_terms.len() == 1 {
-    del_terms.pop().expect("non-empty")
-  } else {
-    quote!(all(#(#del_terms),*))
-  };
-  let fields_pred = if fld_terms.len() == 1 {
-    fld_terms.pop().expect("non-empty")
-  } else {
-    quote!(any(#(#fld_terms),*))
-  };
-
-  AutoPlan::Conditional {
-    ctor,
-    delegate_pred,
-    fields_pred,
-  }
-}
-
-/// Whether evaluating `expr` may leave the function it is written in: it holds a `return`, a `?`,
-/// a `yield` or a `become`, or a macro call, which may expand to one. A closure, an `async` block,
-/// a `const` block and an item declared in a block each have a body of their own, which nothing
-/// in them can leave the constructor through, so the walk does not enter them. A kind of syntax
-/// the walk does not know counts as leaving.
-///
-/// `break` and `continue` need no check: an initialiser is written into no loop and under no
-/// label, so in one they can only target a loop or block of their own.
-fn may_leave_the_constructor(expr: &syn::Expr) -> bool {
-  exits::expr(expr)
-}
-
-/// The walk of [`may_leave_the_constructor`].
-mod exits {
-  use syn::{Block, Expr, Item, Pat, Stmt};
-
-  pub(super) fn expr(expr: &Expr) -> bool {
-    match expr {
-      Expr::Return(_) | Expr::Try(_) | Expr::Yield(_) | Expr::Macro(_) | Expr::Verbatim(_) => true,
-      // A body of its own: a `return` or `?` in it leaves the closure or the block.
-      Expr::Closure(_) | Expr::Async(_) | Expr::Const(_) => false,
-      Expr::Continue(_) | Expr::Infer(_) | Expr::Lit(_) | Expr::Path(_) => false,
-      Expr::Array(e) => e.elems.iter().any(self::expr),
-      Expr::Assign(e) => self::expr(&e.left) || self::expr(&e.right),
-      Expr::Await(e) => self::expr(&e.base),
-      Expr::Binary(e) => self::expr(&e.left) || self::expr(&e.right),
-      Expr::Block(e) => block(&e.block),
-      Expr::Break(e) => e.expr.as_deref().is_some_and(self::expr),
-      Expr::Call(e) => self::expr(&e.func) || e.args.iter().any(self::expr),
-      Expr::Cast(e) => self::expr(&e.expr),
-      Expr::Field(e) => self::expr(&e.base),
-      Expr::ForLoop(e) => pat(&e.pat) || self::expr(&e.expr) || block(&e.body),
-      Expr::Group(e) => self::expr(&e.expr),
-      Expr::If(e) => {
-        self::expr(&e.cond)
-          || block(&e.then_branch)
-          || e.else_branch.as_ref().is_some_and(|(_, e)| self::expr(e))
-      }
-      Expr::Index(e) => self::expr(&e.expr) || self::expr(&e.index),
-      Expr::Let(e) => pat(&e.pat) || self::expr(&e.expr),
-      Expr::Loop(e) => block(&e.body),
-      Expr::Match(e) => {
-        self::expr(&e.expr)
-          || e
-            .arms
-            .iter()
-            .any(|arm| pat(&arm.pat) || self::expr(&arm.body))
-      }
-      Expr::MethodCall(e) => self::expr(&e.receiver) || e.args.iter().any(self::expr),
-      Expr::Paren(e) => self::expr(&e.expr),
-      Expr::Range(e) => {
-        e.start.as_deref().is_some_and(self::expr) || e.end.as_deref().is_some_and(self::expr)
-      }
-      Expr::RawAddr(e) => self::expr(&e.expr),
-      Expr::Reference(e) => self::expr(&e.expr),
-      // The length is a constant, which nothing can leave a function from.
-      Expr::Repeat(e) => self::expr(&e.expr),
-      Expr::Struct(e) => {
-        e.fields.iter().any(|field| self::expr(&field.expr))
-          || e.rest.as_deref().is_some_and(self::expr)
-      }
-      Expr::TryBlock(e) => block(&e.block),
-      Expr::Tuple(e) => e.elems.iter().any(self::expr),
-      Expr::Unary(e) => self::expr(&e.expr),
-      Expr::Unsafe(e) => block(&e.block),
-      Expr::While(e) => self::expr(&e.cond) || block(&e.body),
-      _ => true,
-    }
-  }
-
-  fn block(block: &Block) -> bool {
-    block.stmts.iter().any(|stmt| match stmt {
-      Stmt::Local(local) => {
-        pat(&local.pat)
-          || local.init.as_ref().is_some_and(|init| {
-            expr(&init.expr) || init.diverge.as_ref().is_some_and(|(_, e)| expr(e))
-          })
-      }
-      // An item has a body of its own, but a macro call in item position may expand to anything.
-      Stmt::Item(Item::Macro(mac)) => mac.ident.is_none(),
-      Stmt::Item(_) => false,
-      Stmt::Expr(e, _) => expr(e),
-      Stmt::Macro(_) => true,
-    })
-  }
-
-  /// A pattern holds an expression in a guard, `x if …`.
-  fn pat(pat: &Pat) -> bool {
-    match pat {
-      Pat::Guard(p) => self::pat(&p.pat) || expr(&p.guard),
-      Pat::Ident(p) => p.subpat.as_ref().is_some_and(|(_, p)| self::pat(p)),
-      Pat::Or(p) => p.cases.iter().any(self::pat),
-      Pat::Paren(p) => self::pat(&p.pat),
-      Pat::Reference(p) => self::pat(&p.pat),
-      Pat::Slice(p) => p.elems.iter().any(self::pat),
-      Pat::Struct(p) => p.fields.iter().any(|field| self::pat(&field.pat)),
-      Pat::Tuple(p) => p.elems.iter().any(self::pat),
-      Pat::TupleStruct(p) => p.elems.iter().any(self::pat),
-      Pat::Type(p) => self::pat(&p.pat),
-      Pat::Const(_) | Pat::Lit(_) | Pat::Path(_) | Pat::Range(_) | Pat::Rest(_) | Pat::Wild(_) => {
-        false
-      }
-      _ => true,
-    }
-  }
-}
-
-/// Whether a field has an `init` in `new` that may disagree with its own `default` (F16).
-///
-/// For arbitrary `init(value = …)` expressions, syntactic equality does not guarantee equal
-/// behaviour (for example `return` targets `Self` in `new()` rather than the field type in
-/// `default_<field>()`), so automatic delegation is restricted to matching plain literals.
-fn init_differs_from_default(field: &FieldModel, role: Option<&CtorRole>) -> bool {
-  let Some(init) = role.and_then(CtorRole::init) else {
-    return false;
-  };
-  let Some(default) = field.default() else {
-    return false;
-  };
-  match (init, default.source()) {
-    (Init::Path(a), DefaultSource::Path(b)) => a != b,
-    (Init::Value(a), DefaultSource::Value(b)) => !(options::is_pure_literal(a) && a == b),
-    _ => true,
   }
 }

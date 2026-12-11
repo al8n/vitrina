@@ -1300,13 +1300,13 @@ mod default_fields_when_new_has_params {
   }
 }
 
-mod default_auto_builds_fields_when_new_init_contradicts_default {
-  include!("default_auto_builds_fields_when_new_init_contradicts_default.rs");
+mod default_auto_delegates_whatever_new_initialises {
+  include!("default_auto_delegates_whatever_new_initialises.rs");
 
   #[test]
-  fn new_and_default_stay_distinct() {
+  fn default_is_new() {
     assert_eq!(S::new().size, 16);
-    assert_eq!(S::default().size, 8);
+    assert_eq!(S::default().size, 16);
   }
 }
 
@@ -1623,21 +1623,12 @@ mod enum_ignore_case_non_ascii_exact {
   }
 }
 
-mod auto_default_delegates_when_cfg_param_off {
-  include!("auto_default_delegates_when_cfg_param_off.rs");
+mod auto_default_delegates_to_the_active_new {
+  include!("auto_default_delegates_to_the_active_new.rs");
 
   #[test]
-  fn auto_default_delegates_to_new_when_cfg_param_disabled() {
+  fn default_is_the_active_new() {
     assert_eq!(S::new().x, 7);
-    assert_eq!(S::default().x, 7);
-  }
-}
-
-mod auto_default_falls_back_when_new_cfg_off {
-  include!("auto_default_falls_back_when_new_cfg_off.rs");
-
-  #[test]
-  fn auto_default_builds_fields_when_new_disabled() {
     assert_eq!(S::default().x, 7);
   }
 }
@@ -2361,6 +2352,41 @@ mod a_try_into_setter_names_its_receivers_lifetime {
     );
     assert!(s.set_port(80_u32).is_ok());
     assert_eq!(s.port, 80);
+  }
+}
+
+mod a_conversions_input_is_bound_sized {
+  include!("a_conversions_input_is_bound_sized.rs");
+
+  #[test]
+  fn a_sized_instance_converts() {
+    let mut s = S::<u8>::new(1);
+    assert_eq!(*s.payload, 1);
+    s.set_payload(2);
+    assert_eq!(*s.payload, 2);
+    let unsized_one: Option<&S<[u8]>> = None;
+    assert!(unsized_one.is_none());
+  }
+}
+
+mod the_raw_field_name_is_the_parameter {
+  include!("the_raw_field_name_is_the_parameter.rs");
+
+  #[test]
+  fn both_inputs_land() {
+    let s = S::new(1, 2);
+    assert_eq!((s.r#type, s.type_), (1, 2));
+  }
+}
+
+mod a_constructor_bounds_a_generic_tail_sized {
+  include!("a_constructor_bounds_a_generic_tail_sized.rs");
+
+  #[test]
+  fn a_sized_instance_is_made() {
+    assert_eq!(S::<u8>::new(1).value, 1);
+    let unsized_one: Option<&S<[u8]>> = None;
+    assert!(unsized_one.is_none());
   }
 }
 

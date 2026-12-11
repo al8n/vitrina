@@ -23,13 +23,6 @@ pub(crate) struct EntryCtx {
   pub(crate) at_type_level: bool,
 }
 
-/// Which external derive checks `check(...)` enabled on a struct.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct CheckConfig {
-  pub(crate) serde: bool,
-  pub(crate) clap: bool,
-}
-
 /// Rejects an unexpected `=` immediately after a word that expects bare form or `(...)`.
 pub(crate) fn reject_eq(input: ParseStream<'_>, word: &str) -> syn::Result<()> {
   if input.peek(Token![=]) {
@@ -1791,58 +1784,6 @@ pub(crate) fn parse_enum_skip(
     return Err(syn::Error::new(
       paren.span.join(),
       "expected at least one variant family inside `skip(...)`",
-    ));
-  }
-  Ok(())
-}
-
-/// Parses `check(serde, clap)` at struct type level.
-pub(crate) fn parse_check(
-  word_span: Span,
-  input: ParseStream<'_>,
-  config: &mut CheckConfig,
-) -> syn::Result<()> {
-  reject_eq(input, "check")?;
-  if !input.peek(token::Paren) {
-    return Err(syn::Error::new(
-      word_span,
-      "expected `check(serde)`, `check(clap)`, or `check(serde, clap)`",
-    ));
-  }
-  let content;
-  let paren = parenthesized!(content in input);
-  let mut count = 0usize;
-  while !content.is_empty() {
-    let ident = content.call(Ident::parse_any)?;
-    let word = ident.to_string();
-    let span = ident.span();
-    match word.as_str() {
-      "serde" => {
-        if config.serde {
-          return Err(syn::Error::new(span, Rule::DuplicateOption("serde")));
-        }
-        config.serde = true;
-      }
-      "clap" => {
-        if config.clap {
-          return Err(syn::Error::new(span, Rule::DuplicateOption("clap")));
-        }
-        config.clap = true;
-      }
-      _ => {
-        return Err(syn::Error::new(
-          span,
-          format!("unknown `check` target `{word}`; expected `serde` or `clap`"),
-        ));
-      }
-    }
-    count += 1;
-    value::consume_comma_if_more(&content)?;
-  }
-  if count == 0 {
-    return Err(syn::Error::new(
-      paren.span.join(),
-      "expected `serde` and/or `clap` inside `check(...)`",
     ));
   }
   Ok(())

@@ -277,7 +277,7 @@ impl SpanMap {
   pub(crate) fn map_struct_error(&self, err: &ModelError, model: &StructModel) -> syn::Error {
     let span = match err.rule() {
       Rule::ReservedName(ident) | Rule::ParamNamedLikeItem(ident) => ident.span(),
-      Rule::ParamNamedLikeConst(name) | Rule::DuplicateArg(name) => self
+      Rule::ParamNamedLikeGeneric(name) | Rule::DuplicateArg(name) => self
         .ctor_param_span(err, model, name)
         .unwrap_or_else(|| self.span_for_site(err.site())),
       Rule::NameCollision(_) => self.helper_collision_span(err.site(), model),

@@ -8,9 +8,7 @@ use syn::{
 use vitrina_codegen::{EnumModel, Family, FieldShape, ItemModel, Rule, StructModel, StructShape};
 
 use crate::{
-  check, conflict,
-  entry::{self, CheckConfig},
-  field,
+  conflict, entry, field,
   spans::{SpanMap, TargetKey},
   value, variant, words,
 };
@@ -83,11 +81,6 @@ fn parse_struct(input: &DeriveInput, data: &DataStruct) -> syn::Result<StructMod
     .check()
     .map_err(|err| spans.map_struct_error(&err, &model))?;
   conflict::check_struct(&model, &data.fields, &spans)?;
-  check::check_foreign_defaults(input, &model)?;
-
-  if state.check.serde || state.check.clap {
-    check::check_struct(input, &model, state.check)?;
-  }
 
   Ok(model)
 }
@@ -101,7 +94,6 @@ struct StructTypeState {
   seen_vec_keys: Vec<&'static str>,
   take_enabled_span: Option<Span>,
   vec_take_off_span: Option<Span>,
-  check: CheckConfig,
 }
 
 fn parse_struct_vitrina_list(
@@ -198,9 +190,6 @@ fn parse_struct_vitrina_list(
           let out = value::parse_debug_out(input)?;
           model.set_debug(out);
           state.has_debug = true;
-        }
-        "check" => {
-          entry::parse_check(word_span, input, &mut state.check)?;
         }
         _ => {
           if let Some(refused) = words::is_known_struct_type_refusal(&word) {

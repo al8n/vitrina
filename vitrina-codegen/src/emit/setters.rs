@@ -26,7 +26,7 @@ use super::{
     Registry, clear_name, maybe_set_name, maybe_with_name, method_ident, set_if_name, set_name,
     take_name, toggle_name, unraw, update_name, with_if_name, with_name, without_name,
   },
-  presence,
+  presence, push_unique_tokens, sized_bound_of,
 };
 use crate::{
   ModelError, Rule,
@@ -264,10 +264,19 @@ fn assign(
     }
   };
 
-  // The value moves into the field: the field's type is sized. Inside `Some(..)` it is, as
-  // `Option` requires.
-  if !wrap_some {
-    predicates.extend(cx.sized_bound());
+  // The value moves in by value, as does a conversion's input: each such type is sized.
+  if let Ok(target) = syn::parse2::<syn::Type>(target_ty.clone()) {
+    if let Some(bound) = sized_bound_of(&target, cx.item.generics) {
+      push_unique_tokens(&mut predicates, bound);
+    }
+  }
+  if let Conversion::Fn(fn_conv) = conversion {
+    if let Some(bound) = fn_conv
+      .ty()
+      .and_then(|input| sized_bound_of(input, cx.item.generics))
+    {
+      push_unique_tokens(&mut predicates, bound);
+    }
   }
 
   let label = cx.stem.as_deref().unwrap_or("this field");

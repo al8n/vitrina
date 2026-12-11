@@ -241,7 +241,7 @@ fn ctor_selector_parses() {
       new(const),
       new(name = with_capacity, args(cap: usize)),
       try_new(error = ConfigError),
-      default,
+      default(fields),
     )]
     pub struct Pool {
       #[vitrina(new(ctor = try_new, type = &str, fn = parse_name, try))]
@@ -264,7 +264,7 @@ fn ctor_selector_parses() {
   assert_eq!(model.ctors()[1].args()[0].name(), "cap");
   assert_eq!(model.ctors()[2].name(), "try_new");
   assert_eq!(model.ctors()[2].error(), Some(&parse_quote!(ConfigError)));
-  assert_eq!(model.default().unwrap().mode(), &DefaultMode::Auto);
+  assert_eq!(model.default().unwrap().mode(), &DefaultMode::Fields);
 
   assert_eq!(
     model.fields()[0].ctor_roles()[0].ctor(),

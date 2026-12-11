@@ -63,16 +63,31 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 - A fallible conversion's value meets the field's type at `Ok(…)`, its coercion site. A borrowed
   `try_into` error names the receiver's lifetime, and the helpers that run a constructor's
   expressions carry its `target_feature`. On a generic struct, a method that takes `self` by value
-  carries `Self: Sized`, and one that moves a field's value bounds the field's type `Sized`.
-  `Default` never calls a constructor with `target_feature`: `default(new = …)` naming one is
-  refused, and the automatic `Default` builds field by field. A type macro counts as naming the
-  item's lifetimes, and `'r#a` is `'a`. The tokens of a macro call, a format string's included,
-  are the user's to keep off the reserved prefix, and `viewable!` refuses `Self` in its generics
-  and predicates (E0411).
-- The `vitrina-grammar` parser of the `#[vitrina(...)]` attribute and `check(serde, clap)`. It
-  reasons about no configuration: generated items may share a name under `cfg`s the user makes
-  exclusive, a real overlap is rustc's duplicate definition, and a `serde` or `clap` default that
-  names a helper vitrina generates for another field is refused. A derive's surviving `#[cfg]` on
-  a field or variant is dropped, built-in attributes are read by their unrawed name, and `serde`
-  and `clap` attributes by their exact one. The model refuses two extra arguments of one
+  carries `Self: Sized`, and a generated function that moves a field's value, a constructor and
+  its helpers and `Default` included, bounds the field's type `Sized` under the field's `cfg`s.
+- vitrina refuses `target_feature`, plain or under a `cfg_attr`, on what its generated code calls:
+  a constructor that `Default` delegates to, a generated default function or constant, and an
+  enum's parser. A constructor's `error = impl …` is refused, since each helper would make an
+  opaque type of its own.
+- An automatic `Default` is `Self::new()` whenever a `new` takes no parameter, under that `new`'s
+  `cfg`s, and is refused when that `new` is fallible or has `target_feature`; without one it builds
+  field by field from the declared defaults, and refuses a field that has none. Same-named
+  constructors may repeat under different `cfg`s, a constructor parameter keeps a raw field name
+  as written, a type parameter named like a constructor parameter is refused, and every type
+  taken by value, a conversion's input or an extra argument's included, is bound `Sized`.
+- vitrina is serde- and clap-agnostic: the code generator's `OptionsSpec`, and the serde and clap
+  attributes it wrote, are removed, and a field's attributes pass through unchanged.
+  `StructModel::default_sources` names a field default's generated function and constant,
+  `Self::default_port` and `Self::DEFAULT_PORT`, for a generator that writes
+  `#[serde(default = …)]` or `#[arg(default_value_t = …)]` itself.
+- A type macro counts as naming the item's lifetimes, and `'r#a` is `'a`. The tokens of a macro
+  call, a format string's included, are the user's to keep off the reserved prefix, and
+  `viewable!` refuses `Self` in its generics and predicates (E0411) and `'_` in its type (E0106).
+- The `vitrina-grammar` parser of the `#[vitrina(...)]` attribute. It reasons about no
+  configuration: generated items may share a name under `cfg`s the user makes exclusive, and a
+  real overlap is rustc's duplicate definition. A derive's surviving `#[cfg]` on a field or variant
+  is dropped, and built-in attributes are read by their unrawed name. The derive reads no
+  `#[serde(...)]`, `#[arg(...)]` or `#[clap(...)]`: `check(serde, clap)` is removed. A string
+  literal with a suffix in a vitrina value is refused, a type-level `vec(take = false)` turns off
+  only the `vec` fields' default `take`, and the model refuses two extra arguments of one
   constructor with one name.

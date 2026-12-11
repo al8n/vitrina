@@ -293,26 +293,10 @@ impl FieldCx<'_> {
     self.field.ty()
   }
 
-  /// `Field: Sized`, for a method that moves the field's value, when the field's type mentions a
-  /// parameter of the item: it may then be unsized for some of them, as an associated type or a
-  /// `?Sized` parameter may. A reference, a pointer, an array and a function pointer are sized
-  /// whatever they hold, and take none.
+  /// `Field: Sized`, for a method that moves the field's value: [`sized_bound_of`] the field's
+  /// type.
   pub(crate) fn sized_bound(&self) -> Option<TokenStream> {
-    let ty = self.ty();
-    let mut form = ty;
-    loop {
-      form = match form {
-        Type::Group(group) => &*group.elem,
-        Type::Paren(paren) => &*paren.elem,
-        _ => break,
-      };
-    }
-    let sized_form = matches!(
-      form,
-      Type::Reference(_) | Type::Ptr(_) | Type::Array(_) | Type::FnPtr(_) | Type::Never(_)
-    );
-    (!sized_form && self.field.mentions_generic(self.item.generics))
-      .then(|| quote!(#ty: ::core::marker::Sized))
+    sized_bound_of(self.ty(), self.item.generics)
   }
 
   /// Returns `self.x`, or `self.0`.
@@ -534,14 +518,14 @@ fn split_top_level_commas(tokens: &TokenStream) -> Vec<TokenStream> {
   parts
 }
 
-/// The name of a field's parameter in a constructor, as the emitted signature spells it: its stem,
-/// with `_` appended to a keyword.
+/// The name of a field's parameter in a constructor, unrawed: its `rename` or its own name, which
+/// the signature keeps as written, or `inner` for a newtype's field.
 pub(crate) fn ctor_param_name(
   field: &FieldModel,
   shape: StructShape,
   field_count: usize,
 ) -> Option<String> {
-  stem(field, shape, field_count).map(|stem| unraw(&names::method_ident(&stem, Span::call_site())))
+  stem(field, shape, field_count)
 }
 
 /// The stem of a field's method names: its `rename`, or its name, or `inner` for the only field of
@@ -708,6 +692,28 @@ pub(crate) fn presence(attrs: &[Attribute], wanted: &dyn Fn(&Meta) -> bool) -> P
   } else {
     Presence::Under(conds)
   }
+}
+
+/// `Ty: Sized` for a type that a generated function takes or moves by value, a parameter's, an
+/// extra argument's or a field's, when it mentions a parameter of the item: it may then be
+/// unsized for some of them, as an associated type or a `?Sized` parameter may (§22.1). A
+/// reference, a pointer, an array and a function pointer are sized whatever they hold, and take
+/// none.
+pub(crate) fn sized_bound_of(ty: &Type, generics: &Generics) -> Option<TokenStream> {
+  let mut form = ty;
+  loop {
+    form = match form {
+      Type::Group(group) => &*group.elem,
+      Type::Paren(paren) => &*paren.elem,
+      _ => break,
+    };
+  }
+  let sized_form = matches!(
+    form,
+    Type::Reference(_) | Type::Ptr(_) | Type::Array(_) | Type::FnPtr(_) | Type::Never(_)
+  );
+  (!sized_form && crate::model::mentions_generic(ty, generics))
+    .then(|| quote!(#ty: ::core::marker::Sized))
 }
 
 /// Whether `attrs` hold a `target_feature`, plain or under a `cfg_attr`: a function with one is

@@ -3,7 +3,7 @@
 use quote::quote;
 use syn::{Generics, parse_quote};
 use vitrina_codegen::{
-  CtorModel, DefaultModel, EnumModel, Families, FieldIdent, FieldModel, OptionsSpec, StructModel,
+  CtorModel, DefaultMode, DefaultModel, EnumModel, Families, FieldIdent, FieldModel, StructModel,
   StructShape, VariantModel, ViewImpl, ViewSpec,
 };
 
@@ -30,16 +30,17 @@ fn emit_item_keeps_fields_private_and_attrs() {
 }
 
 #[test]
-fn emit_item_writes_serde_and_clap_attrs_after_the_fields_own() {
-  let options = OptionsSpec::new()
-    .with_serde_attrs(vec![attr(quote!(#[serde(default = "S::default_port")]))])
-    .with_clap_attrs(vec![attr(quote!(#[arg(long)]))]);
-  let field = named("port", "u16")
-    .with_attrs(vec![attr(quote!(#[allow(dead_code)]))])
-    .with_options(options);
+fn a_fields_attributes_pass_through() {
+  // vitrina reads no serde or clap attribute (§23): a generator puts them among a field's
+  // attributes, which the item keeps in order.
+  let field = named("port", "u16").with_attrs(vec![
+    attr(quote!(#[allow(dead_code)])),
+    attr(quote!(#[serde(default = "Self::default_port")])),
+    attr(quote!(#[arg(long, default_value_t = Self::DEFAULT_PORT)])),
+  ]);
   let text = pretty(model(vec![field]).emit_item().unwrap());
   assert!(text.contains(
-    "    #[allow(dead_code)]\n    #[serde(default = \"S::default_port\")]\n    #[arg(long)]\n    port: u16,"
+    "    #[allow(dead_code)]\n    #[serde(default = \"Self::default_port\")]\n    #[arg(long, default_value_t = Self::DEFAULT_PORT)]\n    port: u16,"
   ));
   // `emit_impls` never writes the item.
   let impls = pretty(model(vec![named("port", "u16")]).emit_impls().unwrap());
@@ -183,7 +184,7 @@ fn item_level_cfg_gates_impls() {
       .with_item_attrs(vec![attr(quote!(#[cfg(any())]))])
       .with_fields(vec![named("id", "u32")])
       .with_ctor(CtorModel::new(ident("new")))
-      .with_default(DefaultModel::new()),
+      .with_default(DefaultModel::new().with_mode(DefaultMode::Fields)),
   );
   // Item + inherent impl + Default impl + 6 view trait impls = 9 occurrences.
   assert_eq!(text.matches("#[cfg(any())]").count(), 9);
@@ -202,7 +203,7 @@ fn item_level_cfg_attr_gates_impls() {
         attr(quote!(#[cfg_attr(all(), allow(dead_code))])),
       ])
       .with_fields(vec![named("id", "u32")])
-      .with_default(DefaultModel::new()),
+      .with_default(DefaultModel::new().with_mode(DefaultMode::Fields)),
   );
   assert_eq!(text.matches("#[cfg(any(not(all()), any()))]").count(), 8);
   assert!(!text.contains("allow(dead_code)]\nimpl"));

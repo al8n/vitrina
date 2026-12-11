@@ -1,11 +1,11 @@
-//! Options-pattern emission (`default_<field>()`, `DEFAULT_<FIELD>`, serde/clap attributes) and
-//! `debug` output (§12, §6, F13, F27).
+//! Options-pattern emission (`default_<field>()`, `DEFAULT_<FIELD>` and the accessor that names
+//! them) and `debug` output (§12, §23, §6, F13, F27).
 
 use quote::quote;
 use syn::{ExprPath, parse_quote};
 use vitrina_codegen::{
   CommonOptions, CtorModel, DebugOut, DefaultConstSpec, DefaultFnSpec, DefaultModel, DefaultSource,
-  Families, FieldDefault, OptionsSpec, Rule,
+  Families, FieldDefault, FieldIdent, FieldModel, Rule, StructModel, StructShape,
 };
 
 use super::common::{attr, constant, golden, ident, model, named, pretty, pub_vis};
@@ -65,25 +65,58 @@ fn default_fn_and_const_generated() {
 }
 
 #[test]
-fn emit_item_writes_serde_and_clap_attrs() {
-  let options = OptionsSpec::new()
-    .with_serde_attrs(vec![attr(quote!(#[serde(default = "S::default_size")]))])
-    .with_clap_attrs(vec![attr(
-      quote!(#[arg(long, default_value_t = S::DEFAULT_SIZE)]),
-    )]);
-  let size = named("size", "usize")
-    .with_default(
-      FieldDefault::new(DefaultSource::Value(parse_quote!(8)))
-        .with_constant(DefaultConstSpec::new())
-        .with_func(DefaultFnSpec::new()),
-    )
-    .with_options(options);
+fn the_default_sources_are_named() {
+  // A generator points `#[serde(default = "…")]` or `#[arg(default_value_t = …)]` at the sources
+  // vitrina generates, as vitrina names them: a custom `name`, a `rename`, a newtype's `inner`.
+  let both = named("size", "usize").with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(8)))
+      .with_constant(DefaultConstSpec::new())
+      .with_func(DefaultFnSpec::new()),
+  );
+  let custom = named("retries", "u32").with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(3))).with_func(
+      DefaultFnSpec::new().with_common(CommonOptions::new().with_name(ident("initial_retries"))),
+    ),
+  );
+  let renamed = named("ty", "u8")
+    .with_rename(ident("kind"))
+    .with_default(FieldDefault::new(DefaultSource::Default).with_constant(DefaultConstSpec::new()));
+  let plain =
+    named("flag", "bool").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(true))));
+  let s = model(vec![both, custom, renamed, plain, named("other", "u8")]);
 
-  let text = pretty(model(vec![size]).emit_item().unwrap());
-  assert!(text.contains("#[serde(default = \"S::default_size\")]"));
-  assert!(text.contains("#[arg(long, default_value_t = S::DEFAULT_SIZE)]"));
-  assert!(text.contains("pub const DEFAULT_SIZE: usize = 8;"));
-  assert!(text.contains("fn default_size() -> usize"));
+  let text = |tokens: Option<&proc_macro2::TokenStream>| tokens.map(ToString::to_string);
+  let size = s.default_sources(0).unwrap();
+  assert_eq!(
+    text(size.function()).as_deref(),
+    Some("Self :: default_size")
+  );
+  assert_eq!(
+    text(size.constant()).as_deref(),
+    Some("Self :: DEFAULT_SIZE")
+  );
+  let retries = s.default_sources(1).unwrap();
+  assert_eq!(
+    text(retries.function()).as_deref(),
+    Some("Self :: initial_retries")
+  );
+  assert!(retries.constant().is_none());
+  let kind = s.default_sources(2).unwrap();
+  assert_eq!(
+    text(kind.constant()).as_deref(),
+    Some("Self :: DEFAULT_KIND")
+  );
+  assert!(s.default_sources(3).is_none());
+  assert!(s.default_sources(4).is_none());
+  assert!(s.default_sources(5).is_none());
+
+  let inner = FieldModel::new(FieldIdent::Index(0), syn::parse_str("u8").unwrap())
+    .with_default(FieldDefault::new(DefaultSource::Default).with_func(DefaultFnSpec::new()));
+  let newtype = StructModel::new(ident("N"), StructShape::Tuple).with_fields(vec![inner]);
+  assert_eq!(
+    text(newtype.default_sources(0).unwrap().function()).as_deref(),
+    Some("Self :: default_inner")
+  );
 }
 
 #[test]

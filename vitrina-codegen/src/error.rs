@@ -323,6 +323,9 @@ pub enum Rule {
   // ---- constructors and `Default` ----
   /// `try_new` without `error = E` (grammar).
   TryNewWithoutError,
+  /// A constructor's `error = …` that holds an `impl Trait`: each hidden helper that returns the
+  /// error would mint an opaque type of its own, distinct from the constructor's.
+  OpaqueCtorError(Ident),
   /// Two constructors with one name.
   DuplicateCtor(Ident),
   /// A constructor entry or a `default(new = …)` that names no constructor.
@@ -337,20 +340,23 @@ pub enum Rule {
   InitWithParam(&'static str),
   /// `default(new = …)` that names a constructor with parameters.
   DelegateToCtorWithParams(Ident),
-  /// `default(new = …)` that names a fallible constructor.
+  /// `default(new = …)`, or an automatic `default` beside a `new` that takes no parameter, that
+  /// would call a fallible constructor.
   DelegateToFallibleCtor(Ident),
-  /// `default(new = …)` that names a constructor with `target_feature`, plain or under a
-  /// `cfg_attr`: the safe `Default::default` cannot call it (E0133).
-  DelegateToTargetFeatureCtor(Ident),
-  /// A constructor parameter, a field's or an extra argument, named like this const parameter of
-  /// the item.
-  ParamNamedLikeConst(Ident),
+  /// An automatic `default` with no `new` that takes no parameter builds field by field from the
+  /// declared defaults, and this field has none.
+  FieldWithoutDefault,
+  /// `target_feature`, plain or under any `cfg_attr`, on a function that generated code calls from
+  /// a safe function without the feature (E0133): a constructor that `Default` delegates to,
+  /// automatically or by `default(new = …)`, a generated default function or constant, or an
+  /// enum's parser, which `FromStr` and `TryFrom` call. A constructor that only the user calls may
+  /// have it.
+  TargetFeatureOnCalledItem(Ident),
+  /// A constructor parameter, a field's or an extra argument, named like this type or const
+  /// parameter of the item, compared unrawed.
+  ParamNamedLikeGeneric(Ident),
   /// Two extra arguments of one constructor with this name, whatever the constructor's `cfg`s.
   DuplicateArg(Ident),
-  /// A `serde` or `clap` default that names a default helper vitrina generates for another
-  /// field. Under a `cfg` where the field's own helper is absent, the name could resolve to the
-  /// other field's, a different default with no error.
-  ForeignDefaultHelper(Ident),
 
   // ---- enums ----
   /// A variant with named fields or with several fields (grammar).
@@ -374,18 +380,9 @@ pub enum Rule {
   /// joining of its words spells it.
   UnparsableString(String),
 
-  // ---- `check(serde, clap)` ----
-  /// `serde(default)` on a field with no vitrina `default` (grammar).
-  SerdeDefaultOnRequiredField,
-  /// `serde(default = …)` that names another function than vitrina's (grammar).
-  SerdeDefaultElsewhere,
-  /// A clap default that does not use vitrina's constant or function (grammar).
-  ClapDefaultElsewhere,
-  /// A container-level `serde(default)` on a type with a field that has no vitrina `default`
-  /// (grammar).
-  SerdeContainerDefault,
+  // ---- values (grammar) ----
   /// A string literal with a suffix in a vitrina value, `"copy"const`: Rust reads it as one
-  /// literal, and the suffix would be dropped (grammar).
+  /// literal, and the suffix would be dropped.
   LiteralSuffix(String),
 }
 
@@ -499,6 +496,11 @@ impl fmt::Display for Rule {
         "the append builder `with_<item>` needs a singular name: write `vec(item = ...)`",
       ),
       Self::TryNewWithoutError => f.write_str("`try_new` needs `error = E`"),
+      Self::OpaqueCtorError(name) => write!(
+        f,
+        "the error type of `{name}` holds an `impl Trait`, and each helper that returns it would \
+         make an opaque type of its own: name a concrete error type"
+      ),
       Self::DuplicateCtor(name) => write!(f, "two constructors are named `{name}`"),
       Self::UnknownCtor(name) => write!(f, "no constructor is named `{name}`"),
       Self::DuplicateCtorRole(Some(name)) => {
@@ -527,26 +529,26 @@ impl fmt::Display for Rule {
         f,
         "`default` delegates to `{name}`, which is fallible: write `default(fields)`"
       ),
-      Self::DelegateToTargetFeatureCtor(name) => write!(
-        f,
-        "`default` delegates to `{name}`, which has `target_feature`, and the safe \
-         `Default::default` cannot call it (E0133): write `default(fields)`"
+      Self::FieldWithoutDefault => f.write_str(
+        "`default` builds field by field, since no `new` takes zero parameters, and this field \
+         has no `default`: declare one, or write `default(fields)`, which gives it \
+         `Default::default()`",
       ),
       Self::DuplicateArg(name) => write!(
         f,
         "two extra arguments of this constructor are named `{name}`: rename one"
       ),
-      Self::ForeignDefaultHelper(name) => write!(
+      Self::TargetFeatureOnCalledItem(name) => write!(
         f,
-        "this default names `{name}`, which vitrina generates for another field, so a \
-         configuration without this field's own helper would take the other field's default: \
-         name a helper that only this field generates, or a function vitrina does not generate"
+        "generated code calls `{name}`, which has `target_feature`, from a safe function \
+         without the feature (E0133): remove the attribute, or, for a `Default` that delegates \
+         to `{name}`, write `default(fields)`"
       ),
-      Self::ParamNamedLikeConst(name) => write!(
+      Self::ParamNamedLikeGeneric(name) => write!(
         f,
-        "a constructor parameter is named `{name}`, like a const parameter of the item, which \
-         Rust reads in its place (E0158): rename the field's parameter with `rename`, or the \
-         argument, or the const parameter"
+        "a constructor parameter is named `{name}`, like a generic parameter of the item, and \
+         Rust reads a pattern named like a const parameter as the constant (E0158): rename the \
+         field's parameter with `rename`, or the argument, or the generic parameter"
       ),
       Self::StructVariant => f.write_str(
         "a variant with named fields or with several fields has no payload type to return: \
@@ -585,20 +587,6 @@ impl fmt::Display for Rule {
         "`from_str(ignore_case)` cannot parse \"{value}\" back: it accepts the words of a string \
          joined by nothing, `_`, `-` or a space; use `strict`, or a string whose words are so \
          joined"
-      ),
-      Self::SerdeDefaultOnRequiredField => f.write_str(
-        "`serde(default)` on a field with no vitrina `default` turns missing input into a silent \
-         default",
-      ),
-      Self::SerdeDefaultElsewhere => f.write_str(
-        "`serde(default = ...)` must name the function vitrina generates, \
-         `<Type>::default_<field>`",
-      ),
-      Self::ClapDefaultElsewhere => f.write_str(
-        "a clap default must use the constant or the function vitrina generates for the field",
-      ),
-      Self::SerdeContainerDefault => f.write_str(
-        "a container-level `serde(default)` defaults the fields that have no vitrina `default`",
       ),
       Self::LiteralSuffix(suffix) => write!(
         f,

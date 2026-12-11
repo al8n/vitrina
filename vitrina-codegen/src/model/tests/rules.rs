@@ -1423,6 +1423,18 @@ fn an_attribute_path_with_the_reserved_prefix_is_refused() {
     rule_of(kept.check()),
     Rule::ReservedName(ident("__vitrina_kept"))
   );
+
+  // And on the item itself, an attribute or a derive.
+  let kept = super::model(vec![]).with_item_attrs(vec![parse_quote!(#[__vitrina_kept])]);
+  assert_eq!(
+    refusal(kept.check()),
+    (Site::item(), Rule::ReservedName(ident("__vitrina_kept")))
+  );
+  let kept = unit_enum(&["A"]).with_derives(vec![parse_quote!(__vitrina_Derive)]);
+  assert_eq!(
+    rule_of(kept.check()),
+    Rule::ReservedName(ident("__vitrina_Derive"))
+  );
 }
 
 #[test]

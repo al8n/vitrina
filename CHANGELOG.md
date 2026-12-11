@@ -81,8 +81,8 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   predicates match any shape, and `unwrap` and `try_unwrap` are refused on a variant that is no
   newtype. A method's own `deprecated` replaces its field's or variant's where it applies. The
   model refuses a suffixed string literal in a value, at the literal, and the reserved prefix
-  in an attribute's path: an entry's `attrs(...)`, a nested `cfg_attr`, or an attribute the item
-  keeps on a field or a variant.
+  in an attribute's path: an entry's `attrs(...)`, a nested `cfg_attr`, or an attribute or a
+  derive the item keeps on itself, a field or a variant.
 - vitrina is serde- and clap-agnostic: the code generator's `OptionsSpec`, and the serde and clap
   attributes it wrote, are removed, and a field's attributes pass through unchanged.
   `StructModel::default_sources` names a field default's generated function and constant,

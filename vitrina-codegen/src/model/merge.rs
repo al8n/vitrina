@@ -174,6 +174,7 @@ impl StructModel {
   fn user_syntax(&self) -> Vec<(Site, TokenStream)> {
     let mut out = Vec::new();
     item_syntax(self.generics(), self.vis(), self.crate_path(), &mut out);
+    kept_syntax(self.item_attrs(), self.derives(), &mut out);
     families_syntax(self.defaults(), &Site::item(), &mut out);
     for (index, field) in self.fields().iter().enumerate() {
       let site = field_site(index, field);
@@ -793,6 +794,7 @@ impl EnumModel {
   fn user_syntax(&self) -> Vec<(Site, TokenStream)> {
     let mut out = Vec::new();
     item_syntax(self.generics(), self.vis(), self.crate_path(), &mut out);
+    kept_syntax(self.item_attrs(), self.derives(), &mut out);
     variant_families_syntax(self.defaults(), &Site::item(), &mut out);
     for (index, variant) in self.variants().iter().enumerate() {
       let site = variant_site(index, variant);
@@ -1639,6 +1641,14 @@ fn common_syntax(
     &site.clone().with_entry(at.with_option("attrs")),
     out,
   );
+}
+
+/// The paths of the attributes and the derives the whole item keeps on itself.
+fn kept_syntax(attrs: &[Attribute], derives: &[Path], out: &mut Vec<(Site, TokenStream)>) {
+  attrs_syntax(attrs, &Site::item(), out);
+  for derive in derives {
+    push_syntax(out, Site::item(), derive);
+  }
 }
 
 /// The path of each attribute of `attrs`, those nested in a `cfg_attr` included: a path is the

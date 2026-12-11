@@ -428,16 +428,6 @@ pub(super) fn default_init(
   })
 }
 
-/// Returns whether `expr` is a plain literal token with no attributes or macro expansion, which
-/// cannot reference or capture constructor parameters.
-pub(super) fn is_pure_literal(expr: &syn::Expr) -> bool {
-  matches!(
-    expr,
-    syn::Expr::Lit(lit)
-      if lit.attrs.is_empty() && !matches!(lit.lit, syn::Lit::Verbatim(_))
-  )
-}
-
 fn combine_preds(preds: &[TokenStream]) -> Option<TokenStream> {
   match preds.len() {
     0 => None,

@@ -5,8 +5,8 @@ use quote::quote;
 use syn::{ExprPath, Generics, parse_quote};
 use vitrina_codegen::{
   CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultFnSpec, DefaultMode,
-  DefaultModel, DefaultSource, Families, FieldDefault, FieldShape, FnConversion, Init, OptionShape,
-  Rule, StructModel, StructShape, ViewImpl,
+  DefaultModel, DefaultSource, Families, FieldDefault, FieldIdent, FieldModel, FieldShape,
+  FnConversion, Init, OptionShape, Rule, SetterSpec, Site, StructModel, StructShape, ViewImpl,
 };
 
 use super::common::{attr, constant, golden, ident, model, named, pub_vis, ty};
@@ -54,7 +54,7 @@ fn pool_example_from_spec() {
       CtorModel::new(ident("with_capacity")).with_arg(CtorArg::new(ident("cap"), ty("usize"))),
     )
     .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("ConfigError")))
-    .with_default(DefaultModel::new());
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
 
   let text = golden("pool_example_from_spec", &pool);
   for part in [
@@ -175,54 +175,80 @@ fn default_delegates_to_zero_param_new() {
 }
 
 #[test]
-fn auto_default_builds_fields_beside_a_target_feature_new() {
-  // The safe `Default::default` cannot call a `new` with `target_feature` (E0133), plain or under
-  // a `cfg_attr`: automatic `Default` builds field by field, which keeps the declared defaults.
+fn auto_default_refuses_a_target_feature_new() {
+  // `Default` calls a `new` that takes no parameter, and the safe `default` cannot call one with
+  // `target_feature` (E0133): the model is refused, plain or under a `cfg_attr`, with no
+  // field-by-field fallback, whatever the fields declare.
   for feature in [
     quote!(#[target_feature(enable = "avx2")]),
     quote!(#[cfg_attr(unix, target_feature(enable = "avx2"))]),
   ] {
-    let count = named("count", "usize")
-      .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(4))));
-    let s = model(vec![count])
-      .with_defaults(no_getters())
-      .with_ctor(
-        CtorModel::new(ident("new"))
-          .with_common(CommonOptions::new().with_attrs(vec![attr(feature)])),
-      )
-      .with_default(DefaultModel::new());
-    let text: String = super::common::pretty(s.emit_item().unwrap())
-      .split_whitespace()
-      .collect();
-    assert!(!text.contains("Self::new()"), "{text}");
-    assert!(text.contains("fndefault()->Self{Self{count:"), "{text}");
+    for x in [
+      named("x", "u8").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(4)))),
+      named("x", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(7)))),
+    ] {
+      let s = model(vec![x])
+        .with_defaults(no_getters())
+        .with_ctor(
+          CtorModel::new(ident("new"))
+            .with_common(CommonOptions::new().with_attrs(vec![attr(feature.clone())])),
+        )
+        .with_default(DefaultModel::new());
+      assert_eq!(
+        s.check().unwrap_err().rule(),
+        &Rule::TargetFeatureOnCalledItem(ident("new"))
+      );
+    }
   }
 }
 
 #[test]
-fn auto_default_refuses_a_target_feature_new_it_cannot_replace() {
-  // `new()` gives `x` its initialiser, 7, where a field-by-field `Default` would give 0: beside a
-  // `new` with `target_feature`, which the safe `default` cannot call (E0133), automatic `Default`
-  // is refused, naming `new`, whether the feature is plain or under a `cfg_attr`.
-  for feature in [
-    quote!(#[target_feature(enable = "avx2")]),
-    quote!(#[cfg_attr(unix, target_feature(enable = "avx2"))]),
-  ] {
-    let x =
-      named("x", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(7))));
-    let s = model(vec![x])
-      .with_defaults(no_getters())
-      .with_ctor(
-        CtorModel::new(ident("new"))
-          .with_common(CommonOptions::new().with_attrs(vec![attr(feature)])),
-      )
-      .with_default(DefaultModel::new());
-    assert!(s.check().is_ok());
-    assert_eq!(
-      s.emit_item().unwrap_err().rule(),
-      &Rule::TargetFeatureOnCalledItem(ident("new"))
+fn a_conversions_input_is_bound_sized() {
+  // `type = T, fn = Box::new` takes `T` by value on `S<T: ?Sized>`: the constructor, its helper
+  // and the setter carry `T: Sized`, as an extra argument of type `T` does.
+  let convert = || Conversion::from(FnConversion::new(path("Box::new")).with_ty(ty("T")));
+  let payload = named("payload", "Box<T>")
+    .with_ctor_role(CtorRole::new().with_conversion(convert()))
+    .with_families(
+      Families::new().with_setters(vec![SetterSpec::new().with_conversion(convert())]),
     );
-  }
+  let generics: Generics = parse_quote!(<T: ?Sized>);
+  let s = model(vec![payload])
+    .with_generics(generics.clone())
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")));
+  let text = golden("a_conversions_input_is_bound_sized", &s);
+  assert_eq!(text.matches("T: ::core::marker::Sized,").count(), 3);
+
+  let boxed = named("payload", "Box<T>")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(Box::new(input)))));
+  let s = model(vec![boxed])
+    .with_generics(generics)
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("input"), ty("T"))));
+  let text = super::common::pretty(s.emit_item().unwrap());
+  assert!(
+    text.contains("pub fn new(input: T) -> Self\n    where\n"),
+    "{text}"
+  );
+  assert!(
+    text.contains("        T: ::core::marker::Sized,\n"),
+    "{text}"
+  );
+}
+
+#[test]
+fn the_raw_field_name_is_the_parameter() {
+  // `r#type` and `type_` are two names: the parameters keep them as written.
+  let raw = FieldModel::new(
+    FieldIdent::Named(syn::parse_str("r#type").unwrap()),
+    ty("u8"),
+  );
+  let s = model(vec![raw, named("type_", "u16")])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")));
+  let text = golden("the_raw_field_name_is_the_parameter", &s);
+  assert!(text.contains("pub fn new(r#type: u8, type_: u16) -> Self"));
 }
 
 #[test]
@@ -242,8 +268,8 @@ fn a_constructor_bounds_a_generic_tail_sized() {
 
 #[test]
 fn default_fields_when_new_has_params() {
-  // 1. Generic struct with `new` taking a parameter: `Auto` builds field by field and adds
-  //    `where T: ::core::default::Default` plus `default(bound = …)` (F17).
+  // 1. Generic struct with `new` taking a parameter: `default(fields)` builds field by field and
+  //    adds `where T: ::core::default::Default` plus `default(bound = …)` (F17).
   let item = named("item", "T");
   let count =
     named("count", "usize").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(1))));
@@ -252,7 +278,11 @@ fn default_fields_when_new_has_params() {
     .with_generics(generics)
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")))
-    .with_default(DefaultModel::new().with_bound(parse_quote!(T: ::core::clone::Clone)));
+    .with_default(
+      DefaultModel::new()
+        .with_mode(DefaultMode::Fields)
+        .with_bound(parse_quote!(T: ::core::clone::Clone)),
+    );
 
   let text = golden("default_fields_when_new_has_params", &s);
   assert!(text.contains("T: ::core::default::Default,"));
@@ -263,9 +293,10 @@ fn default_fields_when_new_has_params() {
 }
 
 #[test]
-fn default_auto_builds_fields_when_new_init_contradicts_default() {
-  // F16: `new` initialises `size` to 16 while the field's own default is 8; `Auto` builds field
-  // by field so `Default` agrees with the field's default rather than silently returning 16.
+fn default_auto_delegates_whatever_new_initialises() {
+  // §10: `new` takes no parameter, so `Default` is `Self::new()`, one source of truth: `new`
+  // initialises `size` to 16, and `Default` gives 16 too, the field's own default of 8
+  // notwithstanding.
   let size = named("size", "usize")
     .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(8))))
     .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(16))));
@@ -274,14 +305,9 @@ fn default_auto_builds_fields_when_new_init_contradicts_default() {
     .with_ctor(CtorModel::new(ident("new")))
     .with_default(DefaultModel::new());
 
-  let text = golden(
-    "default_auto_builds_fields_when_new_init_contradicts_default",
-    &s,
-  );
+  let text = golden("default_auto_delegates_whatever_new_initialises", &s);
   assert!(text.contains("pub fn new() -> Self"));
-  assert!(text.contains("size: 16"));
-  assert!(text.contains("fn default() -> Self"));
-  assert!(text.contains("size: Self::__vitrina_default_0()"));
+  assert!(text.contains("fn default() -> Self {\n        Self::new()\n    }"));
 }
 
 #[test]
@@ -293,7 +319,7 @@ fn cfg_field_param_carries_cfg() {
   let s = model(vec![named("plain", "u8"), on, off])
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")))
-    .with_default(DefaultModel::new());
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
 
   let text = golden("cfg_field_param_carries_cfg", &s);
   assert_eq!(
@@ -349,7 +375,7 @@ fn cfg_generic_field_default_and_ctor() {
     .with_generics(generics)
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")))
-    .with_default(DefaultModel::new());
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
 
   let text = golden("cfg_generic_field_default_and_ctor", &s);
   assert!(text.contains("#[cfg(not(any()))]"));
@@ -385,7 +411,7 @@ fn cfg_generic_field_many_gates() {
     .with_generics(generics)
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")))
-    .with_default(DefaultModel::new());
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
 
   let text = golden("cfg_generic_field_many_gates", &s);
   assert!(text.contains("macro_rules! __vitrina_emit"));
@@ -457,40 +483,36 @@ fn ctor_arg_does_not_shadow_fn() {
 }
 
 #[test]
-fn auto_default_delegates_when_cfg_param_off() {
-  // When a constructor's only parameter is `#[cfg(any())]`, `Auto` Default delegates to `new()`
-  // under `#[cfg(not(any()))]` so `default().x == new().x == 7`, and builds field-by-field under
-  // `#[cfg(any())]`.
+fn auto_default_refuses_a_field_without_a_default() {
+  // `new` takes `extra` in some configuration, so no `new` takes zero parameters, and `Default`
+  // builds field by field from the declared defaults: `x` declares none, and is refused.
   let x = named("x", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(7))));
   let extra = named("extra", "u8").with_cfgs(vec![attr(quote!(#[cfg(any())]))]);
   let s = model(vec![x, extra])
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")))
     .with_default(DefaultModel::new());
-
-  let text = golden("auto_default_delegates_when_cfg_param_off", &s);
-  assert!(text.contains("#[cfg(not(any()))]"));
-  assert!(text.contains("Self::new()"));
-  assert!(text.contains("#[cfg(any())]"));
+  let err = s.check().unwrap_err();
+  assert_eq!(err.rule(), &Rule::FieldWithoutDefault);
+  assert_eq!(err.site(), &Site::field(0, Some(ident("x"))));
 }
 
 #[test]
-fn auto_default_falls_back_when_new_cfg_off() {
-  // When `new()` itself carries `#[cfg(any())]`, `Auto` Default falls back to field-by-field
-  // initialisation under `#[cfg(not(any()))]` rather than calling a stripped `Self::new()`.
-  let x = named("x", "u8").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(7))));
+fn auto_default_delegates_to_the_active_new() {
+  // Two `new`s under `cfg`s the user makes exclusive may share the name (§22.1), and `Default`
+  // delegates under each one's `cfg`s: `Self::new()` names the active one.
+  let x = named("x", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(7))));
+  let gated = |cfg: proc_macro2::TokenStream| {
+    CtorModel::new(ident("new")).with_common(CommonOptions::new().with_attrs(vec![attr(cfg)]))
+  };
   let s = model(vec![x])
     .with_defaults(no_getters())
-    .with_ctor(
-      CtorModel::new(ident("new"))
-        .with_common(CommonOptions::new().with_attrs(vec![attr(quote!(#[cfg(any())]))])),
-    )
+    .with_ctor(gated(quote!(#[cfg(all())])))
+    .with_ctor(gated(quote!(#[cfg(not(all()))])))
     .with_default(DefaultModel::new());
 
-  let text = golden("auto_default_falls_back_when_new_cfg_off", &s);
-  assert!(text.contains("#[cfg(any())]"));
-  assert!(text.contains("#[cfg(not(any()))]"));
-  assert!(text.contains("x: Self::__vitrina_default_0()"));
+  let text = golden("auto_default_delegates_to_the_active_new", &s);
+  assert_eq!(text.matches("Self::new()").count(), 2);
 }
 
 #[test]
@@ -644,7 +666,7 @@ fn cfg_gated_generic_param_syncs_impl_and_ty_args() {
     .with_generics(generics)
     .with_fields(vec![named("id", "u8"), extra])
     .with_ctor(CtorModel::new(ident("new")))
-    .with_default(DefaultModel::new());
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
   let text = super::common::pretty(s.emit_item().unwrap());
   assert!(text.contains("impl<T> Model<T>"));
   assert!(text.contains("impl Model {"));
@@ -981,8 +1003,7 @@ fn const_ctor_builder_keeps_drop_glue_out_of_const_eval() {
 
 #[test]
 fn auto_default_delegates_when_ctor_only_init_cannot_leave() {
-  // `2 + 3` cannot leave `new()`, and `b`'s declared default is not contradicted, so `Default`
-  // delegates to `new()` and agrees with it (F16).
+  // `new` takes no parameter, so `Default` delegates to it and agrees with it (§10).
   let a =
     named("a", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(2 + 3))));
   let b = named("b", "u8").with_default(
@@ -1003,8 +1024,7 @@ fn auto_default_delegates_when_ctor_only_init_cannot_leave() {
 
 #[test]
 fn auto_default_delegates_past_a_closures_return() {
-  // The `return` is the closure's own: it cannot leave `new()`, so `Default` delegates and agrees
-  // with `new()`.
+  // `new` takes no parameter, so `Default` delegates and agrees with `new()`.
   let a =
     named("a", "u8").with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!((|| {
       return 7u8;
@@ -1029,32 +1049,30 @@ fn auto_default_delegates_past_a_closures_return() {
     super::common::pretty(s.emit_item().unwrap())
       .contains("fn default() -> Self {\n        Self::new()\n    }")
   };
-  // A body of its own: an item, an `async` block, a closure's `?`.
-  assert!(delegates(parse_quote!({
-    fn seven() -> u8 {
-      return 7;
-    }
-    seven()
-  })));
-  assert!(delegates(parse_quote!({
-    let _pending = async { return 1u8 };
-    7
-  })));
-  assert!(delegates(parse_quote!(
-    (|| Some(Some(7u8)?))().unwrap_or(0)
-  )));
-  // What can leave `new()`: a `?` in a match guard, a `return` in a `let … else`, and a macro.
-  assert!(!delegates(parse_quote!(match 7u8 {
-    n if Some(n)? > 0 => n,
-    _ => 0,
-  })));
-  assert!(!delegates(parse_quote!({
-    let Some(n) = Some(7u8) else {
-      return Self::new();
-    };
-    n
-  })));
-  assert!(!delegates(parse_quote!(seven!())));
+  // §10: `Default` is `Self::new()` whatever an initialiser holds, one that may leave `new()`, a
+  // `?`, a `return` or a macro, included.
+  for init in [
+    parse_quote!({
+      fn seven() -> u8 {
+        return 7;
+      }
+      seven()
+    }),
+    parse_quote!((|| Some(Some(7u8)?))().unwrap_or(0)),
+    parse_quote!(match 7u8 {
+      n if Some(n)? > 0 => n,
+      _ => 0,
+    }),
+    parse_quote!({
+      let Some(n) = Some(7u8) else {
+        return Self::new();
+      };
+      n
+    }),
+    parse_quote!(seven!()),
+  ] {
+    assert!(delegates(init));
+  }
 }
 
 #[test]

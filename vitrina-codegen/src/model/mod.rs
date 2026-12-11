@@ -30,6 +30,7 @@ pub use default::{
 };
 pub use field::{Families, FieldIdent, FieldModel, FieldShape, OptionShape, VecShape};
 pub use generics::GeneratedParam;
+pub(crate) use generics::mentions_generic;
 pub use item::{DebugOut, EnumModel, ItemModel, StructModel, StructShape, ViewImpl};
 pub use options::OptionsSpec;
 pub use spec::{

@@ -3,8 +3,8 @@
 use quote::quote;
 use syn::{Generics, parse_quote};
 use vitrina_codegen::{
-  CtorModel, DefaultModel, EnumModel, Families, FieldIdent, FieldModel, OptionsSpec, StructModel,
-  StructShape, VariantModel, ViewImpl, ViewSpec,
+  CtorModel, DefaultMode, DefaultModel, EnumModel, Families, FieldIdent, FieldModel, OptionsSpec,
+  StructModel, StructShape, VariantModel, ViewImpl, ViewSpec,
 };
 
 use super::common::{
@@ -183,7 +183,7 @@ fn item_level_cfg_gates_impls() {
       .with_item_attrs(vec![attr(quote!(#[cfg(any())]))])
       .with_fields(vec![named("id", "u32")])
       .with_ctor(CtorModel::new(ident("new")))
-      .with_default(DefaultModel::new()),
+      .with_default(DefaultModel::new().with_mode(DefaultMode::Fields)),
   );
   // Item + inherent impl + Default impl + 6 view trait impls = 9 occurrences.
   assert_eq!(text.matches("#[cfg(any())]").count(), 9);
@@ -202,7 +202,7 @@ fn item_level_cfg_attr_gates_impls() {
         attr(quote!(#[cfg_attr(all(), allow(dead_code))])),
       ])
       .with_fields(vec![named("id", "u32")])
-      .with_default(DefaultModel::new()),
+      .with_default(DefaultModel::new().with_mode(DefaultMode::Fields)),
   );
   assert_eq!(text.matches("#[cfg(any(not(all()), any()))]").count(), 8);
   assert!(!text.contains("allow(dead_code)]\nimpl"));

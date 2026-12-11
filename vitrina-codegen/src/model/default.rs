@@ -146,10 +146,13 @@ impl Default for DefaultModel {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DefaultMode {
-  /// `default`: `Self::new()` when a constructor `new` takes no parameters and no field's `init`
-  /// in it differs from the field's `default`; otherwise field by field.
+  /// `default`: `Self::new()` whenever a constructor `new` takes no parameter, in any
+  /// configuration, whatever its initialisers give; such a `new` must be infallible and have no
+  /// `target_feature`. Without one, field by field from the declared defaults, every field
+  /// declaring one.
   Auto,
-  /// `default(new = n)`: `Self::n()`. `n` must take no parameters and must not be fallible.
+  /// `default(new = n)`: `Self::n()`. `n` must take no parameters, must not be fallible, and must
+  /// have no `target_feature`.
   Delegate(Ident),
   /// `default(fields)`: field by field, each from its `default` or `Default::default()`.
   Fields,

@@ -15,7 +15,7 @@
 
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::ToTokens;
-use syn::{Generics, Path, Visibility, ext::IdentExt};
+use syn::{Generics, Path, Type, Visibility, ext::IdentExt};
 
 use super::{
   CommonOptions, Conversion, CtorModel, CtorRole, DefaultMode, DefaultSource, EnumModel, Families,
@@ -118,22 +118,24 @@ impl StructModel {
       check_default_helper_features(field, &site, stem.as_deref().unwrap_or_default())?;
     }
 
-    self.check_const_params()?;
+    self.check_generic_params()?;
     self.check_ctors()
   }
 
-  /// Refuses a constructor parameter, a field's or an extra argument, named like a const parameter
-  /// of the item: Rust reads the parameter's pattern as that constant (E0158).
-  fn check_const_params(&self) -> Result<(), ModelError> {
-    let consts: Vec<&Ident> = self
+  /// Refuses a constructor parameter, a field's or an extra argument, named like a type or const
+  /// parameter of the item, compared unrawed: Rust reads a pattern named like a const parameter as
+  /// the constant (E0158).
+  fn check_generic_params(&self) -> Result<(), ModelError> {
+    let generics: Vec<&Ident> = self
       .generics()
-      .const_params()
+      .type_params()
       .map(|param| &param.ident)
+      .chain(self.generics().const_params().map(|param| &param.ident))
       .collect();
     let constant = |name: &str| {
-      consts
+      generics
         .iter()
-        .find(|constant| constant.unraw() == name)
+        .find(|generic| generic.unraw() == name)
         .copied()
     };
     for (index, field) in self.fields().iter().enumerate() {
@@ -147,7 +149,7 @@ impl StructModel {
       if let Some(constant) = constant(&param) {
         return Err(ModelError::new(
           field_site(index, field),
-          Rule::ParamNamedLikeConst(constant.clone()),
+          Rule::ParamNamedLikeGeneric(constant.clone()),
         ));
       }
     }
@@ -157,7 +159,7 @@ impl StructModel {
           let at = EntrySite::new("new", index).with_option("args");
           return Err(ModelError::new(
             Site::item().with_entry(at),
-            Rule::ParamNamedLikeConst(constant.clone()),
+            Rule::ParamNamedLikeGeneric(constant.clone()),
           ));
         }
       }
@@ -356,13 +358,26 @@ impl StructModel {
 
   fn check_ctors(&self) -> Result<(), ModelError> {
     let ctors = self.ctors();
+    // Two constructors with one name collide under the same `cfg` text, or when either has none
+    // (§22.1): under `cfg`s the user makes exclusive they may share it.
+    let cfg_text = |ctor: &CtorModel| {
+      let mut text: Vec<String> = crate::emit::existence_predicates(&[ctor.common().attrs()])
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+      text.sort();
+      text.dedup();
+      text
+    };
     for (index, ctor) in ctors.iter().enumerate() {
       let at = EntrySite::new("new", index);
       let ctor_name = ctor.name().unraw();
-      if ctors[..index]
-        .iter()
-        .any(|other| other.name().unraw() == ctor_name)
-      {
+      let cfgs = cfg_text(ctor);
+      if ctors[..index].iter().any(|other| {
+        let other_cfgs = cfg_text(other);
+        other.name().unraw() == ctor_name
+          && (cfgs.is_empty() || other_cfgs.is_empty() || cfgs == other_cfgs)
+      }) {
         return Err(ModelError::new(
           Site::item().with_entry(at),
           Rule::DuplicateCtor(ctor.name().clone()),
@@ -374,10 +389,7 @@ impl StructModel {
           Rule::OptionNotAllowed(option),
         ));
       }
-      if ctor
-        .error()
-        .is_some_and(|error| holds_impl(error.to_token_stream()))
-      {
+      if ctor.error().is_some_and(holds_impl_trait) {
         return Err(ModelError::new(
           Site::item().with_entry(at.with_option("error")),
           Rule::OpaqueCtorError(ctor.name().clone()),
@@ -483,34 +495,62 @@ impl StructModel {
     }
 
     if let Some(default) = self.default() {
-      if let DefaultMode::Delegate(name) = default.mode() {
-        let at = Site::item().with_entry(EntrySite::new("default", 0).with_option("new"));
-        let raw_name = name.unraw();
-        match ctors.iter().find(|ctor| ctor.name().unraw() == raw_name) {
-          None => return Err(ModelError::new(at, Rule::UnknownCtor(name.clone()))),
-          Some(ctor) if ctor.is_fallible() => {
-            return Err(ModelError::new(
-              at,
-              Rule::DelegateToFallibleCtor(name.clone()),
-            ));
+      match default.mode() {
+        DefaultMode::Delegate(name) => {
+          let at = Site::item().with_entry(EntrySite::new("default", 0).with_option("new"));
+          let raw_name = name.unraw();
+          let delegates: Vec<&CtorModel> = ctors
+            .iter()
+            .filter(|ctor| ctor.name().unraw() == raw_name)
+            .collect();
+          if delegates.is_empty() {
+            return Err(ModelError::new(at, Rule::UnknownCtor(name.clone())));
           }
-          Some(ctor) if self.ctor_takes_params(ctor) => {
-            return Err(ModelError::new(
-              at,
-              Rule::DelegateToCtorWithParams(name.clone()),
-            ));
+          for ctor in delegates {
+            if self.ctor_takes_params(ctor) {
+              return Err(ModelError::new(
+                at,
+                Rule::DelegateToCtorWithParams(name.clone()),
+              ));
+            }
+            check_delegate(ctor, &at)?;
           }
-          Some(ctor) if crate::emit::has_target_feature(ctor.common().attrs()) => {
-            return Err(ModelError::new(
-              at,
-              Rule::TargetFeatureOnCalledItem(name.clone()),
-            ));
-          }
-          Some(_) => {}
         }
+        DefaultMode::Auto => {
+          let delegates = self.auto_delegates();
+          if delegates.is_empty() {
+            if let Some((index, field)) = self
+              .fields()
+              .iter()
+              .enumerate()
+              .find(|(_, field)| field.default().is_none())
+            {
+              return Err(ModelError::new(
+                field_site(index, field),
+                Rule::FieldWithoutDefault,
+              ));
+            }
+          }
+          let at = Site::item().with_entry(EntrySite::new("default", 0));
+          for ctor in delegates {
+            check_delegate(ctor, &at)?;
+          }
+        }
+        DefaultMode::Fields => {}
       }
     }
     Ok(())
+  }
+
+  /// The constructors that an automatic `Default` delegates to: each one named `new` that takes no
+  /// parameter, in any configuration (§10). `Default` calls `Self::new()` under each one's `cfg`s,
+  /// which resolves to the active one; without any, it builds field by field.
+  pub(crate) fn auto_delegates(&self) -> Vec<&CtorModel> {
+    self
+      .ctors()
+      .iter()
+      .filter(|ctor| ctor.name().unraw() == "new" && !self.ctor_takes_params(ctor))
+      .collect()
   }
 
   /// Whether `ctor` takes a parameter: an extra argument, or a field, `cfg`-gated or not.
@@ -1389,13 +1429,60 @@ fn first_reserved(tokens: TokenStream) -> Option<Ident> {
   None
 }
 
-/// Whether `tokens` hold the keyword `impl` at any depth, as an `impl Trait` type does.
-fn holds_impl(tokens: TokenStream) -> bool {
-  tokens.into_iter().any(|token| match token {
-    TokenTree::Ident(ident) => ident == "impl",
-    TokenTree::Group(group) => holds_impl(group.stream()),
-    TokenTree::Punct(_) | TokenTree::Literal(_) => false,
-  })
+/// Whether `ty` holds an `impl Trait` in a type position, at any depth: in a reference, a tuple, a
+/// slice or an array's element, a path's type arguments, an associated type or a bound. A const
+/// expression, an array's length and a macro hold none that this reads.
+fn holds_impl_trait(ty: &Type) -> bool {
+  match ty {
+    Type::ImplTrait(_) => true,
+    Type::Array(array) => holds_impl_trait(&array.elem),
+    Type::Group(group) => holds_impl_trait(&group.elem),
+    Type::Paren(paren) => holds_impl_trait(&paren.elem),
+    Type::Ptr(ptr) => holds_impl_trait(&ptr.elem),
+    Type::Reference(reference) => holds_impl_trait(&reference.elem),
+    Type::Slice(slice) => holds_impl_trait(&slice.elem),
+    Type::Tuple(tuple) => tuple.elems.iter().any(holds_impl_trait),
+    Type::Path(path) => {
+      path
+        .qself
+        .as_ref()
+        .is_some_and(|qself| holds_impl_trait(&qself.ty))
+        || path_holds_impl_trait(&path.path)
+    }
+    Type::TraitObject(object) => object.bounds.iter().any(bound_holds_impl_trait),
+    Type::FnPtr(fn_ptr) => {
+      fn_ptr.inputs.iter().any(|arg| holds_impl_trait(&arg.ty))
+        || matches!(&fn_ptr.output, syn::ReturnType::Type(_, ty) if holds_impl_trait(ty))
+    }
+    _ => false,
+  }
+}
+
+fn path_holds_impl_trait(path: &syn::Path) -> bool {
+  path
+    .segments
+    .iter()
+    .any(|segment| match &segment.arguments {
+      syn::PathArguments::None => false,
+      syn::PathArguments::AngleBracketed(arguments) => {
+        arguments.args.iter().any(|argument| match argument {
+          syn::GenericArgument::Type(ty) => holds_impl_trait(ty),
+          syn::GenericArgument::AssocType(assoc) => holds_impl_trait(&assoc.ty),
+          syn::GenericArgument::Constraint(constraint) => {
+            constraint.bounds.iter().any(bound_holds_impl_trait)
+          }
+          _ => false,
+        })
+      }
+      syn::PathArguments::Parenthesized(arguments) => {
+        arguments.inputs.iter().any(holds_impl_trait)
+          || matches!(&arguments.output, syn::ReturnType::Type(_, ty) if holds_impl_trait(ty))
+      }
+    })
+}
+
+fn bound_holds_impl_trait(bound: &syn::TypeParamBound) -> bool {
+  matches!(bound, syn::TypeParamBound::Trait(bound) if path_holds_impl_trait(&bound.path))
 }
 
 /// Whether `ident`, as written, is a strict or reserved keyword of some edition (`r#if` is none):
@@ -1664,6 +1751,24 @@ fn check_field_default(field: &FieldModel, site: &Site) -> Result<(), ModelError
       let at = EntrySite::new("default", 0).with_option(option);
       return Err(refuse(site, at, Rule::OptionNotAllowed(option)));
     }
+  }
+  Ok(())
+}
+
+/// Refuses a constructor that `Default` would delegate to but cannot call: a fallible one, or one
+/// with `target_feature`, which the safe `default` may not call (E0133). There is no fallback.
+fn check_delegate(ctor: &CtorModel, at: &Site) -> Result<(), ModelError> {
+  if ctor.is_fallible() {
+    return Err(ModelError::new(
+      at.clone(),
+      Rule::DelegateToFallibleCtor(ctor.name().clone()),
+    ));
+  }
+  if crate::emit::has_target_feature(ctor.common().attrs()) {
+    return Err(ModelError::new(
+      at.clone(),
+      Rule::TargetFeatureOnCalledItem(ctor.name().clone()),
+    ));
   }
   Ok(())
 }

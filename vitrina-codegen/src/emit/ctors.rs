@@ -32,7 +32,7 @@ use super::{
   lifetimes::{Elision, Single, fill_elided, same as same_lifetime},
   method::{Method, Receiver},
   names::{Registry, method_ident, unraw},
-  options, presence, push_unique_tokens,
+  options, presence, push_unique_tokens, sized_bound_of,
 };
 use crate::{
   EntrySite, ModelError, NameCollision, Rule, Site,
@@ -85,10 +85,11 @@ pub(super) fn emit(
   Ok(())
 }
 
-/// Collects the unconditional and `cfg`-gated `where` predicates that calling `ctor` requires from
-/// its fields: `Field: Sized` for each, as its value moves by value, and the inferred `Default`
-/// and explicit `default_x()` bounds of each non-parameter field. The constructor, its helpers and
-/// a `Default` that delegates to it carry them all.
+/// Collects the unconditional and `cfg`-gated `where` predicates that calling `ctor` requires:
+/// `Ty: Sized` for each type that moves by value, an extra argument's, a field's and a
+/// conversion's input, under the field's `cfg`s, and the inferred `Default` and explicit
+/// `default_x()` bounds of each non-parameter field. The constructor, its helpers and a `Default`
+/// that delegates to it carry them all.
 pub(super) fn ctor_field_bounds(
   model: &StructModel,
   fields: &[FieldCx<'_>],
@@ -96,10 +97,21 @@ pub(super) fn ctor_field_bounds(
   in_const: bool,
 ) -> Result<ConditionalBounds, ModelError> {
   let mut bounds = ConditionalBounds::default();
+  for arg in ctor.args() {
+    bounds.push(&[], sized_bound_of(arg.ty(), model.generics()));
+  }
   for cx in fields {
     bounds.push(cx.raw_preds(), cx.sized_bound());
     let field = cx.field;
     let role = role_for(field, ctor.name());
+    // A conversion's input moves in by value too.
+    if is_parameter(field, role) {
+      if let Some(Conversion::Fn(fn_conv)) = role.map(CtorRole::conversion) {
+        if let Some(input) = fn_conv.ty() {
+          bounds.push(cx.raw_preds(), sized_bound_of(input, model.generics()));
+        }
+      }
+    }
     if is_parameter(field, role) || role.and_then(CtorRole::init).is_some() {
       continue;
     }
@@ -441,7 +453,7 @@ fn emit_one(
           continue;
         };
         // `name: name` is `clippy::redundant_field_names`; the shorthand says the same.
-        if init_expr.to_string() == unraw(field_name) {
+        if init_expr.to_string() == field_name.to_string() {
           field_inits.push(quote!(#(#cfgs)* #field_name));
         } else {
           field_inits.push(quote!(#(#cfgs)* #field_name: #init_expr));
@@ -639,7 +651,7 @@ fn param_names(
   let mut names = Vec::with_capacity(ctor_cx.fields.len());
   for cx in ctor_cx.fields {
     if is_parameter(cx.field, role_for(cx.field, ctor.name())) {
-      let param = method_ident(cx.stem()?, cx.span());
+      let param = param_ident(cx)?;
       check(&param, cx.site(), cx.cfgs())?;
       names.push(Some(param));
     } else {
@@ -651,6 +663,22 @@ fn param_names(
     check(arg.name(), args_site.clone(), &[])?;
   }
   Ok(names)
+}
+
+/// The name of a field's constructor parameter: its `rename` or its own name as written, a raw
+/// one included, so that `r#type` and `type_` stay apart, or `inner` for a newtype's field. A bare
+/// keyword that the model holds takes `_`.
+fn param_ident(cx: &FieldCx<'_>) -> Result<Ident, ModelError> {
+  let ident = match (cx.field.rename(), cx.field.ident()) {
+    (Some(rename), _) => rename,
+    (None, FieldIdent::Named(name)) => name,
+    (None, FieldIdent::Index(_)) => return Ok(method_ident(cx.stem()?, cx.span())),
+  };
+  if ident.to_string() == unraw(ident) {
+    Ok(method_ident(&unraw(ident), ident.span()))
+  } else {
+    Ok(ident.clone())
+  }
 }
 
 /// A `compile_error!` that fires in the configurations where the item, the constructor and `cfgs`

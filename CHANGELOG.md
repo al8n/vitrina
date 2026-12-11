@@ -67,9 +67,14 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   its helpers and `Default` included, bounds the field's type `Sized` under the field's `cfg`s.
 - vitrina refuses `target_feature`, plain or under a `cfg_attr`, on what its generated code calls:
   a constructor that `Default` delegates to, a generated default function or constant, and an
-  enum's parser. An automatic `Default` beside such a `new` builds field by field where that
-  yields `new()`'s values, and is refused otherwise. A constructor's `error = impl …` is refused,
-  since each helper would make an opaque type of its own.
+  enum's parser. A constructor's `error = impl …` is refused, since each helper would make an
+  opaque type of its own.
+- An automatic `Default` is `Self::new()` whenever a `new` takes no parameter, under that `new`'s
+  `cfg`s, and is refused when that `new` is fallible or has `target_feature`; without one it builds
+  field by field from the declared defaults, and refuses a field that has none. Same-named
+  constructors may repeat under different `cfg`s, a constructor parameter keeps a raw field name
+  as written, a type parameter named like a constructor parameter is refused, and every type
+  taken by value, a conversion's input or an extra argument's included, is bound `Sized`.
 - A type macro counts as naming the item's lifetimes, and `'r#a` is `'a`. The tokens of a macro
   call, a format string's included, are the user's to keep off the reserved prefix, and
   `viewable!` refuses `Self` in its generics and predicates (E0411) and `'_` in its type (E0106).

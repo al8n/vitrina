@@ -340,17 +340,21 @@ pub enum Rule {
   InitWithParam(&'static str),
   /// `default(new = …)` that names a constructor with parameters.
   DelegateToCtorWithParams(Ident),
-  /// `default(new = …)` that names a fallible constructor.
+  /// `default(new = …)`, or an automatic `default` beside a `new` that takes no parameter, that
+  /// would call a fallible constructor.
   DelegateToFallibleCtor(Ident),
+  /// An automatic `default` with no `new` that takes no parameter builds field by field from the
+  /// declared defaults, and this field has none.
+  FieldWithoutDefault,
   /// `target_feature`, plain or under any `cfg_attr`, on a function that generated code calls from
   /// a safe function without the feature (E0133): a constructor that `Default` delegates to,
   /// automatically or by `default(new = …)`, a generated default function or constant, or an
   /// enum's parser, which `FromStr` and `TryFrom` call. A constructor that only the user calls may
   /// have it.
   TargetFeatureOnCalledItem(Ident),
-  /// A constructor parameter, a field's or an extra argument, named like this const parameter of
-  /// the item.
-  ParamNamedLikeConst(Ident),
+  /// A constructor parameter, a field's or an extra argument, named like this type or const
+  /// parameter of the item, compared unrawed.
+  ParamNamedLikeGeneric(Ident),
 
   // ---- enums ----
   /// A variant with named fields or with several fields (grammar).
@@ -529,17 +533,22 @@ impl fmt::Display for Rule {
         f,
         "`default` delegates to `{name}`, which is fallible: write `default(fields)`"
       ),
+      Self::FieldWithoutDefault => f.write_str(
+        "`default` builds field by field, since no `new` takes zero parameters, and this field \
+         has no `default`: declare one, or write `default(fields)`, which gives it \
+         `Default::default()`",
+      ),
       Self::TargetFeatureOnCalledItem(name) => write!(
         f,
         "generated code calls `{name}`, which has `target_feature`, from a safe function \
          without the feature (E0133): remove the attribute, or, for a `Default` that delegates \
          to `{name}`, write `default(fields)`"
       ),
-      Self::ParamNamedLikeConst(name) => write!(
+      Self::ParamNamedLikeGeneric(name) => write!(
         f,
-        "a constructor parameter is named `{name}`, like a const parameter of the item, which \
-         Rust reads in its place (E0158): rename the field's parameter with `rename`, or the \
-         argument, or the const parameter"
+        "a constructor parameter is named `{name}`, like a generic parameter of the item, and \
+         Rust reads a pattern named like a const parameter as the constant (E0158): rename the \
+         field's parameter with `rename`, or the argument, or the generic parameter"
       ),
       Self::StructVariant => f.write_str(
         "a variant with named fields or with several fields has no payload type to return: \

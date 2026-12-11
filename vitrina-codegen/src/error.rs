@@ -555,8 +555,8 @@ impl fmt::Display for Rule {
       ),
       Self::UnwrapWithoutPayload(word) => write!(
         f,
-        "`{word}` returns the value of a variant with one unnamed field, and this variant has \
-         none or several"
+        "`{word}` returns the value inside a variant with exactly one unnamed field, and this \
+         variant has another shape"
       ),
       Self::StringFormOnNonUnitVariant => f.write_str(
         "the string forms (`as_str`, `display`, `from_str`, `str` and `alias`) need every \

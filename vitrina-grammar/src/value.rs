@@ -330,9 +330,44 @@ pub(crate) fn first_existence_cfg_span(attrs: &[Attribute]) -> Option<Span> {
   None
 }
 
+/// Collects every top-level `#[cfg(...)]` predicate on the surviving derive item itself, its
+/// generic parameters, and its surviving fields or variants. In derive mode, `rustc` removes
+/// disabled items, fields, variants, and generic parameters before invoking the derive, so every
+/// surviving top-level `#[cfg(...)]` is known true for the current compilation.
+pub(crate) fn derive_known_cfgs(input: &syn::DeriveInput) -> Vec<String> {
+  let mut out = direct_cfg_keys(&input.attrs);
+  for param in &input.generics.params {
+    let attrs = match param {
+      syn::GenericParam::Lifetime(p) => &p.attrs,
+      syn::GenericParam::Type(p) => &p.attrs,
+      syn::GenericParam::Const(p) => &p.attrs,
+    };
+    out.extend(direct_cfg_keys(attrs));
+  }
+  match &input.data {
+    syn::Data::Struct(data) => {
+      for field in &data.fields {
+        out.extend(direct_cfg_keys(&field.attrs));
+      }
+    }
+    syn::Data::Enum(data) => {
+      for variant in &data.variants {
+        out.extend(direct_cfg_keys(&variant.attrs));
+        for field in &variant.fields {
+          out.extend(direct_cfg_keys(&field.attrs));
+        }
+      }
+    }
+    syn::Data::Union(_) => {}
+  }
+  out.sort();
+  out.dedup();
+  out
+}
+
 /// Extracts canonicalized existence `cfg` predicate strings from top-level `#[cfg(...)]`
 /// attributes (ignoring `#[cfg_attr(...)]`).
-pub(crate) fn direct_cfg_keys(attrs: &[Attribute]) -> Vec<String> {
+fn direct_cfg_keys(attrs: &[Attribute]) -> Vec<String> {
   let mut out = Vec::new();
   for attr in attrs {
     let Meta::List(list) = &attr.meta else {

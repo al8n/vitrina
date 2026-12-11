@@ -1036,19 +1036,9 @@ fn parse_ctor_args(input: ParseStream<'_>) -> syn::Result<Vec<CtorArg>> {
   let paren = parenthesized!(content in input);
   let mut args = Vec::new();
   while !content.is_empty() {
-    let ident: Ident = content.parse()?;
+    let ident = value::parse_ident(&content)?;
     let _colon: Token![:] = content.parse()?;
-    let ty: Type = content.parse()?;
-    let raw = ident.unraw();
-    if args
-      .iter()
-      .any(|existing: &CtorArg| existing.name().unraw() == raw)
-    {
-      return Err(syn::Error::new(
-        ident.span(),
-        format!("duplicate constructor argument `{raw}` in `args(...)`"),
-      ));
-    }
+    let ty = value::parse_type(&content)?;
     args.push(CtorArg::new(ident, ty));
     value::consume_comma_if_more(&content)?;
   }

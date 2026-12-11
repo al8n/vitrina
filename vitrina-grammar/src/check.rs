@@ -23,7 +23,8 @@ pub(crate) fn check_struct(
   };
   let type_name = conflict::unraw(model.ident());
   let generics = model.generics();
-  let item_cfgs = value::existence_cfg_keys(&[input.attrs.as_slice()]);
+  let mut item_cfgs = value::derive_known_cfgs(input);
+  item_cfgs.extend(value::cfg_attr_cfg_keys(&input.attrs));
 
   if config.serde {
     check_serde_container(input, &data.fields, model, &item_cfgs)?;

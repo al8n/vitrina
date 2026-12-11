@@ -457,7 +457,8 @@ fn check_ctor_params(
       .rename()
       .map(Ident::span)
       .unwrap_or_else(|| ctx.spans.target_span(target));
-    let param_ident = method_ident(&stem, span);
+    // The parameter keeps the field's name as written, `r#type` included, and compares unrawed.
+    let param_ident = Ident::new(&stem, span);
     let orig_attrs = ctx.syn_field_attrs.get(index).copied().unwrap_or(&[]);
     let cfgs = value::cfg_attr_cfg_keys(orig_attrs);
     record_param(&param_ident, field_site(index, field), &cfgs, span)?;

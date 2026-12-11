@@ -2103,3 +2103,48 @@ mod generated_type_params_and_trait_object_downcast {
     let _: fn(&Holder) -> Option<&::std::io::Error> = downcast_io;
   }
 }
+
+mod init_value_cannot_see_field_parameters {
+  fn seed() -> u8 {
+    11
+  }
+
+  include!("init_value_cannot_see_field_parameters.rs");
+
+  #[test]
+  fn the_initialiser_calls_the_module_function() {
+    fn custom() -> u8 {
+      99
+    }
+
+    let s = S::new(custom);
+    assert_eq!(((s.seed)(), s.y), (99, 11));
+  }
+}
+
+mod const_ctor_builder_keeps_drop_glue_out_of_const_eval {
+  include!("const_ctor_builder_keeps_drop_glue_out_of_const_eval.rs");
+
+  const N: u8 = {
+    let s = S::new(7);
+    let n = s.n;
+    ::core::mem::forget(s);
+    n
+  };
+
+  #[test]
+  fn the_const_constructor_runs_in_const() {
+    assert_eq!(N, 7);
+    assert!(S::new(3).items.is_empty());
+  }
+}
+
+mod auto_default_delegates_when_ctor_only_init_cannot_leave {
+  include!("auto_default_delegates_when_ctor_only_init_cannot_leave.rs");
+
+  #[test]
+  fn default_agrees_with_new() {
+    let (n, d) = (S::new(), S::default());
+    assert_eq!((n.a, n.b, d.a, d.b), (5, 9, 5, 9));
+  }
+}

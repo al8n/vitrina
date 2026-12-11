@@ -14,9 +14,19 @@ use super::{CommonOptions, Conversion};
 /// A field's parameter is named after the field, by its stem: `pub const fn new(name: Name,
 /// retries: u32) -> Self`. Rust reads a parameter named like a constant or a unit struct in scope
 /// as that item's pattern, so a field `retries` beside `const retries: u32 = 3;` in the same module
-/// does not compile (E0005; E0308 for a unit struct). Give the field a `rename`, or initialise it
-/// from an extra argument instead: `args(n: u32)` on the constructor and `init(value = n)` on the
-/// field.
+/// does not compile (E0005; E0308 for a unit struct). A parameter also hides a function or a
+/// constant of its name from the types of the parameters after it: with a field `width` and a
+/// field `payload: [u8; width()]`, `width()` in the signature names the parameter (E0435). In
+/// either case give the field a `rename`, or initialise it from an extra argument instead:
+/// `args(n: u32)` on the constructor and `init(value = n)` on the field. A const parameter of the
+/// item named like a constructor parameter is refused, as [`Rule::ParamNamedLikeConst`].
+///
+/// A fallible constructor's error type may elide a lifetime, `error = &str`, which Rust fills from
+/// the constructor's parameters. A lifetime hidden in a path, `ParseError` for `ParseError<'a>`,
+/// is spelled `ParseError<'_>` there: the hidden helpers that run the conversions spell the
+/// lifetime the constructor resolves, and can only find one the tokens show.
+///
+/// [`Rule::ParamNamedLikeConst`]: crate::Rule::ParamNamedLikeConst
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CtorModel {
   name: Ident,

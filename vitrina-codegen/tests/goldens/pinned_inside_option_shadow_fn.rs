@@ -8,7 +8,7 @@ impl S {
         ::vitrina::__private::__assert_optional::<Option<String>>();
         if ::core::option::Option::is_some(&self.label) {
             ::core::option::Option::Some(
-                __vitrina_inner(
+                projected_inner(
                     ::core::option::Option::unwrap(
                         ::core::option::Option::as_ref(&self.label),
                     ),
@@ -24,7 +24,7 @@ impl S {
         ::vitrina::__private::__assert_optional::<Option<String>>();
         if ::core::option::Option::is_some(&self.label) {
             ::core::option::Option::Some(
-                __vitrina_inner_mut(
+                projected_inner_mut(
                     ::core::option::Option::unwrap(
                         ::core::option::Option::as_mut(&mut self.label),
                     ),

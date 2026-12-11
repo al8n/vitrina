@@ -547,8 +547,8 @@ pub(crate) fn default_helper_names(
 }
 
 /// The stem of a field's method names: its `rename`, or its name, or `inner` for the only field of
-/// a newtype.
-fn stem(field: &FieldModel, shape: StructShape, field_count: usize) -> Option<String> {
+/// a newtype. A constructor's parameter for the field takes it as its name.
+pub(crate) fn stem(field: &FieldModel, shape: StructShape, field_count: usize) -> Option<String> {
   if let Some(rename) = field.rename() {
     return Some(unraw(rename));
   }

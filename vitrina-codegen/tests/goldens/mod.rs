@@ -1467,12 +1467,12 @@ mod default_fn_and_const_generated {
 mod pinned_inside_option_shadow_fn {
   // Pinned projections on `Option<String>` take `&String` / `&mut String` directly.
   #[allow(clippy::ptr_arg)]
-  const fn __vitrina_inner(s: &String) -> &str {
+  const fn projected_inner(s: &String) -> &str {
     s.as_str()
   }
 
   #[allow(clippy::ptr_arg)]
-  const fn __vitrina_inner_mut(s: &mut String) -> &mut str {
+  const fn projected_inner_mut(s: &mut String) -> &mut str {
     s.as_mut_str()
   }
 
@@ -1491,7 +1491,7 @@ mod pinned_inside_option_shadow_fn {
   }
 
   #[test]
-  fn projection_function_named_after_internal_binding_compiles() {
+  fn a_pinned_projection_inside_an_option_compiles() {
     let mut s = S {
       label: Some(String::from("ok")),
     };

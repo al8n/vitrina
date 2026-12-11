@@ -266,9 +266,13 @@ pub enum Rule {
   NameCollision(NameCollision),
   /// An identifier of the user's that begins with `__vitrina`, the prefix vitrina reserves for the
   /// names its emitters introduce. It is compared without its `r#` and without regard to ASCII
-  /// case: a generic parameter, a field, a `rename`, a singular, an `args(...)` argument, or the
-  /// name an entry, a default helper or a constructor takes.
+  /// case: a generic parameter, a field, a `rename`, a singular, an `args(...)` argument, the name
+  /// an entry, a default helper or a constructor takes, or any identifier in an expression, path,
+  /// type or bound that the model holds.
   ReservedName(Ident),
+  /// A type or const parameter with the item's name, which would hide the item in the impls the
+  /// emitters write for it.
+  ParamNamedLikeItem(Ident),
 
   // ---- getters ----
   /// A `const` view role on a field whose type is a type parameter of the item.
@@ -331,6 +335,9 @@ pub enum Rule {
   DelegateToCtorWithParams(Ident),
   /// `default(new = …)` that names a fallible constructor.
   DelegateToFallibleCtor(Ident),
+  /// A constructor parameter, a field's or an extra argument, named like this const parameter of
+  /// the item.
+  ParamNamedLikeConst(Ident),
 
   // ---- enums ----
   /// A variant with named fields or with several fields (grammar).
@@ -411,6 +418,11 @@ impl fmt::Display for Rule {
         f,
         "`{name}` begins with `__vitrina`, which vitrina reserves for the names it generates: \
          choose another name"
+      ),
+      Self::ParamNamedLikeItem(name) => write!(
+        f,
+        "the generic parameter `{name}` has the item's name, so in each impl vitrina writes, \
+         `impl<{name}> {name}<{name}>`, it would hide the item: rename the parameter"
       ),
       Self::ConstOnBareGeneric => f.write_str(
         "a field whose type is a type parameter of the item has no const view: write \
@@ -498,6 +510,12 @@ impl fmt::Display for Rule {
       Self::DelegateToFallibleCtor(name) => write!(
         f,
         "`default` delegates to `{name}`, which is fallible: write `default(fields)`"
+      ),
+      Self::ParamNamedLikeConst(name) => write!(
+        f,
+        "a constructor parameter is named `{name}`, like a const parameter of the item, which \
+         Rust reads in its place (E0158): rename the field's parameter with `rename`, or the \
+         argument, or the const parameter"
       ),
       Self::StructVariant => f.write_str(
         "a variant with named fields or with several fields has no payload type to return: \

@@ -599,6 +599,24 @@ fn a_deprecated_field_gives_deprecated_methods() {
 }
 
 #[test]
+fn raw_builtin_attributes_are_recognised() {
+  // E4: rustc reads `#[r#deprecated]` as `#[deprecated]` and `#[r#cfg(...)]` as `#[cfg(...)]`, so
+  // the emitters recognise a built-in attribute by its name without the `r#`.
+  let old = named("old", "u32").with_attrs(vec![attr(quote!(#[r#deprecated = "use `current`"]))]);
+  let gone = named("gone", "u32").with_attrs(vec![attr(quote!(#[r#cfg(any())]))]);
+  let text = golden(
+    "raw_builtin_attributes_are_recognised",
+    &model(vec![old, named("current", "u32"), gone]),
+  );
+  assert_eq!(
+    text.matches("#[r#deprecated = \"use `current`\"]").count(),
+    2
+  );
+  assert_eq!(text.matches("#[allow(deprecated)]").count(), 1);
+  assert!(text.contains("#[cfg(any())]\n    /// Returns the view of `gone`."));
+}
+
+#[test]
 fn a_borrowed_field_outlives_the_struct() {
   // The view of `&'a T` is `&'a T`, so a caller keeps it after dropping the struct.
   let generics: Generics = parse_quote!(<'a>);

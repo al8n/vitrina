@@ -18,6 +18,7 @@ use quote::{ToTokens, quote};
 use super::{
   FieldCx, borrow_target, combined_cfgs, fresh_param_ident,
   getters::{assert_optional, deprecated},
+  is_builtin,
   method::{Method, Receiver, method_docs},
   names::{
     Registry, clear_name, maybe_set_name, maybe_with_name, method_ident, set_if_name, set_name,
@@ -872,7 +873,7 @@ fn push_must_use(common: &CommonOptions, attrs: &mut Vec<TokenStream>) {
   if !common
     .attrs()
     .iter()
-    .any(|attr| attr.path().is_ident("must_use"))
+    .any(|attr| is_builtin(attr.path(), "must_use"))
   {
     attrs.push(quote!(#[must_use]));
   }

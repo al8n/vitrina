@@ -588,3 +588,173 @@ fn check_respects_disjoint_cfg_attr_guards() {
     "#,
   );
 }
+
+// ---- Round 2 regression tests ----
+
+#[test]
+fn check_verifies_helper_existence_guards_for_serde_and_clap() {
+  // Disabled `default(fn)` cannot satisfy `serde(default = ...)`.
+  let src = r#"
+    #[vitrina(check(serde))]
+    pub struct Pool {
+      #[vitrina(default(value = 8, fn(attrs(cfg(any())))))]
+      #[serde(default = "Pool::default_size")]
+      size: usize,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("default_<field>"), "got: {err}");
+  assert_eq!(span_text(src, &err), r#""Pool::default_size""#);
+
+  // Cfg-gated `default(fn)` cannot satisfy an unconditional `serde(default = ...)`.
+  let src_uncond = r#"
+    #[vitrina(check(serde))]
+    pub struct Pool {
+      #[vitrina(default(value = 8, fn(attrs(cfg(feature = "serde")))))]
+      #[serde(default = "Pool::default_size")]
+      size: usize,
+    }
+  "#;
+  let err = parse_err(src_uncond);
+  assert!(err.to_string().contains("default_<field>"), "got: {err}");
+
+  // Matching `cfg_attr` implies the helper's `cfg` -> accepted.
+  parse_ok(
+    r#"
+    #[vitrina(check(serde, clap))]
+    pub struct Pool {
+      #[vitrina(default(value = 8, fn(attrs(cfg(feature = "serde"))), const(attrs(cfg(feature = "cli")))))]
+      #[cfg_attr(feature = "serde", serde(default = "Pool::default_size"))]
+      #[cfg_attr(all(feature = "cli", feature = "extra"), arg(default_value_t = Pool::DEFAULT_SIZE))]
+      size: usize,
+    }
+    "#,
+  );
+
+  // Disabled `default(const)` cannot satisfy clap.
+  let src_const = r#"
+    #[vitrina(check(clap))]
+    pub struct Pool {
+      #[vitrina(default(value = 8, const(attrs(cfg(any())))))]
+      #[arg(default_value_t = Pool::DEFAULT_SIZE)]
+      size: usize,
+    }
+  "#;
+  let err = parse_err(src_const);
+  assert!(err.to_string().contains("clap default"), "got: {err}");
+  assert_eq!(span_text(src_const, &err), "Pool::DEFAULT_SIZE");
+
+  // Cfg-gated `default(const)` cannot satisfy an unconditional clap reference.
+  let src_const_gated = r#"
+    #[vitrina(check(clap))]
+    pub struct Pool {
+      #[vitrina(default(value = 8, const(attrs(cfg(feature = "cli")))))]
+      #[arg(default_value_t = Pool::DEFAULT_SIZE)]
+      size: usize,
+    }
+  "#;
+  let err = parse_err(src_const_gated);
+  assert!(err.to_string().contains("clap default"), "got: {err}");
+}
+
+#[test]
+fn check_validates_structopt_and_refuses_bare_plural_typed_defaults() {
+  // Clap's `structopt` alias is validated just like `arg` and `clap`.
+  let src = r#"
+    #[vitrina(check(clap))]
+    pub struct Config {
+      #[structopt(default_value_t = 99)]
+      port: u16,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("clap default"), "got: {err}");
+  assert_eq!(span_text(src, &err), "99");
+
+  let src_nested = r#"
+    #[vitrina(check(clap))]
+    pub struct Config {
+      #[cfg_attr(feature = "cli", structopt(default_value = "other"))]
+      host: String,
+    }
+  "#;
+  let err = parse_err(src_nested);
+  assert!(err.to_string().contains("clap default"), "got: {err}");
+  assert_eq!(span_text(src_nested, &err), r#""other""#);
+
+  parse_ok(
+    r#"
+    #[vitrina(check(clap))]
+    pub struct Config {
+      #[vitrina(default(value = 80, const))]
+      #[structopt(default_value_t = Config::DEFAULT_PORT)]
+      port: u16,
+      #[vitrina(default)]
+      #[arg(default_value_os_t)]
+      label: String,
+    }
+    "#,
+  );
+
+  // Bare plural `default_values_t` / `default_values_os_t` are refused (clap requires a value).
+  for key in ["default_values_t", "default_values_os_t"] {
+    let src = format!(
+      r#"
+      #[vitrina(check(clap))]
+      pub struct Config {{
+        #[vitrina(default)]
+        #[arg({key})]
+        tags: Vec<String>,
+      }}
+      "#
+    );
+    let err = parse_err(&src);
+    assert!(err.to_string().contains("clap default"), "for {key}: {err}");
+    assert_eq!(span_text(&src, &err), key);
+  }
+}
+
+#[test]
+fn check_simplifies_nested_cfg_attr_predicates() {
+  // Required field exists only under `a && b => c`, while `serde(default)` applies only under
+  // `a && b && !c`: no configuration satisfies both.
+  parse_ok(
+    r#"
+    #[vitrina(check(serde))]
+    pub struct Config {
+      #[cfg_attr(feature = "a", cfg_attr(feature = "b", cfg(feature = "c")))]
+      #[cfg_attr(all(feature = "a", feature = "b", not(feature = "c")), serde(default))]
+      x: u8,
+    }
+    "#,
+  );
+
+  // Container-level version of the same nested `cfg_attr` contradiction.
+  parse_ok(
+    r#"
+    #[vitrina(check(serde))]
+    #[cfg_attr(all(feature = "a", feature = "b", not(feature = "c")), serde(default))]
+    pub struct Config {
+      #[cfg_attr(feature = "a", cfg_attr(feature = "b", cfg(feature = "c")))]
+      x: u8,
+      #[vitrina(default)]
+      y: u8,
+    }
+    "#,
+  );
+
+  // When `a && b && c` holds, both the required field and `serde(default)` exist -> refused.
+  let src_coexist = r#"
+    #[vitrina(check(serde))]
+    pub struct Config {
+      #[cfg_attr(feature = "a", cfg_attr(feature = "b", cfg(feature = "c")))]
+      #[cfg_attr(all(feature = "a", feature = "b", feature = "c"), serde(default))]
+      x: u8,
+    }
+  "#;
+  let err = parse_err(src_coexist);
+  assert!(
+    err.to_string().contains("no vitrina `default`"),
+    "got: {err}"
+  );
+}

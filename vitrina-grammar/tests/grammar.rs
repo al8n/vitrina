@@ -1336,3 +1336,132 @@ fn derive_mode_enum_with_discriminants_emits_impls() {
   );
   assert!(model.emit_impls().is_ok());
 }
+
+// ---- Round 2 regression tests ----
+
+#[test]
+fn ctor_builder_binding_collision_with_args_refused() {
+  // With `init(value = 0)`, the builder binds parameter `x` as `__vitrina_x`, colliding with
+  // `args(__vitrina_x: u8)`.
+  let src = r#"
+    #[vitrina(new(args(__vitrina_x: u8)))]
+    pub struct S {
+      x: u8,
+      #[vitrina(new(init(value = 0)))]
+      y: u8,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("__vitrina_x"), "got: {err}");
+  assert_eq!(span_text(src, &err), "__vitrina_x");
+
+  // Without `init(value = ...)`, no builder helper is emitted so `__vitrina_x` does not collide.
+  let ok = parse_struct(
+    r#"
+    #[vitrina(new(args(__vitrina_x: u8)))]
+    pub struct S {
+      x: u8,
+    }
+    "#,
+  );
+  assert!(ok.emit_impls().is_ok());
+
+  // When field `x` is cfg-gated, the conditional overlap is not refused unconditionally.
+  let cond = parse_struct(
+    r#"
+    #[vitrina(new(args(__vitrina_x: u8)))]
+    pub struct S {
+      #[cfg(feature = "extra")]
+      x: u8,
+      #[vitrina(new(init(value = 0)))]
+      y: u8,
+    }
+    "#,
+  );
+  assert!(cond.emit_impls().is_ok());
+}
+
+#[test]
+fn from_str_error_reusing_enum_name_refused() {
+  let src = r#"
+    #[vitrina(from_str(error = Role))]
+    pub enum Role {
+      A,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("Role"), "got: {err}");
+  assert_eq!(span_text(src, &err), "Role");
+  // Must point at the `error = Role` token on line 2, not `pub enum Role` on line 3.
+  assert_eq!(err.span().start().line, 2);
+
+  let src_raw = r#"
+    #[vitrina(from_str(error = r#Role))]
+    pub enum Role {
+      A,
+    }
+  "#;
+  let err = parse_err(src_raw);
+  assert!(err.to_string().contains("Role"), "got: {err}");
+  assert_eq!(span_text(src_raw, &err), "r#Role");
+
+  // Disabled parser emits no error struct, so no collision occurs.
+  let disabled = parse_enum(
+    r#"
+    #[vitrina(from_str(error = Role, attrs(cfg(any()))))]
+    pub enum Role {
+      A,
+    }
+    "#,
+  );
+  assert!(disabled.emit_impls().is_ok());
+}
+
+#[test]
+fn inherited_const_on_bare_generic_skips_valid_by_ref_role() {
+  let src = "#[vitrina(get(by = ref, const), mut(const))] pub struct S<T> { x: T }";
+  let err = parse_err(src);
+  assert!(err.to_string().contains("const = false"), "got: {err}");
+  assert_eq!(span_text(src, &err), "const");
+  let mut_col = src.find("mut(").expect("mut( present");
+  assert!(
+    err.span().start().column > mut_col,
+    "expected span inside `mut(const)`, got col {} (mut at {mut_col})",
+    err.span().start().column
+  );
+}
+
+#[test]
+fn default_method_collision_ignores_independent_named_entry() {
+  // Unnamed `get(by = ref)` is at index 1 while independent `get(name = alternate)` is at index 0.
+  let src = r#"
+    #[vitrina(new(name = x))]
+    pub struct S {
+      #[vitrina(get(name = alternate), get(by = ref))]
+      x: u8,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(err.to_string().contains("`x`"), "got: {err}");
+  assert_eq!(span_text(src, &err), "get");
+  let line = src.lines().nth(err.span().start().line - 1).unwrap();
+  let alt_col = line.find("alternate").expect("alternate present");
+  assert!(
+    err.span().start().column > alt_col,
+    "expected span on second `get`, got col {} (alternate at {alt_col})",
+    err.span().start().column
+  );
+
+  // Implicit default getter `x()` (with only an independent named getter) spans field `x`.
+  let src_implicit = r#"
+    #[vitrina(new(name = x))]
+    pub struct S {
+      #[vitrina(get(name = alternate))]
+      x: u8,
+    }
+  "#;
+  let err = parse_err(src_implicit);
+  assert!(err.to_string().contains("`x`"), "got: {err}");
+  assert_eq!(span_text(src_implicit, &err), "x");
+  assert_eq!(err.span().start().line, 5);
+}

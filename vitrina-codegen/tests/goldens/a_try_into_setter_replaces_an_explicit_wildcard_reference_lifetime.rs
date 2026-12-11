@@ -6,11 +6,12 @@ impl S {
     pub fn set_port<'__vitrina, __VitrinaV: ::core::convert::TryInto<u16>>(
         &'__vitrina mut self,
         __vitrina_value: __VitrinaV,
-    ) -> ::core::result::Result<&'__vitrina mut Self, &'__vitrina str>
+    ) -> ::vitrina::__private::TrySetResult<'__vitrina, Self, fn(&()) -> &'__vitrina str>
     where
-        &'__vitrina str: ::core::convert::From<
-            <__VitrinaV as ::core::convert::TryInto<u16>>::Error,
-        >,
+        ::vitrina::__private::ReturnOf<
+            '__vitrina,
+            fn(&()) -> &'__vitrina str,
+        >: ::core::convert::From<<__VitrinaV as ::core::convert::TryInto<u16>>::Error>,
     {
         let __vitrina_value = <__VitrinaV as ::core::convert::TryInto<
             u16,

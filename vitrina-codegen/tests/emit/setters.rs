@@ -559,7 +559,9 @@ fn a_try_into_setter_replaces_an_explicit_wildcard_reference_lifetime() {
     &model(vec![port]),
   );
   assert!(text.contains("&'__vitrina mut self,"));
-  assert!(text.contains("-> ::core::result::Result<&'__vitrina mut Self, &'__vitrina str>"));
+  assert!(text.contains(
+    "-> ::vitrina::__private::TrySetResult<'__vitrina, Self, fn(&()) -> &'__vitrina str>"
+  ));
   assert!(!text.replace("'__vitrina", "").contains("'_"));
 }
 

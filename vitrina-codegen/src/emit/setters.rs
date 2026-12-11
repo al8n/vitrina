@@ -14,11 +14,13 @@
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
+use syn::Lifetime;
 
 use super::{
   FieldCx, Presence, borrow_target, cfg_any, combined_cfgs, fresh_param_ident,
   getters::{assert_optional, deprecated},
   is_builtin,
+  lifetimes::{Elision, fill_elided},
   method::{Method, Receiver, method_docs},
   names::{
     Registry, clear_name, maybe_set_name, maybe_with_name, method_ident, set_if_name, set_name,
@@ -111,7 +113,7 @@ fn assign(
   } else {
     quote!(&mut Self)
   };
-  let receiver = if consuming {
+  let mut receiver = if consuming {
     Receiver::MutValue
   } else {
     Receiver::Mut
@@ -174,8 +176,20 @@ fn assign(
     Conversion::TryInto(try_into) => {
       let v_param = Ident::new(GeneratedParam::Value.name(), Span::call_site());
       generics = quote!(<#v_param: ::core::convert::TryInto<#target_ty>>);
+      // An elided lifetime of the error is the receiver's, and the where-clause cannot elide one
+      // (E0637): the receiver's lifetime is named, in the receiver, the return type and the clause.
+      let mut ok_ty = ok_ty.clone();
       let err_ty = match try_into.error() {
         Some(err_ty) => {
+          let err_ty = if !consuming && Elision::of(err_ty).elided > 0 {
+            let lifetime = Lifetime::new(GeneratedParam::Lifetime.name(), Span::call_site());
+            receiver = Receiver::MutNamed;
+            ok_ty = quote!(&#lifetime mut Self);
+            generics = quote!(<#lifetime, #v_param: ::core::convert::TryInto<#target_ty>>);
+            fill_elided(err_ty, &lifetime)
+          } else {
+            err_ty.clone()
+          };
           predicates.push(quote!(
             #err_ty: ::core::convert::From<<#v_param as ::core::convert::TryInto<#target_ty>>::Error>
           ));
@@ -921,6 +935,9 @@ fn finish(
   let reg_cfgs = combined_cfgs(cx.cfgs(), common.attrs());
   names.take(&name, cx.site(), &reg_cfgs)?;
 
+  if cx.item.possibly_unsized && matches!(receiver, Receiver::Value | Receiver::MutValue) {
+    predicates.push(quote!(Self: ::core::marker::Sized));
+  }
   predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));
   let mut attrs = deprecated(cx);
   attrs.extend(extra_attrs);

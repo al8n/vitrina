@@ -592,6 +592,51 @@ fn reserved_identifiers_in_the_users_syntax_are_refused() {
 }
 
 #[test]
+fn a_format_capture_of_a_reserved_name_is_refused() {
+  // `format!("{__vitrina_count}")` reads the builder's binding of the parameter `count` as surely
+  // as `__vitrina_count` does, so the reserved prefix reaches the captures of a format string in a
+  // macro call. Literal text that only holds the prefix is the user's.
+  let reserved = |name: &str| Rule::ReservedName(syn::parse_str::<Ident>(name).unwrap());
+  let with_init = |init: syn::Expr| {
+    model(vec![
+      field("count", parse_quote!(u8)),
+      field("label", parse_quote!(String))
+        .with_ctor_role(CtorRole::new().with_init(Init::Value(init))),
+    ])
+    .with_ctor(CtorModel::new(ident("new")))
+  };
+  let (site, rule) = refusal(with_init(parse_quote!(format!("{__vitrina_count}"))).check());
+  assert_eq!(rule, reserved("__vitrina_count"));
+  assert_eq!(
+    site,
+    Site::field(1, Some(ident("label"))).with_entry(EntrySite::new("new", 0).with_option("init"))
+  );
+  for (init, name) in [
+    (
+      parse_quote!(format!("{__vitrina_count:?}")),
+      "__vitrina_count",
+    ),
+    (
+      parse_quote!(format!("{:>__vitrina_width$}", 1)),
+      "__vitrina_width",
+    ),
+    (
+      parse_quote!(::std::format!(r"{__VITRINA_COUNT}")),
+      "__VITRINA_COUNT",
+    ),
+  ] {
+    assert_eq!(rule_of(with_init(init).check()), reserved(name));
+  }
+  for fine in [
+    parse_quote!(format!("{{__vitrina_count}}")),
+    parse_quote!(::std::string::String::from("{__vitrina_count}")),
+    parse_quote!(format!("__vitrina_count {}", 1)),
+  ] {
+    assert!(with_init(fine).check().is_ok());
+  }
+}
+
+#[test]
 fn a_generic_parameter_named_like_the_item_is_refused() {
   // `impl<State> State<State>` names the parameter where it means the item (E0109), and a const
   // parameter in its place does the same (E0747).
@@ -660,6 +705,24 @@ fn a_constructor_parameter_named_like_a_const_parameter_is_refused() {
     .with_ctor(CtorModel::new(ident("new")));
   initialised.set_generics(parse_quote!(<const n: usize>));
   assert!(initialised.check().is_ok());
+
+  // The emitted name decides: the field `r#type` is the parameter `type_`.
+  let keyword = || {
+    model(vec![FieldModel::new(
+      FieldIdent::Named(syn::parse_str("r#type").unwrap()),
+      parse_quote!(usize),
+    )])
+    .with_ctor(CtorModel::new(ident("new")))
+  };
+  let mut taken = keyword();
+  taken.set_generics(parse_quote!(<const type_: usize>));
+  assert_eq!(
+    rule_of(taken.check()),
+    Rule::ParamNamedLikeConst(ident("type_"))
+  );
+  let mut apart = keyword();
+  apart.set_generics(parse_quote!(<const r#type: usize>));
+  assert!(apart.check().is_ok());
 
   // An extra argument takes its own name.
   let mut argued =

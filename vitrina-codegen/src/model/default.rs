@@ -102,6 +102,12 @@ default_spec!(DefaultFnSpec);
 default_spec!(DefaultConstSpec);
 
 /// The type's `impl Default`, independent of its constructors.
+///
+/// A field whose `cfg` gates a bound of the impl, its type's `Default` or the bound of its own
+/// default, adds a case to the impl's where-clause. Past four distinct such `cfg`s the cases are
+/// chosen by a chain of macro calls, one level each, so a model with about 120 of them reaches
+/// rustc's default macro recursion limit of 128; such a crate raises `#![recursion_limit]`. A
+/// constructor chooses its gated bounds the same way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DefaultModel {
   mode: DefaultMode,

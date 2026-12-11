@@ -8,10 +8,8 @@ impl S {
     fn __vitrina_ctor_0_0<'__vitrina>(
         __vitrina_value: u8,
     ) -> ::core::result::Result<bool, &'__vitrina str> {
-        ::core::result::Result::map_err(
-            parse_flag(__vitrina_value),
-            ::core::convert::From::from,
-        )
+        let __vitrina_value = parse_flag(__vitrina_value)?;
+        ::core::result::Result::Ok(__vitrina_value)
     }
     #[inline(always)]
     #[allow(dead_code)]

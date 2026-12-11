@@ -60,3 +60,8 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   error type elides. A `Default` bound counts the item's lifetimes, a user's conditional
   `must_use` replaces the default one where it applies, and `viewable!` accepts `Self` in a
   projection's result type.
+- A fallible conversion's value meets the field's type at `Ok(…)`, its coercion site. A borrowed
+  `try_into` error names the receiver's lifetime, a method that consumes a possibly unsized struct
+  carries `Self: Sized`, and the helpers that run a constructor's expressions carry its
+  `target_feature`. `viewable!` reads `Self` in its predicates as the type, and a format string
+  that captures a reserved name is refused.

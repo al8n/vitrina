@@ -30,11 +30,12 @@ use syn::{
 };
 
 use super::{
-  ChainMethod, ConditionalBounds, FieldCx, cfg_all, cfg_any, deprecated_allow, evaluation_attrs,
-  existence_cfgs, has_deprecated_attr,
+  ChainMethod, ConditionalBounds, FieldCx, Presence, cfg_all, cfg_any, deprecated_allow,
+  evaluation_attrs, existence_cfgs, has_deprecated_attr, is_builtin,
+  lifetimes::{Elision, Single, fill_elided},
   method::{Method, Receiver},
   names::{Registry, method_ident, unraw},
-  options, push_unique_tokens,
+  options, presence, push_unique_tokens,
 };
 use crate::{
   EntrySite, ModelError, NameCollision, Rule, Site,
@@ -123,6 +124,9 @@ struct CtorScope<'a, 'b> {
   default_bounds: &'a ConditionalBounds,
   ctor_bounds: &'a [TokenStream],
   eval_attrs: &'a [TokenStream],
+  /// `#[inline(always)]`, wherever no `target_feature` of the constructor's is active: rustc
+  /// refuses the two on one function.
+  inline: &'a TokenStream,
 }
 
 impl CtorScope<'_, '_> {
@@ -218,6 +222,19 @@ fn emit_one(
   let default_bounds = ctor_default_bounds(model, fields, ctor, constness)?;
   let param_names = param_names(ctor_cx, ctor_index, ctor, &ctor_cfgs, extra_impls)?;
   let eval_attrs = evaluation_attrs(common.attrs());
+  let inline = match presence(common.attrs(), &|meta| {
+    is_builtin(meta.path(), "target_feature")
+  }) {
+    Presence::Never => quote!(#[inline(always)]),
+    Presence::Always => quote!(#[inline]),
+    Presence::Under(conds) => {
+      let enabled = cfg_any(conds);
+      quote! {
+        #[cfg_attr(not(#enabled), inline(always))]
+        #[cfg_attr(#enabled, inline)]
+      }
+    }
+  };
   let scope = CtorScope {
     ctor_cx,
     ctor_index,
@@ -226,6 +243,7 @@ fn emit_one(
     default_bounds: &default_bounds,
     ctor_bounds: &ctor_bounds,
     eval_attrs: &eval_attrs,
+    inline: &inline,
   };
 
   // How Rust's lifetime elision reads each parameter: each field's, with its existence `cfg`s, and
@@ -314,12 +332,25 @@ fn emit_one(
               None => return Err(ModelError::new(cx.site(), Rule::TryOutsideTryNew)),
               Some(err_ty) => {
                 // A `const` constructor cannot call `From::from`, so its conversion must return the
-                // constructor's error exactly (§9 rule 5).
+                // constructor's error exactly (§9 rule 5). The value is written into `Ok(…)` on its
+                // own, the coercion site of the field's type: a conversion may return a type that
+                // coerces to it, as `&[u8; 4]` does to `&[u8]`.
                 let body = if constness {
-                  quote!(#func(__vitrina_value))
+                  quote! {
+                    let __vitrina_value = match #func(__vitrina_value) {
+                      #[allow(unused_mut)]
+                      ::core::result::Result::Ok(mut __vitrina_value) => __vitrina_value,
+                      #[allow(unused_mut)]
+                      ::core::result::Result::Err(mut __vitrina_err) => {
+                        return ::core::result::Result::Err(__vitrina_err);
+                      }
+                    };
+                    ::core::result::Result::Ok(__vitrina_value)
+                  }
                 } else {
                   quote! {
-                    ::core::result::Result::map_err(#func(__vitrina_value), ::core::convert::From::from)
+                    let __vitrina_value = #func(__vitrina_value)?;
+                    ::core::result::Result::Ok(__vitrina_value)
                   }
                 };
                 let sigs = error_sigs(ctor_cx, &ctor_cfgs, cx, field_idx, &elisions, err_ty);
@@ -679,6 +710,7 @@ fn emit_ctor_helper(
     default_bounds,
     ctor_bounds,
     eval_attrs,
+    inline,
     ..
   } = scope;
   let const_kw = constness.then(|| quote!(const));
@@ -692,7 +724,7 @@ fn emit_ctor_helper(
     let where_clause = (!predicates.is_empty()).then(|| quote!(where #(#predicates),*));
     out.push(quote! {
       #(#cfgs)*
-      #[inline(always)]
+      #inline
       #[allow(dead_code)]
       #attrs
       #dep_allow
@@ -710,7 +742,7 @@ fn emit_ctor_helper(
       out.push(quote! {
         #(#cfgs)*
         #branch_cfg
-        #[inline(always)]
+        #inline
         #[allow(dead_code)]
         #attrs
         #dep_allow
@@ -725,7 +757,7 @@ fn emit_ctor_helper(
     outer_cfgs.extend(cfgs.iter().cloned());
     let item_dep_allow = deprecated_allow(ctor_cx.item_deprecated);
     let fn_head = quote! {
-      #[inline(always)]
+      #inline
       #[allow(dead_code)]
       #attrs
       #dep_allow
@@ -752,145 +784,6 @@ struct ParamElision<'a> {
   cfgs: &'a [TokenStream],
   preds: &'a [TokenStream],
   elision: Elision,
-}
-
-/// The lifetimes of a type that Rust's elision counts: each named one once, and each elided one,
-/// `&T` or `'_`, on its own. Rust counts none inside a function pointer, an `Fn(…)` bound, an
-/// `impl Trait` or a `for<…>` bound, and a lifetime hidden in a path, `Error` for `Error<'a>`,
-/// cannot be seen in the tokens; neither is counted here.
-#[derive(Default)]
-struct Elision {
-  named: Vec<Lifetime>,
-  elided: usize,
-}
-
-/// The one lifetime of a type that has exactly one.
-enum Single<'a> {
-  Named(&'a Lifetime),
-  Elided,
-}
-
-impl Elision {
-  fn of(ty: &Type) -> Self {
-    let mut this = Self::default();
-    let mut ty = ty.clone();
-    walk_lifetimes(&mut ty, &mut |slot| {
-      let lifetime = match slot {
-        Slot::Reference(lifetime) => lifetime.clone(),
-        Slot::Lifetime(lifetime) => Some(lifetime.clone()),
-      };
-      match lifetime.filter(|lifetime| lifetime.ident != "_") {
-        Some(lifetime) => {
-          if !this.named.iter().any(|seen| seen.ident == lifetime.ident) {
-            this.named.push(lifetime);
-          }
-        }
-        None => this.elided += 1,
-      }
-    });
-    this
-  }
-
-  fn is_empty(&self) -> bool {
-    self.named.is_empty() && self.elided == 0
-  }
-
-  fn single(&self) -> Option<Single<'_>> {
-    match (self.named.as_slice(), self.elided) {
-      ([lifetime], 0) => Some(Single::Named(lifetime)),
-      ([], 1) => Some(Single::Elided),
-      _ => None,
-    }
-  }
-}
-
-/// A place in a type that holds a lifetime: a reference's, which may be elided, or a named one,
-/// which may be `'_`.
-enum Slot<'a> {
-  Reference(&'a mut Option<Lifetime>),
-  Lifetime(&'a mut Lifetime),
-}
-
-/// Calls `f` on each place of `ty` whose lifetime Rust's elision reads, as [`Elision`] describes.
-fn walk_lifetimes(ty: &mut Type, f: &mut dyn FnMut(Slot<'_>)) {
-  match ty {
-    Type::Reference(reference) => {
-      f(Slot::Reference(&mut reference.lifetime));
-      walk_lifetimes(&mut reference.elem, f);
-    }
-    Type::Path(path) => {
-      if let Some(qself) = &mut path.qself {
-        walk_lifetimes(&mut qself.ty, f);
-      }
-      walk_path_lifetimes(&mut path.path, f);
-    }
-    Type::TraitObject(object) => walk_bound_lifetimes(&mut object.bounds, f),
-    Type::Array(array) => walk_lifetimes(&mut array.elem, f),
-    Type::Group(group) => walk_lifetimes(&mut group.elem, f),
-    Type::Paren(paren) => walk_lifetimes(&mut paren.elem, f),
-    Type::Ptr(ptr) => walk_lifetimes(&mut ptr.elem, f),
-    Type::Slice(slice) => walk_lifetimes(&mut slice.elem, f),
-    Type::Tuple(tuple) => {
-      for elem in &mut tuple.elems {
-        walk_lifetimes(elem, f);
-      }
-    }
-    // A function pointer or an `impl Trait` binds its own lifetimes, and a macro cannot be read.
-    _ => {}
-  }
-}
-
-fn walk_path_lifetimes(path: &mut Path, f: &mut dyn FnMut(Slot<'_>)) {
-  for segment in &mut path.segments {
-    // `Fn(&T) -> &U` binds its own lifetimes.
-    let PathArguments::AngleBracketed(arguments) = &mut segment.arguments else {
-      continue;
-    };
-    for argument in &mut arguments.args {
-      match argument {
-        GenericArgument::Lifetime(lifetime) => f(Slot::Lifetime(lifetime)),
-        GenericArgument::Type(ty) => walk_lifetimes(ty, f),
-        GenericArgument::AssocType(assoc) => walk_lifetimes(&mut assoc.ty, f),
-        GenericArgument::Constraint(constraint) => {
-          walk_bound_lifetimes(&mut constraint.bounds, f);
-        }
-        _ => {}
-      }
-    }
-  }
-}
-
-fn walk_bound_lifetimes(
-  bounds: &mut Punctuated<TypeParamBound, Token![+]>,
-  f: &mut dyn FnMut(Slot<'_>),
-) {
-  for bound in bounds {
-    match bound {
-      TypeParamBound::Trait(bound) if bound.lifetimes.is_none() => {
-        walk_path_lifetimes(&mut bound.path, f);
-      }
-      TypeParamBound::Lifetime(lifetime) => f(Slot::Lifetime(lifetime)),
-      _ => {}
-    }
-  }
-}
-
-/// `ty` with `lifetime` written in each of its elided lifetimes that Rust's elision reads.
-fn fill_elided(ty: &Type, lifetime: &Lifetime) -> Type {
-  let mut ty = ty.clone();
-  walk_lifetimes(&mut ty, &mut |slot| match slot {
-    Slot::Reference(elided) => {
-      if elided.is_none() {
-        *elided = Some(lifetime.clone());
-      }
-    }
-    Slot::Lifetime(elided) => {
-      if elided.ident == "_" {
-        *elided = lifetime.clone();
-      }
-    }
-  });
-  ty
 }
 
 /// The signatures of the helper that converts the parameter of the field at `field_idx` and

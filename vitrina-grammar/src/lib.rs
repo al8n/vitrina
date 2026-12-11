@@ -27,11 +27,17 @@ use vitrina_codegen::ItemModel;
 /// constructor-parameter collisions, and `check(serde, clap)` constraints when requested,
 /// attaching each refusal to the offending token's span.
 ///
-/// This parser is designed for derive-style (`emit_impls`) expansion where the original item
-/// definition remains in source. Rust syntax that `vitrina-codegen`'s model does not carry
-/// (field visibilities, explicit enum variant discriminants, and non-`vitrina` attributes on a
-/// newtype variant's payload field) is accepted for `emit_impls` and is not re-emitted by
-/// `emit_item`.
+/// This parser targets derive-style (`emit_impls`) expansion where the original item definition
+/// remains in source. Because `rustc` removes disabled fields and variants and expands
+/// `#[cfg_attr(...)]` before invoking a derive macro while leaving enabled `#[cfg(...)]`
+/// attributes attached to surviving fields and variants, `parse` drops top-level `#[cfg(...)]`
+/// attributes on fields and variants (they are true by construction in derive input). Whole-item
+/// generators building [`vitrina_codegen::StructModel`] directly still trigger
+/// `Rule::CfgOnTupleField` for `#[cfg]` on a tuple field.
+///
+/// Rust syntax that `vitrina-codegen`'s model does not carry (field visibilities, explicit enum
+/// variant discriminants, and non-`vitrina` attributes on a newtype variant's payload field) is
+/// accepted for `emit_impls` and is not re-emitted by `emit_item`.
 ///
 /// # Errors
 ///

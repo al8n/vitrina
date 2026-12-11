@@ -26,12 +26,12 @@ pub(crate) fn check_struct(
   let item_cfgs = value::existence_cfg_keys(&[input.attrs.as_slice()]);
 
   if config.serde {
-    check_serde_container(input, model, &item_cfgs)?;
+    check_serde_container(input, &data.fields, model, &item_cfgs)?;
   }
 
   let field_count = model.fields().len();
   for (syn_field, field_model) in data.fields.iter().zip(model.fields()) {
-    let field_cfgs = value::existence_cfg_keys(&[field_model.cfgs(), field_model.attrs()]);
+    let field_cfgs = value::existence_cfg_keys(&[syn_field.attrs.as_slice()]);
     let expected = ExpectedDefaults::for_field(field_model, model, field_count);
     if config.serde {
       check_serde_field(
@@ -131,14 +131,15 @@ impl ExpectedDefaults {
 /// with the attribute's `cfg_attr` conditions.
 fn check_serde_container(
   input: &DeriveInput,
+  syn_fields: &syn::Fields,
   model: &StructModel,
   item_cfgs: &[String],
 ) -> syn::Result<()> {
-  let required_field_cfgs: Vec<Vec<String>> = model
-    .fields()
+  let required_field_cfgs: Vec<Vec<String>> = syn_fields
     .iter()
-    .filter(|f| f.default().is_none())
-    .map(|f| value::existence_cfg_keys(&[f.cfgs(), f.attrs()]))
+    .zip(model.fields())
+    .filter(|(_, f)| f.default().is_none())
+    .map(|(sf, _)| value::existence_cfg_keys(&[sf.attrs.as_slice()]))
     .collect();
   if required_field_cfgs.is_empty() {
     return Ok(());

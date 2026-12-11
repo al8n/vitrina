@@ -30,11 +30,9 @@ fn parse_struct(input: &DeriveInput, data: &DataStruct) -> syn::Result<StructMod
     Fields::Unnamed(_) => StructShape::Tuple,
     Fields::Unit => StructShape::Unit,
   };
-  let mut generics = input.generics.clone();
-  value::normalize_generics_cfgs(&mut generics);
   let mut model = StructModel::new(input.ident.clone(), shape)
     .with_vis(input.vis.clone())
-    .with_generics(generics);
+    .with_generics(input.generics.clone());
   let mut spans = SpanMap::new(input.ident.span());
   let mut state = StructTypeState::default();
 
@@ -48,7 +46,7 @@ fn parse_struct(input: &DeriveInput, data: &DataStruct) -> syn::Result<StructMod
     } else if let Some(derives) = extract_derive_attr(attr) {
       model.derives_extend(derives);
     } else {
-      model.push_item_attr(value::normalize_cfg_attr(attr));
+      model.push_item_attr(attr.clone());
     }
   }
 
@@ -201,11 +199,9 @@ fn parse_struct_vitrina_list(
 }
 
 fn parse_enum(input: &DeriveInput, data: &DataEnum) -> syn::Result<EnumModel> {
-  let mut generics = input.generics.clone();
-  value::normalize_generics_cfgs(&mut generics);
   let mut model = EnumModel::new(input.ident.clone())
     .with_vis(input.vis.clone())
-    .with_generics(generics);
+    .with_generics(input.generics.clone());
   let mut spans = SpanMap::new(input.ident.span());
   let mut state = EnumTypeState::default();
 
@@ -219,7 +215,7 @@ fn parse_enum(input: &DeriveInput, data: &DataEnum) -> syn::Result<EnumModel> {
     } else if let Some(derives) = extract_derive_attr(attr) {
       model.derives_extend(derives);
     } else {
-      model.push_item_attr(value::normalize_cfg_attr(attr));
+      model.push_item_attr(attr.clone());
     }
   }
 

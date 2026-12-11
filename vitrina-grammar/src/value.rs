@@ -3,11 +3,11 @@
 
 use std::{collections::HashMap, path::PathBuf};
 
-use proc_macro2::{Delimiter, Group, Ident, Punct, Spacing, Span, TokenStream, TokenTree};
+use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use syn::{
-  AttrStyle, Attribute, Expr, ExprLit, ExprPath, Lit, LitBool, LitStr, MacroDelimiter, Meta, Path,
-  PathArguments, Token, Type, Visibility, WherePredicate, ext::IdentExt, parenthesized,
-  parse::ParseStream, punctuated::Punctuated, spanned::Spanned, token,
+  AttrStyle, Attribute, Expr, ExprLit, ExprPath, Lit, LitBool, LitStr, Meta, Path, Token, Type,
+  Visibility, WherePredicate, ext::IdentExt, parenthesized, parse::ParseStream,
+  punctuated::Punctuated, spanned::Spanned, token,
 };
 use vitrina_codegen::{DebugOut, RenameRule, ViewImpl, ViewSpec};
 
@@ -123,121 +123,19 @@ pub(crate) fn parse_attrs(input: ParseStream<'_>) -> syn::Result<Vec<Attribute>>
 
 fn meta_to_attr(meta: Meta) -> Attribute {
   let span = meta.span();
-  let attr = Attribute {
+  Attribute {
     pound_token: Token![#](span),
     style: AttrStyle::Outer,
     bracket_token: token::Bracket(span),
     meta,
-  };
-  normalize_cfg_attr(&attr)
+  }
 }
 
-/// Returns whether `path` is a single-segment path without generic arguments whose identifier
-/// (with any leading `r#` stripped) equals `name`.
+/// Returns whether `path` is a lone identifier whose name (with any leading `r#` stripped) equals
+/// `name`. Used for built-in attributes (`cfg`, `cfg_attr`, `deprecated`, `allow`, `doc`,
+/// `derive`) and `#[vitrina(...)]`.
 pub(crate) fn path_is_ident_unraw(path: &Path, name: &str) -> bool {
-  path.leading_colon.is_none()
-    && path.segments.len() == 1
-    && matches!(path.segments[0].arguments, PathArguments::None)
-    && path.segments[0].ident.unraw() == name
-}
-
-/// Normalizes single-segment raw `r#cfg` and `r#cfg_attr` attribute names (including nested
-/// occurrences inside `cfg_attr(...)`) to `cfg` and `cfg_attr` so both grammar checks and
-/// `vitrina-codegen` see every existence guard uniformly.
-pub(crate) fn normalize_cfg_attr(attr: &Attribute) -> Attribute {
-  let Meta::List(list) = &attr.meta else {
-    return attr.clone();
-  };
-  let Some(normalized) = normalize_cfg_meta_list(list) else {
-    return attr.clone();
-  };
-  let mut out = attr.clone();
-  out.meta = Meta::List(normalized);
-  out
-}
-
-/// Normalizes `r#cfg` and `r#cfg_attr` attributes on every generic parameter in `generics`.
-pub(crate) fn normalize_generics_cfgs(generics: &mut syn::Generics) {
-  for param in &mut generics.params {
-    let attrs = match param {
-      syn::GenericParam::Lifetime(p) => &mut p.attrs,
-      syn::GenericParam::Type(p) => &mut p.attrs,
-      syn::GenericParam::Const(p) => &mut p.attrs,
-    };
-    for attr in attrs.iter_mut() {
-      let replacement = match &attr.meta {
-        Meta::List(list) => normalize_cfg_meta_list(list),
-        _ => None,
-      };
-      if let Some(normalized) = replacement {
-        attr.meta = Meta::List(normalized);
-      }
-    }
-  }
-}
-
-fn normalize_cfg_meta_list(list: &syn::MetaList) -> Option<syn::MetaList> {
-  if path_is_ident_unraw(&list.path, "cfg") {
-    if list.path.is_ident("cfg") {
-      return None;
-    }
-    let mut out = list.clone();
-    let span = out.path.segments[0].ident.span();
-    out.path.segments[0].ident = Ident::new("cfg", span);
-    return Some(out);
-  }
-  if !path_is_ident_unraw(&list.path, "cfg_attr") {
-    return None;
-  }
-
-  let mut changed = !list.path.is_ident("cfg_attr");
-  let segments = split_top_level_commas(&list.tokens);
-  let mut rebuilt_segments: Vec<TokenStream> = Vec::with_capacity(segments.len());
-  for (idx, seg) in segments.into_iter().enumerate() {
-    if idx == 0 || seg.is_empty() {
-      rebuilt_segments.push(seg);
-      continue;
-    }
-    if let Ok(Meta::List(inner)) = syn::parse2::<Meta>(seg.clone()) {
-      if let Some(norm_inner) = normalize_cfg_meta_list(&inner) {
-        changed = true;
-        rebuilt_segments.push(meta_list_to_tokens(&norm_inner));
-        continue;
-      }
-    }
-    rebuilt_segments.push(seg);
-  }
-
-  if !changed {
-    return None;
-  }
-
-  let mut out = list.clone();
-  if !out.path.is_ident("cfg_attr") {
-    let span = out.path.segments[0].ident.span();
-    out.path.segments[0].ident = Ident::new("cfg_attr", span);
-  }
-  let mut tokens = TokenStream::new();
-  for (i, seg) in rebuilt_segments.into_iter().enumerate() {
-    if i > 0 {
-      tokens.extend([TokenTree::Punct(Punct::new(',', Spacing::Alone))]);
-    }
-    tokens.extend(seg);
-  }
-  out.tokens = tokens;
-  Some(out)
-}
-
-fn meta_list_to_tokens(list: &syn::MetaList) -> TokenStream {
-  let ident = list.path.segments[0].ident.clone();
-  let (delim, span) = match list.delimiter {
-    MacroDelimiter::Paren(p) => (Delimiter::Parenthesis, p.span.join()),
-    MacroDelimiter::Brace(b) => (Delimiter::Brace, b.span.join()),
-    MacroDelimiter::Bracket(b) => (Delimiter::Bracket, b.span.join()),
-  };
-  let mut group = Group::new(delim, list.tokens.clone());
-  group.set_span(span);
-  TokenStream::from_iter([TokenTree::Ident(ident), TokenTree::Group(group)])
+  path.get_ident().is_some_and(|ident| ident.unraw() == name)
 }
 
 /// Parses an optional `= true` / `= false` suffix on a flag; a bare flag evaluates to `true`.
@@ -513,10 +411,9 @@ fn collect_meta_list_guarded(
   conds: &mut Vec<String>,
   out: &mut Vec<GuardedAttrList>,
 ) {
-  if target_idents
-    .iter()
-    .any(|ident| path_is_ident_unraw(&list.path, ident))
-  {
+  // Outer derive attributes (`serde`, `arg`, `clap`, `structopt`) are matched with exact
+  // `is_ident` to mirror `serde_derive` and `clap_derive` (which ignore `#[r#serde]` / `#[r#arg]`).
+  if target_idents.iter().any(|ident| list.path.is_ident(ident)) {
     out.push(GuardedAttrList {
       conds: conds.clone(),
       list: list.clone(),
@@ -572,9 +469,38 @@ fn parse_cfg_tokens(tokens: TokenStream) -> CfgPred {
     return CfgPred::False;
   }
   let Ok(meta) = syn::parse2::<Meta>(tokens.clone()) else {
-    return CfgPred::Atom(raw);
+    return CfgPred::Atom(format!("raw:{raw}"));
   };
   match meta {
+    Meta::Path(path) => {
+      if let Some(ident) = path.get_ident() {
+        CfgPred::Atom(format!("ident:{}", ident.unraw()))
+      } else {
+        CfgPred::Atom(format!("raw:{raw}"))
+      }
+    }
+    Meta::NameValue(nv) => {
+      if let Some(ident) = nv.path.get_ident() {
+        let key = ident.unraw();
+        let mut expr = &nv.value;
+        while let Expr::Group(group) = expr {
+          if !group.attrs.is_empty() {
+            break;
+          }
+          expr = &group.expr;
+        }
+        if let Expr::Lit(ExprLit {
+          attrs,
+          lit: Lit::Str(lit),
+        }) = expr
+        {
+          if attrs.is_empty() {
+            return CfgPred::Atom(format!("kv:{key}={}", lit.value()));
+          }
+        }
+      }
+      CfgPred::Atom(format!("raw:{raw}"))
+    }
     Meta::List(list) if path_is_ident_unraw(&list.path, "all") => {
       let items: Vec<CfgPred> = split_top_level_commas(&list.tokens)
         .into_iter()
@@ -607,10 +533,10 @@ fn parse_cfg_tokens(tokens: TokenStream) -> CfgPred {
       if items.len() == 1 {
         negate_pred(parse_cfg_tokens(items.remove(0)))
       } else {
-        CfgPred::Atom(tokens.to_string())
+        CfgPred::Atom(format!("raw:{raw}"))
       }
     }
-    _ => CfgPred::Atom(tokens.to_string()),
+    _ => CfgPred::Atom(format!("raw:{raw}")),
   }
 }
 
@@ -649,6 +575,26 @@ pub(crate) fn cfg_groups_contradict(groups: &[&[String]]) -> bool {
   }
   let mut budget = 256usize;
   is_unsat(conjuncts, HashMap::new(), &mut budget)
+}
+
+/// Returns `true` when the conjunction of all `cfg` predicates in `premise_groups` provably
+/// implies every predicate in `required` (`premises ∧ ¬r` is unsatisfiable for every `r`).
+pub(crate) fn cfg_groups_imply(premise_groups: &[&[String]], required: &[String]) -> bool {
+  if required.is_empty() {
+    return true;
+  }
+  let mut base = Vec::new();
+  for group in premise_groups {
+    for raw in *group {
+      flatten_conjuncts(parse_cfg_pred(raw), &mut base);
+    }
+  }
+  required.iter().all(|req| {
+    let mut conjuncts = base.clone();
+    flatten_conjuncts(negate_pred(parse_cfg_pred(req)), &mut conjuncts);
+    let mut budget = 256usize;
+    is_unsat(conjuncts, HashMap::new(), &mut budget)
+  })
 }
 
 fn simplify_pred(pred: CfgPred, env: &HashMap<String, bool>) -> CfgPred {

@@ -61,9 +61,10 @@ pub(crate) fn parse_variant(
     } else if let Some(lines) = value::extract_doc_attr(attr) {
       model.docs_extend(lines);
     } else if value::path_is_ident_unraw(attr.path(), "cfg") {
-      model.push_cfg(value::normalize_cfg_attr(attr));
+      // Dropped: in derive input, rustc already removed disabled variants and kept only variants
+      // whose `#[cfg(...)]` evaluated true.
     } else {
-      model.push_attr(value::normalize_cfg_attr(attr));
+      model.push_attr(attr.clone());
     }
   }
 

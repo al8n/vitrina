@@ -8,9 +8,9 @@
 use proc_macro2::{Ident, Span};
 use syn::ext::IdentExt;
 use vitrina_codegen::{
-  CommonOptions, Conversion, CtorRole, DefaultSource, EntrySite, EnumModel, Family, FieldDefault,
-  FieldIdent, FieldModel, FieldShape, Init, ModelError, NameCollision, Rule, Site, StructModel,
-  StructShape, VariantFamily, VariantModel, VecKey,
+  CommonOptions, Conversion, CtorRole, EntrySite, EnumModel, Family, FieldIdent, FieldModel,
+  FieldShape, ModelError, NameCollision, Rule, Site, StructModel, StructShape, VariantFamily,
+  VariantModel, VecKey,
 };
 
 use crate::{
@@ -80,19 +80,31 @@ struct Taken {
   raw_name: String,
   site: Site,
   cfgs: Vec<String>,
-  span: Span,
 }
 
-#[derive(Default)]
 struct Registry {
+  item_cfgs: Vec<String>,
   taken: Vec<Taken>,
 }
 
 impl Registry {
+  fn new(item_cfgs: Vec<String>) -> Self {
+    Self {
+      item_cfgs,
+      taken: Vec::new(),
+    }
+  }
+
   fn take(&mut self, name: &Ident, site: Site, cfgs: Vec<String>, span: Span) -> syn::Result<()> {
     let raw_name = unraw(name);
     if let Some(first) = self.taken.iter().find(|taken| {
-      taken.raw_name == raw_name && (taken.cfgs.is_empty() || cfgs.is_empty() || taken.cfgs == cfgs)
+      taken.raw_name == raw_name
+        && (taken.cfgs.is_empty()
+          || cfgs.is_empty()
+          || taken.cfgs == cfgs
+          || (!value::cfg_groups_contradict(&[&self.item_cfgs, &taken.cfgs, &cfgs])
+            && (value::cfg_groups_imply(&[&self.item_cfgs, &cfgs], &taken.cfgs)
+              || value::cfg_groups_imply(&[&self.item_cfgs, &taken.cfgs], &cfgs))))
     }) {
       let err = ModelError::new(
         site,
@@ -104,55 +116,8 @@ impl Registry {
       raw_name,
       site,
       cfgs,
-      span,
     });
     Ok(())
-  }
-
-  /// Reserves an internal generated helper name; if a user method already claimed it, reports the
-  /// collision on the user's span rather than a synthetic helper span.
-  fn take_helper(&mut self, name: &Ident, site: Site, cfgs: Vec<String>) -> syn::Result<()> {
-    let raw_name = unraw(name);
-    if let Some(first) = self.taken.iter().find(|taken| {
-      taken.raw_name == raw_name && (taken.cfgs.is_empty() || cfgs.is_empty() || taken.cfgs == cfgs)
-    }) {
-      let err = ModelError::new(
-        site,
-        Rule::NameCollision(NameCollision::new(name.clone(), first.site.clone())),
-      );
-      return Err(syn::Error::new(first.span, err.to_string()));
-    }
-    self.taken.push(Taken {
-      raw_name,
-      site,
-      cfgs,
-      span: name.span(),
-    });
-    Ok(())
-  }
-
-  fn fresh_hidden(&mut self, base: &str, site: Site, cfgs: Vec<String>, span: Span) {
-    self.fresh_hidden_avoiding(base, &[], site, cfgs, span);
-  }
-
-  fn fresh_hidden_avoiding(
-    &mut self,
-    base: &str,
-    avoid: &[String],
-    site: Site,
-    cfgs: Vec<String>,
-    span: Span,
-  ) {
-    let mut raw_name = base.to_owned();
-    while self.taken.iter().any(|taken| taken.raw_name == raw_name) || avoid.contains(&raw_name) {
-      raw_name.push('_');
-    }
-    self.taken.push(Taken {
-      raw_name,
-      site,
-      cfgs,
-      span,
-    });
   }
 }
 
@@ -198,7 +163,8 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
     .map_err(|err| spans.map_struct_error(&err, model))?;
   let field_count = merged_fields.len();
   let shape = model.shape();
-  let mut registry = Registry::default();
+  let item_cfgs = value::existence_cfg_keys(&[model.item_attrs()]);
+  let mut registry = Registry::new(item_cfgs.clone());
 
   // 1. Generated default constants and functions (`options::emit`).
   for (index, field) in merged_fields.iter().enumerate() {
@@ -249,7 +215,6 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
   }
 
   // 2. Constructors and their parameter names (`ctors::emit`).
-  let item_cfgs = value::existence_cfg_keys(&[model.item_attrs()]);
   for (ctor_index, ctor) in model.ctors().iter().enumerate() {
     let ctor_site = Site::item().with_entry(EntrySite::new("new", ctor_index));
     let ctor_cfgs = value::existence_cfg_keys(&[ctor.common().attrs()]);
@@ -257,7 +222,7 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
       .lookup(TargetKey::Item, "new", ctor_index, Some("name"))
       .or_else(|| spans.lookup(TargetKey::Item, "new", ctor_index, None))
       .unwrap_or_else(|| ctor.name().span());
-    registry.take(ctor.name(), ctor_site.clone(), ctor_cfgs.clone(), ctor_span)?;
+    registry.take(ctor.name(), ctor_site, ctor_cfgs.clone(), ctor_span)?;
 
     check_ctor_params(
       model,
@@ -268,42 +233,6 @@ pub(crate) fn check_struct(model: &StructModel, spans: &SpanMap) -> syn::Result<
       &ctor_cfgs,
       spans,
     )?;
-
-    // Mirror `vitrina-codegen/src/emit/ctors.rs` hidden `__vitrina_ctor_*` helper reservations
-    // before field getters/setters are checked so collisions are caught at parse time.
-    let mut builds_in_helper = false;
-    for (field_idx, field) in merged_fields.iter().enumerate() {
-      let role = role_for(field, ctor.name());
-      if matches!(role.and_then(CtorRole::init), Some(Init::Value(_))) {
-        builds_in_helper = true;
-      }
-      let needs_field_helper = if is_parameter(field, role) {
-        matches!(role.map(CtorRole::conversion), Some(Conversion::Fn(_)))
-      } else if let Some(init) = role.and_then(CtorRole::init) {
-        matches!(init, Init::Path(_))
-      } else if let Some(default) = field.default() {
-        default_runs_user_expr(default)
-      } else {
-        false
-      };
-      if needs_field_helper {
-        let cfgs = value::existence_cfg_keys(&[ctor.common().attrs(), field.cfgs(), field.attrs()]);
-        registry.fresh_hidden(
-          &format!("__vitrina_ctor_{ctor_index}_{field_idx}"),
-          field_site(field_idx, field),
-          cfgs,
-          ctor_span,
-        );
-      }
-    }
-    if builds_in_helper {
-      registry.fresh_hidden(
-        &format!("__vitrina_ctor_{ctor_index}"),
-        ctor_site,
-        ctor_cfgs,
-        ctor_span,
-      );
-    }
   }
 
   // 3. Field accessors, mutators, and `vec` rows.
@@ -470,8 +399,11 @@ fn check_ctor_params(
   ctor_cfgs: &[String],
   spans: &SpanMap,
 ) -> syn::Result<()> {
+  if value::cfg_groups_contradict(&[item_cfgs, ctor_cfgs]) {
+    return Ok(());
+  }
+
   let mut seen: Vec<(String, Site, Vec<String>)> = Vec::new();
-  let mut builder_bindings: Vec<(String, Site, Vec<String>)> = Vec::new();
   let const_params: Vec<(String, Vec<String>)> = model
     .generics()
     .const_params()
@@ -479,19 +411,8 @@ fn check_ctor_params(
     .collect();
   let shape = model.shape();
   let field_count = fields.len();
-  let builds_in_helper = fields.iter().any(|field| {
-    matches!(
-      role_for(field, ctor.name()).and_then(CtorRole::init),
-      Some(Init::Value(_))
-    )
-  });
 
-  let always_active = |cfgs: &[String]| {
-    cfgs.is_empty()
-      || cfgs
-        .iter()
-        .all(|c| item_cfgs.contains(c) || ctor_cfgs.contains(c))
-  };
+  let always_active = |cfgs: &[String]| value::cfg_groups_imply(&[item_cfgs, ctor_cfgs], cfgs);
 
   let const_param_conflicts = |name: &str, cfgs: &[String]| {
     always_active(cfgs)
@@ -546,42 +467,12 @@ fn check_ctor_params(
     let param_ident = method_ident(&stem, span);
     let cfgs = value::existence_cfg_keys(&[field.cfgs(), field.attrs()]);
     let site = field_site(index, field);
-    if builds_in_helper {
-      let binding = format!("__vitrina_{}", unraw(&param_ident));
-      if const_param_conflicts(&binding, &cfgs) {
-        return Err(syn::Error::new(
-          span,
-          format!(
-            "{site}: constructor builder binding `{binding}` in `{}` conflicts with const generic \
-             parameter `{binding}`",
-            ctor.name()
-          ),
-        ));
-      }
-      builder_bindings.push((binding, site.clone(), cfgs.clone()));
-    }
     record_param(&param_ident, site, cfgs, span)?;
   }
 
   let args_site = Site::item().with_entry(EntrySite::new("new", ctor_index).with_option("args"));
   for arg in ctor.args() {
     record_param(arg.name(), args_site.clone(), Vec::new(), arg.name().span())?;
-    if builds_in_helper {
-      let raw_arg = unraw(arg.name());
-      if let Some((_, first_site, _)) = builder_bindings
-        .iter()
-        .find(|(binding, _, field_cfgs)| *binding == raw_arg && always_active(field_cfgs))
-      {
-        return Err(syn::Error::new(
-          arg.name().span(),
-          format!(
-            "{args_site}: constructor argument `{raw_arg}` collides with the builder binding for \
-             {first_site} in `{}`",
-            ctor.name()
-          ),
-        ));
-      }
-    }
   }
 
   Ok(())
@@ -605,35 +496,13 @@ fn is_parameter(field: &FieldModel, role: Option<&CtorRole>) -> bool {
   }
 }
 
-fn default_runs_user_expr(default: &FieldDefault) -> bool {
-  if matches!(default.source(), DefaultSource::Default) {
-    return false;
-  }
-  let const_always = default
-    .constant()
-    .is_some_and(|c| value::existence_cfg_keys(&[c.common().attrs()]).is_empty());
-  let fn_always = default
-    .func()
-    .is_some_and(|f| value::existence_cfg_keys(&[f.common().attrs()]).is_empty());
-  !const_always && !fn_always
-}
-
 /// Checks every generated method name on an enum for collisions.
 pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> {
   let merged_variants = model
     .merge_variants()
     .map_err(|err| spans.map_enum_error(&err, model))?;
-  let variant_names: Vec<String> = merged_variants.iter().map(|v| unraw(v.ident())).collect();
-  let mut variant_name_str = String::from("__vitrina_variant_name");
-  while variant_names.contains(&variant_name_str) {
-    variant_name_str.push('_');
-  }
-  let has_variant_cfgs = merged_variants
-    .iter()
-    .any(|v| !value::existence_cfg_keys(&[v.cfgs(), v.attrs()]).is_empty());
-  let single_variant = merged_variants.len() == 1 && !has_variant_cfgs;
-  let mut needs_variant_name = false;
-  let mut registry = Registry::default();
+  let item_cfgs = value::existence_cfg_keys(&[model.item_attrs()]);
+  let mut registry = Registry::new(item_cfgs.clone());
 
   for (index, variant) in merged_variants.iter().enumerate() {
     let target = TargetKey::Variant(index);
@@ -673,9 +542,6 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
         registry.take(&owned_name, site.clone(), cfgs.clone(), span)?;
         registry.take(&ref_name, site.clone(), cfgs.clone(), span)?;
         registry.take(&mut_name, site.clone(), cfgs, span)?;
-        if !single_variant {
-          needs_variant_name = true;
-        }
       }
 
       for spec in variant.families().try_unwraps() {
@@ -712,10 +578,7 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
       .unwrap_or_else(|| Ident::new("as_str", span));
     let site = Site::item().with_entry(EntrySite::new("as_str", 0));
     let cfgs = value::existence_cfg_keys(&[common.attrs()]);
-    registry.take(&name, site.clone(), cfgs.clone(), span)?;
-    if model.display() {
-      registry.fresh_hidden_avoiding("__vitrina_as_str", &variant_names, site, cfgs, span);
-    }
+    registry.take(&name, site, cfgs, span)?;
   }
 
   if let Some(parse) = model.parse() {
@@ -732,7 +595,6 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
     let site = Site::item().with_entry(EntrySite::new("from_str", 0));
     let cfgs = value::existence_cfg_keys(&[common.attrs()]);
     if let Some(err_ident) = parse.error() {
-      let item_cfgs = value::existence_cfg_keys(&[model.item_attrs()]);
       if unraw(err_ident) == unraw(model.ident())
         && !value::cfg_groups_contradict(&[&item_cfgs, &cfgs])
       {
@@ -747,11 +609,6 @@ pub(crate) fn check_enum(model: &EnumModel, spans: &SpanMap) -> syn::Result<()> 
       }
     }
     registry.take(&name, site, cfgs, span)?;
-  }
-
-  if needs_variant_name {
-    let helper = Ident::new(&variant_name_str, spans.target_span(TargetKey::Item));
-    registry.take_helper(&helper, Site::item(), Vec::new())?;
   }
 
   Ok(())

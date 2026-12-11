@@ -2,8 +2,7 @@
 
 use std::collections::HashMap;
 
-use proc_macro2::Span;
-use syn::Generics;
+use proc_macro2::{Ident, Span};
 use vitrina_codegen::{
   Conversion, EnumModel, Family, FromStrMode, ModelError, Rule, Site, StructModel, Target, VecKey,
   ViewSpec,
@@ -276,8 +275,8 @@ impl SpanMap {
   /// Maps a struct `ModelError` from `vitrina-codegen` into a spanned `syn::Error`.
   pub(crate) fn map_struct_error(&self, err: &ModelError, model: &StructModel) -> syn::Error {
     let span = match err.rule() {
-      Rule::GeneratedParamTaken(param) => find_generic_param_span(model.generics(), param.name())
-        .unwrap_or_else(|| self.span_for_site(err.site())),
+      Rule::ReservedName(ident) => ident.span(),
+      Rule::NameCollision(_) => self.helper_collision_span(err.site(), model),
       Rule::CfgOnTupleField => {
         if let Target::Field(f) = err.site().target() {
           self
@@ -318,8 +317,7 @@ impl SpanMap {
   /// Maps an enum `ModelError` from `vitrina-codegen` into a spanned `syn::Error`.
   pub(crate) fn map_enum_error(&self, err: &ModelError, model: &EnumModel) -> syn::Error {
     let span = match err.rule() {
-      Rule::GeneratedParamTaken(param) => find_generic_param_span(model.generics(), param.name())
-        .unwrap_or_else(|| self.span_for_site(err.site())),
+      Rule::ReservedName(ident) => ident.span(),
       Rule::NameCollision(_)
         if err
           .site()
@@ -499,6 +497,44 @@ impl SpanMap {
       .unwrap_or_else(|| self.span_for_site(site))
   }
 
+  fn helper_collision_span(&self, site: &Site, model: &StructModel) -> Span {
+    if let Some(entry) = site.entry() {
+      match (site.target(), entry.word(), entry.option()) {
+        (Target::Field(f), "default", Some("fn")) => {
+          if let Some(span) = model
+            .fields()
+            .get(f.index())
+            .and_then(|field| field.default())
+            .and_then(|default| default.func())
+            .and_then(|spec| spec.common().name())
+            .map(Ident::span)
+          {
+            return span;
+          }
+        }
+        (Target::Field(f), "default", Some("const")) => {
+          if let Some(span) = model
+            .fields()
+            .get(f.index())
+            .and_then(|field| field.default())
+            .and_then(|default| default.constant())
+            .and_then(|spec| spec.common().name())
+            .map(Ident::span)
+          {
+            return span;
+          }
+        }
+        (Target::Item, "new", None) => {
+          if let Some(span) = model.ctors().get(entry.index()).map(|c| c.name().span()) {
+            return span;
+          }
+        }
+        _ => {}
+      }
+    }
+    self.span_for_site(site)
+  }
+
   fn skip_with_span(&self, site: &Site, model: &StructModel) -> Span {
     let target = target_key_of(site.target());
     let ordinary_with_failed = match target {
@@ -598,27 +634,6 @@ fn format_model_error(span: Span, err: &ModelError) -> syn::Error {
     _ => err.rule().to_string(),
   };
   syn::Error::new(span, message)
-}
-
-fn find_generic_param_span(generics: &Generics, name: &str) -> Option<Span> {
-  use syn::ext::IdentExt;
-  if let Some(lt_name) = name.strip_prefix('\'') {
-    generics
-      .lifetimes()
-      .find(|p| p.lifetime.ident.unraw() == lt_name)
-      .map(|p| p.lifetime.span())
-  } else {
-    generics
-      .type_params()
-      .find(|p| p.ident.unraw() == name)
-      .map(|p| p.ident.span())
-      .or_else(|| {
-        generics
-          .const_params()
-          .find(|p| p.ident.unraw() == name)
-          .map(|p| p.ident.span())
-      })
-  }
 }
 
 /// Mirrors `vitrina-codegen`'s `strings::accepted_forms` so collision diagnostics locate the exact

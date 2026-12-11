@@ -26,9 +26,6 @@ pub(crate) fn parse_field(
     .map(Ident::span)
     .unwrap_or_else(|| field.ty.span());
   spans.push_field_span(field_span);
-  if let Some(cfg_span) = value::first_existence_cfg_span(&field.attrs) {
-    spans.record_field_cfg(index, cfg_span);
-  }
 
   let ident = match &field.ident {
     Some(name) => FieldIdent::Named(name.clone()),
@@ -49,10 +46,14 @@ pub(crate) fn parse_field(
     } else if let Some(lines) = value::extract_doc_attr(attr) {
       model.docs_extend(lines);
     } else if value::path_is_ident_unraw(attr.path(), "cfg") {
-      model.push_cfg(value::normalize_cfg_attr(attr));
+      // Dropped: in derive input, rustc already removed disabled fields and kept only fields
+      // whose `#[cfg(...)]` evaluated true.
     } else {
-      model.push_attr(value::normalize_cfg_attr(attr));
+      model.push_attr(attr.clone());
     }
+  }
+  if let Some(cfg_span) = value::first_existence_cfg_span(model.attrs()) {
+    spans.record_field_cfg(index, cfg_span);
   }
 
   state

@@ -24,7 +24,10 @@
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
-use syn::{GenericArgument, Lifetime, Path, PathArguments, Type, TypeParamBound};
+use syn::{
+  GenericArgument, Lifetime, Path, PathArguments, Token, Type, TypeParamBound,
+  punctuated::Punctuated,
+};
 
 use super::{
   ChainMethod, ConditionalBounds, FieldCx, cfg_all, cfg_any, deprecated_allow, evaluation_attrs,
@@ -821,7 +824,7 @@ fn walk_lifetimes(ty: &mut Type, f: &mut dyn FnMut(Slot<'_>)) {
       }
       walk_path_lifetimes(&mut path.path, f);
     }
-    Type::TraitObject(object) => walk_bound_lifetimes(object.bounds.iter_mut(), f),
+    Type::TraitObject(object) => walk_bound_lifetimes(&mut object.bounds, f),
     Type::Array(array) => walk_lifetimes(&mut array.elem, f),
     Type::Group(group) => walk_lifetimes(&mut group.elem, f),
     Type::Paren(paren) => walk_lifetimes(&mut paren.elem, f),
@@ -849,7 +852,7 @@ fn walk_path_lifetimes(path: &mut Path, f: &mut dyn FnMut(Slot<'_>)) {
         GenericArgument::Type(ty) => walk_lifetimes(ty, f),
         GenericArgument::AssocType(assoc) => walk_lifetimes(&mut assoc.ty, f),
         GenericArgument::Constraint(constraint) => {
-          walk_bound_lifetimes(constraint.bounds.iter_mut(), f);
+          walk_bound_lifetimes(&mut constraint.bounds, f);
         }
         _ => {}
       }
@@ -857,8 +860,8 @@ fn walk_path_lifetimes(path: &mut Path, f: &mut dyn FnMut(Slot<'_>)) {
   }
 }
 
-fn walk_bound_lifetimes<'a>(
-  bounds: impl Iterator<Item = &'a mut TypeParamBound>,
+fn walk_bound_lifetimes(
+  bounds: &mut Punctuated<TypeParamBound, Token![+]>,
   f: &mut dyn FnMut(Slot<'_>),
 ) {
   for bound in bounds {

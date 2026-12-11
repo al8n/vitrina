@@ -1343,7 +1343,7 @@ pub(crate) fn is_reserved(ident: &Ident) -> bool {
 
 /// Refuses the first of `names` that begins with the reserved prefix: then no name of the user's
 /// can be one an emitter introduces.
-fn check_reserved<'a>(names: Vec<(Site, &'a Ident)>) -> Result<(), ModelError> {
+fn check_reserved(names: Vec<(Site, &Ident)>) -> Result<(), ModelError> {
   match names.into_iter().find(|(_, name)| is_reserved(name)) {
     Some((site, name)) => Err(ModelError::new(site, Rule::ReservedName(name.clone()))),
     None => Ok(()),
@@ -1475,9 +1475,9 @@ fn roles_syntax<S: ViewRole>(specs: &[S], site: &Site, out: &mut Vec<(Site, Toke
 }
 
 /// The conversion of each `set` or `with` entry.
-fn conversions_syntax<'a, S: FamilySpec + 'a>(
-  specs: &'a [S],
-  conversion: impl Fn(&'a S) -> Option<&'a Conversion>,
+fn conversions_syntax<S: FamilySpec>(
+  specs: &[S],
+  conversion: impl Fn(&S) -> Option<&Conversion>,
   site: &Site,
   out: &mut Vec<(Site, TokenStream)>,
 ) {

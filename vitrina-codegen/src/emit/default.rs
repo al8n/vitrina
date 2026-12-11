@@ -533,19 +533,18 @@ mod exits {
   use syn::{Block, Expr, Item, Pat, Stmt};
 
   pub(super) fn expr(expr: &Expr) -> bool {
-    let any = |exprs: &mut dyn Iterator<Item = &Expr>| exprs.any(|e| self::expr(e));
     match expr {
       Expr::Return(_) | Expr::Try(_) | Expr::Yield(_) | Expr::Macro(_) | Expr::Verbatim(_) => true,
       // A body of its own: a `return` or `?` in it leaves the closure or the block.
       Expr::Closure(_) | Expr::Async(_) | Expr::Const(_) => false,
       Expr::Continue(_) | Expr::Infer(_) | Expr::Lit(_) | Expr::Path(_) => false,
-      Expr::Array(e) => any(&mut e.elems.iter()),
+      Expr::Array(e) => e.elems.iter().any(self::expr),
       Expr::Assign(e) => self::expr(&e.left) || self::expr(&e.right),
       Expr::Await(e) => self::expr(&e.base),
       Expr::Binary(e) => self::expr(&e.left) || self::expr(&e.right),
       Expr::Block(e) => block(&e.block),
       Expr::Break(e) => e.expr.as_deref().is_some_and(self::expr),
-      Expr::Call(e) => self::expr(&e.func) || any(&mut e.args.iter()),
+      Expr::Call(e) => self::expr(&e.func) || e.args.iter().any(self::expr),
       Expr::Cast(e) => self::expr(&e.expr),
       Expr::Field(e) => self::expr(&e.base),
       Expr::ForLoop(e) => pat(&e.pat) || self::expr(&e.expr) || block(&e.body),
@@ -565,7 +564,7 @@ mod exits {
             .iter()
             .any(|arm| pat(&arm.pat) || self::expr(&arm.body))
       }
-      Expr::MethodCall(e) => self::expr(&e.receiver) || any(&mut e.args.iter()),
+      Expr::MethodCall(e) => self::expr(&e.receiver) || e.args.iter().any(self::expr),
       Expr::Paren(e) => self::expr(&e.expr),
       Expr::Range(e) => {
         e.start.as_deref().is_some_and(self::expr) || e.end.as_deref().is_some_and(self::expr)
@@ -579,7 +578,7 @@ mod exits {
           || e.rest.as_deref().is_some_and(self::expr)
       }
       Expr::TryBlock(e) => block(&e.block),
-      Expr::Tuple(e) => any(&mut e.elems.iter()),
+      Expr::Tuple(e) => e.elems.iter().any(self::expr),
       Expr::Unary(e) => self::expr(&e.expr),
       Expr::Unsafe(e) => block(&e.block),
       Expr::While(e) => self::expr(&e.cond) || block(&e.body),
@@ -605,17 +604,16 @@ mod exits {
 
   /// A pattern holds an expression in a guard, `x if …`.
   fn pat(pat: &Pat) -> bool {
-    let any = |pats: &mut dyn Iterator<Item = &Pat>| pats.any(|p| self::pat(p));
     match pat {
       Pat::Guard(p) => self::pat(&p.pat) || expr(&p.guard),
       Pat::Ident(p) => p.subpat.as_ref().is_some_and(|(_, p)| self::pat(p)),
-      Pat::Or(p) => any(&mut p.cases.iter()),
+      Pat::Or(p) => p.cases.iter().any(self::pat),
       Pat::Paren(p) => self::pat(&p.pat),
       Pat::Reference(p) => self::pat(&p.pat),
-      Pat::Slice(p) => any(&mut p.elems.iter()),
+      Pat::Slice(p) => p.elems.iter().any(self::pat),
       Pat::Struct(p) => p.fields.iter().any(|field| self::pat(&field.pat)),
-      Pat::Tuple(p) => any(&mut p.elems.iter()),
-      Pat::TupleStruct(p) => any(&mut p.elems.iter()),
+      Pat::Tuple(p) => p.elems.iter().any(self::pat),
+      Pat::TupleStruct(p) => p.elems.iter().any(self::pat),
       Pat::Type(p) => self::pat(&p.pat),
       Pat::Const(_) | Pat::Lit(_) | Pat::Path(_) | Pat::Range(_) | Pat::Rest(_) | Pat::Wild(_) => {
         false

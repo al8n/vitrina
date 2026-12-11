@@ -10,6 +10,7 @@ mod ctors;
 mod enums;
 mod getters;
 mod items;
+mod model_accessors;
 mod options;
 mod rules;
 mod setters;

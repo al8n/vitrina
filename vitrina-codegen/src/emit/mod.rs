@@ -637,14 +637,6 @@ fn write_selected(selected: Vec<(Option<TokenStream>, Meta)>) -> Vec<TokenStream
     .collect()
 }
 
-/// Extracts `#[deprecated...]` attributes from `attrs`, preserving any enclosing `#[cfg_attr(...)]`
-/// conditions (recursively) while filtering out unrelated attributes in the same `cfg_attr`.
-pub(crate) fn deprecation_attrs(attrs: &[Attribute]) -> Vec<TokenStream> {
-  write_selected(select_attrs(attrs, &|meta| {
-    is_builtin(meta.path(), "deprecated")
-  }))
-}
-
 /// The `deprecated` a generated method inherits from its field or variant, `owner`, beside the
 /// method's own attributes `own`: the method's own wins wherever it applies, and the owner's
 /// applies elsewhere, each under its `cfg_attr`s, since rustc refuses two on one item.

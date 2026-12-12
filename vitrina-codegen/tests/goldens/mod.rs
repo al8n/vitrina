@@ -3295,17 +3295,17 @@ mod deprecated_recursive_enum_rewrites_payload_signatures {
   #[test]
   #[allow(deprecated)]
   fn deprecated_recursive_enum_unwraps_run() {
-    let mut list = List::Tail(Box::new(List::End));
+    let mut list = List::Tail(vec![List::End]);
     assert!(list.is_tail());
     assert!(!list.is_end());
-    assert!(list.unwrap_tail_ref().is_end());
-    **list.unwrap_tail_mut() = List::End;
-    assert!(list.try_unwrap_tail_ref().ok().unwrap().is_end());
+    assert!(list.unwrap_tail_ref()[0].is_end());
+    list.unwrap_tail_mut().clear();
+    assert!(list.try_unwrap_tail_ref().ok().unwrap().is_empty());
     let _ = list.try_unwrap_tail_mut().ok().unwrap();
     let inner = list.try_unwrap_tail().ok().unwrap();
-    assert!(inner.is_end());
+    assert!(inner.is_empty());
     let tail = List::Tail(inner).unwrap_tail();
-    assert!(tail.is_end());
+    assert!(tail.is_empty());
   }
 }
 
@@ -3316,7 +3316,7 @@ mod deprecated_item_preserves_generic_param_lint_attrs {
 
   #[test]
   fn generic_param_allow_and_expect_compile_under_deny_non_camel_case_types() {
-    let wrapped = Wrapped::new(7_u8, 9_u16);
+    let wrapped = Wrap::new(7_u8, 9_u16);
     assert_eq!((*wrapped.data(), *wrapped.extra()), (7, 9));
   }
 }

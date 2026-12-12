@@ -1,5 +1,5 @@
 #[cfg_attr(any(), deprecated)]
-pub struct Wrapped<#[allow(non_camel_case_types)] t, #[expect(non_camel_case_types)] u> {
+pub struct Wrap<#[allow(non_camel_case_types)] t, #[expect(non_camel_case_types)] u> {
     data: t,
     extra: u,
 }
@@ -10,7 +10,7 @@ const _: () = {
         t,
         #[allow(non_camel_case_types)]
         u,
-    > = Wrapped<t, u>;
+    > = Wrap<t, u>;
     impl<
         #[allow(non_camel_case_types)]
         t,

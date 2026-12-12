@@ -1,7 +1,7 @@
 #[deprecated = "old list"]
 pub enum List {
     End,
-    Tail(::std::boxed::Box<List>),
+    Tail(Vec<List>),
 }
 const _: () = {
     #[allow(deprecated)]
@@ -22,22 +22,21 @@ const _: () = {
             }
         }
         /// Returns the payload of `Tail`, panicking on any other variant.
-        pub fn unwrap_tail(self) -> ::std::boxed::Box<Self> {
+        pub fn unwrap_tail(self) -> Vec<Self> {
             #[allow(deprecated)]
             {
                 match self {
                     Self::Tail(__vitrina_value) => __vitrina_value,
                     ref __vitrina_other => {
                         ::core::panic!(
-                            "{}",
-                            Self::__vitrina_variant_name(__vitrina_other),
+                            "{}", Self::__vitrina_variant_name(__vitrina_other)
                         )
                     }
                 }
             }
         }
         /// Returns a reference to the payload of `Tail`, panicking on any other variant.
-        pub const fn unwrap_tail_ref(&self) -> &::std::boxed::Box<Self> {
+        pub const fn unwrap_tail_ref(&self) -> &Vec<Self> {
             #[allow(deprecated)]
             {
                 match *self {
@@ -47,7 +46,7 @@ const _: () = {
             }
         }
         /// Returns a mutable reference to the payload of `Tail`, panicking on any other variant.
-        pub const fn unwrap_tail_mut(&mut self) -> &mut ::std::boxed::Box<Self> {
+        pub const fn unwrap_tail_mut(&mut self) -> &mut Vec<Self> {
             #[allow(deprecated)]
             {
                 match *self {
@@ -57,9 +56,7 @@ const _: () = {
             }
         }
         /// Returns the payload of `Tail`, or `Err(self)` on any other variant.
-        pub fn try_unwrap_tail(
-            self,
-        ) -> ::core::result::Result<::std::boxed::Box<Self>, Self> {
+        pub fn try_unwrap_tail(self) -> ::core::result::Result<Vec<Self>, Self> {
             #[allow(deprecated)]
             {
                 match self {
@@ -73,7 +70,7 @@ const _: () = {
         /// Returns a reference to the payload of `Tail`, or `Err(self)` on any other variant.
         pub const fn try_unwrap_tail_ref(
             &self,
-        ) -> ::core::result::Result<&::std::boxed::Box<Self>, &Self> {
+        ) -> ::core::result::Result<&Vec<Self>, &Self> {
             #[allow(deprecated)]
             {
                 match *self {
@@ -87,7 +84,7 @@ const _: () = {
         /// Returns a mutable reference to the payload of `Tail`, or `Err(self)` on any other variant.
         pub const fn try_unwrap_tail_mut(
             &mut self,
-        ) -> ::core::result::Result<&mut ::std::boxed::Box<Self>, &mut Self> {
+        ) -> ::core::result::Result<&mut Vec<Self>, &mut Self> {
             #[allow(deprecated)]
             {
                 match *self {

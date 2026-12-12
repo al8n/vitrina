@@ -1,10 +1,10 @@
 pub struct OptCoerce {
     #[cfg_attr(any(), deprecated)]
-    buf: ::core::option::Option<&'static [u8]>,
+    buf: Option<&'static [u8]>,
 }
 impl OptCoerce {
     /// Creates a new instance.
-    pub fn new(buf: ::core::option::Option<&'static [u8]>) -> Self {
+    pub fn new(buf: Option<&'static [u8]>) -> Self {
         Self {
             #[cfg_attr(any(), allow(deprecated))]
             buf,
@@ -12,10 +12,8 @@ impl OptCoerce {
     }
     /// Returns the view of `buf`.
     #[cfg_attr(any(), deprecated)]
-    pub fn buf(&self) -> ::vitrina::View<'_, ::core::option::Option<&'static [u8]>> {
-        <::core::option::Option<
-            &'static [u8],
-        > as ::vitrina::Viewable>::view({
+    pub fn buf(&self) -> ::vitrina::View<'_, Option<&'static [u8]>> {
+        <Option<&'static [u8]> as ::vitrina::Viewable>::view({
             #[cfg_attr(any(), allow(deprecated))]
             let __vitrina_dep = &self.buf;
             __vitrina_dep
@@ -25,9 +23,7 @@ impl OptCoerce {
     #[cfg_attr(any(), deprecated)]
     pub const fn buf_ref(
         &self,
-    ) -> ::core::option::Option<
-        &::vitrina::Inner<::core::option::Option<&'static [u8]>>,
-    > {
+    ) -> ::core::option::Option<&::vitrina::Inner<Option<&'static [u8]>>> {
         ::core::option::Option::as_ref({
             #[cfg_attr(any(), allow(deprecated))]
             let __vitrina_dep = &self.buf;
@@ -38,9 +34,7 @@ impl OptCoerce {
     #[cfg_attr(any(), deprecated)]
     pub const fn buf_ref_mut(
         &mut self,
-    ) -> ::core::option::Option<
-        &mut ::vitrina::Inner<::core::option::Option<&'static [u8]>>,
-    > {
+    ) -> ::core::option::Option<&mut ::vitrina::Inner<Option<&'static [u8]>>> {
         ::core::option::Option::as_mut({
             #[cfg_attr(any(), allow(deprecated))]
             let __vitrina_dep = &mut self.buf;
@@ -50,9 +44,7 @@ impl OptCoerce {
     /// Sets `buf`.
     #[cfg_attr(any(), deprecated)]
     pub fn set_buf(&mut self, __vitrina_value: ()) -> &mut Self {
-        ::vitrina::__private::__assert_optional::<
-            ::core::option::Option<&'static [u8]>,
-        >();
+        ::vitrina::__private::__assert_optional::<Option<&'static [u8]>>();
         let __vitrina_rhs = to_arr(__vitrina_value);
         #[cfg_attr(any(), allow(deprecated))]
         {
@@ -66,9 +58,7 @@ impl OptCoerce {
         &mut self,
         __vitrina_value: bool,
     ) -> ::core::result::Result<&mut Self, &'static str> {
-        ::vitrina::__private::__assert_optional::<
-            ::core::option::Option<&'static [u8]>,
-        >();
+        ::vitrina::__private::__assert_optional::<Option<&'static [u8]>>();
         let __vitrina_value = try_to_arr(__vitrina_value)?;
         let __vitrina_rhs = __vitrina_value;
         #[cfg_attr(any(), allow(deprecated))]
@@ -81,9 +71,7 @@ impl OptCoerce {
     #[cfg_attr(any(), deprecated)]
     #[must_use]
     pub fn with_buf(mut self, __vitrina_value: ()) -> Self {
-        ::vitrina::__private::__assert_optional::<
-            ::core::option::Option<&'static [u8]>,
-        >();
+        ::vitrina::__private::__assert_optional::<Option<&'static [u8]>>();
         let __vitrina_rhs = to_arr(__vitrina_value);
         #[cfg_attr(any(), allow(deprecated))]
         {
@@ -97,9 +85,7 @@ impl OptCoerce {
         mut self,
         __vitrina_value: bool,
     ) -> ::core::result::Result<Self, &'static str> {
-        ::vitrina::__private::__assert_optional::<
-            ::core::option::Option<&'static [u8]>,
-        >();
+        ::vitrina::__private::__assert_optional::<Option<&'static [u8]>>();
         let __vitrina_value = try_to_arr(__vitrina_value)?;
         let __vitrina_rhs = __vitrina_value;
         #[cfg_attr(any(), allow(deprecated))]

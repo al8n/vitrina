@@ -1,9 +1,9 @@
 #[deprecated = "old tree"]
 pub struct Node<T = u32> {
     val: T,
-    next: ::core::option::Option<::std::boxed::Box<Node<T>>>,
-    fixed: ::core::option::Option<::std::boxed::Box<Node<u8>>>,
-    defaulted: ::core::option::Option<::std::boxed::Box<Node>>,
+    next: Option<Box<Node<T>>>,
+    fixed: Option<Box<Node<u8>>>,
+    defaulted: Option<Box<Node>>,
 }
 const _: () = {
     #[allow(deprecated)]
@@ -12,9 +12,9 @@ const _: () = {
         /// Creates a new instance.
         pub fn new(
             val: T,
-            next: ::core::option::Option<::std::boxed::Box<Self>>,
-            fixed: ::core::option::Option<::std::boxed::Box<__VitrinaItem<u8>>>,
-            defaulted: ::core::option::Option<::std::boxed::Box<__VitrinaItem>>,
+            next: Option<Box<Self>>,
+            fixed: Option<Box<__VitrinaItem<u8>>>,
+            defaulted: Option<Box<__VitrinaItem>>,
         ) -> Self
         where
             T: ::core::marker::Sized,
@@ -51,7 +51,7 @@ const _: () = {
             self
         }
         /// Returns a reference to `next`.
-        pub fn next(&self) -> &::core::option::Option<::std::boxed::Box<Self>> {
+        pub fn next(&self) -> &Option<Box<Self>> {
             {
                 #[allow(deprecated)]
                 let __vitrina_dep = &self.next;
@@ -59,10 +59,7 @@ const _: () = {
             }
         }
         /// Sets `next`.
-        pub fn set_next(
-            &mut self,
-            __vitrina_value: ::core::option::Option<::std::boxed::Box<Self>>,
-        ) -> &mut Self {
+        pub fn set_next(&mut self, __vitrina_value: Option<Box<Self>>) -> &mut Self {
             let __vitrina_rhs = __vitrina_value;
             #[allow(deprecated)]
             {
@@ -71,9 +68,7 @@ const _: () = {
             self
         }
         /// Returns a reference to `fixed`.
-        pub fn fixed(
-            &self,
-        ) -> &::core::option::Option<::std::boxed::Box<__VitrinaItem<u8>>> {
+        pub fn fixed(&self) -> &Option<Box<__VitrinaItem<u8>>> {
             {
                 #[allow(deprecated)]
                 let __vitrina_dep = &self.fixed;
@@ -83,7 +78,7 @@ const _: () = {
         /// Sets `fixed`.
         pub fn set_fixed(
             &mut self,
-            __vitrina_value: ::core::option::Option<::std::boxed::Box<__VitrinaItem<u8>>>,
+            __vitrina_value: Option<Box<__VitrinaItem<u8>>>,
         ) -> &mut Self {
             let __vitrina_rhs = __vitrina_value;
             #[allow(deprecated)]
@@ -93,9 +88,7 @@ const _: () = {
             self
         }
         /// Returns a reference to `defaulted`.
-        pub fn defaulted(
-            &self,
-        ) -> &::core::option::Option<::std::boxed::Box<__VitrinaItem>> {
+        pub fn defaulted(&self) -> &Option<Box<__VitrinaItem>> {
             {
                 #[allow(deprecated)]
                 let __vitrina_dep = &self.defaulted;
@@ -105,7 +98,7 @@ const _: () = {
         /// Sets `defaulted`.
         pub fn set_defaulted(
             &mut self,
-            __vitrina_value: ::core::option::Option<::std::boxed::Box<__VitrinaItem>>,
+            __vitrina_value: Option<Box<__VitrinaItem>>,
         ) -> &mut Self {
             let __vitrina_rhs = __vitrina_value;
             #[allow(deprecated)]

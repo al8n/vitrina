@@ -647,14 +647,14 @@ fn disabled_deprecated_enum_variant_compiles_under_forbid_deprecated() {
 
 #[test]
 fn deprecated_recursive_enum_rewrites_payload_signatures() {
-  // A deprecated recursive enum spells self-referential newtype variant payloads (`Box<List>`) as
-  // `Box<Self>` across `unwrap_*` and `try_unwrap_*` signatures.
+  // A deprecated recursive enum spells self-referential newtype variant payloads (`Vec<List>`) as
+  // `Vec<Self>` across `unwrap_*` and `try_unwrap_*` signatures.
   let model = enum_model(
     "List",
     vec![
       VariantModel::new(ident("End")),
       VariantModel::new(ident("Tail"))
-        .with_payload(ty("::std::boxed::Box<List>"))
+        .with_payload(ty("Vec<List>"))
         .with_families(
           VariantFamilies::new()
             .with_unwraps(vec![UnwrapSpec::new()])
@@ -668,8 +668,6 @@ fn deprecated_recursive_enum_rewrites_payload_signatures() {
     &model,
   );
   assert!(text.contains("type __VitrinaItem = List;"));
-  assert!(text.contains("pub fn unwrap_tail(self) -> ::std::boxed::Box<Self>"));
-  assert!(text.contains(
-    "pub fn try_unwrap_tail(self) -> ::core::result::Result<::std::boxed::Box<Self>, Self>"
-  ));
+  assert!(text.contains("pub fn unwrap_tail(self) -> Vec<Self>"));
+  assert!(text.contains("pub fn try_unwrap_tail(self) -> ::core::result::Result<Vec<Self>, Self>"));
 }

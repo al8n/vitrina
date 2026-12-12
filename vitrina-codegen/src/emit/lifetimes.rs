@@ -3,8 +3,9 @@
 
 use proc_macro2::Ident;
 use syn::{
-  AngleBracketedGenericArguments, GenericArgument, Generics, Lifetime, Path, PathArguments,
-  PathSegment, ReturnType, Type, TypeParamBound, ext::IdentExt,
+  AngleBracketedGenericArguments, GenericArgument, GenericParam, Generics, Lifetime, Path,
+  PathArguments, PathSegment, ReturnType, Token, Type, TypeParamBound, ext::IdentExt,
+  punctuated::Punctuated,
 };
 
 /// The lifetimes of a type that Rust's elision counts: each named one once, and each elided one,

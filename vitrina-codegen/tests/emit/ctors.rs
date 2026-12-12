@@ -2060,7 +2060,7 @@ fn deprecated_option_setter_preserves_coercion() {
         .with_error(ty("&'static str")),
     )
   };
-  let buf = named("buf", "::core::option::Option<&'static [u8]>")
+  let buf = named("buf", "Option<&'static [u8]>")
     .with_attrs(vec![attr(quote!(#[cfg_attr(any(), deprecated)]))])
     .with_shape(FieldShape::Option(OptionShape::new()))
     .with_families(
@@ -2099,25 +2099,17 @@ fn deprecated_recursive_struct_rewrites_self_and_alias() {
       .with_getters(vec![by_ref()])
       .with_setters(vec![SetterSpec::new()]),
   );
-  let next = named("next", "::core::option::Option<::std::boxed::Box<Node<T>>>").with_families(
+  let next = named("next", "Option<Box<Node<T>>>").with_families(
     Families::new()
       .with_getters(vec![by_ref()])
       .with_setters(vec![SetterSpec::new()]),
   );
-  let fixed = named(
-    "fixed",
-    "::core::option::Option<::std::boxed::Box<Node<u8>>>",
-  )
-  .with_families(
+  let fixed = named("fixed", "Option<Box<Node<u8>>>").with_families(
     Families::new()
       .with_getters(vec![by_ref()])
       .with_setters(vec![SetterSpec::new()]),
   );
-  let defaulted = named(
-    "defaulted",
-    "::core::option::Option<::std::boxed::Box<Node>>",
-  )
-  .with_families(
+  let defaulted = named("defaulted", "Option<Box<Node>>").with_families(
     Families::new()
       .with_getters(vec![by_ref()])
       .with_setters(vec![SetterSpec::new()]),
@@ -2131,9 +2123,9 @@ fn deprecated_recursive_struct_rewrites_self_and_alias() {
     .with_ctor(CtorModel::new(ident("new")));
   let text = golden("deprecated_recursive_struct_rewrites_self_and_alias", &node);
   assert!(text.contains("type __VitrinaItem<T = u32> = Node<T>;"));
-  assert!(text.contains("-> &::core::option::Option<::std::boxed::Box<Self>>"));
-  assert!(text.contains("-> &::core::option::Option<::std::boxed::Box<__VitrinaItem<u8>>>"));
-  assert!(text.contains("-> &::core::option::Option<::std::boxed::Box<__VitrinaItem>>"));
+  assert!(text.contains("-> &Option<Box<Self>>"));
+  assert!(text.contains("-> &Option<Box<__VitrinaItem<u8>>>"));
+  assert!(text.contains("-> &Option<Box<__VitrinaItem>>"));
 }
 
 #[test]
@@ -2143,7 +2135,7 @@ fn deprecated_item_preserves_generic_param_lint_attrs() {
   let by_ref = || GetterSpec::new().with_view(ViewSpec::ByRef);
   let data = named("data", "t").with_families(Families::new().with_getters(vec![by_ref()]));
   let extra = named("extra", "u").with_families(Families::new().with_getters(vec![by_ref()]));
-  let wrapped = StructModel::new(ident("Wrapped"), StructShape::Named)
+  let wrapped = StructModel::new(ident("Wrap"), StructShape::Named)
     .with_vis(pub_vis())
     .with_generics(parse_quote!(
       <#[allow(non_camel_case_types)] t, #[expect(non_camel_case_types)] u>
@@ -2157,6 +2149,6 @@ fn deprecated_item_preserves_generic_param_lint_attrs() {
     &wrapped,
   );
   assert!(text.contains(
-    "type __VitrinaItem<\n        #[allow(non_camel_case_types)]\n        t,\n        #[allow(non_camel_case_types)]\n        u,\n    > = Wrapped<t, u>;"
+    "type __VitrinaItem<\n        #[allow(non_camel_case_types)]\n        t,\n        #[allow(non_camel_case_types)]\n        u,\n    > = Wrap<t, u>;"
   ));
 }

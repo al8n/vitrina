@@ -987,14 +987,14 @@ fn alias_generic_param(param: &GenericParam) -> TokenStream {
     GenericParam::Type(tp) => {
       let lint_attrs = param_lint_attrs(&tp.attrs);
       let ident = &tp.ident;
-      let default = tp.default.as_ref().map(|ty| quote!(= #ty));
+      let default = tp.default.as_ref().map(|(eq, ty)| quote!(#eq #ty));
       quote!(#(#lint_attrs)* #ident #default)
     }
     GenericParam::Const(cp) => {
       let lint_attrs = param_lint_attrs(&cp.attrs);
       let ident = &cp.ident;
       let ty = &cp.ty;
-      let default = cp.default.as_ref().map(|expr| quote!(= #expr));
+      let default = cp.default.as_ref().map(|(eq, expr)| quote!(#eq #expr));
       quote!(#(#lint_attrs)* const #ident: #ty #default)
     }
   }

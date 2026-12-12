@@ -2706,23 +2706,15 @@ mod a_try_into_setter_projects_error_at_receiver_lifetime {
 }
 
 // Exercises a type alias hiding a lifetime (`Input`) and macro expansion to `&impl Debug`.
-#[allow(
-  unknown_lints,
-  renamed_and_removed_lints,
-  elided_named_lifetimes,
-  elided_lifetimes_in_paths,
-  mismatched_lifetime_syntaxes
-)]
+#[allow(unknown_lints, elided_lifetimes_in_paths, mismatched_lifetime_syntaxes)]
 #[forbid(dead_code)]
 mod ctor_witness_avoids_builder_collision_and_handles_macro_and_projection {
   pub type Input<'a> = &'a str;
 
   pub trait Codec {
-    type Arg<A>: ?Sized;
+    type Arg<A>;
 
-    fn arg_len(value: Self::Arg<Input>) -> usize
-    where
-      for<'a> Self::Arg<&'a str>: Sized;
+    fn arg_len(value: Self::Arg<Input>) -> usize;
   }
 
   pub struct StrCodec;
@@ -3126,5 +3118,78 @@ mod field_deprecation_scopes_allows_away_from_user_exprs {
     assert_eq!((b.gated(), b.plain()), (1, 7));
     let c = InactiveDep::default();
     assert_eq!((c.gated(), c.plain()), (1, 2));
+  }
+}
+
+#[allow(unknown_lints, elided_lifetimes_in_paths, mismatched_lifetime_syntaxes)]
+#[deny(warnings)]
+mod multi_lifetime_projection_alias_and_cfg_gated_dep_initializers {
+  pub type Pair<'a, 'b> = (&'a str, &'b str);
+
+  pub trait Map {
+    type Arg<X>;
+  }
+
+  pub struct PairMap;
+
+  impl Map for PairMap {
+    type Arg<X> = X;
+  }
+
+  fn to_count<X>(_: X) -> u8 {
+    7
+  }
+
+  include!("multi_lifetime_projection_alias_and_cfg_gated_dep_initializers.rs");
+
+  #[test]
+  #[allow(deprecated)]
+  fn independent_lifetimes_and_cfg_gated_binary_inits_work() {
+    let mut s = S::<PairMap>::new();
+    assert_eq!((s.count, s.on), (0, 3));
+
+    let outer = String::from("longer");
+    {
+      let inner = String::from("shorter");
+      s.set_count((outer.as_str(), inner.as_str()));
+      let built = S::<PairMap>::from_pair((outer.as_str(), inner.as_str()));
+      assert_eq!((built.count, built.on), (7, 3));
+    }
+    assert_eq!(s.count, 7);
+  }
+}
+
+#[deny(deprecated, warnings)]
+mod deprecated_item_localizes_allow_and_supports_ctor_deny_deprecated {
+  include!("deprecated_item_localizes_allow_and_supports_ctor_deny_deprecated.rs");
+
+  #[test]
+  #[allow(deprecated)]
+  fn deprecated_struct_with_deny_deprecated_methods_runs() {
+    let mut s = OldStruct::new();
+    assert_eq!(s.count(), 3);
+    s.set_count(9);
+    assert_eq!(s.count(), 9);
+  }
+}
+
+#[forbid(deprecated, dead_code)]
+#[deny(warnings)]
+mod disabled_deprecated_enum_variant_compiles_under_forbid_deprecated {
+  include!("disabled_deprecated_enum_variant_compiles_under_forbid_deprecated.rs");
+
+  #[test]
+  fn active_variant_methods_and_parsers_run_under_forbid_deprecated() {
+    let m = ActiveMode::Live;
+    assert!(m.is_live());
+    assert_eq!(m.as_str(), "Live");
+    assert_eq!(format!("{m}"), "Live");
+    assert!(matches!("Live".parse::<ActiveMode>(), Ok(ActiveMode::Live)));
+    assert!(matches!(ActiveMode::try_from("Live"), Ok(ActiveMode::Live)));
+    let Err(err) = "Legacy".parse::<ActiveMode>() else {
+      panic!("Legacy should not parse");
+    };
+    assert_eq!(err.input(), "Legacy");
+    assert_eq!(err.into_owned().input(), "Legacy");
   }
 }

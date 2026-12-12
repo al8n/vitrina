@@ -8,9 +8,11 @@ pub struct S {
 impl S {
     /// Returns the view of `old`.
     #[r#deprecated = "use `current`"]
-    #[allow(deprecated)]
     pub fn old(&self) -> ::vitrina::View<'_, u32> {
-        <u32 as ::vitrina::Viewable>::view(&self.old)
+        <u32 as ::vitrina::Viewable>::view({
+            #[allow(deprecated)]
+            &self.old
+        })
     }
     /// Returns the view of `current`.
     pub fn current(&self) -> ::vitrina::View<'_, u32> {

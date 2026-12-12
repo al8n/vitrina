@@ -27,8 +27,8 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, Type};
 
 use super::{
-  ChainMethod, ConditionalBounds, FieldCx, Presence, cfg_all, cfg_any, deprecation_allow_for,
-  evaluation_attrs, existence_cfgs, is_builtin,
+  ChainMethod, ConditionalBounds, FieldCx, Presence, cfg_all, cfg_any, evaluation_attrs,
+  existence_cfgs, is_builtin,
   lifetimes::{
     Elision, Single, fill_elided, holds_type_macro, may_hide_lifetime, same as same_lifetime,
   },
@@ -49,7 +49,7 @@ struct CtorCx<'a> {
   model: &'a StructModel,
   fields: &'a [FieldCx<'a>],
   item_cfgs: &'a [TokenStream],
-  item_dep_allow: Option<&'a TokenStream>,
+  target_ident: &'a Ident,
 }
 
 /// Emits every constructor declared on `model`.
@@ -57,7 +57,7 @@ pub(super) fn emit(
   model: &StructModel,
   fields: &[FieldCx<'_>],
   item_cfgs: &[TokenStream],
-  item_dep_allow: Option<&TokenStream>,
+  target_ident: &Ident,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
   extra_impls: &mut Vec<TokenStream>,
@@ -66,7 +66,7 @@ pub(super) fn emit(
     model,
     fields,
     item_cfgs,
-    item_dep_allow,
+    target_ident,
   };
 
   for (ctor_index, ctor) in model.ctors().iter().enumerate() {
@@ -237,7 +237,7 @@ fn emit_one(
     model,
     fields,
     item_cfgs,
-    item_dep_allow,
+    target_ident,
   } = *ctor_cx;
   let ctor_site = Site::item().with_entry(EntrySite::new("new", ctor_index));
   let common = ctor.common();
@@ -588,7 +588,7 @@ fn emit_one(
         let FieldIdent::Named(field_name) = field.ident() else {
           continue;
         };
-        let field_dep_allow = deprecation_allow_for(field.attrs());
+        let field_dep_allow = cx.access_dep_allow();
         if field_dep_allow.is_some()
           && matches!(role.and_then(CtorRole::init), Some(Init::Value(_)))
         {
@@ -597,7 +597,11 @@ fn emit_one(
         let build_param = Ident::new(&format!("__vitrina_f{field_idx}"), Span::call_site());
         build_fn_params.push(quote!(#(#cfgs)* #build_param: #ty));
         build_fn_fields.push(quote!(#(#cfgs)* #field_dep_allow #field_name: #build_param));
-        build_call_args.push(quote!(#(#cfgs)* #init_expr));
+        if cfgs.is_empty() {
+          build_call_args.push(init_expr.clone());
+        } else {
+          build_call_args.push(quote!(#(#cfgs)* { #init_expr }));
+        }
         // Use shorthand only when the emitter bound the parameter from `field_name` itself; a
         // user-provided expression (`init(value = …)`) or `rename` keeps its own token hygiene,
         // wrapped in `{ … }` when spelled like `field_name` to satisfy `redundant_field_names`.
@@ -610,7 +614,11 @@ fn emit_one(
         }
       }
       StructShape::Tuple => {
-        field_inits.push(quote!(#(#cfgs)* #init_expr));
+        if cfgs.is_empty() {
+          field_inits.push(init_expr);
+        } else {
+          field_inits.push(quote!(#(#cfgs)* { #init_expr }));
+        }
       }
       StructShape::Unit => {}
     }
@@ -784,8 +792,8 @@ fn emit_one(
       item_cfgs,
       crate_path: model.crate_path(),
       generics: model.generics(),
-      ident: model.ident(),
-      impl_attrs: quote!(#item_dep_allow),
+      ident: target_ident,
+      impl_attrs: TokenStream::new(),
       base_preds: &ctor_bounds,
       fn_head,
       fn_body,
@@ -968,7 +976,6 @@ fn emit_ctor_helper(
   } else {
     let mut outer_cfgs = ctor_cx.item_cfgs.to_vec();
     outer_cfgs.extend(cfgs.iter().cloned());
-    let item_dep_allow = ctor_cx.item_dep_allow;
     let fn_head = quote! {
       #inline
       #attrs
@@ -980,8 +987,8 @@ fn emit_ctor_helper(
       item_cfgs: &outer_cfgs,
       crate_path: ctor_cx.model.crate_path(),
       generics: ctor_cx.model.generics(),
-      ident: ctor_cx.model.ident(),
-      impl_attrs: quote!(#item_dep_allow),
+      ident: ctor_cx.target_ident,
+      impl_attrs: TokenStream::new(),
       base_preds: ctor_bounds,
       fn_head,
       fn_body,

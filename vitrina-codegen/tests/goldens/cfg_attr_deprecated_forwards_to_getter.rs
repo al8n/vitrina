@@ -5,8 +5,10 @@ pub struct S {
 impl S {
     /// Returns the view of `legacy`.
     #[cfg_attr(all(), deprecated = "use `fresh`")]
-    #[cfg_attr(all(), allow(deprecated))]
     pub fn legacy(&self) -> ::vitrina::View<'_, u32> {
-        <u32 as ::vitrina::Viewable>::view(&self.legacy)
+        <u32 as ::vitrina::Viewable>::view({
+            #[cfg_attr(all(), allow(deprecated))]
+            &self.legacy
+        })
     }
 }

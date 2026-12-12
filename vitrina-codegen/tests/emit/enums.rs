@@ -337,12 +337,13 @@ fn deprecated_enum_allows_deny_deprecated() {
     .with_display(true)
     .with_parse(FromStrSpec::new());
   let text = golden_enum("deprecated_enum_allows_deny_deprecated", &model);
-  // Inherent + Display + FromStr + TryFrom + 6 view trait impls = 10 conditional allows.
+  // Private alias + 2 predicates + __vitrina_as_str + 2 parse arms + 6 view trait impls = 12.
+  assert!(text.contains("type __VitrinaItem = LegacyMode;"));
   assert_eq!(
     text
       .matches("#[cfg_attr(all(), allow(deprecated))]")
       .count(),
-    10
+    12
   );
   assert!(!text.contains("#[allow(deprecated)]"));
 }
@@ -612,4 +613,34 @@ fn cfg_variant_enum_compiles_under_forbid_unreachable_patterns() {
   assert!(!three_text.contains("unreachable_patterns"));
   assert!(three_text.contains("::core::matches!(self, Self::A)"));
   assert!(three_text.contains("::core::matches!(self, Self::B)"));
+}
+
+#[test]
+fn disabled_deprecated_enum_variant_compiles_under_forbid_deprecated() {
+  // A `#[cfg(any())]`-disabled variant carrying `#[deprecated]` conjoins its existence and
+  // deprecation conditions (`#[cfg_attr(any(), allow(deprecated))]`), emitting zero unconditional
+  // `#[allow(deprecated)]` across predicates, `as_str`, `Display`, and `try_from_str`.
+  let model = enum_model(
+    "ActiveMode",
+    vec![
+      VariantModel::new(ident("Live")),
+      VariantModel::new(ident("Legacy"))
+        .with_cfgs(vec![attr(quote!(#[cfg(any())]))])
+        .with_attrs(vec![attr(quote!(#[deprecated = "legacy"]))]),
+    ],
+  )
+  .with_as_str(AsStrSpec::new())
+  .with_display(true)
+  .with_parse(FromStrSpec::new());
+  let text = golden_enum(
+    "disabled_deprecated_enum_variant_compiles_under_forbid_deprecated",
+    &model,
+  );
+  assert!(!text.contains("#[allow(deprecated)]"));
+  assert_eq!(
+    text
+      .matches("#[cfg_attr(any(), allow(deprecated))]")
+      .count(),
+    3
+  );
 }

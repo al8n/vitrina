@@ -11,7 +11,7 @@
 //! type, const or lifetime parameter of the item (F17), and carrying any bounds required by a
 //! called `default_x()` helper.
 
-use proc_macro2::TokenStream;
+use proc_macro2::{Ident, TokenStream};
 use quote::{ToTokens, quote};
 use syn::{ext::IdentExt, parse_quote};
 
@@ -30,7 +30,7 @@ struct DefaultCx<'a> {
   model: &'a StructModel,
   fields: &'a [FieldCx<'a>],
   default_model: &'a DefaultModel,
-  item_dep_allow: Option<&'a TokenStream>,
+  target_ident: &'a Ident,
 }
 
 /// Emits `impl ::core::default::Default` for `model`, or nothing when `model.default()` is `None`.
@@ -38,7 +38,7 @@ pub(super) fn emit(
   model: &StructModel,
   fields: &[FieldCx<'_>],
   item_cfgs: &[TokenStream],
-  item_dep_allow: Option<&TokenStream>,
+  target_ident: &Ident,
   names: &mut Registry,
 ) -> Result<TokenStream, ModelError> {
   let Some(default_model) = model.default() else {
@@ -48,7 +48,7 @@ pub(super) fn emit(
     model,
     fields,
     default_model,
-    item_dep_allow,
+    target_ident,
   };
 
   // §10: an automatic `Default` delegates to each `new` that takes no parameter, under its
@@ -94,14 +94,15 @@ fn emit_delegate_default(
   for bound in cx.default_model.bounds() {
     push_unique_tokens(&mut extra_uncond, bound.to_token_stream());
   }
-  let body_allow = deprecation_allow_for(ctor.common().attrs());
   let name = ctor.name();
-  let body = quote!(Self::#name());
+  let body = match deprecation_allow_for(ctor.common().attrs()) {
+    Some(allow) => quote!({ #allow Self::#name() }),
+    None => quote!(Self::#name()),
+  };
   Ok(emit_impl(
     cx,
     outer_cfgs,
     DefaultBody {
-      body_allow,
       body,
       cond_bounds: &cond_bounds,
       extra_uncond: &extra_uncond,
@@ -181,11 +182,15 @@ fn emit_fields_default(
         let FieldIdent::Named(field_name) = field.ident() else {
           continue;
         };
-        let field_dep_allow = deprecation_allow_for(field.attrs());
+        let field_dep_allow = field_cx.access_dep_allow();
         field_inits.push(quote!(#(#cfgs)* #field_dep_allow #field_name: #expr));
       }
       StructShape::Tuple => {
-        field_inits.push(quote!(#(#cfgs)* #expr));
+        if cfgs.is_empty() {
+          field_inits.push(expr);
+        } else {
+          field_inits.push(quote!(#(#cfgs)* { #expr }));
+        }
       }
       StructShape::Unit => {}
     }
@@ -201,7 +206,6 @@ fn emit_fields_default(
     cx,
     outer_cfgs,
     DefaultBody {
-      body_allow: None,
       body,
       cond_bounds: &cond_bounds,
       extra_uncond: &extra_uncond,
@@ -238,7 +242,7 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
     extra_uncond,
   } = spec;
   let model = cx.model;
-  let dep_allow = cx.item_dep_allow;
+  let ident = cx.target_ident;
 
   let emit_with = |branch_cfg: Option<TokenStream>, preds: Vec<TokenStream>| -> TokenStream {
     let mut all_preds = preds;
@@ -252,12 +256,12 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
     }
     emit_impl_item(ImplItem {
       outer_cfgs: &cfgs,
-      item_attrs: quote!(#dep_allow),
+      item_attrs: TokenStream::new(),
       crate_path: model.crate_path(),
       generics: model.generics(),
       extra_impl_lt: None,
       trait_prefix: TokenStream::new(),
-      ident: model.ident(),
+      ident,
       body: quote! {
         {
           #[inline(always)]
@@ -288,8 +292,8 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
       item_cfgs: outer_cfgs,
       crate_path: model.crate_path(),
       generics: model.generics(),
-      ident: model.ident(),
-      impl_attrs: quote!(#dep_allow),
+      ident,
+      impl_attrs: TokenStream::new(),
       base_preds: extra_uncond,
       fn_head,
       fn_body,
@@ -298,7 +302,6 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
 }
 
 struct DefaultBody<'a> {
-  body_allow: Option<TokenStream>,
   body: TokenStream,
   cond_bounds: &'a ConditionalBounds,
   extra_uncond: &'a [TokenStream],
@@ -306,10 +309,8 @@ struct DefaultBody<'a> {
 
 fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'_>) -> TokenStream {
   let model = cx.model;
-  let ident = model.ident();
-  let dep_allow = cx.item_dep_allow;
+  let ident = cx.target_ident;
   let DefaultBody {
-    body_allow,
     body,
     cond_bounds,
     extra_uncond,
@@ -333,7 +334,7 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
     }
     emit_impl_item(ImplItem {
       outer_cfgs: &cfgs,
-      item_attrs: quote!(#[automatically_derived] #dep_allow),
+      item_attrs: quote!(#[automatically_derived]),
       crate_path: model.crate_path(),
       generics: &generics,
       extra_impl_lt: None,
@@ -341,7 +342,6 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
       ident,
       body: quote! {
         {
-          #body_allow
           fn default() -> Self {
             #body
           }
@@ -371,7 +371,6 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
     }
     let impl_body = quote! {
       {
-        #body_allow
         fn default() -> Self {
           #body
         }
@@ -382,7 +381,7 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
       crate_path: model.crate_path(),
       generics: model.generics(),
       ident,
-      item_attrs: quote!(#[automatically_derived] #dep_allow),
+      item_attrs: quote!(#[automatically_derived]),
       trait_prefix: quote!(::core::default::Default for),
       base_preds: &base_preds,
       impl_body,

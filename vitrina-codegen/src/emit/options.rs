@@ -10,8 +10,8 @@ use quote::{ToTokens, quote};
 use syn::Visibility;
 
 use super::{
-  ConditionalBounds, FieldCx, ImplItem, combined_cfgs, deprecation_allow_for_slices,
-  emit_impl_item, existence_predicates, inherited_deprecation,
+  ConditionalBounds, FieldCx, ImplItem, combined_cfgs, emit_impl_item, existence_predicates,
+  gated_deprecation_allow, inherited_deprecation,
   method::{Method, Receiver, doc_attrs, method_docs},
   names::{Registry, default_const_name, default_fn_name, method_ident},
   push_unique_tokens,
@@ -56,7 +56,7 @@ pub(super) fn emit(
   model: &StructModel,
   cx: &FieldCx<'_>,
   item_cfgs: &[TokenStream],
-  item_dep_allow: Option<&TokenStream>,
+  target_ident: &Ident,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
   extra_impls: &mut Vec<TokenStream>,
@@ -104,12 +104,12 @@ pub(super) fn emit(
       // The item's generics may relax `?Sized` on the parameter this impl bounds `Sized`.
       extra_impls.push(emit_impl_item(ImplItem {
         outer_cfgs: &outer_cfgs,
-        item_attrs: quote!(#[allow(clippy::needless_maybe_sized)] #item_dep_allow),
+        item_attrs: quote!(#[allow(clippy::needless_maybe_sized)]),
         crate_path: model.crate_path(),
         generics: &generics,
         extra_impl_lt: None,
         trait_prefix: TokenStream::new(),
-        ident: model.ident(),
+        ident: target_ident,
         body: quote! {
           {
             #docs
@@ -142,9 +142,15 @@ pub(super) fn emit(
     // F13: the default function is private by default; `vis = …` overrides it.
     let private = Visibility::Inherited;
     let vis = common.vis().unwrap_or(&private);
-    let const_ref_allow = default
-      .constant()
-      .and_then(|c| deprecation_allow_for_slices(&[cx.field.attrs(), c.common().attrs()]));
+    let const_ref_allow = default.constant().and_then(|c| {
+      gated_deprecation_allow(&[
+        (&[cx.field.cfgs(), cx.field.attrs()], cx.field.attrs()),
+        (
+          &[cx.field.cfgs(), cx.field.attrs(), c.common().attrs()],
+          c.common().attrs(),
+        ),
+      ])
+    });
     let docs = method_docs(
       cx.field.docs(),
       common,
@@ -165,16 +171,14 @@ pub(super) fn emit(
         cfgs.push(cfg);
       }
       let mut attrs = inherited_deprecation(cx.field.attrs(), common.attrs());
-      if use_const.is_some() {
-        if let Some(allow) = &const_ref_allow {
-          attrs.push(allow.clone());
-        }
-      }
       attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
       let mut predicates: Vec<TokenStream> = cx.sized_bound().into_iter().collect();
       let body = match use_const {
-        Some(const_ident) => quote!(Self::#const_ident),
+        Some(const_ident) => match &const_ref_allow {
+          Some(allow) => quote!({ #allow Self::#const_ident }),
+          None => quote!(Self::#const_ident),
+        },
         None => {
           if needs_default_bound {
             predicates.push(quote!(#ty: ::core::default::Default));
@@ -272,7 +276,13 @@ pub(super) fn default_init(
   let const_info = match default.constant() {
     Some(spec) => {
       let name = const_name(cx, spec)?;
-      let call = match deprecation_allow_for_slices(&[cx.field.attrs(), spec.common().attrs()]) {
+      let call = match gated_deprecation_allow(&[
+        (&[cx.field.cfgs(), cx.field.attrs()], cx.field.attrs()),
+        (
+          &[cx.field.cfgs(), cx.field.attrs(), spec.common().attrs()],
+          spec.common().attrs(),
+        ),
+      ]) {
         Some(allow) => quote!({ #allow Self::#name }),
         None => quote!(Self::#name),
       };
@@ -292,7 +302,13 @@ pub(super) fn default_init(
         .map(ToTokens::to_token_stream)
         .collect();
       let name = fn_name(cx, spec)?;
-      let call = match deprecation_allow_for_slices(&[cx.field.attrs(), spec.common().attrs()]) {
+      let call = match gated_deprecation_allow(&[
+        (&[cx.field.cfgs(), cx.field.attrs()], cx.field.attrs()),
+        (
+          &[cx.field.cfgs(), cx.field.attrs(), spec.common().attrs()],
+          spec.common().attrs(),
+        ),
+      ]) {
         Some(allow) => quote!({ #allow Self::#name() }),
         None => quote!(Self::#name()),
       };

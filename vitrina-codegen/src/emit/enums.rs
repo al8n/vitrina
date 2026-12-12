@@ -15,8 +15,8 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, LitByteStr};
 
 use super::{
-  ImplItem, borrow_target, cfg_all, cfg_any, combined_cfgs, deprecation_allow_for,
-  deprecation_allow_for_slices, emit_impl_item, existence_cfgs, existence_predicates,
+  ImplItem, borrow_target, cfg_all, cfg_any, combined_cfgs, deprecation_allow_for, emit_impl_item,
+  emit_localized_impl_scope, existence_cfgs, existence_predicates, gated_deprecation_allow,
   inherited_deprecation,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
@@ -61,9 +61,25 @@ pub(super) fn emit(
     .iter()
     .map(|v| existence_cfgs(&[v.cfgs(), v.attrs()]))
     .collect();
-  let variant_attr_slices: Vec<&[syn::Attribute]> =
-    variants.iter().map(VariantModel::attrs).collect();
-  let variants_dep_allow = deprecation_allow_for_slices(&variant_attr_slices);
+  let variant_exist_slices: Vec<[&[syn::Attribute]; 2]> =
+    variants.iter().map(|v| [v.cfgs(), v.attrs()]).collect();
+  let mut dep_entries: Vec<(&[&[syn::Attribute]], &[syn::Attribute])> =
+    Vec::with_capacity(variants.len() + 1);
+  dep_entries.push((&[], model.item_attrs()));
+  for (idx, v) in variants.iter().enumerate() {
+    dep_entries.push((&variant_exist_slices[idx], v.attrs()));
+  }
+  let variants_dep_allow = gated_deprecation_allow(&dep_entries);
+  let variant_access_allows: Vec<Option<TokenStream>> = variants
+    .iter()
+    .enumerate()
+    .map(|(idx, v)| {
+      gated_deprecation_allow(&[
+        (&[], model.item_attrs()),
+        (&variant_exist_slices[idx], v.attrs()),
+      ])
+    })
+    .collect();
   let mut registry = Registry::default();
   let mut methods = Vec::new();
   let mut variant_name_uncond = false;
@@ -109,16 +125,26 @@ pub(super) fn emit(
 
       let mut attrs = variant_deprecated(variant, common.attrs());
       let pat = variant_pattern(variant);
+      let v_allow = &variant_access_allows[index];
+      let wrap_v = |expr: TokenStream| match v_allow {
+        Some(allow) => quote! {
+          #allow
+          {
+            #expr
+          }
+        },
+        None => expr,
+      };
       let body = match &fallback {
         Fallback::Never => quote!(true),
-        Fallback::Always => quote!(::core::matches!(self, #pat)),
-        Fallback::Under(other_any) => quote! {
+        Fallback::Always => wrap_v(quote!(::core::matches!(self, #pat))),
+        Fallback::Under(other_any) => wrap_v(quote! {
           match *self {
             #pat => true,
             #[cfg(#other_any)]
             _ => false,
           }
-        },
+        }),
       };
       attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
@@ -149,6 +175,16 @@ pub(super) fn emit(
 
     if let Some(payload) = variant.payload() {
       let payload_ref = borrow_target(model.crate_path(), payload);
+      let v_allow = &variant_access_allows[index];
+      let wrap_v = |expr: TokenStream| match v_allow {
+        Some(allow) => quote! {
+          #allow
+          {
+            #expr
+          }
+        },
+        None => expr,
+      };
       for spec in variant.families().unwraps() {
         let common = spec.common();
         let owned_name = match (common.name(), common.rename()) {
@@ -271,7 +307,7 @@ pub(super) fn emit(
             params: TokenStream::new(),
             ret: quote!(-> #payload),
             predicates: predicates.clone(),
-            body: owned_body,
+            body: wrap_v(owned_body),
           }
           .into_token_stream(),
         );
@@ -294,7 +330,7 @@ pub(super) fn emit(
             params: TokenStream::new(),
             ret: quote!(-> &#payload_ref),
             predicates: predicates.clone(),
-            body: ref_body,
+            body: wrap_v(ref_body),
           }
           .into_token_stream(),
         );
@@ -317,7 +353,7 @@ pub(super) fn emit(
             params: TokenStream::new(),
             ret: quote!(-> &mut #payload_ref),
             predicates,
-            body: mut_body,
+            body: wrap_v(mut_body),
           }
           .into_token_stream(),
         );
@@ -426,7 +462,7 @@ pub(super) fn emit(
             params: TokenStream::new(),
             ret: quote!(-> ::core::result::Result<#payload, Self>),
             predicates: predicates.clone(),
-            body: owned_body,
+            body: wrap_v(owned_body),
           }
           .into_token_stream(),
         );
@@ -449,7 +485,7 @@ pub(super) fn emit(
             params: TokenStream::new(),
             ret: quote!(-> ::core::result::Result<&#payload_ref, &Self>),
             predicates: predicates.clone(),
-            body: ref_body,
+            body: wrap_v(ref_body),
           }
           .into_token_stream(),
         );
@@ -472,7 +508,7 @@ pub(super) fn emit(
             params: TokenStream::new(),
             ret: quote!(-> ::core::result::Result<&mut #payload_ref, &mut Self>),
             predicates,
-            body: mut_body,
+            body: wrap_v(mut_body),
           }
           .into_token_stream(),
         );
@@ -480,11 +516,19 @@ pub(super) fn emit(
     }
   }
 
+  let alias_ident = Ident::new("__VitrinaItem", Span::call_site());
+  let target_ident = if item_dep_allow.is_some() {
+    &alias_ident
+  } else {
+    model.ident()
+  };
   let enum_cx = EnumCx {
     model,
+    target_ident,
     variants: &variants,
     variant_names: &variant_names,
     variant_cfgs: &variant_cfgs,
+    variant_access_allows: &variant_access_allows,
     variants_dep_allow: variants_dep_allow.as_ref(),
   };
 
@@ -501,10 +545,10 @@ pub(super) fn emit(
     None
   };
 
-  let parse_items = if let Some(spec) = model.parse() {
+  let (parse_module_items, parse_impls) = if let Some(spec) = model.parse() {
     emit_from_str(&enum_cx, spec, &mut registry, &mut methods)?
   } else {
-    TokenStream::new()
+    (TokenStream::new(), TokenStream::new())
   };
 
   if variant_name_uncond || !variant_name_preds.is_empty() {
@@ -536,18 +580,15 @@ pub(super) fn emit(
     });
   }
 
-  let ident = model.ident();
-  let dep_allow = item_dep_allow;
-
   let inherent = (!methods.is_empty()).then(|| {
     emit_impl_item(ImplItem {
       outer_cfgs: item_cfgs,
-      item_attrs: quote!(#dep_allow),
+      item_attrs: TokenStream::new(),
       crate_path: model.crate_path(),
       generics: model.generics(),
       extra_impl_lt: None,
       trait_prefix: TokenStream::new(),
-      ident,
+      ident: target_ident,
       body: quote!({ #(#methods)* }),
     })
   });
@@ -564,17 +605,15 @@ pub(super) fn emit(
         .predicates
         .extend(as_str_spec.common().bounds().iter().cloned());
     }
-    let d_dep_allow =
-      deprecation_allow_for_slices(&[model.item_attrs(), as_str_spec.common().attrs()]);
     let display_cfgs = existence_cfgs(&[model.item_attrs(), as_str_spec.common().attrs()]);
     emit_impl_item(ImplItem {
       outer_cfgs: &display_cfgs,
-      item_attrs: quote!(#d_dep_allow),
+      item_attrs: TokenStream::new(),
       crate_path: model.crate_path(),
       generics: &display_generics,
       extra_impl_lt: None,
       trait_prefix: quote!(::core::fmt::Display for),
-      ident,
+      ident: target_ident,
       body: quote! {
         {
           fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
@@ -587,20 +626,41 @@ pub(super) fn emit(
     TokenStream::new()
   };
 
+  let target_impls = match item_dep_allow {
+    Some(allow) => emit_localized_impl_scope(
+      item_cfgs,
+      allow,
+      &alias_ident,
+      model.ident(),
+      model.generics(),
+      quote! {
+        #inherent
+        #display_impl
+        #parse_impls
+      },
+    ),
+    None => quote! {
+      #inherent
+      #display_impl
+      #parse_impls
+    },
+  };
+
   Ok(quote! {
     #(#extra_items)*
-    #inherent
-    #display_impl
-    #parse_items
+    #parse_module_items
+    #target_impls
   })
 }
 
 /// Shared context for enum string-form emitters.
 struct EnumCx<'a> {
   model: &'a EnumModel,
+  target_ident: &'a Ident,
   variants: &'a [VariantModel],
   variant_names: &'a [String],
   variant_cfgs: &'a [Vec<TokenStream>],
+  variant_access_allows: &'a [Option<TokenStream>],
   variants_dep_allow: Option<&'a TokenStream>,
 }
 
@@ -619,6 +679,7 @@ fn emit_as_str(
     variant_names,
     variant_cfgs,
     variants_dep_allow,
+    ..
   } = *cx;
   let common = spec.common();
   let name = common
@@ -685,14 +746,23 @@ fn emit_as_str(
     let call = quote!(Self::#helper(self));
     (Some(helper), call)
   } else {
-    (None, match_body)
+    let body = match variants_dep_allow {
+      Some(allow) => quote! {
+        #allow
+        {
+          #match_body
+        }
+      },
+      None => match_body,
+    };
+    (None, body)
   };
 
-  let mut attrs = Vec::new();
-  if let Some(allow) = variants_dep_allow {
-    attrs.push(allow.clone());
-  }
-  attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
+  let attrs: Vec<TokenStream> = common
+    .attrs()
+    .iter()
+    .map(ToTokens::to_token_stream)
+    .collect();
 
   let method = Method {
     cfgs: &[],
@@ -719,12 +789,13 @@ fn emit_from_str(
   spec: &FromStrSpec,
   registry: &mut Registry,
   methods: &mut Vec<TokenStream>,
-) -> Result<TokenStream, ModelError> {
+) -> Result<(TokenStream, TokenStream), ModelError> {
   let EnumCx {
     model,
+    target_ident,
     variants,
     variant_cfgs,
-    variants_dep_allow,
+    variant_access_allows,
     ..
   } = *cx;
   let c = model.crate_path();
@@ -782,9 +853,13 @@ fn emit_from_str(
           let lits = forms
             .iter()
             .map(|form| LitByteStr::new(form.as_bytes(), Span::call_site()));
+          let ok_expr = match &variant_access_allows[index] {
+            Some(allow) => quote!({ #allow ::core::result::Result::Ok(Self::#vident) }),
+            None => quote!(::core::result::Result::Ok(Self::#vident)),
+          };
           Some(quote! {
             #(#cfgs)*
-            #(#lits)|* => ::core::result::Result::Ok(Self::#vident),
+            #(#lits)|* => #ok_expr,
           })
         });
         quote! {
@@ -821,10 +896,14 @@ fn emit_from_str(
             let lit = LitByteStr::new(form.as_bytes(), Span::call_site());
             quote!(#c::__private::eq_ignore_ascii_case(__vitrina_bytes, #lit))
           });
+          let ok_expr = match &variant_access_allows[index] {
+            Some(allow) => quote!({ #allow ::core::result::Result::Ok(Self::#vident) }),
+            None => quote!(::core::result::Result::Ok(Self::#vident)),
+          };
           Some(quote! {
             #(#cfgs)*
             if #(#conds)||* {
-              return ::core::result::Result::Ok(Self::#vident);
+              return #ok_expr;
             }
           })
         });
@@ -838,9 +917,6 @@ fn emit_from_str(
   };
 
   let mut attrs = vec![quote!(#[allow(clippy::needless_lifetimes)])];
-  if let Some(allow) = variants_dep_allow {
-    attrs.push(allow.clone());
-  }
   attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
   let method = Method {
@@ -954,16 +1030,19 @@ fn emit_from_str(
       .predicates
       .extend(common.bounds().iter().cloned());
   }
-  let dep_allow = deprecation_allow_for_slices(&[model.item_attrs(), common.attrs()]);
+  let parse_call = match deprecation_allow_for(common.attrs()) {
+    Some(allow) => quote!({ #allow Self::#fn_name(__vitrina_s) }),
+    None => quote!(Self::#fn_name(__vitrina_s)),
+  };
 
   let from_str_impl = emit_impl_item(ImplItem {
     outer_cfgs: &parse_cfgs,
-    item_attrs: quote!(#dep_allow),
+    item_attrs: TokenStream::new(),
     crate_path: model.crate_path(),
     generics: &parse_generics,
     extra_impl_lt: None,
     trait_prefix: quote!(::core::str::FromStr for),
-    ident: enum_ident,
+    ident: target_ident,
     body: quote! {
       {
         type Err = #err_ident<'static>;
@@ -971,7 +1050,7 @@ fn emit_from_str(
         fn from_str(
           __vitrina_s: &::core::primitive::str,
         ) -> ::core::result::Result<Self, <Self as ::core::str::FromStr>::Err> {
-          ::core::result::Result::map_err(Self::#fn_name(__vitrina_s), #err_ident::into_owned)
+          ::core::result::Result::map_err(#parse_call, #err_ident::into_owned)
         }
       }
     },
@@ -980,12 +1059,12 @@ fn emit_from_str(
   let try_from_impl = if spec.try_from() {
     emit_impl_item(ImplItem {
       outer_cfgs: &parse_cfgs,
-      item_attrs: quote!(#dep_allow),
+      item_attrs: TokenStream::new(),
       crate_path: model.crate_path(),
       generics: &parse_generics,
       extra_impl_lt: Some(Lifetime::new("'__vitrina", Span::call_site())),
       trait_prefix: quote!(::core::convert::TryFrom<&'__vitrina ::core::primitive::str> for),
-      ident: enum_ident,
+      ident: target_ident,
       body: quote! {
         {
           type Error = #err_ident<'__vitrina>;
@@ -996,7 +1075,7 @@ fn emit_from_str(
             Self,
             <Self as ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>>::Error,
           > {
-            Self::#fn_name(__vitrina_s)
+            #parse_call
           }
         }
       },
@@ -1117,12 +1196,16 @@ fn emit_from_str(
     }
   }
 
-  Ok(quote! {
-    #(#collision_errors)*
-    #error_type
-    #from_str_impl
-    #try_from_impl
-  })
+  Ok((
+    quote! {
+      #(#collision_errors)*
+      #error_type
+    },
+    quote! {
+      #from_str_impl
+      #try_from_impl
+    },
+  ))
 }
 
 /// The pattern that matches the variant whatever it holds: `Self::V`, `Self::V(..)` or
@@ -1144,14 +1227,9 @@ fn variant_stem(variant: &VariantModel) -> String {
   }
 }
 
-/// The `#[deprecated]` a helper of the variant inherits beside its own attributes `own`, plus
-/// `#[allow(deprecated)]` so generated bodies can match it cleanly.
+/// The `#[deprecated]` a helper of the variant inherits beside its own attributes `own`.
 fn variant_deprecated(variant: &VariantModel, own: &[syn::Attribute]) -> Vec<TokenStream> {
-  let mut attrs = inherited_deprecation(variant.attrs(), own);
-  if let Some(allow) = deprecation_allow_for(variant.attrs()) {
-    attrs.push(allow);
-  }
-  attrs
+  inherited_deprecation(variant.attrs(), own)
 }
 
 /// Doc lines for an item-level method (`as_str`, `try_from_str`).

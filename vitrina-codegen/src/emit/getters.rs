@@ -20,7 +20,7 @@ use quote::{ToTokens, quote};
 use syn::{Path, Type};
 
 use super::{
-  FieldCx, borrow_target, combined_cfgs, deprecation_allow_for, inherited_deprecation,
+  FieldCx, borrow_target, combined_cfgs, inherited_deprecation,
   method::{Method, Receiver, method_docs},
   names::{Registry, Role, into_name, method_ident},
 };
@@ -316,14 +316,9 @@ fn finish(
 }
 
 /// The field's `#[deprecated]` attributes (including conditional `#[cfg_attr(..., deprecated)]`),
-/// which its methods carry, and the `allow` that lets their bodies read it. A field without one
-/// gives nothing.
+/// which its methods carry. A field without one gives nothing.
 pub(super) fn deprecated(cx: &FieldCx<'_>, own: &[syn::Attribute]) -> Vec<TokenStream> {
-  let mut attrs = inherited_deprecation(cx.field.attrs(), own);
-  if let Some(allow) = deprecation_allow_for(cx.field.attrs()) {
-    attrs.push(allow);
-  }
-  attrs
+  inherited_deprecation(cx.field.attrs(), own)
 }
 
 /// A statement that asserts the field's type is an `Option`, with `Optional`'s diagnostic, for a

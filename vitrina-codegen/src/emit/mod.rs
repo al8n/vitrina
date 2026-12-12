@@ -90,6 +90,7 @@ impl StructModel {
       .map(FieldModel::ty)
       .collect();
     let item = ItemCx {
+      attrs: self.item_attrs(),
       crate_path: self.crate_path(),
       generics: self.generics(),
       vis: self.vis(),
@@ -112,20 +113,32 @@ impl StructModel {
         }
       })
       .collect();
+    let alias_ident = Ident::new("__VitrinaItem", Span::call_site());
+    let target_ident = if item_dep_allow.is_some() {
+      &alias_ident
+    } else {
+      self.ident()
+    };
     let mut registry = Registry::default();
-    let methods = self.emit_methods(
-      &field_cxs,
-      &item_cfgs,
-      item_dep_allow.as_ref(),
-      &mut registry,
-    )?;
-    let default = default::emit(
-      self,
-      &field_cxs,
-      &item_cfgs,
-      item_dep_allow.as_ref(),
-      &mut registry,
-    )?;
+    let methods = self.emit_methods(&field_cxs, &item_cfgs, target_ident, &mut registry)?;
+    let default = default::emit(self, &field_cxs, &item_cfgs, target_ident, &mut registry)?;
+    let main_impls = match &item_dep_allow {
+      Some(allow) => emit_localized_impl_scope(
+        &item_cfgs,
+        allow,
+        &alias_ident,
+        self.ident(),
+        self.generics(),
+        quote! {
+          #methods
+          #default
+        },
+      ),
+      None => quote! {
+        #methods
+        #default
+      },
+    };
     let views = views::emit(
       self.ident(),
       self.generics(),
@@ -135,8 +148,7 @@ impl StructModel {
       item_dep_allow.as_ref(),
     );
     Ok(quote! {
-      #methods
-      #default
+      #main_impls
       #views
     })
   }
@@ -147,7 +159,7 @@ impl StructModel {
     &self,
     fields: &[FieldCx<'_>],
     item_cfgs: &[TokenStream],
-    item_dep_allow: Option<&TokenStream>,
+    target_ident: &Ident,
     registry: &mut Registry,
   ) -> Result<TokenStream, ModelError> {
     let mut methods = Vec::new();
@@ -157,7 +169,7 @@ impl StructModel {
         self,
         cx,
         item_cfgs,
-        item_dep_allow,
+        target_ident,
         registry,
         &mut methods,
         &mut extra_impls,
@@ -167,7 +179,7 @@ impl StructModel {
       self,
       fields,
       item_cfgs,
-      item_dep_allow,
+      target_ident,
       registry,
       &mut methods,
       &mut extra_impls,
@@ -179,12 +191,12 @@ impl StructModel {
     let inherent = (!methods.is_empty()).then(|| {
       emit_impl_item(ImplItem {
         outer_cfgs: item_cfgs,
-        item_attrs: quote!(#item_dep_allow),
+        item_attrs: TokenStream::new(),
         crate_path: self.crate_path(),
         generics: self.generics(),
         extra_impl_lt: None,
         trait_prefix: TokenStream::new(),
-        ident: self.ident(),
+        ident: target_ident,
         body: quote!({ #(#methods)* }),
       })
     });
@@ -251,6 +263,8 @@ impl EnumModel {
 
 /// What every method of an item reads from the item.
 pub(crate) struct ItemCx<'a> {
+  /// The item's outer attributes.
+  pub attrs: &'a [Attribute],
   /// The path of the vitrina runtime.
   pub crate_path: &'a Path,
   /// The item's generics.
@@ -357,6 +371,16 @@ impl FieldCx<'_> {
     &self.raw_preds
   }
 
+  /// Returns the localized `allow(deprecated)` attribute needed when generated code reads, writes,
+  /// or constructs this field, combining inherited item deprecation with the field's own
+  /// existence-conjoined deprecation.
+  pub(crate) fn access_dep_allow(&self) -> Option<TokenStream> {
+    gated_deprecation_allow(&[
+      (&[], self.item.attrs),
+      (&[self.field.cfgs(), self.field.attrs()], self.field.attrs()),
+    ])
+  }
+
   /// Emits a method body that reads or mutably borrows this field as a reference (`&F` or `&mut F`)
   /// and passes that reference expression to `make`.
   pub(crate) fn ref_body(
@@ -365,22 +389,27 @@ impl FieldCx<'_> {
     make: impl Fn(TokenStream) -> TokenStream,
   ) -> TokenStream {
     let access = self.access();
-    if write {
-      make(quote!(&mut #access))
-    } else {
-      make(quote!(&#access))
+    match (write, self.access_dep_allow()) {
+      (true, Some(allow)) => make(quote!({ #allow &mut #access })),
+      (true, None) => make(quote!(&mut #access)),
+      (false, Some(allow)) => make(quote!({ #allow &#access })),
+      (false, None) => make(quote!(&#access)),
     }
   }
 
   /// Emits a method body that returns a copy of this field from `&self`, or moves it out of
   /// `self`. It reads the field by value, never through a reference, so a packed field is fine.
   pub(crate) fn copy_body(&self) -> TokenStream {
-    self.access()
+    let access = self.access();
+    match self.access_dep_allow() {
+      Some(allow) => quote!({ #allow #access }),
+      None => access,
+    }
   }
 
   /// Emits a method body that moves this field out of `self` by value.
   pub(crate) fn move_body(&self) -> TokenStream {
-    self.access()
+    self.copy_body()
   }
 
   /// Emits a `const`-capable `Option` projection calling `func` on a borrowed inner value without
@@ -392,14 +421,23 @@ impl FieldCx<'_> {
     assertion: TokenStream,
   ) -> TokenStream {
     let access = self.access();
+    let allow = self.access_dep_allow();
+    let shared_ref = match &allow {
+      Some(allow) => quote!({ #allow &#access }),
+      None => quote!(&#access),
+    };
     let unwrap_inner = if write {
-      quote!(::core::option::Option::unwrap(::core::option::Option::as_mut(&mut #access)))
+      let mut_ref = match &allow {
+        Some(allow) => quote!({ #allow &mut #access }),
+        None => quote!(&mut #access),
+      };
+      quote!(::core::option::Option::unwrap(::core::option::Option::as_mut(#mut_ref)))
     } else {
-      quote!(::core::option::Option::unwrap(::core::option::Option::as_ref(&#access)))
+      quote!(::core::option::Option::unwrap(::core::option::Option::as_ref(#shared_ref)))
     };
     quote! {
       #assertion
-      if ::core::option::Option::is_some(&#access) {
+      if ::core::option::Option::is_some(#shared_ref) {
         ::core::option::Option::Some(#func(#unwrap_inner))
       } else {
         ::core::option::Option::None
@@ -410,22 +448,43 @@ impl FieldCx<'_> {
   /// Emits a statement assigning `rhs` to this field.
   pub(crate) fn assign_stmt(&self, rhs: TokenStream) -> TokenStream {
     let access = self.access();
-    quote!(#access = #rhs;)
+    match self.access_dep_allow() {
+      Some(allow) => quote! {
+        let __vitrina_rhs = #rhs;
+        #allow
+        {
+          #access = __vitrina_rhs;
+        }
+      },
+      None => quote!(#access = #rhs;),
+    }
   }
 
   /// Emits a statement that mutably borrows this field as `&mut F` and runs `make`.
   pub(crate) fn mutate_stmt(&self, make: impl Fn(TokenStream) -> TokenStream) -> TokenStream {
     let access = self.access();
-    make(quote!(&mut #access))
+    match self.access_dep_allow() {
+      Some(allow) => make(quote!({ #allow &mut #access })),
+      None => make(quote!(&mut #access)),
+    }
   }
 
   /// Emits a statement that reads the field by value as `bool` (preventing deref coercion and
   /// unaligned references on packed structs) and writes its boolean negation back in place (F8).
   pub(crate) fn toggle_stmt(&self) -> TokenStream {
     let access = self.access();
-    quote! {
-      let __vitrina_prev: ::core::primitive::bool = #access;
-      #access = !__vitrina_prev;
+    match self.access_dep_allow() {
+      Some(allow) => quote! {
+        #allow
+        {
+          let __vitrina_prev: ::core::primitive::bool = #access;
+          #access = !__vitrina_prev;
+        }
+      },
+      None => quote! {
+        let __vitrina_prev: ::core::primitive::bool = #access;
+        #access = !__vitrina_prev;
+      },
     }
   }
 }
@@ -785,6 +844,9 @@ fn sized_bound_inner(
     return None;
   }
   if let Some((crate_path, extra_bounds, field_tys)) = input_scope {
+    if lifetimes::input_alias_arg_may_hide_lifetime(form, generics, extra_bounds, field_tys) {
+      return None;
+    }
     if lifetimes::input_may_hide_lifetime(form, generics, extra_bounds, field_tys) {
       let lt = Lifetime::new("'__vitrina_sized", Span::call_site());
       return Some(quote!(
@@ -828,20 +890,33 @@ pub(crate) fn has_target_feature(attrs: &[Attribute]) -> bool {
 /// `#[deprecated]`: unconditional `#[allow(deprecated)]` for a plain `#[deprecated]`,
 /// `#[cfg_attr(cond, allow(deprecated))]` when nested under `#[cfg_attr]`, or `None` when absent.
 pub(crate) fn deprecation_allow_for(attrs: &[Attribute]) -> Option<TokenStream> {
-  deprecation_allow_for_slices(&[attrs])
+  gated_deprecation_allow(&[(&[], attrs)])
 }
 
-/// Like [`deprecation_allow_for`], combining the deprecation conditions across `slices`.
-pub(crate) fn deprecation_allow_for_slices(slices: &[&[Attribute]]) -> Option<TokenStream> {
+/// Combines `(existence_slices, dep_attrs)` pairs, conjoining each entry's `#[cfg]` existence
+/// predicates with its `#[deprecated]` condition before taking their union across entries.
+pub(crate) fn gated_deprecation_allow(
+  entries: &[(&[&[Attribute]], &[Attribute])],
+) -> Option<TokenStream> {
   let wanted = |meta: &Meta| is_builtin(meta.path(), "deprecated");
   let mut conds = Vec::new();
-  for attrs in slices {
-    match presence(attrs, &wanted) {
-      Presence::Always => return Some(quote!(#[allow(deprecated)])),
+  for (existence_slices, dep_attrs) in entries {
+    let mut preds = existence_predicates(existence_slices);
+    match presence(dep_attrs, &wanted) {
       Presence::Never => {}
+      Presence::Always => {
+        if preds.is_empty() {
+          return Some(quote!(#[allow(deprecated)]));
+        }
+        push_unique_tokens(&mut conds, cfg_all(preds));
+      }
       Presence::Under(sub) => {
-        for cond in sub {
-          push_unique_tokens(&mut conds, cond);
+        let dep_cond = cfg_any(sub);
+        if preds.is_empty() {
+          push_unique_tokens(&mut conds, dep_cond);
+        } else {
+          preds.push(dep_cond);
+          push_unique_tokens(&mut conds, cfg_all(preds));
         }
       }
     }
@@ -851,6 +926,77 @@ pub(crate) fn deprecation_allow_for_slices(slices: &[&[Attribute]]) -> Option<To
   } else {
     let cond = cfg_any(conds);
     Some(quote!(#[cfg_attr(#cond, allow(deprecated))]))
+  }
+}
+
+fn alias_generic_param(param: &syn::GenericParam) -> TokenStream {
+  match param {
+    syn::GenericParam::Lifetime(lt) => {
+      let arg = &lt.lifetime;
+      quote!(#arg)
+    }
+    syn::GenericParam::Type(tp) => {
+      let arg = &tp.ident;
+      quote!(#arg)
+    }
+    syn::GenericParam::Const(cp) => {
+      let ident = &cp.ident;
+      let ty = &cp.ty;
+      quote!(const #ident: #ty)
+    }
+  }
+}
+
+fn alias_generics_tokens(generics: &Generics) -> TokenStream {
+  if generics.params.is_empty() {
+    return TokenStream::new();
+  }
+  let params = ordered_generic_params(generics).map(alias_generic_param);
+  quote!(<#(#params),*>)
+}
+
+/// Wraps `impls` in `const _: () = { #item_dep_allow type #alias_ident ... = #ident ...; #impls };`
+/// so item-level deprecation is localized to the private type alias and never suppresses
+/// deprecation diagnostics inside associated methods, constants, or isolated helpers.
+pub(crate) fn emit_localized_impl_scope(
+  item_cfgs: &[TokenStream],
+  item_dep_allow: &TokenStream,
+  alias_ident: &Ident,
+  ident: &Ident,
+  generics: &Generics,
+  impls: TokenStream,
+) -> TokenStream {
+  if impls.is_empty() {
+    return TokenStream::new();
+  }
+  let alias_defs = match active_generics_branches(generics) {
+    Some(branches) => {
+      let defs = branches.into_iter().map(|(branch_cfg, active_gen)| {
+        let alias_gen = alias_generics_tokens(&active_gen);
+        let ty_gen = ty_generics_tokens(&active_gen);
+        quote! {
+          #branch_cfg
+          #item_dep_allow
+          type #alias_ident #alias_gen = #ident #ty_gen;
+        }
+      });
+      quote!(#(#defs)*)
+    }
+    None => {
+      let alias_gen = alias_generics_tokens(generics);
+      let ty_gen = ty_generics_tokens(generics);
+      quote! {
+        #item_dep_allow
+        type #alias_ident #alias_gen = #ident #ty_gen;
+      }
+    }
+  };
+  quote! {
+    #(#item_cfgs)*
+    const _: () = {
+      #alias_defs
+      #impls
+    };
   }
 }
 

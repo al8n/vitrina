@@ -1,20 +1,22 @@
 #[derive(Clone, Copy)]
 #[deprecated = "use NewUnit"]
 pub struct OldUnit;
-#[allow(deprecated)]
-impl OldUnit {
-    /// Creates a new instance.
-    pub const fn new() -> Self {
-        Self
+const _: () = {
+    #[allow(deprecated)]
+    type __VitrinaItem = OldUnit;
+    impl __VitrinaItem {
+        /// Creates a new instance.
+        pub const fn new() -> Self {
+            Self
+        }
     }
-}
-#[automatically_derived]
-#[allow(deprecated)]
-impl ::core::default::Default for OldUnit {
-    fn default() -> Self {
-        Self::new()
+    #[automatically_derived]
+    impl ::core::default::Default for __VitrinaItem {
+        fn default() -> Self {
+            Self::new()
+        }
     }
-}
+};
 #[allow(deprecated)]
 impl ::vitrina::Viewable for OldUnit
 where

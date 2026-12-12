@@ -6,7 +6,8 @@ use syn::{ExprPath, Generics, parse_quote};
 use vitrina_codegen::{
   CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultFnSpec, DefaultMode,
   DefaultModel, DefaultSource, Families, FieldDefault, FieldIdent, FieldModel, FieldShape,
-  FnConversion, Init, OptionShape, Rule, SetterSpec, Site, StructModel, StructShape, ViewImpl,
+  FnConversion, GetterSpec, Init, OptionShape, Rule, SetterSpec, Site, StructModel, StructShape,
+  ViewImpl,
 };
 
 use super::common::{attr, constant, golden, ident, model, named, pub_vis, ty};
@@ -494,8 +495,9 @@ fn deprecated_item_allows_deny_deprecated() {
     .with_default(DefaultModel::new());
 
   let text = golden("deprecated_item_allows_deny_deprecated", &s);
-  // Inherent + Default + 6 view trait impls = 8 `#[allow(deprecated)]`.
-  assert_eq!(text.matches("#[allow(deprecated)]").count(), 8);
+  // Private alias `type __VitrinaItem = OldUnit;` + 6 view trait impls = 7 `#[allow(deprecated)]`.
+  assert!(text.contains("type __VitrinaItem = OldUnit;"));
+  assert_eq!(text.matches("#[allow(deprecated)]").count(), 7);
 }
 
 #[test]
@@ -1603,12 +1605,8 @@ fn ctor_witness_avoids_builder_collision_and_handles_macro_and_projection() {
   assert!(text.contains("__vitrina_witness_1: impl ::core::marker::Copy,"));
   assert!(text.contains("let __vitrina_witness_1_ = ::vitrina::__private::witness(&_src);"));
   assert!(text.contains("_: ::core::marker::PhantomData<*const input!()>,"));
-  assert_eq!(
-    text
-      .matches("fn(&'__vitrina_sized ()) -> *const T::Arg<Input>,")
-      .count(),
-    3
-  );
+  assert!(!text.contains("T::Arg<Input>:"));
+  assert!(!text.contains("PointeeOf"));
   assert!(!text.contains("allow(dead_code)"));
 }
 
@@ -1905,4 +1903,85 @@ fn field_deprecation_scopes_allows_away_from_user_exprs() {
     active_text.contains("Self::__vitrina_ctor_0_build(seed + 1, Self::__vitrina_ctor_0_1())"),
     "{active_text}"
   );
+}
+
+#[test]
+fn multi_lifetime_projection_alias_and_cfg_gated_dep_initializers() {
+  // 1. A multi-lifetime borrowing alias (`type Pair<'a, 'b> = (&'a str, &'b str)`) in a projection
+  //    input (`T::Arg<Pair>`) imposes no common output lifetime on constructors or setters.
+  // 2. Cfg-gated compound initializers (`1 + 2`, `3 + 4`) routed through `__vitrina_ctor_<c>_build`
+  //    are braced (`#[cfg(...)] { 1 + 2 }`) so `#[cfg]` attaches to the whole call argument.
+  let pair_conv =
+    || Conversion::from(FnConversion::new(path("to_count")).with_ty(ty("T::Arg<Pair>")));
+  let count = named("count", "u8")
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("new"))
+        .with_init(Init::Value(parse_quote!(0))),
+    )
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_pair"))
+        .with_conversion(pair_conv()),
+    )
+    .with_families(
+      Families::new().with_setters(vec![SetterSpec::new().with_conversion(pair_conv())]),
+    );
+  let on = named("on", "u8")
+    .with_attrs(vec![
+      attr(quote!(#[cfg(all())])),
+      attr(quote!(#[deprecated = "old"])),
+    ])
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(1 + 2))));
+  let off = named("off", "u8")
+    .with_attrs(vec![
+      attr(quote!(#[cfg(any())])),
+      attr(quote!(#[deprecated = "gone"])),
+    ])
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(3 + 4))));
+  let marker = named("marker", "::core::marker::PhantomData<T>").with_ctor_role(
+    CtorRole::new().with_init(Init::Value(parse_quote!(::core::marker::PhantomData))),
+  );
+  let s = model(vec![count, on, off, marker])
+    .with_generics(parse_quote!(<T: Map>))
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_ctor(CtorModel::new(ident("from_pair")));
+  let text = golden(
+    "multi_lifetime_projection_alias_and_cfg_gated_dep_initializers",
+    &s,
+  );
+  assert!(!text.contains("PointeeOf"));
+  assert!(text.contains("#[cfg(all())]\n            { 1 + 2 },"));
+  assert!(text.contains("#[cfg(any())]\n            { 3 + 4 },"));
+  assert!(!text.contains("#[allow(deprecated)]"));
+}
+
+#[test]
+fn deprecated_item_localizes_allow_and_supports_ctor_deny_deprecated() {
+  // Item-level deprecation is localized to `type __VitrinaItem = OldStruct;`, so user expressions
+  // in `__vitrina_ctor_0` keep the enclosing lint level, while `new(attrs(deny(deprecated)))`,
+  // `get(attrs(deny(deprecated)))`, and `set(attrs(deny(deprecated)))` compile cleanly via
+  // field-scoped allowances.
+  let deny = || CommonOptions::new().with_attrs(vec![attr(quote!(#[deny(deprecated)]))]);
+  let count = named("count", "u8")
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(1 + 2))))
+    .with_families(
+      Families::new()
+        .with_getters(vec![GetterSpec::new().with_common(deny())])
+        .with_setters(vec![SetterSpec::new().with_common(deny())]),
+    );
+  let old = StructModel::new(ident("OldStruct"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_item_attrs(vec![attr(quote!(#[deprecated = "old struct"]))])
+    .with_view_impl(ViewImpl::None)
+    .with_fields(vec![count])
+    .with_ctor(CtorModel::new(ident("new")).with_common(deny()));
+  let text = golden(
+    "deprecated_item_localizes_allow_and_supports_ctor_deny_deprecated",
+    &old,
+  );
+  assert!(text.contains("type __VitrinaItem = OldStruct;"));
+  assert!(!text.contains("#[allow(deprecated)]\n    impl"));
+  assert!(text.contains("#[deny(deprecated)]\n        fn __vitrina_ctor_0() -> Self {\n            Self::__vitrina_ctor_0_build(1 + 2)\n        }"));
 }

@@ -39,9 +39,11 @@ impl InactiveDep {
     }
     /// Returns the view of `gated`.
     #[cfg_attr(any(), deprecated = "not active")]
-    #[cfg_attr(any(), allow(deprecated))]
     pub fn gated(&self) -> ::vitrina::View<'_, u32> {
-        <u32 as ::vitrina::Viewable>::view(&self.gated)
+        <u32 as ::vitrina::Viewable>::view({
+            #[cfg_attr(any(), allow(deprecated))]
+            &self.gated
+        })
     }
     /// Returns the view of `plain`.
     pub fn plain(&self) -> ::vitrina::View<'_, u32> {

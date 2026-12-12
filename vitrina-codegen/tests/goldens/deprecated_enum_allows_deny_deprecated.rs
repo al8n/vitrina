@@ -3,56 +3,6 @@ pub enum LegacyMode {
     Fast,
     Slow,
 }
-#[cfg_attr(all(), allow(deprecated))]
-impl LegacyMode {
-    /// Returns whether `self` is `Fast`.
-    pub const fn is_fast(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::Fast)
-    }
-    /// Returns whether `self` is `Slow`.
-    pub const fn is_slow(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::Slow)
-    }
-    #[inline(always)]
-    const fn __vitrina_as_str(&self) -> &'static ::core::primitive::str {
-        match *self {
-            Self::Fast => "Fast",
-            Self::Slow => "Slow",
-        }
-    }
-    /// Returns the string form of this variant.
-    pub const fn as_str(&self) -> &'static ::core::primitive::str {
-        Self::__vitrina_as_str(self)
-    }
-    /// Parses a variant from its string form.
-    #[allow(clippy::needless_lifetimes)]
-    pub const fn try_from_str<'__vitrina>(
-        __vitrina_s: &'__vitrina ::core::primitive::str,
-    ) -> ::core::result::Result<Self, ParseLegacyModeError<'__vitrina>> {
-        match <::core::primitive::str>::as_bytes(__vitrina_s) {
-            b"Fast" => ::core::result::Result::Ok(Self::Fast),
-            b"Slow" => ::core::result::Result::Ok(Self::Slow),
-            _ => {
-                ::core::result::Result::Err(
-                    <ParseLegacyModeError<
-                        '__vitrina,
-                    >>::__vitrina_new(
-                        ::vitrina::__private::Cow::<
-                            '__vitrina,
-                            ::core::primitive::str,
-                        >::from_ref(__vitrina_s),
-                    ),
-                )
-            }
-        }
-    }
-}
-#[cfg_attr(all(), allow(deprecated))]
-impl ::core::fmt::Display for LegacyMode {
-    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
-    }
-}
 /// The error returned when parsing `LegacyMode` from a string fails.
 pub struct ParseLegacyModeError<'a>(
     ::vitrina::__private::Cow<'a, ::core::primitive::str>,
@@ -112,31 +62,99 @@ impl ::core::fmt::Display for ParseLegacyModeError<'_> {
     }
 }
 impl ::core::error::Error for ParseLegacyModeError<'_> {}
-#[cfg_attr(all(), allow(deprecated))]
-impl ::core::str::FromStr for LegacyMode {
-    type Err = ParseLegacyModeError<'static>;
-    fn from_str(
-        __vitrina_s: &::core::primitive::str,
-    ) -> ::core::result::Result<Self, <Self as ::core::str::FromStr>::Err> {
-        ::core::result::Result::map_err(
-            Self::try_from_str(__vitrina_s),
-            ParseLegacyModeError::into_owned,
-        )
+const _: () = {
+    #[cfg_attr(all(), allow(deprecated))]
+    type __VitrinaItem = LegacyMode;
+    impl __VitrinaItem {
+        /// Returns whether `self` is `Fast`.
+        pub const fn is_fast(&self) -> ::core::primitive::bool {
+            #[cfg_attr(all(), allow(deprecated))]
+            {
+                ::core::matches!(self, Self::Fast)
+            }
+        }
+        /// Returns whether `self` is `Slow`.
+        pub const fn is_slow(&self) -> ::core::primitive::bool {
+            #[cfg_attr(all(), allow(deprecated))]
+            {
+                ::core::matches!(self, Self::Slow)
+            }
+        }
+        #[inline(always)]
+        #[cfg_attr(all(), allow(deprecated))]
+        const fn __vitrina_as_str(&self) -> &'static ::core::primitive::str {
+            match *self {
+                Self::Fast => "Fast",
+                Self::Slow => "Slow",
+            }
+        }
+        /// Returns the string form of this variant.
+        pub const fn as_str(&self) -> &'static ::core::primitive::str {
+            Self::__vitrina_as_str(self)
+        }
+        /// Parses a variant from its string form.
+        #[allow(clippy::needless_lifetimes)]
+        pub const fn try_from_str<'__vitrina>(
+            __vitrina_s: &'__vitrina ::core::primitive::str,
+        ) -> ::core::result::Result<Self, ParseLegacyModeError<'__vitrina>> {
+            match <::core::primitive::str>::as_bytes(__vitrina_s) {
+                b"Fast" => {
+                    #[cfg_attr(all(), allow(deprecated))]
+                    ::core::result::Result::Ok(Self::Fast)
+                }
+                b"Slow" => {
+                    #[cfg_attr(all(), allow(deprecated))]
+                    ::core::result::Result::Ok(Self::Slow)
+                }
+                _ => {
+                    ::core::result::Result::Err(
+                        <ParseLegacyModeError<
+                            '__vitrina,
+                        >>::__vitrina_new(
+                            ::vitrina::__private::Cow::<
+                                '__vitrina,
+                                ::core::primitive::str,
+                            >::from_ref(__vitrina_s),
+                        ),
+                    )
+                }
+            }
+        }
     }
-}
-#[cfg_attr(all(), allow(deprecated))]
-impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
-for LegacyMode {
-    type Error = ParseLegacyModeError<'__vitrina>;
-    fn try_from(
-        __vitrina_s: &'__vitrina ::core::primitive::str,
-    ) -> ::core::result::Result<
-        Self,
-        <Self as ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>>::Error,
-    > {
-        Self::try_from_str(__vitrina_s)
+    impl ::core::fmt::Display for __VitrinaItem {
+        fn fmt(
+            &self,
+            __vitrina_f: &mut ::core::fmt::Formatter<'_>,
+        ) -> ::core::fmt::Result {
+            ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
+        }
     }
-}
+    impl ::core::str::FromStr for __VitrinaItem {
+        type Err = ParseLegacyModeError<'static>;
+        fn from_str(
+            __vitrina_s: &::core::primitive::str,
+        ) -> ::core::result::Result<Self, <Self as ::core::str::FromStr>::Err> {
+            ::core::result::Result::map_err(
+                Self::try_from_str(__vitrina_s),
+                ParseLegacyModeError::into_owned,
+            )
+        }
+    }
+    impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
+    for __VitrinaItem {
+        type Error = ParseLegacyModeError<'__vitrina>;
+        fn try_from(
+            __vitrina_s: &'__vitrina ::core::primitive::str,
+        ) -> ::core::result::Result<
+            Self,
+            <Self as ::core::convert::TryFrom<
+                &'__vitrina ::core::primitive::str,
+            >>::Error,
+        > {
+            Self::try_from_str(__vitrina_s)
+        }
+    }
+};
 #[cfg_attr(all(), allow(deprecated))]
 impl ::vitrina::Viewable for LegacyMode {
     type View<'a> = &'a Self where Self: 'a;

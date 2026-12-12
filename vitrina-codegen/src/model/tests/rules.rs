@@ -668,6 +668,36 @@ fn a_generic_parameter_named_like_the_item_is_refused() {
 }
 
 #[test]
+fn duplicate_ctor_args_are_refused() {
+  // Two extra arguments with one name, whatever the constructor's `cfg`s.
+  let duplicated = |attrs: Vec<syn::Attribute>| {
+    model(vec![field("a", parse_quote!(u8))]).with_ctor(
+      CtorModel::new(ident("new"))
+        .with_common(CommonOptions::new().with_attrs(attrs))
+        .with_arg(CtorArg::new(ident("x"), parse_quote!(u8)))
+        .with_arg(CtorArg::new(
+          syn::parse_str("r#x").unwrap(),
+          parse_quote!(u16),
+        )),
+    )
+  };
+  for attrs in [vec![], vec![parse_quote!(#[cfg(any())])]] {
+    assert_eq!(
+      refusal(duplicated(attrs).check()),
+      (
+        Site::item().with_entry(EntrySite::new("new", 0).with_option("args")),
+        Rule::DuplicateArg(syn::parse_str("r#x").unwrap())
+      )
+    );
+  }
+  assert!(
+    Rule::DuplicateArg(ident("x"))
+      .to_string()
+      .contains("two extra arguments")
+  );
+}
+
+#[test]
 fn a_constructor_parameter_named_like_a_generic_parameter_is_refused() {
   // `fn new(n: usize)` under `impl<const n: usize>` reads the pattern `n` as the constant (E0158),
   // and §22.2 refuses a type parameter so named too, compared unrawed.

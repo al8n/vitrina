@@ -91,3 +91,13 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 - A type macro counts as naming the item's lifetimes, and `'r#a` is `'a`. The tokens of a macro
   call, a format string's included, are the user's to keep off the reserved prefix, and
   `viewable!` refuses `Self` in its generics and predicates (E0411) and `'_` in its type (E0106).
+- The `vitrina-grammar` parser of the `#[vitrina(...)]` attribute. It reasons about no
+  configuration: generated items may share a name under `cfg`s the user makes exclusive, and a
+  real overlap is rustc's duplicate definition. A derive's surviving `#[cfg]` on a field or variant
+  is dropped, and built-in attributes are read by their unrawed name. The derive reads no
+  `#[serde(...)]`, `#[arg(...)]` or `#[clap(...)]`: `check(serde, clap)` is removed. A string
+  literal with a suffix in a vitrina value is refused, a type-level `vec(take = false)` turns off
+  only the `vec` fields' default `take`, and the model refuses two extra arguments of one
+  constructor with one name. Every variant shape parses. A refusal points at its token: a
+  suffixed literal, a reserved attribute path, the refused duplicate argument, and the
+  `target_feature` of an item that generated code calls.

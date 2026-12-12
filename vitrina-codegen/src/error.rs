@@ -358,6 +358,8 @@ pub enum Rule {
   /// A constructor parameter, a field's or an extra argument, named like this type or const
   /// parameter of the item, compared unrawed.
   ParamNamedLikeGeneric(Ident),
+  /// Two extra arguments of one constructor with this name, whatever the constructor's `cfg`s.
+  DuplicateArg(Ident),
 
   // ---- enums ----
   /// `unwrap` or `try_unwrap` written on a variant that is no newtype: a unit variant, a tuple of
@@ -540,6 +542,10 @@ impl fmt::Display for Rule {
         "`default` builds field by field, since no `new` takes zero parameters, and this field \
          has no `default`: declare one, or write `default(fields)`, which gives it \
          `Default::default()`",
+      ),
+      Self::DuplicateArg(name) => write!(
+        f,
+        "two extra arguments of this constructor are named `{name}`: rename one"
       ),
       Self::TargetFeatureOnCalledItem(name) => write!(
         f,

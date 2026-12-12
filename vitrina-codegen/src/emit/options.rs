@@ -10,8 +10,8 @@ use quote::{ToTokens, quote};
 use syn::Visibility;
 
 use super::{
-  ConditionalBounds, FieldCx, ImplItem, combined_cfgs, emit_impl_item, existence_predicates,
-  gated_deprecation_allow, inherited_deprecation,
+  ConditionalBounds, FieldCx, ImplItem, allow_dep_expr, combined_cfgs, emit_impl_item,
+  existence_predicates, gated_deprecation_allow, inherited_deprecation,
   method::{Method, Receiver, doc_attrs, method_docs},
   names::{Registry, default_const_name, default_fn_name, method_ident},
   push_unique_tokens,
@@ -175,10 +175,7 @@ pub(super) fn emit(
 
       let mut predicates: Vec<TokenStream> = cx.sized_bound().into_iter().collect();
       let body = match use_const {
-        Some(const_ident) => match &const_ref_allow {
-          Some(allow) => quote!({ #allow Self::#const_ident }),
-          None => quote!(Self::#const_ident),
-        },
+        Some(const_ident) => allow_dep_expr(const_ref_allow.as_ref(), quote!(Self::#const_ident)),
         None => {
           if needs_default_bound {
             predicates.push(quote!(#ty: ::core::default::Default));
@@ -276,16 +273,14 @@ pub(super) fn default_init(
   let const_info = match default.constant() {
     Some(spec) => {
       let name = const_name(cx, spec)?;
-      let call = match gated_deprecation_allow(&[
+      let allow = gated_deprecation_allow(&[
         (&[cx.field.cfgs(), cx.field.attrs()], cx.field.attrs()),
         (
           &[cx.field.cfgs(), cx.field.attrs(), spec.common().attrs()],
           spec.common().attrs(),
         ),
-      ]) {
-        Some(allow) => quote!({ #allow Self::#name }),
-        None => quote!(Self::#name),
-      };
+      ]);
+      let call = allow_dep_expr(allow.as_ref(), quote!(Self::#name));
       Some((
         call,
         combine_preds(&existence_predicates(&[spec.common().attrs()])),
@@ -302,16 +297,14 @@ pub(super) fn default_init(
         .map(ToTokens::to_token_stream)
         .collect();
       let name = fn_name(cx, spec)?;
-      let call = match gated_deprecation_allow(&[
+      let allow = gated_deprecation_allow(&[
         (&[cx.field.cfgs(), cx.field.attrs()], cx.field.attrs()),
         (
           &[cx.field.cfgs(), cx.field.attrs(), spec.common().attrs()],
           spec.common().attrs(),
         ),
-      ]) {
-        Some(allow) => quote!({ #allow Self::#name() }),
-        None => quote!(Self::#name()),
-      };
+      ]);
+      let call = allow_dep_expr(allow.as_ref(), quote!(Self::#name()));
       Some((
         call,
         combine_preds(&existence_predicates(&[spec.common().attrs()])),

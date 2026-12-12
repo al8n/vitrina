@@ -3,54 +3,6 @@ pub enum Kind {
     Member,
     UserPost,
 }
-impl Kind {
-    /// Returns whether `self` is `Member`.
-    pub const fn is_member(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::Member)
-    }
-    /// Returns whether `self` is `UserPost`.
-    pub const fn is_user_post(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::UserPost)
-    }
-    /// Returns the string form of this variant.
-    pub const fn as_str(&self) -> &'static ::core::primitive::str {
-        match *self {
-            Self::Member => "Member",
-            Self::UserPost => "UserPost",
-        }
-    }
-    /// Parses a variant from its string form.
-    #[allow(clippy::needless_lifetimes)]
-    pub const fn try_from_str<'__vitrina>(
-        __vitrina_s: &'__vitrina ::core::primitive::str,
-    ) -> ::core::result::Result<Self, BadKind<'__vitrina>> {
-        let __vitrina_bytes = <::core::primitive::str>::as_bytes(
-            <::core::primitive::str>::trim_ascii(__vitrina_s),
-        );
-        if ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"member")
-            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"usr")
-        {
-            return ::core::result::Result::Ok(Self::Member);
-        }
-        if ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"userpost")
-            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"user_post")
-            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"user-post")
-            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"user post")
-        {
-            return ::core::result::Result::Ok(Self::UserPost);
-        }
-        ::core::result::Result::Err(
-            <BadKind<
-                '__vitrina,
-            >>::__vitrina_new(
-                ::vitrina::__private::Cow::<
-                    '__vitrina,
-                    ::core::primitive::str,
-                >::from_ref(__vitrina_s),
-            ),
-        )
-    }
-}
 /// The error returned when parsing `Kind` from a string fails.
 pub struct BadKind<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);
 impl<'a> BadKind<'a> {
@@ -105,6 +57,54 @@ impl ::core::fmt::Display for BadKind<'_> {
     }
 }
 impl ::core::error::Error for BadKind<'_> {}
+impl Kind {
+    /// Returns whether `self` is `Member`.
+    pub const fn is_member(&self) -> ::core::primitive::bool {
+        ::core::matches!(self, Self::Member)
+    }
+    /// Returns whether `self` is `UserPost`.
+    pub const fn is_user_post(&self) -> ::core::primitive::bool {
+        ::core::matches!(self, Self::UserPost)
+    }
+    /// Returns the string form of this variant.
+    pub const fn as_str(&self) -> &'static ::core::primitive::str {
+        match *self {
+            Self::Member => "Member",
+            Self::UserPost => "UserPost",
+        }
+    }
+    /// Parses a variant from its string form.
+    #[allow(clippy::needless_lifetimes)]
+    pub const fn try_from_str<'__vitrina>(
+        __vitrina_s: &'__vitrina ::core::primitive::str,
+    ) -> ::core::result::Result<Self, BadKind<'__vitrina>> {
+        let __vitrina_bytes = <::core::primitive::str>::as_bytes(
+            <::core::primitive::str>::trim_ascii(__vitrina_s),
+        );
+        if ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"member")
+            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"usr")
+        {
+            return ::core::result::Result::Ok(Self::Member);
+        }
+        if ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"userpost")
+            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"user_post")
+            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"user-post")
+            || ::vitrina::__private::eq_ignore_ascii_case(__vitrina_bytes, b"user post")
+        {
+            return ::core::result::Result::Ok(Self::UserPost);
+        }
+        ::core::result::Result::Err(
+            <BadKind<
+                '__vitrina,
+            >>::__vitrina_new(
+                ::vitrina::__private::Cow::<
+                    '__vitrina,
+                    ::core::primitive::str,
+                >::from_ref(__vitrina_s),
+            ),
+        )
+    }
+}
 impl ::core::str::FromStr for Kind {
     type Err = BadKind<'static>;
     fn from_str(

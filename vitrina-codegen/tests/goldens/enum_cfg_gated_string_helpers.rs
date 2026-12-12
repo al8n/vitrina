@@ -2,58 +2,6 @@ pub enum CfgText {
     On,
     Off,
 }
-impl CfgText {
-    /// Returns whether `self` is `On`.
-    pub const fn is_on(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::On)
-    }
-    /// Returns whether `self` is `Off`.
-    pub const fn is_off(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::Off)
-    }
-    #[cfg(any())]
-    #[inline(always)]
-    const fn __vitrina_as_str(&self) -> &'static ::core::primitive::str {
-        match *self {
-            Self::On => "On",
-            Self::Off => "Off",
-        }
-    }
-    /// Returns the string form of this variant.
-    #[cfg(any())]
-    pub const fn as_str(&self) -> &'static ::core::primitive::str {
-        Self::__vitrina_as_str(self)
-    }
-    /// Parses a variant from its string form.
-    #[allow(clippy::needless_lifetimes)]
-    #[cfg(any())]
-    pub const fn try_from_str<'__vitrina>(
-        __vitrina_s: &'__vitrina ::core::primitive::str,
-    ) -> ::core::result::Result<Self, ParseCfgTextError<'__vitrina>> {
-        match <::core::primitive::str>::as_bytes(__vitrina_s) {
-            b"On" => ::core::result::Result::Ok(Self::On),
-            b"Off" => ::core::result::Result::Ok(Self::Off),
-            _ => {
-                ::core::result::Result::Err(
-                    <ParseCfgTextError<
-                        '__vitrina,
-                    >>::__vitrina_new(
-                        ::vitrina::__private::Cow::<
-                            '__vitrina,
-                            ::core::primitive::str,
-                        >::from_ref(__vitrina_s),
-                    ),
-                )
-            }
-        }
-    }
-}
-#[cfg(any())]
-impl ::core::fmt::Display for CfgText {
-    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
-    }
-}
 #[cfg(any())]
 /// The error returned when parsing `CfgText` from a string fails.
 pub struct ParseCfgTextError<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);
@@ -119,6 +67,58 @@ impl ::core::fmt::Display for ParseCfgTextError<'_> {
 }
 #[cfg(any())]
 impl ::core::error::Error for ParseCfgTextError<'_> {}
+impl CfgText {
+    /// Returns whether `self` is `On`.
+    pub const fn is_on(&self) -> ::core::primitive::bool {
+        ::core::matches!(self, Self::On)
+    }
+    /// Returns whether `self` is `Off`.
+    pub const fn is_off(&self) -> ::core::primitive::bool {
+        ::core::matches!(self, Self::Off)
+    }
+    #[cfg(any())]
+    #[inline(always)]
+    const fn __vitrina_as_str(&self) -> &'static ::core::primitive::str {
+        match *self {
+            Self::On => "On",
+            Self::Off => "Off",
+        }
+    }
+    /// Returns the string form of this variant.
+    #[cfg(any())]
+    pub const fn as_str(&self) -> &'static ::core::primitive::str {
+        Self::__vitrina_as_str(self)
+    }
+    /// Parses a variant from its string form.
+    #[allow(clippy::needless_lifetimes)]
+    #[cfg(any())]
+    pub const fn try_from_str<'__vitrina>(
+        __vitrina_s: &'__vitrina ::core::primitive::str,
+    ) -> ::core::result::Result<Self, ParseCfgTextError<'__vitrina>> {
+        match <::core::primitive::str>::as_bytes(__vitrina_s) {
+            b"On" => ::core::result::Result::Ok(Self::On),
+            b"Off" => ::core::result::Result::Ok(Self::Off),
+            _ => {
+                ::core::result::Result::Err(
+                    <ParseCfgTextError<
+                        '__vitrina,
+                    >>::__vitrina_new(
+                        ::vitrina::__private::Cow::<
+                            '__vitrina,
+                            ::core::primitive::str,
+                        >::from_ref(__vitrina_s),
+                    ),
+                )
+            }
+        }
+    }
+}
+#[cfg(any())]
+impl ::core::fmt::Display for CfgText {
+    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
+    }
+}
 #[cfg(any())]
 impl ::core::str::FromStr for CfgText {
     type Err = ParseCfgTextError<'static>;

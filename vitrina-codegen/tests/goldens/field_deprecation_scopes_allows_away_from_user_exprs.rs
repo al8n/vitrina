@@ -42,7 +42,8 @@ impl InactiveDep {
     pub fn gated(&self) -> ::vitrina::View<'_, u32> {
         <u32 as ::vitrina::Viewable>::view({
             #[cfg_attr(any(), allow(deprecated))]
-            &self.gated
+            let __vitrina_dep = &self.gated;
+            __vitrina_dep
         })
     }
     /// Returns the view of `plain`.

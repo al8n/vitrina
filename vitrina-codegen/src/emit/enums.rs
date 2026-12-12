@@ -15,9 +15,9 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, LitByteStr};
 
 use super::{
-  ImplItem, borrow_target, cfg_all, cfg_any, combined_cfgs, deprecation_allow_for, emit_impl_item,
-  emit_localized_impl_scope, existence_cfgs, existence_predicates, gated_deprecation_allow,
-  inherited_deprecation,
+  ImplItem, allow_dep_expr, borrow_target, cfg_all, cfg_any, combined_cfgs, deprecation_allow_for,
+  emit_impl_item, emit_localized_impl_scope, existence_cfgs, existence_predicates,
+  gated_deprecation_allow, inherited_deprecation,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
   push_unique_tokens,
@@ -853,10 +853,10 @@ fn emit_from_str(
           let lits = forms
             .iter()
             .map(|form| LitByteStr::new(form.as_bytes(), Span::call_site()));
-          let ok_expr = match &variant_access_allows[index] {
-            Some(allow) => quote!({ #allow ::core::result::Result::Ok(Self::#vident) }),
-            None => quote!(::core::result::Result::Ok(Self::#vident)),
-          };
+          let ok_expr = allow_dep_expr(
+            variant_access_allows[index].as_ref(),
+            quote!(::core::result::Result::Ok(Self::#vident)),
+          );
           Some(quote! {
             #(#cfgs)*
             #(#lits)|* => #ok_expr,
@@ -896,10 +896,10 @@ fn emit_from_str(
             let lit = LitByteStr::new(form.as_bytes(), Span::call_site());
             quote!(#c::__private::eq_ignore_ascii_case(__vitrina_bytes, #lit))
           });
-          let ok_expr = match &variant_access_allows[index] {
-            Some(allow) => quote!({ #allow ::core::result::Result::Ok(Self::#vident) }),
-            None => quote!(::core::result::Result::Ok(Self::#vident)),
-          };
+          let ok_expr = allow_dep_expr(
+            variant_access_allows[index].as_ref(),
+            quote!(::core::result::Result::Ok(Self::#vident)),
+          );
           Some(quote! {
             #(#cfgs)*
             if #(#conds)||* {
@@ -1030,10 +1030,8 @@ fn emit_from_str(
       .predicates
       .extend(common.bounds().iter().cloned());
   }
-  let parse_call = match deprecation_allow_for(common.attrs()) {
-    Some(allow) => quote!({ #allow Self::#fn_name(__vitrina_s) }),
-    None => quote!(Self::#fn_name(__vitrina_s)),
-  };
+  let parse_allow = deprecation_allow_for(common.attrs());
+  let parse_call = allow_dep_expr(parse_allow.as_ref(), quote!(Self::#fn_name(__vitrina_s)));
 
   let from_str_impl = emit_impl_item(ImplItem {
     outer_cfgs: &parse_cfgs,

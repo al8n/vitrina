@@ -68,17 +68,11 @@ const _: () = {
     impl __VitrinaItem {
         /// Returns whether `self` is `Fast`.
         pub const fn is_fast(&self) -> ::core::primitive::bool {
-            #[cfg_attr(all(), allow(deprecated))]
-            {
-                ::core::matches!(self, Self::Fast)
-            }
+            #[cfg_attr(all(), allow(deprecated))] { ::core::matches!(self, Self::Fast) }
         }
         /// Returns whether `self` is `Slow`.
         pub const fn is_slow(&self) -> ::core::primitive::bool {
-            #[cfg_attr(all(), allow(deprecated))]
-            {
-                ::core::matches!(self, Self::Slow)
-            }
+            #[cfg_attr(all(), allow(deprecated))] { ::core::matches!(self, Self::Slow) }
         }
         #[inline(always)]
         #[cfg_attr(all(), allow(deprecated))]
@@ -100,11 +94,13 @@ const _: () = {
             match <::core::primitive::str>::as_bytes(__vitrina_s) {
                 b"Fast" => {
                     #[cfg_attr(all(), allow(deprecated))]
-                    ::core::result::Result::Ok(Self::Fast)
+                    let __vitrina_dep = ::core::result::Result::Ok(Self::Fast);
+                    __vitrina_dep
                 }
                 b"Slow" => {
                     #[cfg_attr(all(), allow(deprecated))]
-                    ::core::result::Result::Ok(Self::Slow)
+                    let __vitrina_dep = ::core::result::Result::Ok(Self::Slow);
+                    __vitrina_dep
                 }
                 _ => {
                     ::core::result::Result::Err(
@@ -147,9 +143,7 @@ const _: () = {
             __vitrina_s: &'__vitrina ::core::primitive::str,
         ) -> ::core::result::Result<
             Self,
-            <Self as ::core::convert::TryFrom<
-                &'__vitrina ::core::primitive::str,
-            >>::Error,
+            <Self as ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>>::Error,
         > {
             Self::try_from_str(__vitrina_s)
         }

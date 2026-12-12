@@ -76,10 +76,7 @@ impl ActiveMode {
     /// Returns whether `self` is `Legacy`.
     #[deprecated = "legacy"]
     pub const fn is_legacy(&self) -> ::core::primitive::bool {
-        #[cfg_attr(any(), allow(deprecated))]
-        {
-            ::core::matches!(self, Self::Legacy)
-        }
+        #[cfg_attr(any(), allow(deprecated))] { ::core::matches!(self, Self::Legacy) }
     }
     #[inline(always)]
     #[cfg_attr(any(), allow(deprecated))]
@@ -104,7 +101,8 @@ impl ActiveMode {
             #[cfg(any())]
             b"Legacy" => {
                 #[cfg_attr(any(), allow(deprecated))]
-                ::core::result::Result::Ok(Self::Legacy)
+                let __vitrina_dep = ::core::result::Result::Ok(Self::Legacy);
+                __vitrina_dep
             }
             _ => {
                 ::core::result::Result::Err(

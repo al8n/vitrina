@@ -5,6 +5,63 @@ pub enum Accent {
     CafeUpper,
     CafeLower,
 }
+/// The error returned when parsing `Accent` from a string fails.
+pub struct ParseAccentError<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);
+impl<'a> ParseAccentError<'a> {
+    #[inline(always)]
+    const fn __vitrina_new(
+        __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
+    ) -> Self {
+        Self(__vitrina_input)
+    }
+    /// Returns the input that was rejected.
+    pub const fn input(&self) -> &::core::primitive::str {
+        ::vitrina::__private::cow_as_str(&self.0)
+    }
+    /// Converts this error into an owned `'static` error.
+    pub fn into_owned(self) -> ParseAccentError<'static> {
+        ParseAccentError(::vitrina::__private::into_owned_str(self.0))
+    }
+}
+impl ::core::fmt::Debug for ParseAccentError<'_> {
+    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        ::core::fmt::DebugTuple::finish(
+            ::core::fmt::DebugTuple::field(
+                &mut ::core::fmt::Formatter::debug_tuple(
+                    __vitrina_f,
+                    "ParseAccentError",
+                ),
+                &::vitrina::__private::cow_as_str(&self.0),
+            ),
+        )
+    }
+}
+#[automatically_derived]
+impl ::core::clone::Clone for ParseAccentError<'_> {
+    fn clone(&self) -> Self {
+        Self(::core::clone::Clone::clone(&self.0))
+    }
+}
+impl ::core::cmp::PartialEq for ParseAccentError<'_> {
+    fn eq(&self, __vitrina_other: &Self) -> ::core::primitive::bool {
+        ::core::cmp::PartialEq::eq(
+            ::vitrina::__private::cow_as_str(&self.0),
+            ::vitrina::__private::cow_as_str(&__vitrina_other.0),
+        )
+    }
+}
+impl ::core::cmp::Eq for ParseAccentError<'_> {}
+impl ::core::fmt::Display for ParseAccentError<'_> {
+    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        ::vitrina::__private::fmt_parse_error(
+            __vitrina_f,
+            "Accent",
+            ::vitrina::__private::cow_as_str(&self.0),
+            &["É", "é", "cafÉ", "café"],
+        )
+    }
+}
+impl ::core::error::Error for ParseAccentError<'_> {}
 impl Accent {
     /// Returns whether `self` is `Upper`.
     pub const fn is_upper(&self) -> ::core::primitive::bool {
@@ -74,63 +131,6 @@ impl Accent {
         )
     }
 }
-/// The error returned when parsing `Accent` from a string fails.
-pub struct ParseAccentError<'a>(::vitrina::__private::Cow<'a, ::core::primitive::str>);
-impl<'a> ParseAccentError<'a> {
-    #[inline(always)]
-    const fn __vitrina_new(
-        __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
-    ) -> Self {
-        Self(__vitrina_input)
-    }
-    /// Returns the input that was rejected.
-    pub const fn input(&self) -> &::core::primitive::str {
-        ::vitrina::__private::cow_as_str(&self.0)
-    }
-    /// Converts this error into an owned `'static` error.
-    pub fn into_owned(self) -> ParseAccentError<'static> {
-        ParseAccentError(::vitrina::__private::into_owned_str(self.0))
-    }
-}
-impl ::core::fmt::Debug for ParseAccentError<'_> {
-    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        ::core::fmt::DebugTuple::finish(
-            ::core::fmt::DebugTuple::field(
-                &mut ::core::fmt::Formatter::debug_tuple(
-                    __vitrina_f,
-                    "ParseAccentError",
-                ),
-                &::vitrina::__private::cow_as_str(&self.0),
-            ),
-        )
-    }
-}
-#[automatically_derived]
-impl ::core::clone::Clone for ParseAccentError<'_> {
-    fn clone(&self) -> Self {
-        Self(::core::clone::Clone::clone(&self.0))
-    }
-}
-impl ::core::cmp::PartialEq for ParseAccentError<'_> {
-    fn eq(&self, __vitrina_other: &Self) -> ::core::primitive::bool {
-        ::core::cmp::PartialEq::eq(
-            ::vitrina::__private::cow_as_str(&self.0),
-            ::vitrina::__private::cow_as_str(&__vitrina_other.0),
-        )
-    }
-}
-impl ::core::cmp::Eq for ParseAccentError<'_> {}
-impl ::core::fmt::Display for ParseAccentError<'_> {
-    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        ::vitrina::__private::fmt_parse_error(
-            __vitrina_f,
-            "Accent",
-            ::vitrina::__private::cow_as_str(&self.0),
-            &["É", "é", "cafÉ", "café"],
-        )
-    }
-}
-impl ::core::error::Error for ParseAccentError<'_> {}
 impl ::core::str::FromStr for Accent {
     type Err = ParseAccentError<'static>;
     fn from_str(

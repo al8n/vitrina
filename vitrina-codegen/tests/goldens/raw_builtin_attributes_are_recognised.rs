@@ -11,7 +11,8 @@ impl S {
     pub fn old(&self) -> ::vitrina::View<'_, u32> {
         <u32 as ::vitrina::Viewable>::view({
             #[allow(deprecated)]
-            &self.old
+            let __vitrina_dep = &self.old;
+            __vitrina_dep
         })
     }
     /// Returns the view of `current`.

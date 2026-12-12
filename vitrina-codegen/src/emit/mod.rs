@@ -389,22 +389,20 @@ impl FieldCx<'_> {
     make: impl Fn(TokenStream) -> TokenStream,
   ) -> TokenStream {
     let access = self.access();
-    match (write, self.access_dep_allow()) {
-      (true, Some(allow)) => make(quote!({ #allow &mut #access })),
-      (true, None) => make(quote!(&mut #access)),
-      (false, Some(allow)) => make(quote!({ #allow &#access })),
-      (false, None) => make(quote!(&#access)),
-    }
+    let allow = self.access_dep_allow();
+    let expr = if write {
+      quote!(&mut #access)
+    } else {
+      quote!(&#access)
+    };
+    make(allow_dep_expr(allow.as_ref(), expr))
   }
 
   /// Emits a method body that returns a copy of this field from `&self`, or moves it out of
   /// `self`. It reads the field by value, never through a reference, so a packed field is fine.
   pub(crate) fn copy_body(&self) -> TokenStream {
-    let access = self.access();
-    match self.access_dep_allow() {
-      Some(allow) => quote!({ #allow #access }),
-      None => access,
-    }
+    let allow = self.access_dep_allow();
+    allow_dep_expr(allow.as_ref(), self.access())
   }
 
   /// Emits a method body that moves this field out of `self` by value.
@@ -422,15 +420,9 @@ impl FieldCx<'_> {
   ) -> TokenStream {
     let access = self.access();
     let allow = self.access_dep_allow();
-    let shared_ref = match &allow {
-      Some(allow) => quote!({ #allow &#access }),
-      None => quote!(&#access),
-    };
+    let shared_ref = allow_dep_expr(allow.as_ref(), quote!(&#access));
     let unwrap_inner = if write {
-      let mut_ref = match &allow {
-        Some(allow) => quote!({ #allow &mut #access }),
-        None => quote!(&mut #access),
-      };
+      let mut_ref = allow_dep_expr(allow.as_ref(), quote!(&mut #access));
       quote!(::core::option::Option::unwrap(::core::option::Option::as_mut(#mut_ref)))
     } else {
       quote!(::core::option::Option::unwrap(::core::option::Option::as_ref(#shared_ref)))
@@ -463,10 +455,8 @@ impl FieldCx<'_> {
   /// Emits a statement that mutably borrows this field as `&mut F` and runs `make`.
   pub(crate) fn mutate_stmt(&self, make: impl Fn(TokenStream) -> TokenStream) -> TokenStream {
     let access = self.access();
-    match self.access_dep_allow() {
-      Some(allow) => make(quote!({ #allow &mut #access })),
-      None => make(quote!(&mut #access)),
-    }
+    let allow = self.access_dep_allow();
+    make(allow_dep_expr(allow.as_ref(), quote!(&mut #access)))
   }
 
   /// Emits a statement that reads the field by value as `bool` (preventing deref coercion and
@@ -884,6 +874,21 @@ pub(crate) fn has_target_feature(attrs: &[Attribute]) -> bool {
     presence(attrs, &|meta| is_builtin(meta.path(), "target_feature")),
     Presence::Never
   )
+}
+
+/// Wraps `expr` in a two-statement block carrying `allow` on its `let` binding, so `allow`
+/// applies strictly to `expr` in any expression position (call arguments, struct initializers,
+/// `return`, tail expressions, and packed field reads) without triggering `unused_braces`,
+/// `E0658`, or `clippy::let_and_return`.
+pub(crate) fn allow_dep_expr(allow: Option<&TokenStream>, expr: TokenStream) -> TokenStream {
+  match allow {
+    Some(allow) => quote!({
+      #allow
+      let __vitrina_dep = #expr;
+      __vitrina_dep
+    }),
+    None => expr,
+  }
 }
 
 /// Returns `#[allow(deprecated)]` under the exact condition(s) where `attrs` carries

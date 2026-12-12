@@ -8,7 +8,8 @@ impl S {
     pub fn legacy(&self) -> ::vitrina::View<'_, u32> {
         <u32 as ::vitrina::Viewable>::view({
             #[cfg_attr(all(), allow(deprecated))]
-            &self.legacy
+            let __vitrina_dep = &self.legacy;
+            __vitrina_dep
         })
     }
 }

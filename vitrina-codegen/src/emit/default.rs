@@ -16,9 +16,9 @@ use quote::{ToTokens, quote};
 use syn::{ext::IdentExt, parse_quote};
 
 use super::{
-  ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, ctors::ctor_field_bounds,
-  deprecation_allow_for, emit_impl_item, existence_cfgs, names::Registry, options,
-  push_unique_tokens,
+  ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, allow_dep_expr,
+  ctors::ctor_field_bounds, deprecation_allow_for, emit_impl_item, existence_cfgs, names::Registry,
+  options, push_unique_tokens,
 };
 use crate::{
   ModelError,
@@ -95,10 +95,8 @@ fn emit_delegate_default(
     push_unique_tokens(&mut extra_uncond, bound.to_token_stream());
   }
   let name = ctor.name();
-  let body = match deprecation_allow_for(ctor.common().attrs()) {
-    Some(allow) => quote!({ #allow Self::#name() }),
-    None => quote!(Self::#name()),
-  };
+  let allow = deprecation_allow_for(ctor.common().attrs());
+  let body = allow_dep_expr(allow.as_ref(), quote!(Self::#name()));
   Ok(emit_impl(
     cx,
     outer_cfgs,

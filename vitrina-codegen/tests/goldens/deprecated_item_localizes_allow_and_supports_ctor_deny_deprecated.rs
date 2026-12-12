@@ -31,7 +31,8 @@ const _: () = {
         pub fn count(&self) -> ::vitrina::View<'_, u8> {
             <u8 as ::vitrina::Viewable>::view({
                 #[allow(deprecated)]
-                &self.count
+                let __vitrina_dep = &self.count;
+                __vitrina_dep
             })
         }
         /// Sets `count`.

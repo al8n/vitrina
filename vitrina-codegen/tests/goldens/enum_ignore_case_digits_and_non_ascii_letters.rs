@@ -4,6 +4,65 @@ pub enum StatusCode {
     CafeOrder,
     TokyoBar,
 }
+/// The error returned when parsing `StatusCode` from a string fails.
+pub struct ParseStatusCodeError<'a>(
+    ::vitrina::__private::Cow<'a, ::core::primitive::str>,
+);
+impl<'a> ParseStatusCodeError<'a> {
+    #[inline(always)]
+    const fn __vitrina_new(
+        __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
+    ) -> Self {
+        Self(__vitrina_input)
+    }
+    /// Returns the input that was rejected.
+    pub const fn input(&self) -> &::core::primitive::str {
+        ::vitrina::__private::cow_as_str(&self.0)
+    }
+    /// Converts this error into an owned `'static` error.
+    pub fn into_owned(self) -> ParseStatusCodeError<'static> {
+        ParseStatusCodeError(::vitrina::__private::into_owned_str(self.0))
+    }
+}
+impl ::core::fmt::Debug for ParseStatusCodeError<'_> {
+    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        ::core::fmt::DebugTuple::finish(
+            ::core::fmt::DebugTuple::field(
+                &mut ::core::fmt::Formatter::debug_tuple(
+                    __vitrina_f,
+                    "ParseStatusCodeError",
+                ),
+                &::vitrina::__private::cow_as_str(&self.0),
+            ),
+        )
+    }
+}
+#[automatically_derived]
+impl ::core::clone::Clone for ParseStatusCodeError<'_> {
+    fn clone(&self) -> Self {
+        Self(::core::clone::Clone::clone(&self.0))
+    }
+}
+impl ::core::cmp::PartialEq for ParseStatusCodeError<'_> {
+    fn eq(&self, __vitrina_other: &Self) -> ::core::primitive::bool {
+        ::core::cmp::PartialEq::eq(
+            ::vitrina::__private::cow_as_str(&self.0),
+            ::vitrina::__private::cow_as_str(&__vitrina_other.0),
+        )
+    }
+}
+impl ::core::cmp::Eq for ParseStatusCodeError<'_> {}
+impl ::core::fmt::Display for ParseStatusCodeError<'_> {
+    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        ::vitrina::__private::fmt_parse_error(
+            __vitrina_f,
+            "StatusCode",
+            ::vitrina::__private::cow_as_str(&self.0),
+            &["HTTP2XXResponse", "CaféOrder", "foo東京Bar"],
+        )
+    }
+}
+impl ::core::error::Error for ParseStatusCodeError<'_> {}
 impl StatusCode {
     /// Returns whether `self` is `HTTP2XXResponse`.
     pub const fn is_http2xx_response(&self) -> ::core::primitive::bool {
@@ -100,65 +159,6 @@ impl StatusCode {
         )
     }
 }
-/// The error returned when parsing `StatusCode` from a string fails.
-pub struct ParseStatusCodeError<'a>(
-    ::vitrina::__private::Cow<'a, ::core::primitive::str>,
-);
-impl<'a> ParseStatusCodeError<'a> {
-    #[inline(always)]
-    const fn __vitrina_new(
-        __vitrina_input: ::vitrina::__private::Cow<'a, ::core::primitive::str>,
-    ) -> Self {
-        Self(__vitrina_input)
-    }
-    /// Returns the input that was rejected.
-    pub const fn input(&self) -> &::core::primitive::str {
-        ::vitrina::__private::cow_as_str(&self.0)
-    }
-    /// Converts this error into an owned `'static` error.
-    pub fn into_owned(self) -> ParseStatusCodeError<'static> {
-        ParseStatusCodeError(::vitrina::__private::into_owned_str(self.0))
-    }
-}
-impl ::core::fmt::Debug for ParseStatusCodeError<'_> {
-    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        ::core::fmt::DebugTuple::finish(
-            ::core::fmt::DebugTuple::field(
-                &mut ::core::fmt::Formatter::debug_tuple(
-                    __vitrina_f,
-                    "ParseStatusCodeError",
-                ),
-                &::vitrina::__private::cow_as_str(&self.0),
-            ),
-        )
-    }
-}
-#[automatically_derived]
-impl ::core::clone::Clone for ParseStatusCodeError<'_> {
-    fn clone(&self) -> Self {
-        Self(::core::clone::Clone::clone(&self.0))
-    }
-}
-impl ::core::cmp::PartialEq for ParseStatusCodeError<'_> {
-    fn eq(&self, __vitrina_other: &Self) -> ::core::primitive::bool {
-        ::core::cmp::PartialEq::eq(
-            ::vitrina::__private::cow_as_str(&self.0),
-            ::vitrina::__private::cow_as_str(&__vitrina_other.0),
-        )
-    }
-}
-impl ::core::cmp::Eq for ParseStatusCodeError<'_> {}
-impl ::core::fmt::Display for ParseStatusCodeError<'_> {
-    fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-        ::vitrina::__private::fmt_parse_error(
-            __vitrina_f,
-            "StatusCode",
-            ::vitrina::__private::cow_as_str(&self.0),
-            &["HTTP2XXResponse", "CaféOrder", "foo東京Bar"],
-        )
-    }
-}
-impl ::core::error::Error for ParseStatusCodeError<'_> {}
 impl ::core::str::FromStr for StatusCode {
     type Err = ParseStatusCodeError<'static>;
     fn from_str(

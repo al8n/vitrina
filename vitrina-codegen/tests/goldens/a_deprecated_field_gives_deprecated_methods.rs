@@ -9,7 +9,8 @@ impl S {
     pub fn old(&self) -> ::vitrina::View<'_, u32> {
         <u32 as ::vitrina::Viewable>::view({
             #[allow(deprecated)]
-            &self.old
+            let __vitrina_dep = &self.old;
+            __vitrina_dep
         })
     }
     /// Returns the mutable view of `old`.
@@ -17,7 +18,8 @@ impl S {
     pub fn old_mut(&mut self) -> ::vitrina::ViewMut<'_, u32> {
         <u32 as ::vitrina::ViewableMut>::view_mut({
             #[allow(deprecated)]
-            &mut self.old
+            let __vitrina_dep = &mut self.old;
+            __vitrina_dep
         })
     }
     /// Returns the view of `current`.

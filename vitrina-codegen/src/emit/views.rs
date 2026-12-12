@@ -10,9 +10,7 @@ use proc_macro2::{Ident, Span, TokenStream};
 use quote::quote;
 use syn::{Generics, Path, ext::IdentExt, parse_quote};
 
-use super::{
-  ImplItem, active_generics_branches, deprecated_allow, emit_impl_item, ty_generics_tokens,
-};
+use super::{ImplItem, active_generics_branches, emit_impl_item, ty_generics_tokens};
 use crate::model::ViewImpl;
 
 /// Writes the view impls of the item `ident`.
@@ -22,7 +20,7 @@ pub(super) fn emit(
   crate_path: &Path,
   view_impl: ViewImpl,
   item_cfgs: &[TokenStream],
-  item_deprecated: bool,
+  item_dep_allow: Option<&TokenStream>,
 ) -> TokenStream {
   let by_copy = match view_impl {
     ViewImpl::None => return TokenStream::new(),
@@ -42,7 +40,7 @@ pub(super) fn emit(
   }
   let c = crate_path;
   let lifetime = fresh_lifetime(&generics);
-  let dep_allow = deprecated_allow(item_deprecated);
+  let dep_allow = item_dep_allow;
 
   let (view, view_body, viewer, option_viewer) = if by_copy {
     (

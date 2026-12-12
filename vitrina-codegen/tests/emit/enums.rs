@@ -337,8 +337,14 @@ fn deprecated_enum_allows_deny_deprecated() {
     .with_display(true)
     .with_parse(FromStrSpec::new());
   let text = golden_enum("deprecated_enum_allows_deny_deprecated", &model);
-  // Inherent + Display + FromStr + TryFrom + 6 view trait impls = 10 `#[allow(deprecated)]`.
-  assert_eq!(text.matches("#[allow(deprecated)]").count(), 10);
+  // Inherent + Display + FromStr + TryFrom + 6 view trait impls = 10 conditional allows.
+  assert_eq!(
+    text
+      .matches("#[cfg_attr(all(), allow(deprecated))]")
+      .count(),
+    10
+  );
+  assert!(!text.contains("#[allow(deprecated)]"));
 }
 
 #[test]
@@ -566,4 +572,44 @@ fn a_gated_parser_checks_its_strings_under_its_gate() {
   let space_text = super::common::pretty(space_alias.emit_item().unwrap());
   assert!(space_text.contains("cannot parse \\\" \\\" back"));
   assert!(!space_text.contains("b\"\""));
+}
+
+#[test]
+fn cfg_variant_enum_compiles_under_forbid_unreachable_patterns() {
+  // Neither a 2-variant enum whose sibling is `#[cfg(any())]`-disabled nor a 3-variant enum with
+  // two active variants and one `#[cfg(any())]` variant emits `#[allow(unreachable_patterns)]`,
+  // and fallback wildcard arms + `__vitrina_variant_name` are gated on sibling cfg conditions when
+  // all sibling variants are cfg-gated.
+  let defaults = VariantFamilies::new()
+    .with_unwraps(vec![UnwrapSpec::new().with_common(constant())])
+    .with_try_unwraps(vec![TryUnwrapSpec::new().with_common(constant())]);
+  let two_cfg = enum_model(
+    "TwoCfg",
+    vec![
+      VariantModel::new(ident("A")).with_payload(ty("i64")),
+      VariantModel::new(ident("B"))
+        .with_payload(ty("i64"))
+        .with_cfgs(vec![attr(quote!(#[cfg(any())]))]),
+    ],
+  )
+  .with_defaults(defaults);
+  let text = golden_enum(
+    "cfg_variant_enum_compiles_under_forbid_unreachable_patterns",
+    &two_cfg,
+  );
+  assert!(!text.contains("unreachable_patterns"));
+  assert!(text.contains("#[cfg(any())]\n    const fn __vitrina_variant_name("));
+
+  let three_cfg = enum_model(
+    "E",
+    vec![
+      VariantModel::new(ident("A")),
+      VariantModel::new(ident("B")),
+      VariantModel::new(ident("C")).with_cfgs(vec![attr(quote!(#[cfg(any())]))]),
+    ],
+  );
+  let three_text = super::common::pretty(three_cfg.emit_item().unwrap());
+  assert!(!three_text.contains("unreachable_patterns"));
+  assert!(three_text.contains("::core::matches!(self, Self::A)"));
+  assert!(three_text.contains("::core::matches!(self, Self::B)"));
 }

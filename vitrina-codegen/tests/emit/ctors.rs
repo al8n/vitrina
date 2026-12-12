@@ -1603,7 +1603,12 @@ fn ctor_witness_avoids_builder_collision_and_handles_macro_and_projection() {
   assert!(text.contains("__vitrina_witness_1: impl ::core::marker::Copy,"));
   assert!(text.contains("let __vitrina_witness_1_ = ::vitrina::__private::witness(&_src);"));
   assert!(text.contains("_: ::core::marker::PhantomData<*const input!()>,"));
-  assert!(!text.contains("T::Arg<Input>: ::core::marker::Sized"));
+  assert_eq!(
+    text
+      .matches("fn(&'__vitrina_sized ()) -> *const T::Arg<Input>,")
+      .count(),
+    3
+  );
   assert!(!text.contains("allow(dead_code)"));
 }
 
@@ -1662,6 +1667,11 @@ fn qualified_projection_inputs_keep_sized_bounds() {
         .with_ctor(ident("from_opaque"))
         .with_init(Init::Value(parse_quote!(T::sized_len(&extra)))),
     )
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_u8"))
+        .with_init(Init::Value(parse_quote!(T::prim_len(&extra)))),
+    )
     .with_families(Families::new().with_setters(vec![SetterSpec::new().with_conversion(conv())]));
   let marker = named("marker", "::core::marker::PhantomData<T>")
     .with_ctor_role(
@@ -1702,6 +1712,9 @@ fn qualified_projection_inputs_keep_sized_bounds() {
     .with_ctor(
       CtorModel::new(ident("from_opaque"))
         .with_arg(CtorArg::new(ident("extra"), ty("T::SizedArg<impl Copy>"))),
+    )
+    .with_ctor(
+      CtorModel::new(ident("from_u8")).with_arg(CtorArg::new(ident("extra"), ty("T::Prim<u8>"))),
     );
   let text = golden("qualified_projection_inputs_keep_sized_bounds", &s);
   assert_eq!(
@@ -1712,7 +1725,7 @@ fn qualified_projection_inputs_keep_sized_bounds() {
   );
   assert_eq!(
     text
-      .matches("fn(&()) -> *const <T as Super>::SuperArg,")
+      .matches("fn(&'__vitrina_sized ()) -> *const <T as Super>::SuperArg,")
       .count(),
     5
   );
@@ -1724,7 +1737,15 @@ fn qualified_projection_inputs_keep_sized_bounds() {
     2
   );
   assert_eq!(
-    text.matches("T::Chunk<N>: ::core::marker::Sized,").count(),
+    text
+      .matches("fn(&'__vitrina_sized ()) -> *const T::Chunk<N>,")
+      .count(),
+    2
+  );
+  assert_eq!(
+    text
+      .matches("fn(&'__vitrina_sized ()) -> *const T::Prim<u8>,")
+      .count(),
     2
   );
   assert!(!text.contains("T::SizedArg<impl Copy>:"));
@@ -1791,5 +1812,97 @@ fn ctor_helper_preserves_macro_error_and_hrtb_hidden_lifetime() {
   assert!(
     hook_text.contains("let __vitrina_witness_1 = ::vitrina::__private::witness(&_hook);"),
     "{hook_text}"
+  );
+}
+
+#[test]
+fn const_param_shadowed_by_borrowing_alias_in_projection() {
+  // When `type N<'a> = &'a str` coexists with `const N: usize`, an unbraced `T::Arg<N>` stays
+  // namespace-ambiguous and uses `PointeeOf` rather than copying bare `T::Arg<N>` into `where`.
+  let len = named("len", "usize").with_ctor_role(
+    CtorRole::new()
+      .with_ctor(ident("from_alias"))
+      .with_init(Init::Value(parse_quote!(T::arg_len(&extra)))),
+  );
+  let marker = named("marker", "::core::marker::PhantomData<T>").with_ctor_role(
+    CtorRole::new().with_init(Init::Value(parse_quote!(::core::marker::PhantomData))),
+  );
+  let s = model(vec![len, marker])
+    .with_generics(parse_quote!(<T: Family, const N: usize = 2>))
+    .with_defaults(no_getters())
+    .with_ctor(
+      CtorModel::new(ident("from_alias")).with_arg(CtorArg::new(ident("extra"), ty("T::Arg<N>"))),
+    );
+  let text = golden("const_param_shadowed_by_borrowing_alias_in_projection", &s);
+  assert_eq!(
+    text
+      .matches("fn(&'__vitrina_sized ()) -> *const T::Arg<N>,")
+      .count(),
+    2
+  );
+  assert!(!text.contains("T::Arg<N>: ::core::marker::Sized"));
+}
+
+#[test]
+fn field_deprecation_scopes_allows_away_from_user_exprs() {
+  // 1. An inactive `#[cfg_attr(any(), deprecated)]` on one field emits only
+  //    `#[cfg_attr(any(), allow(deprecated))]` on generated references to that field, leaving zero
+  //    unconditional `#[allow(deprecated)]` anywhere in constructors, helpers, getters, or Default.
+  // 2. Even an active `#[deprecated]` on a field with `init(value = …)` isolates struct assembly
+  //    into `__vitrina_ctor_<c>_build` so user expressions evaluate outside `#[allow(deprecated)]`.
+  let gated = named("gated", "u32")
+    .with_attrs(vec![attr(
+      quote!(#[cfg_attr(any(), deprecated = "not active")]),
+    )])
+    .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(1))));
+  let plain = named("plain", "u32")
+    .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(2))))
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("with_extra"))
+        .with_init(Init::Value(parse_quote!(extra + 2))),
+    );
+  let inactive = StructModel::new(ident("InactiveDep"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_view_impl(ViewImpl::None)
+    .with_fields(vec![gated, plain])
+    .with_ctor(CtorModel::new(ident("new")))
+    .with_ctor(
+      CtorModel::new(ident("with_extra")).with_arg(CtorArg::new(ident("extra"), ty("u32"))),
+    )
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
+  let text = golden(
+    "field_deprecation_scopes_allows_away_from_user_exprs",
+    &inactive,
+  );
+  assert!(!text.contains("#[allow(deprecated)]"));
+  assert_eq!(
+    text
+      .matches("#[cfg_attr(any(), allow(deprecated))]")
+      .count(),
+    4
+  );
+
+  let active_dep = named("old", "u32")
+    .with_attrs(vec![attr(quote!(#[deprecated = "old field"]))])
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(seed + 1))));
+  let sibling =
+    named("fresh", "u32").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(10))));
+  let active_model = model(vec![active_dep, sibling])
+    .with_defaults(no_getters())
+    .with_ctor(CtorModel::new(ident("new")).with_arg(CtorArg::new(ident("seed"), ty("u32"))));
+  let active_text = super::common::pretty(active_model.emit_item().unwrap());
+  assert!(
+    active_text.contains("fn __vitrina_ctor_0_build("),
+    "{active_text}"
+  );
+  assert_eq!(
+    active_text.matches("#[allow(deprecated)]").count(),
+    1,
+    "{active_text}"
+  );
+  assert!(
+    active_text.contains("Self::__vitrina_ctor_0_build(seed + 1, Self::__vitrina_ctor_0_1())"),
+    "{active_text}"
   );
 }

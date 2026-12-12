@@ -219,7 +219,7 @@ impl KnownLifetimeFree {
     let mut this = Self::default();
     for param in &generics.params {
       match param {
-        GenericParam::Type(tp) => {
+        GenericParam::Type(tp) if super::existence_predicates(&[&tp.attrs]).is_empty() => {
           for bound in &tp.bounds {
             this.collect_bound(bound, generics);
           }
@@ -227,7 +227,9 @@ impl KnownLifetimeFree {
             this.collect_ty(default, generics);
           }
         }
-        GenericParam::Const(cp) => this.collect_ty(&cp.ty, generics),
+        GenericParam::Const(cp) if super::existence_predicates(&[&cp.attrs]).is_empty() => {
+          this.collect_ty(&cp.ty, generics);
+        }
         _ => {}
       }
     }
@@ -322,7 +324,7 @@ impl KnownLifetimeFree {
             }
           }
         } else if !starts_at_self_or_param(&path.path, generics)
-          && !is_const_param(&path.path, generics)
+          && !shares_const_param_name(&path.path, generics)
         {
           if let Some(last) = path.path.segments.last() {
             if !segment_takes_lifetime_or_parens(last) {
@@ -415,7 +417,7 @@ fn starts_at_self_or_param(path: &Path, generics: &Generics) -> bool {
     })
 }
 
-fn is_const_param(path: &Path, generics: &Generics) -> bool {
+fn shares_const_param_name(path: &Path, generics: &Generics) -> bool {
   path.leading_colon.is_none()
     && path.segments.len() == 1
     && path.segments.first().is_some_and(|first| {
@@ -475,7 +477,7 @@ fn is_qualified_primitive(path: &Path) -> bool {
 /// parameter in Rust (E0107), so only its generic arguments (and, for a qualified path, the trait
 /// segment before `::Assoc`) can hide an elided lifetime.
 pub(super) fn may_hide_lifetime(ty: &Type, generics: &Generics) -> bool {
-  may_hide_lifetime_with(ty, generics, &KnownLifetimeFree::default(), true)
+  may_hide_lifetime_with(ty, generics, &KnownLifetimeFree::default())
 }
 
 /// Like [`may_hide_lifetime`], discounting trait and type paths already established as taking zero
@@ -487,93 +489,64 @@ pub(super) fn input_may_hide_lifetime(
   field_tys: &[&Type],
 ) -> bool {
   let known = KnownLifetimeFree::from_scope(generics, extra_bounds, field_tys);
-  may_hide_lifetime_with(ty, generics, &known, true)
+  may_hide_lifetime_with(ty, generics, &known)
 }
 
-/// Whether `ty` may hide an elided lifetime in a non-trait position (a type argument, `qself.ty`,
-/// or a trait object bound) even after discounting paths established in the item or method scope.
-pub(super) fn input_args_may_hide_lifetime(
-  ty: &Type,
-  generics: &Generics,
-  extra_bounds: &[WherePredicate],
-  field_tys: &[&Type],
-) -> bool {
-  let known = KnownLifetimeFree::from_scope(generics, extra_bounds, field_tys);
-  may_hide_lifetime_with(ty, generics, &known, false)
-}
-
-fn may_hide_lifetime_with(
-  ty: &Type,
-  generics: &Generics,
-  known: &KnownLifetimeFree,
-  check_unknown_qself_traits: bool,
-) -> bool {
+fn may_hide_lifetime_with(ty: &Type, generics: &Generics, known: &KnownLifetimeFree) -> bool {
   match ty {
     Type::Macro(_) => true,
     Type::Path(path) => {
       if let Some(qself) = &path.qself {
-        if may_hide_lifetime_with(&qself.ty, generics, known, check_unknown_qself_traits) {
+        if may_hide_lifetime_with(&qself.ty, generics, known) {
           return true;
         }
         let trait_end = qself.position;
-        let trait_is_free = !check_unknown_qself_traits
-          || (trait_end > 0
-            && known.contains_prefix(
-              path.path.leading_colon.is_some(),
-              &path.path.segments,
-              trait_end,
-            ));
+        let trait_is_free = trait_end > 0
+          && known.contains_prefix(
+            path.path.leading_colon.is_some(),
+            &path.path.segments,
+            trait_end,
+          );
         for (idx, seg) in path.path.segments.iter().enumerate() {
           let is_trait_seg = trait_end > 0 && idx + 1 == trait_end;
-          if segment_may_hide_lifetime(
-            seg,
-            is_trait_seg && !trait_is_free,
-            generics,
-            known,
-            check_unknown_qself_traits,
-          ) {
+          if segment_may_hide_lifetime(seg, is_trait_seg && !trait_is_free, generics, known) {
             return true;
           }
         }
         return false;
       }
-      if is_qualified_primitive(&path.path) || is_const_param(&path.path, generics) {
+      if is_qualified_primitive(&path.path) {
         return false;
       }
       if starts_at_self_or_param(&path.path, generics) {
-        return path.path.segments.iter().skip(1).any(|seg| {
-          segment_may_hide_lifetime(seg, false, generics, known, check_unknown_qself_traits)
-        });
+        return path
+          .path
+          .segments
+          .iter()
+          .skip(1)
+          .any(|seg| segment_may_hide_lifetime(seg, false, generics, known));
       }
       let len = path.path.segments.len();
       let path_is_free =
         known.contains_prefix(path.path.leading_colon.is_some(), &path.path.segments, len);
       path.path.segments.iter().enumerate().any(|(idx, seg)| {
-        segment_may_hide_lifetime(
-          seg,
-          idx + 1 == len && !path_is_free,
-          generics,
-          known,
-          check_unknown_qself_traits,
-        )
+        segment_may_hide_lifetime(seg, idx + 1 == len && !path_is_free, generics, known)
       })
     }
-    Type::Reference(r) => {
-      may_hide_lifetime_with(&r.elem, generics, known, check_unknown_qself_traits)
-    }
-    Type::Array(a) => may_hide_lifetime_with(&a.elem, generics, known, check_unknown_qself_traits),
-    Type::Group(g) => may_hide_lifetime_with(&g.elem, generics, known, check_unknown_qself_traits),
-    Type::Paren(p) => may_hide_lifetime_with(&p.elem, generics, known, check_unknown_qself_traits),
-    Type::Ptr(p) => may_hide_lifetime_with(&p.elem, generics, known, check_unknown_qself_traits),
-    Type::Slice(s) => may_hide_lifetime_with(&s.elem, generics, known, check_unknown_qself_traits),
+    Type::Reference(r) => may_hide_lifetime_with(&r.elem, generics, known),
+    Type::Array(a) => may_hide_lifetime_with(&a.elem, generics, known),
+    Type::Group(g) => may_hide_lifetime_with(&g.elem, generics, known),
+    Type::Paren(p) => may_hide_lifetime_with(&p.elem, generics, known),
+    Type::Ptr(p) => may_hide_lifetime_with(&p.elem, generics, known),
+    Type::Slice(s) => may_hide_lifetime_with(&s.elem, generics, known),
     Type::Tuple(t) => t
       .elems
       .iter()
-      .any(|e| may_hide_lifetime_with(e, generics, known, check_unknown_qself_traits)),
+      .any(|e| may_hide_lifetime_with(e, generics, known)),
     Type::TraitObject(o) => o
       .bounds
       .iter()
-      .any(|b| bound_may_hide_lifetime(b, generics, known, check_unknown_qself_traits)),
+      .any(|b| bound_may_hide_lifetime(b, generics, known)),
     _ => false,
   }
 }
@@ -583,7 +556,6 @@ fn segment_may_hide_lifetime(
   can_elide_own_lifetime: bool,
   generics: &Generics,
   known: &KnownLifetimeFree,
-  check_unknown_qself_traits: bool,
 ) -> bool {
   match &seg.arguments {
     PathArguments::None => can_elide_own_lifetime,
@@ -595,7 +567,7 @@ fn segment_may_hide_lifetime(
       if can_elide_own_lifetime && !has_lt {
         return true;
       }
-      angle_args_may_hide_lifetime(args, generics, known, check_unknown_qself_traits)
+      angle_args_may_hide_lifetime(args, generics, known)
     }
     // `Fn(&T) -> &U` binds its own lifetimes.
     PathArguments::Parenthesized(_) => false,
@@ -606,24 +578,23 @@ fn angle_args_may_hide_lifetime(
   args: &AngleBracketedGenericArguments,
   generics: &Generics,
   known: &KnownLifetimeFree,
-  check_unknown_qself_traits: bool,
 ) -> bool {
   args.args.iter().any(|arg| match arg {
-    GenericArgument::Type(t) => {
-      may_hide_lifetime_with(t, generics, known, check_unknown_qself_traits)
-    }
+    GenericArgument::Type(t) => may_hide_lifetime_with(t, generics, known),
     GenericArgument::AssocType(a) => {
-      a.generics.as_ref().is_some_and(|g| {
-        angle_args_may_hide_lifetime(g, generics, known, check_unknown_qself_traits)
-      }) || may_hide_lifetime_with(&a.ty, generics, known, check_unknown_qself_traits)
+      a.generics
+        .as_ref()
+        .is_some_and(|g| angle_args_may_hide_lifetime(g, generics, known))
+        || may_hide_lifetime_with(&a.ty, generics, known)
     }
     GenericArgument::Constraint(c) => {
-      c.generics.as_ref().is_some_and(|g| {
-        angle_args_may_hide_lifetime(g, generics, known, check_unknown_qself_traits)
-      }) || c
-        .bounds
-        .iter()
-        .any(|b| bound_may_hide_lifetime(b, generics, known, check_unknown_qself_traits))
+      c.generics
+        .as_ref()
+        .is_some_and(|g| angle_args_may_hide_lifetime(g, generics, known))
+        || c
+          .bounds
+          .iter()
+          .any(|b| bound_may_hide_lifetime(b, generics, known))
     }
     _ => false,
   })
@@ -693,7 +664,6 @@ fn bound_may_hide_lifetime(
   bound: &TypeParamBound,
   generics: &Generics,
   known: &KnownLifetimeFree,
-  check_unknown_qself_traits: bool,
 ) -> bool {
   match bound {
     TypeParamBound::Trait(tb) => {
@@ -701,13 +671,7 @@ fn bound_may_hide_lifetime(
       let trait_is_free =
         known.contains_prefix(tb.path.leading_colon.is_some(), &tb.path.segments, len);
       tb.path.segments.iter().enumerate().any(|(idx, seg)| {
-        segment_may_hide_lifetime(
-          seg,
-          idx + 1 == len && !trait_is_free,
-          generics,
-          known,
-          check_unknown_qself_traits,
-        )
+        segment_may_hide_lifetime(seg, idx + 1 == len && !trait_is_free, generics, known)
       })
     }
     _ => false,

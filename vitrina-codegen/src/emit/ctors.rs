@@ -27,8 +27,8 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, Type};
 
 use super::{
-  ChainMethod, ConditionalBounds, FieldCx, Presence, cfg_all, cfg_any, deprecated_allow,
-  evaluation_attrs, existence_cfgs, has_deprecated_attr, is_builtin,
+  ChainMethod, ConditionalBounds, FieldCx, Presence, cfg_all, cfg_any, deprecation_allow_for,
+  evaluation_attrs, existence_cfgs, is_builtin,
   lifetimes::{
     Elision, Single, fill_elided, holds_type_macro, may_hide_lifetime, same as same_lifetime,
   },
@@ -49,8 +49,7 @@ struct CtorCx<'a> {
   model: &'a StructModel,
   fields: &'a [FieldCx<'a>],
   item_cfgs: &'a [TokenStream],
-  item_deprecated: bool,
-  has_deprecated: bool,
+  item_dep_allow: Option<&'a TokenStream>,
 }
 
 /// Emits every constructor declared on `model`.
@@ -58,7 +57,7 @@ pub(super) fn emit(
   model: &StructModel,
   fields: &[FieldCx<'_>],
   item_cfgs: &[TokenStream],
-  item_deprecated: bool,
+  item_dep_allow: Option<&TokenStream>,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
   extra_impls: &mut Vec<TokenStream>,
@@ -67,18 +66,7 @@ pub(super) fn emit(
     model,
     fields,
     item_cfgs,
-    item_deprecated,
-    has_deprecated: fields.iter().any(|cx| {
-      has_deprecated_attr(cx.field.attrs())
-        || cx.field.default().is_some_and(|default| {
-          default
-            .constant()
-            .is_some_and(|c| has_deprecated_attr(c.common().attrs()))
-            || default
-              .func()
-              .is_some_and(|f| has_deprecated_attr(f.common().attrs()))
-        })
-    }),
+    item_dep_allow,
   };
 
   for (ctor_index, ctor) in model.ctors().iter().enumerate() {
@@ -249,8 +237,7 @@ fn emit_one(
     model,
     fields,
     item_cfgs,
-    item_deprecated,
-    has_deprecated,
+    item_dep_allow,
   } = *ctor_cx;
   let ctor_site = Site::item().with_entry(EntrySite::new("new", ctor_index));
   let common = ctor.common();
@@ -380,6 +367,10 @@ fn emit_one(
   let mut builder_params = Vec::new();
   let mut builder_args = Vec::new();
   let mut field_inits = Vec::new();
+  let mut build_fn_params = Vec::new();
+  let mut build_fn_fields = Vec::new();
+  let mut build_call_args = Vec::new();
+  let mut needs_dep_build_helper = false;
   let mut used_witness_params: Vec<usize> = Vec::new();
 
   for (field_idx, cx) in fields.iter().enumerate() {
@@ -597,15 +588,25 @@ fn emit_one(
         let FieldIdent::Named(field_name) = field.ident() else {
           continue;
         };
+        let field_dep_allow = deprecation_allow_for(field.attrs());
+        if field_dep_allow.is_some()
+          && matches!(role.and_then(CtorRole::init), Some(Init::Value(_)))
+        {
+          needs_dep_build_helper = true;
+        }
+        let build_param = Ident::new(&format!("__vitrina_f{field_idx}"), Span::call_site());
+        build_fn_params.push(quote!(#(#cfgs)* #build_param: #ty));
+        build_fn_fields.push(quote!(#(#cfgs)* #field_dep_allow #field_name: #build_param));
+        build_call_args.push(quote!(#(#cfgs)* #init_expr));
         // Use shorthand only when the emitter bound the parameter from `field_name` itself; a
         // user-provided expression (`init(value = …)`) or `rename` keeps its own token hygiene,
         // wrapped in `{ … }` when spelled like `field_name` to satisfy `redundant_field_names`.
         if own_field_shorthand {
-          field_inits.push(quote!(#(#cfgs)* #field_name));
+          field_inits.push(quote!(#(#cfgs)* #field_dep_allow #field_name));
         } else if *field_name == init_expr.to_string() {
-          field_inits.push(quote!(#(#cfgs)* #field_name: { #init_expr }));
+          field_inits.push(quote!(#(#cfgs)* #field_dep_allow #field_name: { #init_expr }));
         } else {
-          field_inits.push(quote!(#(#cfgs)* #field_name: #init_expr));
+          field_inits.push(quote!(#(#cfgs)* #field_dep_allow #field_name: #init_expr));
         }
       }
       StructShape::Tuple => {
@@ -626,6 +627,28 @@ fn emit_one(
   }
 
   let construct = match model.shape() {
+    StructShape::Named if needs_dep_build_helper => {
+      let build_helper = names.fresh_hidden(
+        &format!("__vitrina_ctor_{ctor_index}_build"),
+        ctor_site.clone(),
+        &ctor_cfgs,
+      );
+      emit_ctor_helper(
+        &CtorHelper {
+          scope: &scope,
+          cfgs: &ctor_cfgs,
+          name: &build_helper,
+          attrs: quote!(#[allow(clippy::too_many_arguments)]),
+          generics: TokenStream::new(),
+          params: quote!(#(#build_fn_params),*),
+          ret_ty: quote!(Self),
+          body: quote!(Self { #(#build_fn_fields,)* }),
+        },
+        out,
+        extra_impls,
+      );
+      quote!(Self::#build_helper(#(#build_call_args),*))
+    }
     StructShape::Named => quote!(Self { #(#field_inits,)* }),
     StructShape::Tuple => quote!(Self(#(#field_inits,)*)),
     StructShape::Unit => quote!(Self),
@@ -696,11 +719,11 @@ fn emit_one(
     None => vec!["Creates a new instance.".to_owned()],
   };
 
-  let mut attrs = Vec::new();
-  if has_deprecated {
-    attrs.push(quote!(#[allow(deprecated)]));
-  }
-  attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
+  let attrs: Vec<TokenStream> = common
+    .attrs()
+    .iter()
+    .map(ToTokens::to_token_stream)
+    .collect();
 
   let vis = common.vis().unwrap_or(model.vis());
   let params_tokens = quote!(#(#params),*);
@@ -748,7 +771,6 @@ fn emit_one(
       out.push(method.into_token_stream());
     }
   } else {
-    let dep_allow = deprecated_allow(item_deprecated);
     let doc_attrs = super::method::doc_attrs(&docs);
     let const_kw = constness.then(|| quote!(const));
     let name = ctor.name();
@@ -763,7 +785,7 @@ fn emit_one(
       crate_path: model.crate_path(),
       generics: model.generics(),
       ident: model.ident(),
-      impl_attrs: quote!(#dep_allow),
+      impl_attrs: quote!(#item_dep_allow),
       base_preds: &ctor_bounds,
       fn_head,
       fn_body,
@@ -910,7 +932,6 @@ fn emit_ctor_helper(
     ..
   } = scope;
   let const_kw = constness.then(|| quote!(const));
-  let dep_allow = deprecated_allow(ctor_cx.has_deprecated);
 
   if !default_bounds.has_gated() {
     let mut predicates = default_bounds.unconditional().to_vec();
@@ -922,7 +943,6 @@ fn emit_ctor_helper(
       #(#cfgs)*
       #inline
       #attrs
-      #dep_allow
       #(#eval_attrs)*
       #const_kw fn #name #generics (#params) -> #ret_ty #where_clause {
         #body
@@ -939,7 +959,6 @@ fn emit_ctor_helper(
         #branch_cfg
         #inline
         #attrs
-        #dep_allow
         #(#eval_attrs)*
         #const_kw fn #name #generics (#params) -> #ret_ty #where_clause {
           #body
@@ -949,11 +968,10 @@ fn emit_ctor_helper(
   } else {
     let mut outer_cfgs = ctor_cx.item_cfgs.to_vec();
     outer_cfgs.extend(cfgs.iter().cloned());
-    let item_dep_allow = deprecated_allow(ctor_cx.item_deprecated);
+    let item_dep_allow = ctor_cx.item_dep_allow;
     let fn_head = quote! {
       #inline
       #attrs
-      #dep_allow
       #(#eval_attrs)*
       #const_kw fn #name #generics (#params) -> #ret_ty
     };

@@ -6,17 +6,14 @@ pub enum Value {
 }
 impl Value {
     /// Returns whether `self` is `Empty`.
-    #[allow(unreachable_patterns)]
     pub const fn is_empty(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Empty)
     }
     /// Returns whether `self` is `Int`.
-    #[allow(unreachable_patterns)]
     pub const fn is_int(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Int(..))
     }
     /// Returns the payload of `Int`, panicking on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn unwrap_int(self) -> i64 {
         match self {
             Self::Int(__vitrina_value) => __vitrina_value,
@@ -26,7 +23,6 @@ impl Value {
         }
     }
     /// Returns a reference to the payload of `Int`, panicking on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn unwrap_int_ref(&self) -> &i64 {
         match *self {
             Self::Int(ref __vitrina_value) => __vitrina_value,
@@ -34,7 +30,6 @@ impl Value {
         }
     }
     /// Returns a mutable reference to the payload of `Int`, panicking on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn unwrap_int_mut(&mut self) -> &mut i64 {
         match *self {
             Self::Int(ref mut __vitrina_value) => __vitrina_value,
@@ -42,7 +37,6 @@ impl Value {
         }
     }
     /// Returns the payload of `Int`, or `Err(self)` on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn try_unwrap_int(self) -> ::core::result::Result<i64, Self> {
         match self {
             Self::Int(__vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
@@ -50,7 +44,6 @@ impl Value {
         }
     }
     /// Returns a reference to the payload of `Int`, or `Err(self)` on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn try_unwrap_int_ref(&self) -> ::core::result::Result<&i64, &Self> {
         match *self {
             Self::Int(ref __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
@@ -58,7 +51,6 @@ impl Value {
         }
     }
     /// Returns a mutable reference to the payload of `Int`, or `Err(self)` on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn try_unwrap_int_mut(
         &mut self,
     ) -> ::core::result::Result<&mut i64, &mut Self> {
@@ -71,13 +63,11 @@ impl Value {
     }
     #[cfg(all())]
     /// Returns whether `self` is `Pair`.
-    #[allow(unreachable_patterns)]
     pub const fn is_pair(&self) -> ::core::primitive::bool {
         ::core::matches!(self, Self::Pair(..))
     }
     #[cfg(all())]
     /// Returns the payload of `Pair`, panicking on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn unwrap_pair(self) -> (u32, u32) {
         match self {
             Self::Pair(__vitrina_value) => __vitrina_value,
@@ -88,7 +78,6 @@ impl Value {
     }
     #[cfg(all())]
     /// Returns a reference to the payload of `Pair`, panicking on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn unwrap_pair_ref(&self) -> &(u32, u32) {
         match *self {
             Self::Pair(ref __vitrina_value) => __vitrina_value,
@@ -97,7 +86,6 @@ impl Value {
     }
     #[cfg(all())]
     /// Returns a mutable reference to the payload of `Pair`, panicking on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn unwrap_pair_mut(&mut self) -> &mut (u32, u32) {
         match *self {
             Self::Pair(ref mut __vitrina_value) => __vitrina_value,
@@ -106,7 +94,6 @@ impl Value {
     }
     #[cfg(all())]
     /// Returns the payload of `Pair`, or `Err(self)` on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn try_unwrap_pair(self) -> ::core::result::Result<(u32, u32), Self> {
         match self {
             Self::Pair(__vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
@@ -115,7 +102,6 @@ impl Value {
     }
     #[cfg(all())]
     /// Returns a reference to the payload of `Pair`, or `Err(self)` on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn try_unwrap_pair_ref(
         &self,
     ) -> ::core::result::Result<&(u32, u32), &Self> {
@@ -128,7 +114,6 @@ impl Value {
     }
     #[cfg(all())]
     /// Returns a mutable reference to the payload of `Pair`, or `Err(self)` on any other variant.
-    #[allow(unreachable_patterns)]
     pub const fn try_unwrap_pair_mut(
         &mut self,
     ) -> ::core::result::Result<&mut (u32, u32), &mut Self> {

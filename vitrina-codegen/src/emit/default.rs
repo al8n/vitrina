@@ -17,7 +17,7 @@ use syn::{ext::IdentExt, parse_quote};
 
 use super::{
   ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, ctors::ctor_field_bounds,
-  deprecated_allow, emit_impl_item, existence_cfgs, has_deprecated_attr, names::Registry, options,
+  deprecation_allow_for, emit_impl_item, existence_cfgs, names::Registry, options,
   push_unique_tokens,
 };
 use crate::{
@@ -30,7 +30,7 @@ struct DefaultCx<'a> {
   model: &'a StructModel,
   fields: &'a [FieldCx<'a>],
   default_model: &'a DefaultModel,
-  item_deprecated: bool,
+  item_dep_allow: Option<&'a TokenStream>,
 }
 
 /// Emits `impl ::core::default::Default` for `model`, or nothing when `model.default()` is `None`.
@@ -38,7 +38,7 @@ pub(super) fn emit(
   model: &StructModel,
   fields: &[FieldCx<'_>],
   item_cfgs: &[TokenStream],
-  item_deprecated: bool,
+  item_dep_allow: Option<&TokenStream>,
   names: &mut Registry,
 ) -> Result<TokenStream, ModelError> {
   let Some(default_model) = model.default() else {
@@ -48,7 +48,7 @@ pub(super) fn emit(
     model,
     fields,
     default_model,
-    item_deprecated,
+    item_dep_allow,
   };
 
   // §10: an automatic `Default` delegates to each `new` that takes no parameter, under its
@@ -94,7 +94,7 @@ fn emit_delegate_default(
   for bound in cx.default_model.bounds() {
     push_unique_tokens(&mut extra_uncond, bound.to_token_stream());
   }
-  let body_allow = has_deprecated_attr(ctor.common().attrs()).then(|| quote!(#[allow(deprecated)]));
+  let body_allow = deprecation_allow_for(ctor.common().attrs());
   let name = ctor.name();
   let body = quote!(Self::#name());
   Ok(emit_impl(
@@ -116,18 +116,6 @@ fn emit_fields_default(
 ) -> Result<TokenStream, ModelError> {
   let mut cond_bounds = ConditionalBounds::default();
   let mut extra_uncond: Vec<TokenStream> = Vec::new();
-  let has_deprecated = cx.fields.iter().any(|field_cx| {
-    has_deprecated_attr(field_cx.field.attrs())
-      || field_cx.field.default().is_some_and(|default| {
-        default
-          .constant()
-          .is_some_and(|c| has_deprecated_attr(c.common().attrs()))
-          || default
-            .func()
-            .is_some_and(|f| has_deprecated_attr(f.common().attrs()))
-      })
-  });
-  let body_allow = has_deprecated.then(|| quote!(#[allow(deprecated)]));
 
   let mut planned = Vec::with_capacity(cx.fields.len());
   for field_cx in cx.fields {
@@ -179,7 +167,6 @@ fn emit_fields_default(
         outer_cfgs: &h_cfgs,
         name: &helper,
         ret_ty: quote!(#ty),
-        body_allow: &body_allow,
         body: raw_expr,
         cond_bounds: &cond_bounds,
         extra_uncond: &extra_uncond,
@@ -194,7 +181,8 @@ fn emit_fields_default(
         let FieldIdent::Named(field_name) = field.ident() else {
           continue;
         };
-        field_inits.push(quote!(#(#cfgs)* #field_name: #expr));
+        let field_dep_allow = deprecation_allow_for(field.attrs());
+        field_inits.push(quote!(#(#cfgs)* #field_dep_allow #field_name: #expr));
       }
       StructShape::Tuple => {
         field_inits.push(quote!(#(#cfgs)* #expr));
@@ -213,7 +201,7 @@ fn emit_fields_default(
     cx,
     outer_cfgs,
     DefaultBody {
-      body_allow,
+      body_allow: None,
       body,
       cond_bounds: &cond_bounds,
       extra_uncond: &extra_uncond,
@@ -231,7 +219,6 @@ struct DefaultHelper<'a, 'b> {
   outer_cfgs: &'a [TokenStream],
   name: &'a proc_macro2::Ident,
   ret_ty: TokenStream,
-  body_allow: &'a Option<TokenStream>,
   body: TokenStream,
   cond_bounds: &'a ConditionalBounds,
   extra_uncond: &'a [TokenStream],
@@ -246,13 +233,12 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
     outer_cfgs,
     name,
     ret_ty,
-    body_allow,
     body,
     cond_bounds,
     extra_uncond,
   } = spec;
   let model = cx.model;
-  let dep_allow = deprecated_allow(cx.item_deprecated);
+  let dep_allow = cx.item_dep_allow;
 
   let emit_with = |branch_cfg: Option<TokenStream>, preds: Vec<TokenStream>| -> TokenStream {
     let mut all_preds = preds;
@@ -275,7 +261,6 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
       body: quote! {
         {
           #[inline(always)]
-          #body_allow
           fn #name() -> #ret_ty #where_clause {
             #body
           }
@@ -296,7 +281,6 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
   } else {
     let fn_head = quote! {
       #[inline(always)]
-      #body_allow
       fn #name() -> #ret_ty
     };
     let fn_body = quote!({ #body });
@@ -323,7 +307,7 @@ struct DefaultBody<'a> {
 fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'_>) -> TokenStream {
   let model = cx.model;
   let ident = model.ident();
-  let dep_allow = deprecated_allow(cx.item_deprecated);
+  let dep_allow = cx.item_dep_allow;
   let DefaultBody {
     body_allow,
     body,

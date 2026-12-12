@@ -10,8 +10,8 @@ use quote::{ToTokens, quote};
 use syn::Visibility;
 
 use super::{
-  ConditionalBounds, FieldCx, ImplItem, combined_cfgs, deprecated_allow, emit_impl_item,
-  existence_predicates, has_deprecated_attr, inherited_deprecation,
+  ConditionalBounds, FieldCx, ImplItem, combined_cfgs, deprecation_allow_for_slices,
+  emit_impl_item, existence_predicates, inherited_deprecation,
   method::{Method, Receiver, doc_attrs, method_docs},
   names::{Registry, default_const_name, default_fn_name, method_ident},
   push_unique_tokens,
@@ -56,7 +56,7 @@ pub(super) fn emit(
   model: &StructModel,
   cx: &FieldCx<'_>,
   item_cfgs: &[TokenStream],
-  item_deprecated: bool,
+  item_dep_allow: Option<&TokenStream>,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
   extra_impls: &mut Vec<TokenStream>,
@@ -102,10 +102,9 @@ pub(super) fn emit(
         push_unique_tokens(&mut outer_cfgs, cfg.clone());
       }
       // The item's generics may relax `?Sized` on the parameter this impl bounds `Sized`.
-      let dep_allow = deprecated_allow(item_deprecated);
       extra_impls.push(emit_impl_item(ImplItem {
         outer_cfgs: &outer_cfgs,
-        item_attrs: quote!(#[allow(clippy::needless_maybe_sized)] #dep_allow),
+        item_attrs: quote!(#[allow(clippy::needless_maybe_sized)] #item_dep_allow),
         crate_path: model.crate_path(),
         generics: &generics,
         extra_impl_lt: None,
@@ -143,9 +142,9 @@ pub(super) fn emit(
     // F13: the default function is private by default; `vis = …` overrides it.
     let private = Visibility::Inherited;
     let vis = common.vis().unwrap_or(&private);
-    let const_deprecated = default
+    let const_ref_allow = default
       .constant()
-      .is_some_and(|c| has_deprecated_attr(c.common().attrs()));
+      .and_then(|c| deprecation_allow_for_slices(&[cx.field.attrs(), c.common().attrs()]));
     let docs = method_docs(
       cx.field.docs(),
       common,
@@ -166,8 +165,10 @@ pub(super) fn emit(
         cfgs.push(cfg);
       }
       let mut attrs = inherited_deprecation(cx.field.attrs(), common.attrs());
-      if (has_deprecated_attr(cx.field.attrs()) || const_deprecated) && use_const.is_some() {
-        attrs.push(quote!(#[allow(deprecated)]));
+      if use_const.is_some() {
+        if let Some(allow) = &const_ref_allow {
+          attrs.push(allow.clone());
+        }
       }
       attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
@@ -269,10 +270,17 @@ pub(super) fn default_init(
   let default_pred = || quote!(#ty: ::core::default::Default);
 
   let const_info = match default.constant() {
-    Some(spec) => Some((
-      const_name(cx, spec)?,
-      combine_preds(&existence_predicates(&[spec.common().attrs()])),
-    )),
+    Some(spec) => {
+      let name = const_name(cx, spec)?;
+      let call = match deprecation_allow_for_slices(&[cx.field.attrs(), spec.common().attrs()]) {
+        Some(allow) => quote!({ #allow Self::#name }),
+        None => quote!(Self::#name),
+      };
+      Some((
+        call,
+        combine_preds(&existence_predicates(&[spec.common().attrs()])),
+      ))
+    }
     None => None,
   };
   let func_info = match default.func() {
@@ -283,8 +291,13 @@ pub(super) fn default_init(
         .iter()
         .map(ToTokens::to_token_stream)
         .collect();
+      let name = fn_name(cx, spec)?;
+      let call = match deprecation_allow_for_slices(&[cx.field.attrs(), spec.common().attrs()]) {
+        Some(allow) => quote!({ #allow Self::#name() }),
+        None => quote!(Self::#name()),
+      };
       Some((
-        fn_name(cx, spec)?,
+        call,
         combine_preds(&existence_predicates(&[spec.common().attrs()])),
         explicit,
       ))
@@ -294,24 +307,24 @@ pub(super) fn default_init(
 
   // Fast path: unconditional primary helper (no extra cfg on the chosen helper).
   if in_const {
-    if let Some((c_name, None)) = &const_info {
+    if let Some((c_call, None)) = &const_info {
       return Ok(DefaultInit {
-        expr: quote!(Self::#c_name),
-        body: quote!(Self::#c_name),
+        expr: c_call.clone(),
+        body: c_call.clone(),
         gated_bounds: Vec::new(),
         runs_user_expr: false,
       });
     }
     if const_info.is_none() {
-      if let Some((f_name, None, f_bounds)) = &func_info {
+      if let Some((f_call, None, f_bounds)) = &func_info {
         let mut bounds = Vec::new();
         if raw_needs_default {
           bounds.push(default_pred());
         }
         bounds.extend(f_bounds.iter().cloned());
         return Ok(DefaultInit {
-          expr: quote!(Self::#f_name()),
-          body: quote!(Self::#f_name()),
+          expr: f_call.clone(),
+          body: f_call.clone(),
           gated_bounds: if bounds.is_empty() {
             Vec::new()
           } else {
@@ -321,7 +334,7 @@ pub(super) fn default_init(
         });
       }
     }
-  } else if let Some((f_name, None, f_bounds)) = &func_info {
+  } else if let Some((f_call, None, f_bounds)) = &func_info {
     let mut gated_bounds = Vec::new();
     if !f_bounds.is_empty() {
       gated_bounds.push((Vec::new(), f_bounds.clone()));
@@ -336,16 +349,16 @@ pub(super) fn default_init(
       }
     }
     return Ok(DefaultInit {
-      expr: quote!(Self::#f_name()),
-      body: quote!(Self::#f_name()),
+      expr: f_call.clone(),
+      body: f_call.clone(),
       gated_bounds,
       runs_user_expr: false,
     });
   } else if func_info.is_none() {
-    if let Some((c_name, None)) = &const_info {
+    if let Some((c_call, None)) = &const_info {
       return Ok(DefaultInit {
-        expr: quote!(Self::#c_name),
-        body: quote!(Self::#c_name),
+        expr: c_call.clone(),
+        body: c_call.clone(),
         gated_bounds: Vec::new(),
         runs_user_expr: false,
       });
@@ -423,11 +436,9 @@ pub(super) fn default_init(
     };
 
     let arm_expr = if (in_const && const_on) || (!in_const && !fn_on && const_on) {
-      let c_name = &const_info.as_ref().expect("const_on").0;
-      quote!(Self::#c_name)
+      const_info.as_ref().expect("const_on").0.clone()
     } else if fn_on {
-      let f_name = &func_info.as_ref().expect("fn_on").0;
-      quote!(Self::#f_name())
+      func_info.as_ref().expect("fn_on").0.clone()
     } else {
       used_raw = true;
       raw_expr.clone()

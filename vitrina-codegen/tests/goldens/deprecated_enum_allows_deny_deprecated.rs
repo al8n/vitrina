@@ -3,7 +3,7 @@ pub enum LegacyMode {
     Fast,
     Slow,
 }
-#[allow(deprecated)]
+#[cfg_attr(all(), allow(deprecated))]
 impl LegacyMode {
     /// Returns whether `self` is `Fast`.
     pub const fn is_fast(&self) -> ::core::primitive::bool {
@@ -47,7 +47,7 @@ impl LegacyMode {
         }
     }
 }
-#[allow(deprecated)]
+#[cfg_attr(all(), allow(deprecated))]
 impl ::core::fmt::Display for LegacyMode {
     fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
@@ -112,7 +112,7 @@ impl ::core::fmt::Display for ParseLegacyModeError<'_> {
     }
 }
 impl ::core::error::Error for ParseLegacyModeError<'_> {}
-#[allow(deprecated)]
+#[cfg_attr(all(), allow(deprecated))]
 impl ::core::str::FromStr for LegacyMode {
     type Err = ParseLegacyModeError<'static>;
     fn from_str(
@@ -124,7 +124,7 @@ impl ::core::str::FromStr for LegacyMode {
         )
     }
 }
-#[allow(deprecated)]
+#[cfg_attr(all(), allow(deprecated))]
 impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
 for LegacyMode {
     type Error = ParseLegacyModeError<'__vitrina>;
@@ -137,7 +137,7 @@ for LegacyMode {
         Self::try_from_str(__vitrina_s)
     }
 }
-#[allow(deprecated)]
+#[cfg_attr(all(), allow(deprecated))]
 impl ::vitrina::Viewable for LegacyMode {
     type View<'a> = &'a Self where Self: 'a;
     type Ref<'a> = &'a Self where Self: 'a;
@@ -148,7 +148,7 @@ impl ::vitrina::Viewable for LegacyMode {
         self
     }
 }
-#[allow(deprecated)]
+#[cfg_attr(all(), allow(deprecated))]
 impl ::vitrina::ViewableMut for LegacyMode {
     type ViewMut<'a> = &'a mut Self where Self: 'a;
     type RefMut<'a> = &'a mut Self where Self: 'a;
@@ -159,22 +159,22 @@ impl ::vitrina::ViewableMut for LegacyMode {
         self
     }
 }
-#[allow(deprecated)]
+#[cfg_attr(all(), allow(deprecated))]
 impl ::vitrina::ConstViewable for LegacyMode {
     type Viewer = ::vitrina::RefViewer<Self>;
     const VIEWER: ::vitrina::RefViewer<Self> = ::vitrina::RefViewer::new();
 }
-#[allow(deprecated)]
+#[cfg_attr(all(), allow(deprecated))]
 impl ::vitrina::ConstViewableMut for LegacyMode {
     type ViewerMut = ::vitrina::RefMutViewer<Self>;
     const VIEWER_MUT: ::vitrina::RefMutViewer<Self> = ::vitrina::RefMutViewer::new();
 }
-#[allow(deprecated)]
+#[cfg_attr(all(), allow(deprecated))]
 impl ::vitrina::ConstOptionViewable for LegacyMode {
     type OptionViewer = ::vitrina::OptionRefViewer<Self>;
     const OPTION_VIEWER: ::vitrina::OptionRefViewer<Self> = ::vitrina::OptionRefViewer::new();
 }
-#[allow(deprecated)]
+#[cfg_attr(all(), allow(deprecated))]
 impl ::vitrina::ConstOptionViewableMut for LegacyMode {
     type OptionViewerMut = ::vitrina::OptionRefMutViewer<Self>;
     const OPTION_VIEWER_MUT: ::vitrina::OptionRefMutViewer<Self> = ::vitrina::OptionRefMutViewer::new();

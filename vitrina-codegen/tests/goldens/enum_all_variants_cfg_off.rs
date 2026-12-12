@@ -7,15 +7,21 @@ pub enum EmptyAfterCfg {
 impl EmptyAfterCfg {
     #[cfg(any())]
     /// Returns whether `self` is `Alpha`.
-    #[allow(unreachable_patterns)]
     pub const fn is_alpha(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::Alpha)
+        match *self {
+            Self::Alpha => true,
+            #[cfg(any())]
+            _ => false,
+        }
     }
     #[cfg(any())]
     /// Returns whether `self` is `Beta`.
-    #[allow(unreachable_patterns)]
     pub const fn is_beta(&self) -> ::core::primitive::bool {
-        ::core::matches!(self, Self::Beta)
+        match *self {
+            Self::Beta => true,
+            #[cfg(any())]
+            _ => false,
+        }
     }
     #[inline(always)]
     const fn __vitrina_as_str(&self) -> &'static ::core::primitive::str {

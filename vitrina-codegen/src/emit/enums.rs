@@ -15,8 +15,9 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, LitByteStr};
 
 use super::{
-  ImplItem, borrow_target, cfg_all, cfg_any, combined_cfgs, deprecated_allow, emit_impl_item,
-  existence_cfgs, existence_predicates, has_deprecated_attr, inherited_deprecation,
+  ImplItem, borrow_target, cfg_all, cfg_any, combined_cfgs, deprecation_allow_for,
+  deprecation_allow_for_slices, emit_impl_item, existence_cfgs, existence_predicates,
+  inherited_deprecation,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
   push_unique_tokens,
@@ -29,12 +30,18 @@ use crate::{
   },
 };
 
+enum Fallback {
+  Never,
+  Always,
+  Under(TokenStream),
+}
+
 /// Emits the inherent impl (variant helpers, `as_str`, `try_from_str`), `Display`, and the
 /// `from_str` error type and trait impls for `model`.
 pub(super) fn emit(
   model: &EnumModel,
   item_cfgs: &[TokenStream],
-  item_deprecated: bool,
+  item_dep_allow: Option<&TokenStream>,
 ) -> Result<TokenStream, ModelError> {
   let variants = model.merge_variants()?;
   let variant_names: Vec<String> = variants.iter().map(|v| unraw(v.ident())).collect();
@@ -43,17 +50,24 @@ pub(super) fn emit(
     variant_name_str.push('_');
   }
   let variant_name_helper = Ident::new(&variant_name_str, Span::call_site());
+  let variant_preds: Vec<Option<TokenStream>> = variants
+    .iter()
+    .map(|v| {
+      let preds = existence_predicates(&[v.cfgs(), v.attrs()]);
+      (!preds.is_empty()).then(|| cfg_all(preds))
+    })
+    .collect();
   let variant_cfgs: Vec<Vec<TokenStream>> = variants
     .iter()
     .map(|v| existence_cfgs(&[v.cfgs(), v.attrs()]))
     .collect();
+  let variant_attr_slices: Vec<&[syn::Attribute]> =
+    variants.iter().map(VariantModel::attrs).collect();
+  let variants_dep_allow = deprecation_allow_for_slices(&variant_attr_slices);
   let mut registry = Registry::default();
   let mut methods = Vec::new();
   let mut variant_name_uncond = false;
   let mut variant_name_preds: Vec<TokenStream> = Vec::new();
-  let has_cfgs = variant_cfgs.iter().any(|c| !c.is_empty());
-  let has_deprecated = variants.iter().any(|v| has_deprecated_attr(v.attrs()));
-  let single_variant = variants.len() == 1 && !has_cfgs;
 
   for (index, variant) in variants.iter().enumerate() {
     let site = Site::variant(index, variant.ident().clone());
@@ -62,6 +76,27 @@ pub(super) fn emit(
     let span = vident.span();
     let cfgs = &variant_cfgs[index];
     let label = unraw(vident);
+    let fallback = if variant_preds
+      .iter()
+      .enumerate()
+      .any(|(j, pred)| j != index && pred.is_none())
+    {
+      Fallback::Always
+    } else {
+      let mut other_preds = Vec::new();
+      for (j, pred) in variant_preds.iter().enumerate() {
+        if j != index {
+          if let Some(p) = pred {
+            push_unique_tokens(&mut other_preds, p.clone());
+          }
+        }
+      }
+      if other_preds.is_empty() {
+        Fallback::Never
+      } else {
+        Fallback::Under(cfg_any(other_preds))
+      }
+    };
 
     for spec in variant.families().predicates() {
       let common = spec.common();
@@ -73,14 +108,17 @@ pub(super) fn emit(
       registry.take(&name, site.clone(), &reg_cfgs)?;
 
       let mut attrs = variant_deprecated(variant, common.attrs());
-      let body = if single_variant {
-        quote!(true)
-      } else {
-        if has_cfgs {
-          attrs.push(quote!(#[allow(unreachable_patterns)]));
-        }
-        let pat = variant_pattern(variant);
-        quote!(::core::matches!(self, #pat))
+      let pat = variant_pattern(variant);
+      let body = match &fallback {
+        Fallback::Never => quote!(true),
+        Fallback::Always => quote!(::core::matches!(self, #pat)),
+        Fallback::Under(other_any) => quote! {
+          match *self {
+            #pat => true,
+            #[cfg(#other_any)]
+            _ => false,
+          }
+        },
       };
       attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
@@ -125,18 +163,26 @@ pub(super) fn emit(
         registry.take(&ref_name, site.clone(), &reg_cfgs)?;
         registry.take(&mut_name, site.clone(), &reg_cfgs)?;
 
-        if !single_variant {
-          let preds = existence_predicates(&[variant.cfgs(), variant.attrs(), common.attrs()]);
-          if preds.is_empty() {
-            variant_name_uncond = true;
-          } else if !variant_name_uncond {
-            push_unique_tokens(&mut variant_name_preds, cfg_all(preds));
+        match &fallback {
+          Fallback::Never => {}
+          Fallback::Always => {
+            let preds = existence_predicates(&[variant.cfgs(), variant.attrs(), common.attrs()]);
+            if preds.is_empty() {
+              variant_name_uncond = true;
+            } else if !variant_name_uncond {
+              push_unique_tokens(&mut variant_name_preds, cfg_all(preds));
+            }
+          }
+          Fallback::Under(other_any) => {
+            if !variant_name_uncond {
+              let mut preds =
+                existence_predicates(&[variant.cfgs(), variant.attrs(), common.attrs()]);
+              preds.push(other_any.clone());
+              push_unique_tokens(&mut variant_name_preds, cfg_all(preds));
+            }
           }
         }
         let mut base_attrs = variant_deprecated(variant, common.attrs());
-        if has_cfgs {
-          base_attrs.push(quote!(#[allow(unreachable_patterns)]));
-        }
         base_attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
         let vis = common.vis().unwrap_or(model.vis());
         let predicates: Vec<TokenStream> = common
@@ -145,8 +191,8 @@ pub(super) fn emit(
           .map(ToTokens::to_token_stream)
           .collect();
 
-        let (owned_body, ref_body, mut_body) = if single_variant {
-          (
+        let (owned_body, ref_body, mut_body) = match &fallback {
+          Fallback::Never => (
             quote! {
               match self {
                 Self::#vident(__vitrina_value) => __vitrina_value,
@@ -162,9 +208,8 @@ pub(super) fn emit(
                 Self::#vident(ref mut __vitrina_value) => __vitrina_value,
               }
             },
-          )
-        } else {
-          (
+          ),
+          Fallback::Always => (
             quote! {
               match self {
                 Self::#vident(__vitrina_value) => __vitrina_value,
@@ -183,7 +228,30 @@ pub(super) fn emit(
                 _ => ::core::panic!("{}", Self::#variant_name_helper(self)),
               }
             },
-          )
+          ),
+          Fallback::Under(other_any) => (
+            quote! {
+              match self {
+                Self::#vident(__vitrina_value) => __vitrina_value,
+                #[cfg(#other_any)]
+                ref __vitrina_other => ::core::panic!("{}", Self::#variant_name_helper(__vitrina_other)),
+              }
+            },
+            quote! {
+              match *self {
+                Self::#vident(ref __vitrina_value) => __vitrina_value,
+                #[cfg(#other_any)]
+                _ => ::core::panic!("{}", Self::#variant_name_helper(self)),
+              }
+            },
+            quote! {
+              match *self {
+                Self::#vident(ref mut __vitrina_value) => __vitrina_value,
+                #[cfg(#other_any)]
+                _ => ::core::panic!("{}", Self::#variant_name_helper(self)),
+              }
+            },
+          ),
         };
 
         methods.push(
@@ -270,9 +338,6 @@ pub(super) fn emit(
         registry.take(&mut_name, site.clone(), &reg_cfgs)?;
 
         let mut base_attrs = variant_deprecated(variant, common.attrs());
-        if has_cfgs {
-          base_attrs.push(quote!(#[allow(unreachable_patterns)]));
-        }
         base_attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
         let vis = common.vis().unwrap_or(model.vis());
         let predicates: Vec<TokenStream> = common
@@ -281,8 +346,8 @@ pub(super) fn emit(
           .map(ToTokens::to_token_stream)
           .collect();
 
-        let (owned_body, ref_body, mut_body) = if single_variant {
-          (
+        let (owned_body, ref_body, mut_body) = match &fallback {
+          Fallback::Never => (
             quote! {
               match self {
                 Self::#vident(__vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
@@ -298,9 +363,8 @@ pub(super) fn emit(
                 Self::#vident(ref mut __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
               }
             },
-          )
-        } else {
-          (
+          ),
+          Fallback::Always => (
             quote! {
               match self {
                 Self::#vident(__vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
@@ -319,7 +383,30 @@ pub(super) fn emit(
                 _ => ::core::result::Result::Err(self),
               }
             },
-          )
+          ),
+          Fallback::Under(other_any) => (
+            quote! {
+              match self {
+                Self::#vident(__vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
+                #[cfg(#other_any)]
+                __vitrina_other => ::core::result::Result::Err(__vitrina_other),
+              }
+            },
+            quote! {
+              match *self {
+                Self::#vident(ref __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
+                #[cfg(#other_any)]
+                _ => ::core::result::Result::Err(self),
+              }
+            },
+            quote! {
+              match *self {
+                Self::#vident(ref mut __vitrina_value) => ::core::result::Result::Ok(__vitrina_value),
+                #[cfg(#other_any)]
+                _ => ::core::result::Result::Err(self),
+              }
+            },
+          ),
         };
 
         methods.push(
@@ -398,8 +485,7 @@ pub(super) fn emit(
     variants: &variants,
     variant_names: &variant_names,
     variant_cfgs: &variant_cfgs,
-    item_deprecated,
-    has_deprecated,
+    variants_dep_allow: variants_dep_allow.as_ref(),
   };
 
   let mut extra_items = Vec::new();
@@ -438,7 +524,7 @@ pub(super) fn emit(
         #pat => #sentence,
       }
     });
-    let allow = has_deprecated.then(|| quote!(#[allow(deprecated)]));
+    let allow = &variants_dep_allow;
     methods.push(quote! {
       #helper_cfg
       #allow
@@ -451,7 +537,7 @@ pub(super) fn emit(
   }
 
   let ident = model.ident();
-  let dep_allow = deprecated_allow(item_deprecated);
+  let dep_allow = item_dep_allow;
 
   let inherent = (!methods.is_empty()).then(|| {
     emit_impl_item(ImplItem {
@@ -479,7 +565,7 @@ pub(super) fn emit(
         .extend(as_str_spec.common().bounds().iter().cloned());
     }
     let d_dep_allow =
-      deprecated_allow(item_deprecated || has_deprecated_attr(as_str_spec.common().attrs()));
+      deprecation_allow_for_slices(&[model.item_attrs(), as_str_spec.common().attrs()]);
     let display_cfgs = existence_cfgs(&[model.item_attrs(), as_str_spec.common().attrs()]);
     emit_impl_item(ImplItem {
       outer_cfgs: &display_cfgs,
@@ -515,8 +601,7 @@ struct EnumCx<'a> {
   variants: &'a [VariantModel],
   variant_names: &'a [String],
   variant_cfgs: &'a [Vec<TokenStream>],
-  item_deprecated: bool,
-  has_deprecated: bool,
+  variants_dep_allow: Option<&'a TokenStream>,
 }
 
 /// Emits `as_str` into `methods` and, when `display` is enabled, routes both `as_str` and
@@ -533,8 +618,7 @@ fn emit_as_str(
     variants,
     variant_names,
     variant_cfgs,
-    has_deprecated,
-    ..
+    variants_dep_allow,
   } = *cx;
   let common = spec.common();
   let name = common
@@ -589,12 +673,11 @@ fn emit_as_str(
 
   let (helper, body) = if model.display() {
     let helper = registry.fresh_hidden_avoiding("__vitrina_as_str", variant_names, site, &reg_cfgs);
-    let dep_allow = deprecated_allow(has_deprecated);
     let where_clause = (!predicates.is_empty()).then(|| quote!(where #(#predicates),*));
     methods.push(quote! {
       #(#reg_cfgs)*
       #[inline(always)]
-      #dep_allow
+      #variants_dep_allow
       const fn #helper(&self) -> &'static ::core::primitive::str #where_clause {
         #match_body
       }
@@ -606,8 +689,8 @@ fn emit_as_str(
   };
 
   let mut attrs = Vec::new();
-  if has_deprecated {
-    attrs.push(quote!(#[allow(deprecated)]));
+  if let Some(allow) = variants_dep_allow {
+    attrs.push(allow.clone());
   }
   attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
@@ -641,8 +724,7 @@ fn emit_from_str(
     model,
     variants,
     variant_cfgs,
-    item_deprecated,
-    has_deprecated,
+    variants_dep_allow,
     ..
   } = *cx;
   let c = model.crate_path();
@@ -756,8 +838,8 @@ fn emit_from_str(
   };
 
   let mut attrs = vec![quote!(#[allow(clippy::needless_lifetimes)])];
-  if has_deprecated {
-    attrs.push(quote!(#[allow(deprecated)]));
+  if let Some(allow) = variants_dep_allow {
+    attrs.push(allow.clone());
   }
   attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
@@ -872,7 +954,7 @@ fn emit_from_str(
       .predicates
       .extend(common.bounds().iter().cloned());
   }
-  let dep_allow = deprecated_allow(item_deprecated || has_deprecated_attr(common.attrs()));
+  let dep_allow = deprecation_allow_for_slices(&[model.item_attrs(), common.attrs()]);
 
   let from_str_impl = emit_impl_item(ImplItem {
     outer_cfgs: &parse_cfgs,
@@ -1066,8 +1148,8 @@ fn variant_stem(variant: &VariantModel) -> String {
 /// `#[allow(deprecated)]` so generated bodies can match it cleanly.
 fn variant_deprecated(variant: &VariantModel, own: &[syn::Attribute]) -> Vec<TokenStream> {
   let mut attrs = inherited_deprecation(variant.attrs(), own);
-  if has_deprecated_attr(variant.attrs()) {
-    attrs.push(quote!(#[allow(deprecated)]));
+  if let Some(allow) = deprecation_allow_for(variant.attrs()) {
+    attrs.push(allow);
   }
   attrs
 }

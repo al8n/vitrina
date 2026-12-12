@@ -83,7 +83,7 @@ impl StructModel {
     self.check()?;
     let fields = self.merge_fields()?;
     let item_cfgs = existence_cfgs(&[self.item_attrs()]);
-    let item_deprecated = has_deprecated_attr(self.item_attrs());
+    let item_dep_allow = deprecation_allow_for(self.item_attrs());
     let ungated_field_tys: Vec<&Type> = fields
       .iter()
       .filter(|field| existence_predicates(&[field.cfgs(), field.attrs()]).is_empty())
@@ -113,15 +113,26 @@ impl StructModel {
       })
       .collect();
     let mut registry = Registry::default();
-    let methods = self.emit_methods(&field_cxs, &item_cfgs, item_deprecated, &mut registry)?;
-    let default = default::emit(self, &field_cxs, &item_cfgs, item_deprecated, &mut registry)?;
+    let methods = self.emit_methods(
+      &field_cxs,
+      &item_cfgs,
+      item_dep_allow.as_ref(),
+      &mut registry,
+    )?;
+    let default = default::emit(
+      self,
+      &field_cxs,
+      &item_cfgs,
+      item_dep_allow.as_ref(),
+      &mut registry,
+    )?;
     let views = views::emit(
       self.ident(),
       self.generics(),
       self.crate_path(),
       self.view_impl(),
       &item_cfgs,
-      item_deprecated,
+      item_dep_allow.as_ref(),
     );
     Ok(quote! {
       #methods
@@ -136,7 +147,7 @@ impl StructModel {
     &self,
     fields: &[FieldCx<'_>],
     item_cfgs: &[TokenStream],
-    item_deprecated: bool,
+    item_dep_allow: Option<&TokenStream>,
     registry: &mut Registry,
   ) -> Result<TokenStream, ModelError> {
     let mut methods = Vec::new();
@@ -146,7 +157,7 @@ impl StructModel {
         self,
         cx,
         item_cfgs,
-        item_deprecated,
+        item_dep_allow,
         registry,
         &mut methods,
         &mut extra_impls,
@@ -156,7 +167,7 @@ impl StructModel {
       self,
       fields,
       item_cfgs,
-      item_deprecated,
+      item_dep_allow,
       registry,
       &mut methods,
       &mut extra_impls,
@@ -165,11 +176,10 @@ impl StructModel {
       getters::emit(cx, registry, &mut methods)?;
       setters::emit(cx, registry, &mut methods)?;
     }
-    let dep_allow = deprecated_allow(item_deprecated);
     let inherent = (!methods.is_empty()).then(|| {
       emit_impl_item(ImplItem {
         outer_cfgs: item_cfgs,
-        item_attrs: quote!(#dep_allow),
+        item_attrs: quote!(#item_dep_allow),
         crate_path: self.crate_path(),
         generics: self.generics(),
         extra_impl_lt: None,
@@ -222,15 +232,15 @@ impl EnumModel {
   fn emit_impls_tokens(&self) -> Result<TokenStream, ModelError> {
     self.check()?;
     let item_cfgs = existence_cfgs(&[self.item_attrs()]);
-    let item_deprecated = has_deprecated_attr(self.item_attrs());
-    let helpers = enums::emit(self, &item_cfgs, item_deprecated)?;
+    let item_dep_allow = deprecation_allow_for(self.item_attrs());
+    let helpers = enums::emit(self, &item_cfgs, item_dep_allow.as_ref())?;
     let views = views::emit(
       self.ident(),
       self.generics(),
       self.crate_path(),
       self.view_impl(),
       &item_cfgs,
-      item_deprecated,
+      item_dep_allow.as_ref(),
     );
     Ok(quote! {
       #helpers
@@ -784,12 +794,9 @@ fn sized_bound_inner(
   }
   if let Some((crate_path, extra_bounds, field_tys)) = input_scope {
     if lifetimes::input_may_hide_lifetime(form, generics, extra_bounds, field_tys) {
-      if lifetimes::input_args_may_hide_lifetime(form, generics, extra_bounds, field_tys) {
-        return None;
-      }
       let lt = Lifetime::new("'__vitrina_sized", Span::call_site());
       return Some(quote!(
-        for<#lt> #crate_path::__private::PointeeOf<#lt, fn(&()) -> *const #form>:
+        for<#lt> #crate_path::__private::PointeeOf<#lt, fn(&#lt ()) -> *const #form>:
           ::core::marker::Sized
       ));
     }
@@ -825,15 +832,34 @@ pub(crate) fn has_target_feature(attrs: &[Attribute]) -> bool {
   )
 }
 
-/// Returns whether `attrs` contains a `#[deprecated]` attribute, directly or nested inside
-/// `#[cfg_attr(...)]` (recursively).
-pub(crate) fn has_deprecated_attr(attrs: &[Attribute]) -> bool {
-  !deprecation_attrs(attrs).is_empty()
+/// Returns `#[allow(deprecated)]` under the exact condition(s) where `attrs` carries
+/// `#[deprecated]`: unconditional `#[allow(deprecated)]` for a plain `#[deprecated]`,
+/// `#[cfg_attr(cond, allow(deprecated))]` when nested under `#[cfg_attr]`, or `None` when absent.
+pub(crate) fn deprecation_allow_for(attrs: &[Attribute]) -> Option<TokenStream> {
+  deprecation_allow_for_slices(&[attrs])
 }
 
-/// Returns `#[allow(deprecated)]` when `deprecated` holds.
-pub(crate) fn deprecated_allow(deprecated: bool) -> Option<TokenStream> {
-  deprecated.then(|| quote!(#[allow(deprecated)]))
+/// Like [`deprecation_allow_for`], combining the deprecation conditions across `slices`.
+pub(crate) fn deprecation_allow_for_slices(slices: &[&[Attribute]]) -> Option<TokenStream> {
+  let wanted = |meta: &Meta| is_builtin(meta.path(), "deprecated");
+  let mut conds = Vec::new();
+  for attrs in slices {
+    match presence(attrs, &wanted) {
+      Presence::Always => return Some(quote!(#[allow(deprecated)])),
+      Presence::Never => {}
+      Presence::Under(sub) => {
+        for cond in sub {
+          push_unique_tokens(&mut conds, cond);
+        }
+      }
+    }
+  }
+  if conds.is_empty() {
+    None
+  } else {
+    let cond = cfg_any(conds);
+    Some(quote!(#[cfg_attr(#cond, allow(deprecated))]))
+  }
 }
 
 /// Formats `ty` for placement directly behind `&` or `&mut`.
@@ -1043,7 +1069,7 @@ impl ConditionalBounds {
           }
           let uses = classify_impl_lifetimes(
             &active_gen,
-            &[trait_prefix.clone()],
+            &[&trait_prefix],
             &[base_preds, &self.unconditional],
             &self.gated,
             &impl_body,
@@ -1081,7 +1107,7 @@ impl ConditionalBounds {
 
     let uses = classify_impl_lifetimes(
       generics,
-      &[trait_prefix.clone()],
+      &[&trait_prefix],
       &[base_preds, &self.unconditional],
       &self.gated,
       &impl_body,
@@ -1157,7 +1183,7 @@ impl ConditionalBounds {
           let wc_stream = active_gen.where_clause.to_token_stream();
           let uses = classify_impl_lifetimes(
             &active_gen,
-            &[wc_stream],
+            &[&wc_stream],
             &[base_preds, &self.unconditional],
             &self.gated,
             &assoc,
@@ -1204,7 +1230,7 @@ impl ConditionalBounds {
     let wc_stream = generics.where_clause.to_token_stream();
     let uses = classify_impl_lifetimes(
       generics,
-      &[wc_stream],
+      &[&wc_stream],
       &[base_preds, &self.unconditional],
       &self.gated,
       &assoc,
@@ -1502,13 +1528,8 @@ pub(crate) fn emit_impl_item(spec: ImplItem<'_>) -> TokenStream {
       .into_iter()
       .map(|(branch_cfg, active_gen)| {
         let wc_stream = active_gen.where_clause.to_token_stream();
-        let uses = classify_impl_lifetimes(
-          &active_gen,
-          &[wc_stream, trait_prefix.clone()],
-          &[],
-          &[],
-          &body,
-        );
+        let uses =
+          classify_impl_lifetimes(&active_gen, &[&wc_stream, &trait_prefix], &[], &[], &body);
         let (impl_generics, ty_generics, extra_preds) =
           format_impl_generics(&active_gen, extra_impl_lt.as_ref(), &uses, crate_path);
         let mut wc = active_gen.where_clause.clone();
@@ -1531,13 +1552,7 @@ pub(crate) fn emit_impl_item(spec: ImplItem<'_>) -> TokenStream {
   }
 
   let wc_stream = generics.where_clause.to_token_stream();
-  let uses = classify_impl_lifetimes(
-    generics,
-    &[wc_stream, trait_prefix.clone()],
-    &[],
-    &[],
-    &body,
-  );
+  let uses = classify_impl_lifetimes(generics, &[&wc_stream, &trait_prefix], &[], &[], &body);
   let pre = quote!(#item_attrs);
   let mid = quote!(#trait_prefix #ident);
   let base_wc: TokenStream = generics
@@ -1930,7 +1945,7 @@ fn format_impl_generics(
 
 fn classify_impl_lifetimes(
   generics: &Generics,
-  uncond_streams: &[TokenStream],
+  uncond_streams: &[&TokenStream],
   uncond_slices: &[&[TokenStream]],
   gated_preds: &[(TokenStream, Vec<TokenStream>)],
   assoc_list: &TokenStream,
@@ -1957,7 +1972,7 @@ fn classify_impl_lifetimes(
     }
   }
   for stream in uncond_streams {
-    scan_sig_tokens(stream.clone(), false, &mut uses);
+    scan_sig_tokens((*stream).clone(), false, &mut uses);
   }
   for slice in uncond_slices {
     for stream in *slice {

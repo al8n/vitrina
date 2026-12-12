@@ -82,19 +82,37 @@ impl<T: Codec> S<T> {
         Self::__vitrina_ctor_1(witness_1, _src)
     }
     #[inline(always)]
-    fn __vitrina_ctor_2_0(__vitrina_value: T::Arg<Input>) -> usize {
+    fn __vitrina_ctor_2_0(__vitrina_value: T::Arg<Input>) -> usize
+    where
+        for<'__vitrina_sized> ::vitrina::__private::PointeeOf<
+            '__vitrina_sized,
+            fn(&'__vitrina_sized ()) -> *const T::Arg<Input>,
+        >: ::core::marker::Sized,
+    {
         T::arg_len(__vitrina_value)
     }
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
-    fn __vitrina_ctor_2(__vitrina_witness_1: T::Arg<Input>) -> Self {
+    fn __vitrina_ctor_2(__vitrina_witness_1: T::Arg<Input>) -> Self
+    where
+        for<'__vitrina_sized> ::vitrina::__private::PointeeOf<
+            '__vitrina_sized,
+            fn(&'__vitrina_sized ()) -> *const T::Arg<Input>,
+        >: ::core::marker::Sized,
+    {
         Self {
             witness_1: Self::__vitrina_ctor_2_0(__vitrina_witness_1),
             fixed: ::core::marker::PhantomData,
         }
     }
     /// Creates a new instance.
-    pub fn from_proj(witness_1: T::Arg<Input>) -> Self {
+    pub fn from_proj(witness_1: T::Arg<Input>) -> Self
+    where
+        for<'__vitrina_sized> ::vitrina::__private::PointeeOf<
+            '__vitrina_sized,
+            fn(&'__vitrina_sized ()) -> *const T::Arg<Input>,
+        >: ::core::marker::Sized,
+    {
         Self::__vitrina_ctor_2(witness_1)
     }
 }

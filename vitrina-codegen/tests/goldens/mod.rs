@@ -1361,6 +1361,7 @@ mod unit_variant_only_is {
   }
 }
 
+#[forbid(unreachable_patterns)]
 mod newtype_variant_all_six {
   #[allow(non_upper_case_globals, dead_code)]
   const value: i64 = -1;
@@ -1855,6 +1856,7 @@ mod deprecated_item_allows_deny_deprecated {
   }
 }
 
+#[forbid(unreachable_patterns)]
 mod enum_all_variants_cfg_off {
   include!("enum_all_variants_cfg_off.rs");
 
@@ -2704,15 +2706,23 @@ mod a_try_into_setter_projects_error_at_receiver_lifetime {
 }
 
 // Exercises a type alias hiding a lifetime (`Input`) and macro expansion to `&impl Debug`.
-#[allow(unknown_lints, elided_lifetimes_in_paths, mismatched_lifetime_syntaxes)]
+#[allow(
+  unknown_lints,
+  renamed_and_removed_lints,
+  elided_named_lifetimes,
+  elided_lifetimes_in_paths,
+  mismatched_lifetime_syntaxes
+)]
 #[forbid(dead_code)]
 mod ctor_witness_avoids_builder_collision_and_handles_macro_and_projection {
   pub type Input<'a> = &'a str;
 
   pub trait Codec {
-    type Arg<A>;
+    type Arg<A>: ?Sized;
 
-    fn arg_len(value: Self::Arg<Input>) -> usize;
+    fn arg_len(value: Self::Arg<Input>) -> usize
+    where
+      for<'a> Self::Arg<&'a str>: Sized;
   }
 
   pub struct StrCodec;
@@ -2891,6 +2901,13 @@ mod qualified_projection_inputs_keep_sized_bounds {
     (s.len, sup.len, prim.len, chunk.len, try_sup.len)
   }
 
+  fn build_u8_generic<T: Source>(arg: T::Prim<u8>) -> usize
+  where
+    T::Prim<u8>: Sized,
+  {
+    S::<T>::from_u8(arg).len
+  }
+
   #[test]
   fn qualified_projection_inputs_compile_for_sized_and_allow_unsized_struct_type() {
     let a = S::<BytesSource>::from_extra([1, 2, 3]);
@@ -2901,10 +2918,12 @@ mod qualified_projection_inputs_keep_sized_bounds {
     let ctx = ();
     let f = S::<BytesSource>::try_from_super([1, 2, 3, 4], &ctx).unwrap();
     let g = S::<BytesSource>::from_opaque([42_u16]);
+    let h = S::<BytesSource>::from_u8([11, 12]);
     assert_eq!(
-      (a.len, b.len, c.len, d.len, e.len, f.len, g.len),
-      (3, 3, 4, 2, 5, 4, 1)
+      (a.len, b.len, c.len, d.len, e.len, f.len, g.len, h.len),
+      (3, 3, 4, 2, 5, 4, 1, 2)
     );
+    assert_eq!(build_u8_generic::<BytesSource>([3, 4]), 2);
     assert_eq!(
       build_generic::<BytesSource>(
         [1, 2, 3],
@@ -3020,5 +3039,92 @@ mod borrowed_impls_compile_under_forbid_single_use_lifetimes {
     assert_eq!((b.src(), b.port()), ("live", 443));
     let viewed = <Borrowed<'_> as ::vitrina::Viewable>::view(&b);
     assert_eq!(viewed.port(), 443);
+  }
+}
+
+#[allow(
+  unknown_lints,
+  renamed_and_removed_lints,
+  elided_named_lifetimes,
+  elided_lifetimes_in_paths,
+  mismatched_lifetime_syntaxes
+)]
+#[forbid(dead_code)]
+mod const_param_shadowed_by_borrowing_alias_in_projection {
+  pub type N<'a> = &'a str;
+
+  pub trait Family {
+    type Arg<X>: ?Sized;
+
+    fn arg_len(arg: &Self::Arg<N>) -> usize;
+  }
+
+  pub struct StrFamily;
+
+  impl Family for StrFamily {
+    type Arg<X> = X;
+
+    fn arg_len(arg: &Self::Arg<N>) -> usize {
+      arg.len()
+    }
+  }
+
+  pub struct UnsizedFamily;
+
+  impl Family for UnsizedFamily {
+    type Arg<X> = str;
+
+    fn arg_len(arg: &Self::Arg<N>) -> usize {
+      arg.len()
+    }
+  }
+
+  include!("const_param_shadowed_by_borrowing_alias_in_projection.rs");
+
+  #[test]
+  fn borrowing_alias_shadowing_const_param_compiles_and_runs() {
+    let local = String::from("hello");
+    let built = S::<StrFamily, 4>::from_alias(local.as_str());
+    assert_eq!(built.len, 5);
+    let _: Option<S<UnsizedFamily, 4>> = None;
+  }
+}
+
+#[forbid(unreachable_patterns, dead_code)]
+mod cfg_variant_enum_compiles_under_forbid_unreachable_patterns {
+  include!("cfg_variant_enum_compiles_under_forbid_unreachable_patterns.rs");
+
+  const _: () = {
+    assert!(TwoCfg::A(5).is_a());
+    assert!(TwoCfg::A(5).unwrap_a() == 5);
+    assert!(*TwoCfg::A(5).unwrap_a_ref() == 5);
+    assert!(matches!(TwoCfg::A(5).try_unwrap_a(), Ok(5)));
+  };
+
+  #[test]
+  fn two_cfg_enum_methods_run_under_forbid_unreachable_patterns() {
+    let mut v = TwoCfg::A(3);
+    assert!(v.is_a());
+    assert_eq!(*v.unwrap_a_ref(), 3);
+    *v.unwrap_a_mut() = 7;
+    assert_eq!(v.try_unwrap_a_ref().copied().ok(), Some(7));
+    *v.try_unwrap_a_mut().ok().unwrap() = 9;
+    assert_eq!(TwoCfg::A(4).try_unwrap_a().ok(), Some(4));
+    assert_eq!(v.unwrap_a(), 9);
+  }
+}
+
+#[forbid(deprecated, dead_code)]
+mod field_deprecation_scopes_allows_away_from_user_exprs {
+  include!("field_deprecation_scopes_allows_away_from_user_exprs.rs");
+
+  #[test]
+  fn inactive_field_deprecation_compiles_under_forbid_deprecated() {
+    let a = InactiveDep::new();
+    assert_eq!((a.gated(), a.plain()), (1, 2));
+    let b = InactiveDep::with_extra(5);
+    assert_eq!((b.gated(), b.plain()), (1, 7));
+    let c = InactiveDep::default();
+    assert_eq!((c.gated(), c.plain()), (1, 2));
   }
 }

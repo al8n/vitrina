@@ -672,7 +672,8 @@ fn cfg_attr_deprecated_forwards_to_getter() {
     &model(vec![legacy]),
   );
   assert!(text.contains("#[cfg_attr(all(), deprecated = \"use `fresh`\")]"));
-  assert!(text.contains("#[allow(deprecated)]"));
+  assert!(text.contains("#[cfg_attr(all(), allow(deprecated))]"));
+  assert!(!text.contains("#[allow(deprecated)]"));
 }
 
 #[test]

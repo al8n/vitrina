@@ -16,7 +16,7 @@ use quote::{ToTokens, quote};
 use syn::{ext::IdentExt, parse_quote};
 
 use super::{
-  ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, allow_dep_expr,
+  ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, allow_dep_expr, cfg_call_arg,
   ctors::ctor_field_bounds, deprecation_allow_for, emit_impl_item, existence_cfgs, names::Registry,
   options, push_unique_tokens,
 };
@@ -184,11 +184,7 @@ fn emit_fields_default(
         field_inits.push(quote!(#(#cfgs)* #field_dep_allow #field_name: #expr));
       }
       StructShape::Tuple => {
-        if cfgs.is_empty() {
-          field_inits.push(expr);
-        } else {
-          field_inits.push(quote!(#(#cfgs)* { #expr }));
-        }
+        field_inits.push(cfg_call_arg(cfgs, expr));
       }
       StructShape::Unit => {}
     }

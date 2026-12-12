@@ -2705,8 +2705,7 @@ mod a_try_into_setter_projects_error_at_receiver_lifetime {
   }
 }
 
-// Exercises a type alias hiding a lifetime (`Input`) and macro expansion to `&impl Debug`.
-#[allow(unknown_lints, elided_lifetimes_in_paths, mismatched_lifetime_syntaxes)]
+// Exercises an explicit elided lifetime on a type alias (`Input<'_>`) and macro expansion to `&impl Debug`.
 #[forbid(dead_code)]
 mod ctor_witness_avoids_builder_collision_and_handles_macro_and_projection {
   pub type Input<'a> = &'a str;
@@ -2714,7 +2713,7 @@ mod ctor_witness_avoids_builder_collision_and_handles_macro_and_projection {
   pub trait Codec {
     type Arg<A>;
 
-    fn arg_len(value: Self::Arg<Input>) -> usize;
+    fn arg_len(value: Self::Arg<Input<'_>>) -> usize;
   }
 
   pub struct StrCodec;
@@ -2722,7 +2721,7 @@ mod ctor_witness_avoids_builder_collision_and_handles_macro_and_projection {
   impl Codec for StrCodec {
     type Arg<A> = A;
 
-    fn arg_len(value: Self::Arg<Input>) -> usize {
+    fn arg_len(value: Self::Arg<Input<'_>>) -> usize {
       value.len()
     }
   }
@@ -2782,6 +2781,8 @@ mod qualified_projection_inputs_keep_sized_bounds {
     }
   }
 
+  pub struct Input;
+
   pub trait Source: Super {
     type Arg: ?Sized;
     type Prim<A>: ?Sized;
@@ -2790,6 +2791,7 @@ mod qualified_projection_inputs_keep_sized_bounds {
 
     fn len(arg: &Self::Arg) -> usize;
     fn prim_len(arg: &Self::Prim<u8>) -> usize;
+    fn nominal_len(arg: &Self::Prim<Input>) -> usize;
     fn chunk_len<const N: usize>(arg: &Self::Chunk<N>) -> usize;
     fn sized_len<A>(arg: &Self::SizedArg<A>) -> usize;
 
@@ -2825,6 +2827,10 @@ mod qualified_projection_inputs_keep_sized_bounds {
       arg.len()
     }
 
+    fn nominal_len(arg: &Self::Prim<Input>) -> usize {
+      arg.len()
+    }
+
     fn chunk_len<const N: usize>(arg: &Self::Chunk<N>) -> usize {
       arg.len()
     }
@@ -2855,6 +2861,10 @@ mod qualified_projection_inputs_keep_sized_bounds {
     }
 
     fn prim_len(arg: &Self::Prim<u8>) -> usize {
+      arg.len()
+    }
+
+    fn nominal_len(arg: &Self::Prim<Input>) -> usize {
       arg.len()
     }
 
@@ -2911,10 +2921,11 @@ mod qualified_projection_inputs_keep_sized_bounds {
     let f = S::<BytesSource>::try_from_super([1, 2, 3, 4], &ctx).unwrap();
     let g = S::<BytesSource>::from_opaque([42_u16]);
     let h = S::<BytesSource>::from_u8([11, 12]);
-    assert_eq!(
-      (a.len, b.len, c.len, d.len, e.len, f.len, g.len, h.len),
-      (3, 3, 4, 2, 5, 4, 1, 2)
+    let i = S::<BytesSource>::from_nominal([Input, Input]);
+    let lens = (
+      a.len, b.len, c.len, d.len, e.len, f.len, g.len, h.len, i.len,
     );
+    assert_eq!(lens, (3, 3, 4, 2, 5, 4, 1, 2, 2));
     assert_eq!(build_u8_generic::<BytesSource>([3, 4]), 2);
     assert_eq!(
       build_generic::<BytesSource>(
@@ -3034,29 +3045,32 @@ mod borrowed_impls_compile_under_forbid_single_use_lifetimes {
   }
 }
 
-#[allow(
-  unknown_lints,
-  renamed_and_removed_lints,
-  elided_named_lifetimes,
-  elided_lifetimes_in_paths,
-  mismatched_lifetime_syntaxes
-)]
+#[cfg_attr(not(reliable_lt), allow(unknown_lints, renamed_and_removed_lints))]
+#[deny(warnings, elided_named_lifetimes)]
 #[forbid(dead_code)]
 mod const_param_shadowed_by_borrowing_alias_in_projection {
+  #[allow(non_camel_case_types)]
   pub type N<'a> = &'a str;
 
   pub trait Family {
     type Arg<X>: ?Sized;
+    type Chunk<const K: usize>: ?Sized;
 
-    fn arg_len(arg: &Self::Arg<N>) -> usize;
+    fn arg_len(arg: &Self::Arg<N<'_>>) -> usize;
+    fn chunk_len<const K: usize>(arg: &Self::Chunk<K>) -> usize;
   }
 
   pub struct StrFamily;
 
   impl Family for StrFamily {
     type Arg<X> = X;
+    type Chunk<const K: usize> = [u8; K];
 
-    fn arg_len(arg: &Self::Arg<N>) -> usize {
+    fn arg_len(arg: &Self::Arg<N<'_>>) -> usize {
+      arg.len()
+    }
+
+    fn chunk_len<const K: usize>(arg: &Self::Chunk<K>) -> usize {
       arg.len()
     }
   }
@@ -3065,8 +3079,13 @@ mod const_param_shadowed_by_borrowing_alias_in_projection {
 
   impl Family for UnsizedFamily {
     type Arg<X> = str;
+    type Chunk<const K: usize> = [u8];
 
-    fn arg_len(arg: &Self::Arg<N>) -> usize {
+    fn arg_len(arg: &Self::Arg<N<'_>>) -> usize {
+      arg.len()
+    }
+
+    fn chunk_len<const K: usize>(arg: &Self::Chunk<K>) -> usize {
       arg.len()
     }
   }
@@ -3078,6 +3097,8 @@ mod const_param_shadowed_by_borrowing_alias_in_projection {
     let local = String::from("hello");
     let built = S::<StrFamily, 4>::from_alias(local.as_str());
     assert_eq!(built.len, 5);
+    let chunked = S::<StrFamily, 4>::from_const([1, 2, 3, 4]);
+    assert_eq!(chunked.len, 4);
     let _: Option<S<UnsizedFamily, 4>> = None;
   }
 }
@@ -3121,7 +3142,6 @@ mod field_deprecation_scopes_allows_away_from_user_exprs {
   }
 }
 
-#[allow(unknown_lints, elided_lifetimes_in_paths, mismatched_lifetime_syntaxes)]
 #[deny(warnings)]
 mod multi_lifetime_projection_alias_and_cfg_gated_dep_initializers {
   pub type Pair<'a, 'b> = (&'a str, &'b str);
@@ -3191,5 +3211,112 @@ mod disabled_deprecated_enum_variant_compiles_under_forbid_deprecated {
     };
     assert_eq!(err.input(), "Legacy");
     assert_eq!(err.into_owned().input(), "Legacy");
+  }
+}
+
+#[forbid(deprecated, dead_code)]
+#[deny(warnings)]
+mod cfg_gated_dep_initializer_preserves_temporary_drop_order {
+  include!("cfg_gated_dep_initializer_preserves_temporary_drop_order.rs");
+
+  #[test]
+  fn parenthesised_cfg_gated_initializer_keeps_borrow_until_end_of_call() {
+    let cell = ::core::cell::RefCell::new(true);
+    let built = BorrowOrder::new(&cell);
+    assert_eq!((built.first(), built.free()), (true, false));
+  }
+}
+
+#[forbid(deprecated, dead_code)]
+#[deny(warnings)]
+mod deprecated_option_setter_preserves_coercion {
+  fn to_arr((): ()) -> &'static [u8; 4] {
+    b"abcd"
+  }
+
+  fn try_to_arr(ok: bool) -> Result<&'static [u8; 4], &'static str> {
+    ok.then_some(b"efgh").ok_or("nope")
+  }
+
+  include!("deprecated_option_setter_preserves_coercion.rs");
+
+  #[test]
+  fn option_setter_and_builder_preserve_array_to_slice_coercion() {
+    let mut item = OptCoerce::new(None);
+    assert_eq!(item.buf_ref(), None);
+    assert_eq!(item.buf_ref_mut(), None);
+    assert_eq!(item.buf(), None);
+    item.set_buf(());
+    assert_eq!(item.buf(), Some(&b"abcd"[..]));
+    let item = item.with_buf(());
+    assert_eq!(item.buf(), Some(&b"abcd"[..]));
+
+    let mut item = item.try_with_buf(true).unwrap();
+    assert_eq!(item.buf(), Some(&b"efgh"[..]));
+    assert_eq!(item.try_set_buf(false).err(), Some("nope"));
+    item.try_set_buf(true).unwrap();
+    assert_eq!(item.buf(), Some(&b"efgh"[..]));
+  }
+}
+
+#[deny(deprecated, warnings)]
+mod deprecated_recursive_struct_rewrites_self_and_alias {
+  include!("deprecated_recursive_struct_rewrites_self_and_alias.rs");
+
+  #[test]
+  #[allow(deprecated)]
+  fn deprecated_recursive_struct_getters_and_setters_run() {
+    let leaf_u8 = Node::<u8>::new(1, None, None, None);
+    let leaf_default = Node::<u32>::new(2, None, None, None);
+    let mut root = Node::<u16>::new(
+      3,
+      Some(Box::new(Node::<u16>::new(4, None, None, None))),
+      Some(Box::new(leaf_u8)),
+      Some(Box::new(leaf_default)),
+    );
+    assert_eq!(*root.val(), 3);
+    assert_eq!(*root.next().as_ref().unwrap().val(), 4);
+    assert_eq!(*root.fixed().as_ref().unwrap().val(), 1);
+    assert_eq!(*root.defaulted().as_ref().unwrap().val(), 2);
+    root
+      .set_val(9)
+      .set_next(None)
+      .set_fixed(None)
+      .set_defaulted(None);
+    assert_eq!(*root.val(), 9);
+    assert!(root.next().is_none());
+  }
+}
+
+#[deny(deprecated, warnings)]
+mod deprecated_recursive_enum_rewrites_payload_signatures {
+  include!("deprecated_recursive_enum_rewrites_payload_signatures.rs");
+
+  #[test]
+  #[allow(deprecated)]
+  fn deprecated_recursive_enum_unwraps_run() {
+    let mut list = List::Tail(Box::new(List::End));
+    assert!(list.is_tail());
+    assert!(!list.is_end());
+    assert!(list.unwrap_tail_ref().is_end());
+    **list.unwrap_tail_mut() = List::End;
+    assert!(list.try_unwrap_tail_ref().ok().unwrap().is_end());
+    let _ = list.try_unwrap_tail_mut().ok().unwrap();
+    let inner = list.try_unwrap_tail().ok().unwrap();
+    assert!(inner.is_end());
+    let tail = List::Tail(inner).unwrap_tail();
+    assert!(tail.is_end());
+  }
+}
+
+#[forbid(deprecated, dead_code)]
+#[deny(non_camel_case_types, warnings)]
+mod deprecated_item_preserves_generic_param_lint_attrs {
+  include!("deprecated_item_preserves_generic_param_lint_attrs.rs");
+
+  #[test]
+  fn generic_param_allow_and_expect_compile_under_deny_non_camel_case_types() {
+    let wrapped = Wrapped::new(7_u8, 9_u16);
+    assert_eq!((*wrapped.data(), *wrapped.extra()), (7, 9));
   }
 }

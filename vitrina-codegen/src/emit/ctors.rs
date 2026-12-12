@@ -27,14 +27,14 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, Type};
 
 use super::{
-  ChainMethod, ConditionalBounds, FieldCx, Presence, cfg_all, cfg_any, evaluation_attrs,
-  existence_cfgs, is_builtin,
+  ChainMethod, ConditionalBounds, FieldCx, Presence, cfg_all, cfg_any, cfg_call_arg,
+  evaluation_attrs, existence_cfgs, is_builtin,
   lifetimes::{
     Elision, Single, fill_elided, holds_type_macro, may_hide_lifetime, same as same_lifetime,
   },
   method::{Method, Receiver},
   names::{Registry, unraw},
-  options, presence, push_unique_tokens, sized_bound_of_input,
+  options, presence, push_unique_tokens, sized_bound_of,
 };
 use crate::{
   EntrySite, ModelError, NameCollision, Rule, Site,
@@ -87,23 +87,8 @@ pub(super) fn ctor_field_bounds(
   in_const: bool,
 ) -> Result<ConditionalBounds, ModelError> {
   let mut bounds = ConditionalBounds::default();
-  let ungated_field_tys: Vec<&Type> = fields
-    .iter()
-    .filter(|cx| cx.raw_preds().is_empty())
-    .map(FieldCx::ty)
-    .collect();
-  let extra_bounds = ctor.common().bounds();
   for arg in ctor.args() {
-    bounds.push(
-      &[],
-      sized_bound_of_input(
-        arg.ty(),
-        model.crate_path(),
-        model.generics(),
-        extra_bounds,
-        &ungated_field_tys,
-      ),
-    );
+    bounds.push(&[], sized_bound_of(arg.ty(), model.generics()));
   }
   for cx in fields {
     bounds.push(cx.raw_preds(), cx.sized_bound());
@@ -113,20 +98,7 @@ pub(super) fn ctor_field_bounds(
     if is_parameter(field, role) {
       if let Some(Conversion::Fn(fn_conv)) = role.map(CtorRole::conversion) {
         if let Some(input) = fn_conv.ty() {
-          let mut scoped_tys = ungated_field_tys.clone();
-          if !cx.raw_preds().is_empty() {
-            scoped_tys.push(cx.ty());
-          }
-          bounds.push(
-            cx.raw_preds(),
-            sized_bound_of_input(
-              input,
-              model.crate_path(),
-              model.generics(),
-              extra_bounds,
-              &scoped_tys,
-            ),
-          );
+          bounds.push(cx.raw_preds(), sized_bound_of(input, model.generics()));
         }
       }
     }
@@ -597,11 +569,7 @@ fn emit_one(
         let build_param = Ident::new(&format!("__vitrina_f{field_idx}"), Span::call_site());
         build_fn_params.push(quote!(#(#cfgs)* #build_param: #ty));
         build_fn_fields.push(quote!(#(#cfgs)* #field_dep_allow #field_name: #build_param));
-        if cfgs.is_empty() {
-          build_call_args.push(init_expr.clone());
-        } else {
-          build_call_args.push(quote!(#(#cfgs)* { #init_expr }));
-        }
+        build_call_args.push(cfg_call_arg(cfgs, init_expr.clone()));
         // Use shorthand only when the emitter bound the parameter from `field_name` itself; a
         // user-provided expression (`init(value = …)`) or `rename` keeps its own token hygiene,
         // wrapped in `{ … }` when spelled like `field_name` to satisfy `redundant_field_names`.
@@ -614,11 +582,7 @@ fn emit_one(
         }
       }
       StructShape::Tuple => {
-        if cfgs.is_empty() {
-          field_inits.push(init_expr);
-        } else {
-          field_inits.push(quote!(#(#cfgs)* { #init_expr }));
-        }
+        field_inits.push(cfg_call_arg(cfgs, init_expr));
       }
       StructShape::Unit => {}
     }

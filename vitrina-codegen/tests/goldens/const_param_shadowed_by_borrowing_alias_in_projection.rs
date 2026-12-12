@@ -5,12 +5,9 @@ pub struct S<T: Family, const N: usize = 2> {
 impl<T: Family, const N: usize> S<T, { N }> {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
-    fn __vitrina_ctor_0(extra: T::Arg<N>) -> Self
+    fn __vitrina_ctor_0(extra: T::Arg<N<'_>>) -> Self
     where
-        for<'__vitrina_sized> ::vitrina::__private::PointeeOf<
-            '__vitrina_sized,
-            fn(&'__vitrina_sized ()) -> *const T::Arg<N>,
-        >: ::core::marker::Sized,
+        for<'a> T::Arg<N<'a>>: ::core::marker::Sized,
     {
         Self {
             len: T::arg_len(&extra),
@@ -18,13 +15,28 @@ impl<T: Family, const N: usize> S<T, { N }> {
         }
     }
     /// Creates a new instance.
-    pub fn from_alias(extra: T::Arg<N>) -> Self
+    pub fn from_alias(extra: T::Arg<N<'_>>) -> Self
     where
-        for<'__vitrina_sized> ::vitrina::__private::PointeeOf<
-            '__vitrina_sized,
-            fn(&'__vitrina_sized ()) -> *const T::Arg<N>,
-        >: ::core::marker::Sized,
+        for<'a> T::Arg<N<'a>>: ::core::marker::Sized,
     {
         Self::__vitrina_ctor_0(extra)
+    }
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn __vitrina_ctor_1(extra: T::Chunk<{ N }>) -> Self
+    where
+        T::Chunk<{ N }>: ::core::marker::Sized,
+    {
+        Self {
+            len: T::chunk_len(&extra),
+            marker: ::core::marker::PhantomData,
+        }
+    }
+    /// Creates a new instance.
+    pub fn from_const(extra: T::Chunk<{ N }>) -> Self
+    where
+        T::Chunk<{ N }>: ::core::marker::Sized,
+    {
+        Self::__vitrina_ctor_1(extra)
     }
 }

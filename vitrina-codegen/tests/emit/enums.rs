@@ -644,3 +644,32 @@ fn disabled_deprecated_enum_variant_compiles_under_forbid_deprecated() {
     3
   );
 }
+
+#[test]
+fn deprecated_recursive_enum_rewrites_payload_signatures() {
+  // A deprecated recursive enum spells self-referential newtype variant payloads (`Box<List>`) as
+  // `Box<Self>` across `unwrap_*` and `try_unwrap_*` signatures.
+  let model = enum_model(
+    "List",
+    vec![
+      VariantModel::new(ident("End")),
+      VariantModel::new(ident("Tail"))
+        .with_payload(ty("::std::boxed::Box<List>"))
+        .with_families(
+          VariantFamilies::new()
+            .with_unwraps(vec![UnwrapSpec::new()])
+            .with_try_unwraps(vec![TryUnwrapSpec::new()]),
+        ),
+    ],
+  )
+  .with_item_attrs(vec![attr(quote!(#[deprecated = "old list"]))]);
+  let text = golden_enum(
+    "deprecated_recursive_enum_rewrites_payload_signatures",
+    &model,
+  );
+  assert!(text.contains("type __VitrinaItem = List;"));
+  assert!(text.contains("pub fn unwrap_tail(self) -> ::std::boxed::Box<Self>"));
+  assert!(text.contains(
+    "pub fn try_unwrap_tail(self) -> ::core::result::Result<::std::boxed::Box<Self>, Self>"
+  ));
+}

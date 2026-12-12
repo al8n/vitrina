@@ -36,9 +36,9 @@ impl<T: Map> S<T> {
         Self::__vitrina_ctor_0_build(
             0,
             #[cfg(all())]
-            { 1 + 2 },
+            (1 + 2),
             #[cfg(any())]
-            { 3 + 4 },
+            (3 + 4),
             ::core::marker::PhantomData,
         )
     }
@@ -47,7 +47,7 @@ impl<T: Map> S<T> {
         Self::__vitrina_ctor_0()
     }
     #[inline(always)]
-    fn __vitrina_ctor_1_0(__vitrina_value: T::Arg<Pair>) -> u8 {
+    fn __vitrina_ctor_1_0(__vitrina_value: T::Arg<Pair<'_, '_>>) -> u8 {
         to_count(__vitrina_value)
     }
     #[inline(always)]
@@ -73,22 +73,22 @@ impl<T: Map> S<T> {
     }
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
-    fn __vitrina_ctor_1(__vitrina_count: T::Arg<Pair>) -> Self {
+    fn __vitrina_ctor_1(__vitrina_count: T::Arg<Pair<'_, '_>>) -> Self {
         Self::__vitrina_ctor_1_build(
             Self::__vitrina_ctor_1_0(__vitrina_count),
             #[cfg(all())]
-            { 1 + 2 },
+            (1 + 2),
             #[cfg(any())]
-            { 3 + 4 },
+            (3 + 4),
             ::core::marker::PhantomData,
         )
     }
     /// Creates a new instance.
-    pub fn from_pair(count: T::Arg<Pair>) -> Self {
+    pub fn from_pair(count: T::Arg<Pair<'_, '_>>) -> Self {
         Self::__vitrina_ctor_1(count)
     }
     /// Sets `count`.
-    pub fn set_count(&mut self, __vitrina_value: T::Arg<Pair>) -> &mut Self {
+    pub fn set_count(&mut self, __vitrina_value: T::Arg<Pair<'_, '_>>) -> &mut Self {
         self.count = to_count(__vitrina_value);
         self
     }

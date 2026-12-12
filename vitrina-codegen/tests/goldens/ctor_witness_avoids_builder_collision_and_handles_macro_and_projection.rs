@@ -82,19 +82,19 @@ impl<T: Codec> S<T> {
         Self::__vitrina_ctor_1(witness_1, _src)
     }
     #[inline(always)]
-    fn __vitrina_ctor_2_0(__vitrina_value: T::Arg<Input>) -> usize {
+    fn __vitrina_ctor_2_0(__vitrina_value: T::Arg<Input<'_>>) -> usize {
         T::arg_len(__vitrina_value)
     }
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
-    fn __vitrina_ctor_2(__vitrina_witness_1: T::Arg<Input>) -> Self {
+    fn __vitrina_ctor_2(__vitrina_witness_1: T::Arg<Input<'_>>) -> Self {
         Self {
             witness_1: Self::__vitrina_ctor_2_0(__vitrina_witness_1),
             fixed: ::core::marker::PhantomData,
         }
     }
     /// Creates a new instance.
-    pub fn from_proj(witness_1: T::Arg<Input>) -> Self {
+    pub fn from_proj(witness_1: T::Arg<Input<'_>>) -> Self {
         Self::__vitrina_ctor_2(witness_1)
     }
 }

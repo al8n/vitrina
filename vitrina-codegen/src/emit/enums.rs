@@ -40,6 +40,7 @@ enum Fallback {
 /// `from_str` error type and trait impls for `model`.
 pub(super) fn emit(
   model: &EnumModel,
+  raw_generics: &syn::Generics,
   item_cfgs: &[TokenStream],
   item_dep_allow: Option<&TokenStream>,
 ) -> Result<TokenStream, ModelError> {
@@ -632,7 +633,7 @@ pub(super) fn emit(
       allow,
       &alias_ident,
       model.ident(),
-      model.generics(),
+      raw_generics,
       quote! {
         #inherent
         #display_impl

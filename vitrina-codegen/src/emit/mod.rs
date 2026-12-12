@@ -34,13 +34,17 @@ mod views;
 use proc_macro2::{Delimiter, Ident, Span, TokenStream, TokenTree};
 use quote::{ToTokens, quote};
 use syn::{
-  Attribute, ExprPath, Generics, Index, Lifetime, Meta, Path, Type, Visibility, WherePredicate,
-  parse_quote,
+  AngleBracketedGenericArguments, Attribute, ExprPath, GenericArgument, GenericParam, Generics,
+  Index, Lifetime, Meta, Path, PathArguments, ReturnType, Type, TypeParamBound, Visibility,
+  WherePredicate, parse_quote,
 };
 
 use crate::{
   ModelError, Rule, Site,
-  model::{EnumModel, FieldIdent, FieldModel, FieldShape, StructModel, StructShape},
+  model::{
+    CommonOptions, Conversion, EnumModel, Families, FieldIdent, FieldModel, FieldShape,
+    StructModel, StructShape, VariantFamilies, VariantShape, VecKey, ViewSpec,
+  },
 };
 
 use self::names::{Registry, unraw};
@@ -81,21 +85,23 @@ impl StructModel {
 
   fn emit_impls_tokens(&self) -> Result<TokenStream, ModelError> {
     self.check()?;
-    let fields = self.merge_fields()?;
     let item_cfgs = existence_cfgs(&[self.item_attrs()]);
     let item_dep_allow = deprecation_allow_for(self.item_attrs());
-    let ungated_field_tys: Vec<&Type> = fields
-      .iter()
-      .filter(|field| existence_predicates(&[field.cfgs(), field.attrs()]).is_empty())
-      .map(FieldModel::ty)
-      .collect();
+    let alias_ident = Ident::new("__VitrinaItem", Span::call_site());
+    let sanitized_storage;
+    let active_model = if item_dep_allow.is_some() {
+      sanitized_storage = sanitize_struct_for_localized_impls(self, "__VitrinaItem");
+      &sanitized_storage
+    } else {
+      self
+    };
+    let fields = active_model.merge_fields()?;
     let item = ItemCx {
-      attrs: self.item_attrs(),
-      crate_path: self.crate_path(),
-      generics: self.generics(),
-      vis: self.vis(),
-      generic: !self.generics().params.is_empty(),
-      ungated_field_tys,
+      attrs: active_model.item_attrs(),
+      crate_path: active_model.crate_path(),
+      generics: active_model.generics(),
+      vis: active_model.vis(),
+      generic: !active_model.generics().params.is_empty(),
     };
     let field_cxs: Vec<FieldCx<'_>> = fields
       .iter()
@@ -107,21 +113,26 @@ impl StructModel {
           item: &item,
           index,
           field,
-          stem: stem(field, self.shape(), fields.len()),
+          stem: stem(field, active_model.shape(), fields.len()),
           cfgs,
           raw_preds,
         }
       })
       .collect();
-    let alias_ident = Ident::new("__VitrinaItem", Span::call_site());
     let target_ident = if item_dep_allow.is_some() {
       &alias_ident
     } else {
       self.ident()
     };
     let mut registry = Registry::default();
-    let methods = self.emit_methods(&field_cxs, &item_cfgs, target_ident, &mut registry)?;
-    let default = default::emit(self, &field_cxs, &item_cfgs, target_ident, &mut registry)?;
+    let methods = active_model.emit_methods(&field_cxs, &item_cfgs, target_ident, &mut registry)?;
+    let default = default::emit(
+      active_model,
+      &field_cxs,
+      &item_cfgs,
+      target_ident,
+      &mut registry,
+    )?;
     let main_impls = match &item_dep_allow {
       Some(allow) => emit_localized_impl_scope(
         &item_cfgs,
@@ -245,7 +256,19 @@ impl EnumModel {
     self.check()?;
     let item_cfgs = existence_cfgs(&[self.item_attrs()]);
     let item_dep_allow = deprecation_allow_for(self.item_attrs());
-    let helpers = enums::emit(self, &item_cfgs, item_dep_allow.as_ref())?;
+    let sanitized_storage;
+    let active_model = if item_dep_allow.is_some() {
+      sanitized_storage = sanitize_enum_for_localized_impls(self, "__VitrinaItem");
+      &sanitized_storage
+    } else {
+      self
+    };
+    let helpers = enums::emit(
+      active_model,
+      self.generics(),
+      &item_cfgs,
+      item_dep_allow.as_ref(),
+    )?;
     let views = views::emit(
       self.ident(),
       self.generics(),
@@ -277,9 +300,6 @@ pub(crate) struct ItemCx<'a> {
   /// carries `Field: Sized` when the field's type mentions a parameter. Each exists for the sized
   /// instances.
   pub generic: bool,
-  /// Stored field types that exist in every configuration of the item, establishing lifetime-free
-  /// paths in the item's lexical scope.
-  pub ungated_field_tys: Vec<&'a Type>,
 }
 
 /// What every method of a field reads from the field: the merged field, its existence `cfg`s, and
@@ -439,16 +459,37 @@ impl FieldCx<'_> {
 
   /// Emits a statement assigning `rhs` to this field.
   pub(crate) fn assign_stmt(&self, rhs: TokenStream) -> TokenStream {
+    self.assign_value_stmt(rhs, false)
+  }
+
+  /// Emits a statement assigning `value` (or `Option::Some(value)` when `wrap_some` is true) to
+  /// this field, evaluating `value` outside any localized `allow(deprecated)` while applying
+  /// `Option::Some` directly at the field assignment site so inner coercions hold.
+  pub(crate) fn assign_value_stmt(&self, value: TokenStream, wrap_some: bool) -> TokenStream {
     let access = self.access();
     match self.access_dep_allow() {
-      Some(allow) => quote! {
-        let __vitrina_rhs = #rhs;
-        #allow
-        {
-          #access = __vitrina_rhs;
+      Some(allow) => {
+        let assigned = if wrap_some {
+          quote!(::core::option::Option::Some(__vitrina_rhs))
+        } else {
+          quote!(__vitrina_rhs)
+        };
+        quote! {
+          let __vitrina_rhs = #value;
+          #allow
+          {
+            #access = #assigned;
+          }
         }
-      },
-      None => quote!(#access = #rhs;),
+      }
+      None => {
+        let assigned = if wrap_some {
+          quote!(::core::option::Option::Some(#value))
+        } else {
+          value
+        };
+        quote!(#access = #assigned;)
+      }
     }
   }
 
@@ -786,38 +827,12 @@ pub(crate) fn presence(attrs: &[Attribute], wanted: &dyn Fn(&Meta) -> bool) -> P
   }
 }
 
-/// `Ty: Sized` for a stored field type when the type at its top level may be unsized for some of
-/// the item's parameters (§22.1): a bare type parameter, `T`, or an associated type through one or
-/// through `Self`, `A::Tail` or `<T as Tr>::Out`. Any other type is sized whatever it holds, a
-/// reference, `Option<&T>` or `Box<T>`, and is never copied into a predicate, where an elided
-/// lifetime would not be allowed (E0637); nor is a projection that elides one.
+/// `Ty: Sized` for a stored or by-value input type when the type at its top level may be unsized
+/// for some of the item's parameters (§22.1): a bare type parameter, `T`, or an associated type
+/// through one or through `Self`, `A::Tail` or `<T as Tr>::Out`. Any other type is sized whatever
+/// it holds, a reference, `Option<&T>` or `Box<T>`, and is never copied into a predicate, where an
+/// elided lifetime would not be allowed (E0637); nor is a projection that elides one (§22.3).
 pub(crate) fn sized_bound_of(ty: &Type, generics: &Generics) -> Option<TokenStream> {
-  sized_bound_inner(ty, generics, None)
-}
-
-/// Like [`sized_bound_of`], for a function-only input type (a conversion input, extra constructor
-/// argument, or stated `option(inner = …)`).
-///
-/// Paths proven lifetime-free in the item's or method's scope (or qualified primitives such as
-/// `::core::primitive::u8`) emit `#form: Sized` directly; projections whose trait or argument
-/// lifetime arity is not visible in the tokens resolve through `PointeeOf` inside a higher-ranked
-/// function pointer so both lifetime-free supertrait projections (`<T as Super>::Arg`) and
-/// genuinely elided input aliases (`T::Arg<Input>`) type-check.
-pub(crate) fn sized_bound_of_input(
-  ty: &Type,
-  crate_path: &Path,
-  generics: &Generics,
-  extra_bounds: &[WherePredicate],
-  field_tys: &[&Type],
-) -> Option<TokenStream> {
-  sized_bound_inner(ty, generics, Some((crate_path, extra_bounds, field_tys)))
-}
-
-fn sized_bound_inner(
-  ty: &Type,
-  generics: &Generics,
-  input_scope: Option<(&Path, &[WherePredicate], &[&Type])>,
-) -> Option<TokenStream> {
   let mut form = ty;
   loop {
     form = match form {
@@ -832,18 +847,6 @@ fn sized_bound_inner(
     || crate::model::merge::holds_impl_trait(form)
   {
     return None;
-  }
-  if let Some((crate_path, extra_bounds, field_tys)) = input_scope {
-    if lifetimes::input_alias_arg_may_hide_lifetime(form, generics, extra_bounds, field_tys) {
-      return None;
-    }
-    if lifetimes::input_may_hide_lifetime(form, generics, extra_bounds, field_tys) {
-      let lt = Lifetime::new("'__vitrina_sized", Span::call_site());
-      return Some(quote!(
-        for<#lt> #crate_path::__private::PointeeOf<#lt, fn(&#lt ()) -> *const #form>:
-          ::core::marker::Sized
-      ));
-    }
   }
   Some(quote!(#form: ::core::marker::Sized))
 }
@@ -934,20 +937,65 @@ pub(crate) fn gated_deprecation_allow(
   }
 }
 
-fn alias_generic_param(param: &syn::GenericParam) -> TokenStream {
+/// Formats a `#[cfg]`-gated call or tuple-constructor argument.
+///
+/// Compound expressions (`1 + 2`, `*c.borrow()`) are parenthesised so `#[cfg(...)]` attaches to
+/// the whole argument rather than its leading operand (E0658) while keeping the enclosing call's
+/// temporary lifetime scope in both editions 2021 and 2024. Expressions already enclosed in
+/// `(...)` need no outer parentheses, avoiding `clippy::double_parens`.
+pub(crate) fn cfg_call_arg(cfgs: &[TokenStream], expr: TokenStream) -> TokenStream {
+  if cfgs.is_empty() {
+    return expr;
+  }
+  let already_paren = matches!(
+    syn::parse2::<syn::Expr>(expr.clone()),
+    Ok(syn::Expr::Tuple(_) | syn::Expr::Paren(_))
+  );
+  if already_paren {
+    quote!(#(#cfgs)* #expr)
+  } else {
+    quote!(#(#cfgs)* (#expr))
+  }
+}
+
+fn param_lint_attrs(attrs: &[Attribute]) -> Vec<TokenStream> {
+  const LEVELS: [&str; 5] = ["allow", "warn", "deny", "forbid", "expect"];
+  let selected = select_attrs(attrs, &|meta| {
+    LEVELS.iter().any(|level| is_builtin(meta.path(), level))
+  });
+  write_selected(
+    selected
+      .into_iter()
+      .map(|(cond, meta)| match meta {
+        Meta::List(list) if is_builtin(&list.path, "expect") => {
+          let lints = list.tokens;
+          (cond, parse_quote!(allow(#lints)))
+        }
+        meta => (cond, meta),
+      })
+      .collect(),
+  )
+}
+
+fn alias_generic_param(param: &GenericParam) -> TokenStream {
   match param {
-    syn::GenericParam::Lifetime(lt) => {
+    GenericParam::Lifetime(lt) => {
+      let lint_attrs = param_lint_attrs(&lt.attrs);
       let arg = &lt.lifetime;
-      quote!(#arg)
+      quote!(#(#lint_attrs)* #arg)
     }
-    syn::GenericParam::Type(tp) => {
-      let arg = &tp.ident;
-      quote!(#arg)
+    GenericParam::Type(tp) => {
+      let lint_attrs = param_lint_attrs(&tp.attrs);
+      let ident = &tp.ident;
+      let default = tp.default.as_ref().map(|ty| quote!(= #ty));
+      quote!(#(#lint_attrs)* #ident #default)
     }
-    syn::GenericParam::Const(cp) => {
+    GenericParam::Const(cp) => {
+      let lint_attrs = param_lint_attrs(&cp.attrs);
       let ident = &cp.ident;
       let ty = &cp.ty;
-      quote!(const #ident: #ty)
+      let default = cp.default.as_ref().map(|expr| quote!(= #expr));
+      quote!(#(#lint_attrs)* const #ident: #ty #default)
     }
   }
 }
@@ -987,14 +1035,7 @@ pub(crate) fn emit_localized_impl_scope(
       });
       quote!(#(#defs)*)
     }
-    None => {
-      let alias_gen = alias_generics_tokens(generics);
-      let ty_gen = ty_generics_tokens(generics);
-      quote! {
-        #item_dep_allow
-        type #alias_ident #alias_gen = #ident #ty_gen;
-      }
-    }
+    None => emit_macro_chain_alias(item_dep_allow, alias_ident, ident, generics),
   };
   quote! {
     #(#item_cfgs)*
@@ -1003,6 +1044,500 @@ pub(crate) fn emit_localized_impl_scope(
       #impls
     };
   }
+}
+
+fn emit_macro_chain_alias(
+  item_dep_allow: &TokenStream,
+  alias_ident: &Ident,
+  ident: &Ident,
+  generics: &Generics,
+) -> TokenStream {
+  let mut init_gp = TokenStream::new();
+  let mut init_ta = TokenStream::new();
+  let mut steps: Vec<(
+    TokenStream,
+    TokenStream,
+    TokenStream,
+    TokenStream,
+    TokenStream,
+  )> = Vec::new();
+  for param in ordered_generic_params(generics) {
+    let raw = generic_param_preds(param);
+    let gp = alias_generic_param(param);
+    let ta = generic_target_arg(param);
+    let gp = quote!(#gp,);
+    let ta = quote!(#ta,);
+    if raw.is_empty() {
+      if let Some(last) = steps.last_mut() {
+        last.3.extend(gp);
+        last.4.extend(ta);
+      } else {
+        init_gp.extend(gp);
+        init_ta.extend(ta);
+      }
+    } else {
+      let pred = cfg_all(raw);
+      steps.push((pred, gp, ta, TokenStream::new(), TokenStream::new()));
+    }
+  }
+  let m = steps.len();
+  let mut gp_defs = Vec::with_capacity(m);
+  let mut gp_groups = Vec::with_capacity(m);
+  for (_, cur_gp, cur_ta, aft_gp, aft_ta) in &steps {
+    gp_groups.push(quote!([#cur_gp] [#cur_ta] [#aft_gp] [#aft_ta]));
+  }
+  for j in (0..m).rev() {
+    let step_ident = Ident::new(&format!("__vitrina_alias_gp{j}"), Span::call_site());
+    let next_ident = if j + 1 == m {
+      Ident::new("__vitrina_alias_emit", Span::call_site())
+    } else {
+      Ident::new(&format!("__vitrina_alias_gp{}", j + 1), Span::call_site())
+    };
+    let pred = &steps[j].0;
+    gp_defs.push(quote! {
+      #[cfg(#pred)]
+      macro_rules! #step_ident {
+        ([$($__vitrina_gp:tt)*] [$($__vitrina_ta:tt)*] [$($__vitrina_cgp:tt)*] [$($__vitrina_cta:tt)*] [$($__vitrina_agp:tt)*] [$($__vitrina_ata:tt)*] $($__vitrina_rest:tt)*) => {
+          #next_ident!([$($__vitrina_gp)* $($__vitrina_cgp)* $($__vitrina_agp)*] [$($__vitrina_ta)* $($__vitrina_cta)* $($__vitrina_ata)*] $($__vitrina_rest)*);
+        };
+      }
+      #[cfg(not(#pred))]
+      macro_rules! #step_ident {
+        ([$($__vitrina_gp:tt)*] [$($__vitrina_ta:tt)*] [$($__vitrina_cgp:tt)*] [$($__vitrina_cta:tt)*] [$($__vitrina_agp:tt)*] [$($__vitrina_ata:tt)*] $($__vitrina_rest:tt)*) => {
+          #next_ident!([$($__vitrina_gp)* $($__vitrina_agp)*] [$($__vitrina_ta)* $($__vitrina_ata)*] $($__vitrina_rest)*);
+        };
+      }
+    });
+  }
+  quote! {
+    macro_rules! __vitrina_alias_emit {
+      ([] []) => {
+        #item_dep_allow
+        type #alias_ident = #ident;
+      };
+      ([$($__vitrina_gp:tt)+] [$($__vitrina_ta:tt)+]) => {
+        #item_dep_allow
+        type #alias_ident<$($__vitrina_gp)+> = #ident<$($__vitrina_ta)+>;
+      };
+    }
+    #(#gp_defs)*
+    __vitrina_alias_gp0!([#init_gp] [#init_ta] #(#gp_groups)*);
+  }
+}
+
+/// Rewrites bare type-level references to a deprecated item's own identifier into `Self` (for an
+/// identical generic instantiation) or `alias_name` (`__VitrinaItem`, for non-uniform or
+/// lifetime/defaulted instantiations), leaving user value expressions and unrelated types
+/// untouched.
+struct ItemSelfSanitizer<'a> {
+  item_raw: String,
+  alias_name: &'a str,
+  generics: &'a Generics,
+  can_use_self_for_matching_args: bool,
+}
+
+impl<'a> ItemSelfSanitizer<'a> {
+  fn new(ident: &Ident, alias_name: &'a str, generics: &'a Generics) -> Self {
+    let can_use_self_for_matching_args = generics.lifetimes().next().is_none()
+      && generics
+        .params
+        .iter()
+        .all(|param| generic_param_preds(param).is_empty());
+    Self {
+      item_raw: unraw(ident),
+      alias_name,
+      generics,
+      can_use_self_for_matching_args,
+    }
+  }
+
+  fn is_same_instantiation(&self, args: &PathArguments) -> bool {
+    if self.generics.params.is_empty() {
+      return matches!(args, PathArguments::None);
+    }
+    if !self.can_use_self_for_matching_args {
+      return false;
+    }
+    let PathArguments::AngleBracketed(ab) = args else {
+      return false;
+    };
+    if ab.args.len() != self.generics.params.len() {
+      return false;
+    }
+    ab.args
+      .iter()
+      .zip(self.generics.params.iter())
+      .all(|(arg, param)| match param {
+        GenericParam::Type(tp) => is_bare_type_arg(arg, &tp.ident),
+        GenericParam::Const(cp) => is_bare_const_arg(arg, &cp.ident),
+        GenericParam::Lifetime(_) => false,
+      })
+  }
+
+  fn ty(&self, ty: &mut Type) {
+    match ty {
+      Type::Array(array) => self.ty(&mut array.elem),
+      Type::FnPtr(fn_ptr) => {
+        for arg in &mut fn_ptr.inputs {
+          self.ty(&mut arg.ty);
+        }
+        self.ret(&mut fn_ptr.output);
+      }
+      Type::Group(group) => self.ty(&mut group.elem),
+      Type::ImplTrait(imp) => {
+        for bound in &mut imp.bounds {
+          self.bound(bound);
+        }
+      }
+      Type::Paren(paren) => self.ty(&mut paren.elem),
+      Type::Path(tp) => {
+        if let Some(qself) = &mut tp.qself {
+          self.ty(&mut qself.ty);
+        }
+        for seg in &mut tp.path.segments {
+          self.segment_args(&mut seg.arguments);
+        }
+        if tp.qself.is_none() && tp.path.leading_colon.is_none() {
+          if let Some(first) = tp.path.segments.first_mut() {
+            if unraw(&first.ident) == self.item_raw {
+              if self.is_same_instantiation(&first.arguments) {
+                first.ident = Ident::new("Self", first.ident.span());
+                first.arguments = PathArguments::None;
+              } else {
+                first.ident = Ident::new(self.alias_name, first.ident.span());
+              }
+            }
+          }
+        }
+      }
+      Type::Ptr(ptr) => self.ty(&mut ptr.elem),
+      Type::Reference(reference) => self.ty(&mut reference.elem),
+      Type::Slice(slice) => self.ty(&mut slice.elem),
+      Type::TraitObject(object) => {
+        for bound in &mut object.bounds {
+          self.bound(bound);
+        }
+      }
+      Type::Tuple(tuple) => {
+        for elem in &mut tuple.elems {
+          self.ty(elem);
+        }
+      }
+      _ => {}
+    }
+  }
+
+  fn segment_args(&self, args: &mut PathArguments) {
+    match args {
+      PathArguments::None => {}
+      PathArguments::AngleBracketed(ab) => self.angle_args(ab),
+      PathArguments::Parenthesized(parens) => {
+        for arg in &mut parens.inputs {
+          self.ty(&mut arg.ty);
+        }
+        self.ret(&mut parens.output);
+      }
+    }
+  }
+
+  fn angle_args(&self, ab: &mut AngleBracketedGenericArguments) {
+    for arg in &mut ab.args {
+      match arg {
+        GenericArgument::Type(ty) => self.ty(ty),
+        GenericArgument::AssocType(assoc) => {
+          if let Some(generics) = &mut assoc.generics {
+            self.angle_args(generics);
+          }
+          self.ty(&mut assoc.ty);
+        }
+        GenericArgument::Constraint(constraint) => {
+          if let Some(generics) = &mut constraint.generics {
+            self.angle_args(generics);
+          }
+          for bound in &mut constraint.bounds {
+            self.bound(bound);
+          }
+        }
+        _ => {}
+      }
+    }
+  }
+
+  fn bound(&self, bound: &mut TypeParamBound) {
+    if let TypeParamBound::Trait(tb) = bound {
+      for seg in &mut tb.path.segments {
+        self.segment_args(&mut seg.arguments);
+      }
+    }
+  }
+
+  fn ret(&self, output: &mut ReturnType) {
+    if let ReturnType::Type(_, ty) = output {
+      self.ty(ty);
+    }
+  }
+
+  fn where_predicate(&self, pred: &mut WherePredicate) {
+    if let WherePredicate::Type(pt) = pred {
+      self.ty(&mut pt.bounded_ty);
+      for bound in &mut pt.bounds {
+        self.bound(bound);
+      }
+    }
+  }
+
+  fn generics_bounds(&self, generics: &mut Generics) {
+    for param in &mut generics.params {
+      if let GenericParam::Type(tp) = param {
+        for bound in &mut tp.bounds {
+          self.bound(bound);
+        }
+      }
+    }
+    if let Some(wc) = &mut generics.where_clause {
+      for pred in &mut wc.predicates {
+        self.where_predicate(pred);
+      }
+    }
+  }
+
+  fn common(&self, common: &mut CommonOptions) {
+    for pred in common.bounds_mut() {
+      self.where_predicate(pred);
+    }
+  }
+
+  fn view(&self, view: &mut ViewSpec) {
+    match view {
+      ViewSpec::TraitAs(ty) => self.ty(ty),
+      ViewSpec::Pinned(pinned) => self.ty(pinned.ty_mut()),
+      _ => {}
+    }
+  }
+
+  fn conversion(&self, conv: &mut Conversion) {
+    match conv {
+      Conversion::TryInto(try_into) => {
+        if let Some(err) = try_into.error_mut() {
+          self.ty(err);
+        }
+      }
+      Conversion::Fn(fn_conv) => {
+        if let Some(ty) = fn_conv.ty_mut() {
+          self.ty(ty);
+        }
+        if let Some(err) = fn_conv.error_mut() {
+          self.ty(err);
+        }
+      }
+      _ => {}
+    }
+  }
+
+  fn families(&self, families: &mut Families) {
+    for spec in families.getters_mut() {
+      self.common(spec.common_mut());
+      if let Some(view) = spec.view_mut() {
+        self.view(view);
+      }
+    }
+    for spec in families.muts_mut() {
+      self.common(spec.common_mut());
+      if let Some(view) = spec.view_mut() {
+        self.view(view);
+      }
+    }
+    for spec in families.refs_mut() {
+      self.common(spec.common_mut());
+      if let Some(view) = spec.view_mut() {
+        self.view(view);
+      }
+    }
+    for spec in families.ref_muts_mut() {
+      self.common(spec.common_mut());
+      if let Some(view) = spec.view_mut() {
+        self.view(view);
+      }
+    }
+    for spec in families.intos_mut() {
+      self.common(spec.common_mut());
+    }
+    for spec in families.setters_mut() {
+      self.common(spec.common_mut());
+      if let Some(conv) = spec.conversion_mut() {
+        self.conversion(conv);
+      }
+    }
+    for spec in families.withs_mut() {
+      self.common(spec.common_mut());
+      if let Some(conv) = spec.conversion_mut() {
+        self.conversion(conv);
+      }
+    }
+    for spec in families.clears_mut() {
+      self.common(spec.common_mut());
+    }
+    for spec in families.updates_mut() {
+      self.common(spec.common_mut());
+    }
+    for spec in families.maybe_sets_mut() {
+      self.common(spec.common_mut());
+    }
+    for spec in families.maybe_withs_mut() {
+      self.common(spec.common_mut());
+    }
+    for spec in families.withouts_mut() {
+      self.common(spec.common_mut());
+    }
+    for spec in families.takes_mut() {
+      self.common(spec.common_mut());
+    }
+    for spec in families.toggles_mut() {
+      self.common(spec.common_mut());
+    }
+    for spec in families.set_ifs_mut() {
+      self.common(spec.common_mut());
+    }
+    for spec in families.with_ifs_mut() {
+      self.common(spec.common_mut());
+    }
+    for key in VecKey::ALL {
+      self.common(families.vec_mut().row_mut(key).common_mut());
+    }
+  }
+
+  fn variant_families(&self, families: &mut VariantFamilies) {
+    for spec in families.predicates_mut() {
+      self.common(spec.common_mut());
+    }
+    for spec in families.unwraps_mut() {
+      self.common(spec.common_mut());
+    }
+    for spec in families.try_unwraps_mut() {
+      self.common(spec.common_mut());
+    }
+  }
+}
+
+fn is_bare_type_arg(arg: &GenericArgument, expected: &Ident) -> bool {
+  matches!(
+    arg,
+    GenericArgument::Type(Type::Path(tp))
+      if tp.qself.is_none()
+        && tp.path.leading_colon.is_none()
+        && tp.path.segments.len() == 1
+        && matches!(tp.path.segments[0].arguments, PathArguments::None)
+        && unraw(&tp.path.segments[0].ident) == unraw(expected)
+  )
+}
+
+fn is_bare_const_arg(arg: &GenericArgument, expected: &Ident) -> bool {
+  if is_bare_type_arg(arg, expected) {
+    return true;
+  }
+  let GenericArgument::Const(expr) = arg else {
+    return false;
+  };
+  let is_matching_expr_path = |ep: &ExprPath| {
+    ep.attrs.is_empty()
+      && ep.qself.is_none()
+      && ep.path.leading_colon.is_none()
+      && ep.path.segments.len() == 1
+      && matches!(ep.path.segments[0].arguments, PathArguments::None)
+      && unraw(&ep.path.segments[0].ident) == unraw(expected)
+  };
+  match expr {
+    syn::Expr::Path(ep) => is_matching_expr_path(ep),
+    syn::Expr::Block(eb)
+      if eb.attrs.is_empty() && eb.label.is_none() && eb.block.stmts.len() == 1 =>
+    {
+      matches!(
+        &eb.block.stmts[0],
+        syn::Stmt::Expr(syn::Expr::Path(ep), None) if is_matching_expr_path(ep)
+      )
+    }
+    _ => false,
+  }
+}
+
+fn sanitize_struct_for_localized_impls(model: &StructModel, alias_name: &str) -> StructModel {
+  let mut out = model.clone();
+  let sanitizer = ItemSelfSanitizer::new(model.ident(), alias_name, model.generics());
+  sanitizer.generics_bounds(out.generics_mut());
+  sanitizer.families(out.defaults_mut());
+  for field in out.fields_mut() {
+    sanitizer.ty(field.ty_mut());
+    match field.shape_mut() {
+      FieldShape::Option(opt) => {
+        if let Some(inner) = opt.inner_mut() {
+          sanitizer.ty(inner);
+        }
+      }
+      FieldShape::Vec(vec) => {
+        if let Some(elem) = vec.element_mut() {
+          sanitizer.ty(elem);
+        }
+      }
+      FieldShape::Plain => {}
+    }
+    sanitizer.families(field.families_mut());
+    for role in field.ctor_roles_mut() {
+      sanitizer.conversion(role.conversion_mut());
+    }
+    if let Some(default) = field.default_mut() {
+      if let Some(func) = default.func_mut() {
+        sanitizer.common(func.common_mut());
+      }
+      if let Some(constant) = default.constant_mut() {
+        sanitizer.common(constant.common_mut());
+      }
+    }
+  }
+  for ctor in out.ctors_mut() {
+    sanitizer.common(ctor.common_mut());
+    if let Some(err) = ctor.error_mut() {
+      sanitizer.ty(err);
+    }
+    for arg in ctor.args_mut() {
+      sanitizer.ty(arg.ty_mut());
+    }
+  }
+  if let Some(default) = out.default_mut() {
+    for pred in default.bounds_mut() {
+      sanitizer.where_predicate(pred);
+    }
+  }
+  out
+}
+
+fn sanitize_enum_for_localized_impls(model: &EnumModel, alias_name: &str) -> EnumModel {
+  let mut out = model.clone();
+  let sanitizer = ItemSelfSanitizer::new(model.ident(), alias_name, model.generics());
+  sanitizer.generics_bounds(out.generics_mut());
+  sanitizer.variant_families(out.defaults_mut());
+  for variant in out.variants_mut() {
+    match variant.shape_mut() {
+      VariantShape::Unit => {}
+      VariantShape::Tuple(types) => {
+        for ty in types {
+          sanitizer.ty(ty);
+        }
+      }
+      VariantShape::Named(fields) => {
+        for (_, ty) in fields {
+          sanitizer.ty(ty);
+        }
+      }
+    }
+    sanitizer.variant_families(variant.families_mut());
+  }
+  if let Some(as_str) = out.as_str_mut() {
+    sanitizer.common(as_str.common_mut());
+  }
+  if let Some(parse) = out.parse_mut() {
+    sanitizer.common(parse.common_mut());
+  }
+  out
 }
 
 /// Formats `ty` for placement directly behind `&` or `&mut`.
@@ -1854,13 +2389,59 @@ fn generic_param_preds(param: &syn::GenericParam) -> Vec<TokenStream> {
   }
 }
 
+fn normalize_impl_param_attrs_vec(attrs: &mut Vec<Attribute>) {
+  attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
+  for attr in attrs {
+    if let Some(rewritten) = rewrite_expect_in_meta(&attr.meta) {
+      attr.meta = rewritten;
+    }
+  }
+}
+
+fn rewrite_expect_in_meta(meta: &Meta) -> Option<Meta> {
+  let Meta::List(list) = meta else {
+    return None;
+  };
+  if is_builtin(&list.path, "expect") {
+    let lints = &list.tokens;
+    return Some(parse_quote!(allow(#lints)));
+  }
+  if !is_builtin(&list.path, "cfg_attr") {
+    return None;
+  }
+  let mut segments = split_top_level_commas(&list.tokens);
+  if segments.len() < 2 {
+    return None;
+  }
+  let cond = segments.remove(0);
+  if cond.is_empty() {
+    return None;
+  }
+  let mut changed = false;
+  let mut out_items = Vec::with_capacity(segments.len());
+  for segment in segments {
+    if segment.is_empty() {
+      continue;
+    }
+    if let Ok(inner_meta) = syn::parse2::<Meta>(segment.clone()) {
+      if let Some(rewritten) = rewrite_expect_in_meta(&inner_meta) {
+        changed = true;
+        out_items.push(quote!(#rewritten));
+        continue;
+      }
+    }
+    out_items.push(segment);
+  }
+  changed.then(|| parse_quote!(cfg_attr(#cond, #(#out_items),*)))
+}
+
 fn strip_plain_cfg_attrs(param: &mut syn::GenericParam) {
   let attrs = match param {
     syn::GenericParam::Lifetime(p) => &mut p.attrs,
     syn::GenericParam::Type(p) => &mut p.attrs,
     syn::GenericParam::Const(p) => &mut p.attrs,
   };
-  attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
+  normalize_impl_param_attrs_vec(attrs);
 }
 
 /// Renders the target generic arguments (`<...>`) for `generics`, bracing every const-generic
@@ -1915,7 +2496,7 @@ fn generic_param_tokens(
         (TokenStream::new(), quote!('_,), TokenStream::new())
       } else {
         let mut decl = lt.clone();
-        decl.attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
+        normalize_impl_param_attrs_vec(&mut decl.attrs);
         let arg = &lt.lifetime;
         let wp = if u == LtUse::MaybeUsed {
           quote!((): #crate_path::__private::UseLt<#arg>,)
@@ -1927,14 +2508,14 @@ fn generic_param_tokens(
     }
     syn::GenericParam::Type(tp) => {
       let mut decl = tp.clone();
-      decl.attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
+      normalize_impl_param_attrs_vec(&mut decl.attrs);
       decl.default = None;
       let target = generic_target_arg(param);
       (quote!(#decl,), quote!(#target,), TokenStream::new())
     }
     syn::GenericParam::Const(cp) => {
       let mut decl = cp.clone();
-      decl.attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
+      normalize_impl_param_attrs_vec(&mut decl.attrs);
       decl.default = None;
       let target = generic_target_arg(param);
       (quote!(#decl,), quote!(#target,), TokenStream::new())
@@ -2046,7 +2627,7 @@ fn format_impl_generics(
           target_args.push(quote!('_));
         } else {
           let mut decl = lt.clone();
-          decl.attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
+          normalize_impl_param_attrs_vec(&mut decl.attrs);
           impl_params.push(quote!(#decl));
           let arg = &lt.lifetime;
           target_args.push(quote!(#arg));
@@ -2057,7 +2638,7 @@ fn format_impl_generics(
       }
       syn::GenericParam::Type(tp) => {
         let mut decl = tp.clone();
-        decl.attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
+        normalize_impl_param_attrs_vec(&mut decl.attrs);
         decl.default = None;
         impl_params.push(quote!(#decl));
         let arg = &tp.ident;
@@ -2065,7 +2646,7 @@ fn format_impl_generics(
       }
       syn::GenericParam::Const(cp) => {
         let mut decl = cp.clone();
-        decl.attrs.retain(|attr| !is_builtin(attr.path(), "cfg"));
+        normalize_impl_param_attrs_vec(&mut decl.attrs);
         decl.default = None;
         impl_params.push(quote!(#decl));
         let arg = &cp.ident;

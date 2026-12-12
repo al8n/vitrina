@@ -26,7 +26,7 @@ use super::{
     Registry, clear_name, maybe_set_name, maybe_with_name, method_ident, set_if_name, set_name,
     take_name, toggle_name, unraw, update_name, with_if_name, with_name, without_name,
   },
-  presence, push_unique_tokens, sized_bound_of_input,
+  presence, push_unique_tokens, sized_bound_of,
 };
 use crate::{
   ModelError, Rule,
@@ -137,14 +137,7 @@ fn assign(
     TokenStream::new()
   };
 
-  let store = |value: TokenStream| {
-    let rhs = if wrap_some {
-      quote!(::core::option::Option::Some(#value))
-    } else {
-      value
-    };
-    cx.assign_stmt(rhs)
-  };
+  let store = |value: TokenStream| cx.assign_value_stmt(value, wrap_some);
 
   let mut generics = TokenStream::new();
   let mut predicates = Vec::new();
@@ -278,19 +271,9 @@ fn assign(
   };
 
   // The value moves in by value, as does a conversion's input: each such type is sized.
-  let mut scoped_tys = cx.item.ungated_field_tys.clone();
-  if !cx.raw_preds().is_empty() {
-    scoped_tys.push(cx.ty());
-  }
   if wrap_some {
     if let Ok(target) = syn::parse2::<syn::Type>(target_ty.clone()) {
-      if let Some(bound) = sized_bound_of_input(
-        &target,
-        cx.item.crate_path,
-        cx.item.generics,
-        common.bounds(),
-        &scoped_tys,
-      ) {
+      if let Some(bound) = sized_bound_of(&target, cx.item.generics) {
         push_unique_tokens(&mut predicates, bound);
       }
     }
@@ -298,15 +281,10 @@ fn assign(
     push_unique_tokens(&mut predicates, bound);
   }
   if let Conversion::Fn(fn_conv) = conversion {
-    if let Some(bound) = fn_conv.ty().and_then(|input| {
-      sized_bound_of_input(
-        input,
-        cx.item.crate_path,
-        cx.item.generics,
-        common.bounds(),
-        &scoped_tys,
-      )
-    }) {
+    if let Some(bound) = fn_conv
+      .ty()
+      .and_then(|input| sized_bound_of(input, cx.item.generics))
+    {
       push_unique_tokens(&mut predicates, bound);
     }
   }

@@ -7,7 +7,7 @@ use vitrina_codegen::{
   CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultFnSpec, DefaultMode,
   DefaultModel, DefaultSource, Families, FieldDefault, FieldIdent, FieldModel, FieldShape,
   FnConversion, GetterSpec, Init, OptionShape, Rule, SetterSpec, Site, StructModel, StructShape,
-  ViewImpl,
+  ViewImpl, ViewSpec, WithSpec,
 };
 
 use super::common::{attr, constant, golden, ident, model, named, pub_vis, ty};
@@ -1551,8 +1551,8 @@ fn ctor_witness_avoids_builder_collision_and_handles_macro_and_projection() {
   //    builder, so the witness local for parameter 1 disambiguates to `__vitrina_witness_1_`.
   // 2. A parameter typed with a macro (`input!()`) captures `witness(&arg)` so an expansion to
   //    `&impl Debug` remains inferable.
-  // 3. A projection parameter `T::Arg<Input>` whose argument may hide an elided lifetime omits
-  //    `where T::Arg<Input>: Sized`.
+  // 3. A projection parameter `T::Arg<Input<'_>>` with an explicit elided lifetime omits
+  //    `where T::Arg<Input<'_>>: Sized`.
   let witness_1 = named("witness_1", "usize").with_ctor_role(
     CtorRole::new()
       .with_ctor(ident("try_new"))
@@ -1573,7 +1573,7 @@ fn ctor_witness_avoids_builder_collision_and_handles_macro_and_projection() {
     CtorRole::new()
       .with_ctor(ident("from_proj"))
       .with_conversion(Conversion::from(
-        FnConversion::new(path("T::arg_len")).with_ty(ty("T::Arg<Input>")),
+        FnConversion::new(path("T::arg_len")).with_ty(ty("T::Arg<Input<'_>>")),
       )),
   );
   let fixed = named("fixed", "::core::marker::PhantomData<T>").with_ctor_role(
@@ -1605,21 +1605,18 @@ fn ctor_witness_avoids_builder_collision_and_handles_macro_and_projection() {
   assert!(text.contains("__vitrina_witness_1: impl ::core::marker::Copy,"));
   assert!(text.contains("let __vitrina_witness_1_ = ::vitrina::__private::witness(&_src);"));
   assert!(text.contains("_: ::core::marker::PhantomData<*const input!()>,"));
-  assert!(!text.contains("T::Arg<Input>:"));
+  assert!(!text.contains("T::Arg<Input"));
   assert!(!text.contains("PointeeOf"));
   assert!(!text.contains("allow(dead_code)"));
 }
 
 #[test]
 fn qualified_projection_inputs_keep_sized_bounds() {
-  // 1. When `T: Source` is established by the item's generics, `<T as Source>::Arg` contains no
-  //    elided lifetime, so extra constructor arguments, conversion inputs, and setter conversion
-  //    inputs preserve plain `where <T as Source>::Arg: ::core::marker::Sized`.
-  // 2. Supertrait projections (`<T as Super>::SuperArg`) carry a compiler-resolved `PointeeOf`
-  //    `Sized` bound using `'__vitrina_sized`, disjoint from `<'__vitrina>` on fallible helpers.
-  // 3. Raw qualified primitives (`T::Prim<::core::primitive::r#u8>`) and const generic parameters
-  //    (`T::Chunk<N>`) preserve plain `: Sized`.
-  // 4. Nested `impl Trait` inputs (`T::SizedArg<impl Copy>`) omit illegal `where` bounds (E0562).
+  // 1. `<T as Source>::Arg`, supertrait projections (`<T as Super>::SuperArg`), raw/unqualified
+  //    primitives (`T::Prim<::core::primitive::r#u8>`, `T::Prim<u8>`), const parameters
+  //    (`T::Chunk<N>`), and nominal argument types not mentioned elsewhere on the item
+  //    (`T::Prim<Input>`) all preserve plain `#form: ::core::marker::Sized`.
+  // 2. Nested `impl Trait` inputs (`T::SizedArg<impl Copy>`) omit illegal `where` bounds (E0562).
   let conv =
     || Conversion::from(FnConversion::new(path("T::into_len")).with_ty(ty("<T as Source>::Arg")));
   let try_super_conv = || {
@@ -1670,6 +1667,11 @@ fn qualified_projection_inputs_keep_sized_bounds() {
         .with_ctor(ident("from_u8"))
         .with_init(Init::Value(parse_quote!(T::prim_len(&extra)))),
     )
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_nominal"))
+        .with_init(Init::Value(parse_quote!(T::nominal_len(&extra)))),
+    )
     .with_families(Families::new().with_setters(vec![SetterSpec::new().with_conversion(conv())]));
   let marker = named("marker", "::core::marker::PhantomData<T>")
     .with_ctor_role(
@@ -1713,8 +1715,13 @@ fn qualified_projection_inputs_keep_sized_bounds() {
     )
     .with_ctor(
       CtorModel::new(ident("from_u8")).with_arg(CtorArg::new(ident("extra"), ty("T::Prim<u8>"))),
+    )
+    .with_ctor(
+      CtorModel::new(ident("from_nominal"))
+        .with_arg(CtorArg::new(ident("extra"), ty("T::Prim<Input>"))),
     );
   let text = golden("qualified_projection_inputs_keep_sized_bounds", &s);
+  assert!(!text.contains("PointeeOf"));
   assert_eq!(
     text
       .matches("<T as Source>::Arg: ::core::marker::Sized,")
@@ -1723,11 +1730,10 @@ fn qualified_projection_inputs_keep_sized_bounds() {
   );
   assert_eq!(
     text
-      .matches("fn(&'__vitrina_sized ()) -> *const <T as Super>::SuperArg,")
+      .matches("<T as Super>::SuperArg: ::core::marker::Sized,")
       .count(),
     5
   );
-  assert!(text.contains("fn __vitrina_ctor_5_0<'__vitrina>(\n        __vitrina_value: <T as Super>::SuperArg,\n    ) -> ::core::result::Result<usize, &'__vitrina ()>\n    where\n        for<'__vitrina_sized>"));
   assert_eq!(
     text
       .matches("T::Prim<::core::primitive::r#u8>: ::core::marker::Sized,")
@@ -1735,14 +1741,16 @@ fn qualified_projection_inputs_keep_sized_bounds() {
     2
   );
   assert_eq!(
-    text
-      .matches("fn(&'__vitrina_sized ()) -> *const T::Chunk<N>,")
-      .count(),
+    text.matches("T::Chunk<N>: ::core::marker::Sized,").count(),
+    2
+  );
+  assert_eq!(
+    text.matches("T::Prim<u8>: ::core::marker::Sized,").count(),
     2
   );
   assert_eq!(
     text
-      .matches("fn(&'__vitrina_sized ()) -> *const T::Prim<u8>,")
+      .matches("T::Prim<Input>: ::core::marker::Sized,")
       .count(),
     2
   );
@@ -1815,13 +1823,20 @@ fn ctor_helper_preserves_macro_error_and_hrtb_hidden_lifetime() {
 
 #[test]
 fn const_param_shadowed_by_borrowing_alias_in_projection() {
-  // When `type N<'a> = &'a str` coexists with `const N: usize`, an unbraced `T::Arg<N>` stays
-  // namespace-ambiguous and uses `PointeeOf` rather than copying bare `T::Arg<N>` into `where`.
-  let len = named("len", "usize").with_ctor_role(
-    CtorRole::new()
-      .with_ctor(ident("from_alias"))
-      .with_init(Init::Value(parse_quote!(T::arg_len(&extra)))),
-  );
+  // Under §22.3, a borrowing alias `type N<'a> = &'a str` shadowing `const N: usize` is written
+  // `T::Arg<N<'_>>` (omitting `: Sized` with zero `elided_named_lifetimes`), while the braced
+  // const projection `T::Chunk<{ N }>` emits plain `T::Chunk<{ N }>: ::core::marker::Sized`.
+  let len = named("len", "usize")
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_alias"))
+        .with_init(Init::Value(parse_quote!(T::arg_len(&extra)))),
+    )
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("from_const"))
+        .with_init(Init::Value(parse_quote!(T::chunk_len(&extra)))),
+    );
   let marker = named("marker", "::core::marker::PhantomData<T>").with_ctor_role(
     CtorRole::new().with_init(Init::Value(parse_quote!(::core::marker::PhantomData))),
   );
@@ -1829,16 +1844,31 @@ fn const_param_shadowed_by_borrowing_alias_in_projection() {
     .with_generics(parse_quote!(<T: Family, const N: usize = 2>))
     .with_defaults(no_getters())
     .with_ctor(
-      CtorModel::new(ident("from_alias")).with_arg(CtorArg::new(ident("extra"), ty("T::Arg<N>"))),
+      CtorModel::new(ident("from_alias"))
+        .with_common(CommonOptions::new().with_bounds(vec![parse_quote!(
+          for<'a> T::Arg<N<'a>>: ::core::marker::Sized
+        )]))
+        .with_arg(CtorArg::new(ident("extra"), ty("T::Arg<N<'_>>"))),
+    )
+    .with_ctor(
+      CtorModel::new(ident("from_const"))
+        .with_arg(CtorArg::new(ident("extra"), ty("T::Chunk<{ N }>"))),
     );
   let text = golden("const_param_shadowed_by_borrowing_alias_in_projection", &s);
+  assert!(!text.contains("PointeeOf"));
+  assert!(!text.contains("T::Arg<N<'_>>: ::core::marker::Sized"));
   assert_eq!(
     text
-      .matches("fn(&'__vitrina_sized ()) -> *const T::Arg<N>,")
+      .matches("for<'a> T::Arg<N<'a>>: ::core::marker::Sized,")
       .count(),
     2
   );
-  assert!(!text.contains("T::Arg<N>: ::core::marker::Sized"));
+  assert_eq!(
+    text
+      .matches("T::Chunk<{ N }>: ::core::marker::Sized,")
+      .count(),
+    2
+  );
 }
 
 #[test]
@@ -1907,12 +1937,14 @@ fn field_deprecation_scopes_allows_away_from_user_exprs() {
 
 #[test]
 fn multi_lifetime_projection_alias_and_cfg_gated_dep_initializers() {
-  // 1. A multi-lifetime borrowing alias (`type Pair<'a, 'b> = (&'a str, &'b str)`) in a projection
-  //    input (`T::Arg<Pair>`) imposes no common output lifetime on constructors or setters.
+  // 1. A multi-lifetime borrowing alias (`type Pair<'a, 'b> = (&'a str, &'b str)`) written with
+  //    explicit elided lifetimes (`T::Arg<Pair<'_, '_>>`, §22.3) imposes no common output lifetime
+  //    on constructors or setters.
   // 2. Cfg-gated compound initializers (`1 + 2`, `3 + 4`) routed through `__vitrina_ctor_<c>_build`
-  //    are braced (`#[cfg(...)] { 1 + 2 }`) so `#[cfg]` attaches to the whole call argument.
+  //    are parenthesised (`#[cfg(...)] (1 + 2)`) so `#[cfg]` attaches to the whole call argument
+  //    without introducing a block temporary scope.
   let pair_conv =
-    || Conversion::from(FnConversion::new(path("to_count")).with_ty(ty("T::Arg<Pair>")));
+    || Conversion::from(FnConversion::new(path("to_count")).with_ty(ty("T::Arg<Pair<'_, '_>>")));
   let count = named("count", "u8")
     .with_ctor_role(
       CtorRole::new()
@@ -1952,8 +1984,8 @@ fn multi_lifetime_projection_alias_and_cfg_gated_dep_initializers() {
     &s,
   );
   assert!(!text.contains("PointeeOf"));
-  assert!(text.contains("#[cfg(all())]\n            { 1 + 2 },"));
-  assert!(text.contains("#[cfg(any())]\n            { 3 + 4 },"));
+  assert!(text.contains("#[cfg(all())]\n            (1 + 2),"));
+  assert!(text.contains("#[cfg(any())]\n            (3 + 4),"));
   assert!(!text.contains("#[allow(deprecated)]"));
 }
 
@@ -1984,4 +2016,147 @@ fn deprecated_item_localizes_allow_and_supports_ctor_deny_deprecated() {
   assert!(text.contains("type __VitrinaItem = OldStruct;"));
   assert!(!text.contains("#[allow(deprecated)]\n    impl"));
   assert!(text.contains("#[deny(deprecated)]\n        fn __vitrina_ctor_0() -> Self {\n            Self::__vitrina_ctor_0_build(1 + 2)\n        }"));
+}
+
+#[test]
+fn cfg_gated_dep_initializer_preserves_temporary_drop_order() {
+  // Parenthesising `#[cfg]`-gated initializers in `__vitrina_ctor_<c>_build(...)` keeps temporary
+  // borrows alive across the full call expression, matching a direct struct literal in both
+  // editions 2021 and 2024.
+  let first = named("first", "bool")
+    .with_cfgs(vec![attr(quote!(#[cfg(all())]))])
+    .with_attrs(vec![attr(quote!(#[cfg_attr(any(), deprecated)]))])
+    .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(*c.borrow()))));
+  let free = named("free", "bool").with_ctor_role(
+    CtorRole::new().with_init(Init::Value(parse_quote!(c.try_borrow_mut().is_ok()))),
+  );
+  let order = StructModel::new(ident("BorrowOrder"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_view_impl(ViewImpl::None)
+    .with_fields(vec![first, free])
+    .with_ctor(
+      CtorModel::new(ident("new"))
+        .with_arg(CtorArg::new(ident("c"), ty("&::core::cell::RefCell<bool>"))),
+    );
+  let text = golden(
+    "cfg_gated_dep_initializer_preserves_temporary_drop_order",
+    &order,
+  );
+  assert!(text.contains("(*c.borrow())"));
+  assert!(!text.contains("{ *c.borrow() }"));
+}
+
+#[test]
+fn deprecated_option_setter_preserves_coercion() {
+  // Evaluating the converted value into `__vitrina_rhs` before `Option::Some` keeps user
+  // conversions outside `allow(deprecated)` while preserving inner coercions (`&[u8; 4]` ->
+  // `&[u8]`) across infallible and fallible `set` and `with`.
+  let conv_ok = || Conversion::from(FnConversion::new(path("to_arr")).with_ty(ty("()")));
+  let conv_try = || {
+    Conversion::from(
+      FnConversion::new(path("try_to_arr"))
+        .with_ty(ty("bool"))
+        .with_fallible(true)
+        .with_error(ty("&'static str")),
+    )
+  };
+  let buf = named("buf", "::core::option::Option<&'static [u8]>")
+    .with_attrs(vec![attr(quote!(#[cfg_attr(any(), deprecated)]))])
+    .with_shape(FieldShape::Option(OptionShape::new()))
+    .with_families(
+      Families::new()
+        .with_setters(vec![
+          SetterSpec::new().with_conversion(conv_ok()),
+          SetterSpec::new()
+            .with_common(CommonOptions::new().with_name(ident("try_set_buf")))
+            .with_conversion(conv_try()),
+        ])
+        .with_withs(vec![
+          WithSpec::new().with_conversion(conv_ok()),
+          WithSpec::new()
+            .with_common(CommonOptions::new().with_name(ident("try_with_buf")))
+            .with_conversion(conv_try()),
+        ]),
+    );
+  let model = StructModel::new(ident("OptCoerce"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_view_impl(ViewImpl::None)
+    .with_fields(vec![buf])
+    .with_ctor(CtorModel::new(ident("new")));
+  let text = golden("deprecated_option_setter_preserves_coercion", &model);
+  assert!(text.contains("let __vitrina_rhs = to_arr(__vitrina_value);"));
+  assert!(text.contains("self.buf = ::core::option::Option::Some(__vitrina_rhs);"));
+}
+
+#[test]
+fn deprecated_recursive_struct_rewrites_self_and_alias() {
+  // A deprecated generic recursive struct spells uniform self-references (`Node<T>`) as `Self`
+  // and non-uniform or defaulted recursive references (`Node<u8>`, `Node`) through the private
+  // localized alias `__VitrinaItem`.
+  let by_ref = || GetterSpec::new().with_view(ViewSpec::ByRef);
+  let val = named("val", "T").with_families(
+    Families::new()
+      .with_getters(vec![by_ref()])
+      .with_setters(vec![SetterSpec::new()]),
+  );
+  let next = named("next", "::core::option::Option<::std::boxed::Box<Node<T>>>").with_families(
+    Families::new()
+      .with_getters(vec![by_ref()])
+      .with_setters(vec![SetterSpec::new()]),
+  );
+  let fixed = named(
+    "fixed",
+    "::core::option::Option<::std::boxed::Box<Node<u8>>>",
+  )
+  .with_families(
+    Families::new()
+      .with_getters(vec![by_ref()])
+      .with_setters(vec![SetterSpec::new()]),
+  );
+  let defaulted = named(
+    "defaulted",
+    "::core::option::Option<::std::boxed::Box<Node>>",
+  )
+  .with_families(
+    Families::new()
+      .with_getters(vec![by_ref()])
+      .with_setters(vec![SetterSpec::new()]),
+  );
+  let node = StructModel::new(ident("Node"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_generics(parse_quote!(<T = u32>))
+    .with_item_attrs(vec![attr(quote!(#[deprecated = "old tree"]))])
+    .with_view_impl(ViewImpl::None)
+    .with_fields(vec![val, next, fixed, defaulted])
+    .with_ctor(CtorModel::new(ident("new")));
+  let text = golden("deprecated_recursive_struct_rewrites_self_and_alias", &node);
+  assert!(text.contains("type __VitrinaItem<T = u32> = Node<T>;"));
+  assert!(text.contains("-> &::core::option::Option<::std::boxed::Box<Self>>"));
+  assert!(text.contains("-> &::core::option::Option<::std::boxed::Box<__VitrinaItem<u8>>>"));
+  assert!(text.contains("-> &::core::option::Option<::std::boxed::Box<__VitrinaItem>>"));
+}
+
+#[test]
+fn deprecated_item_preserves_generic_param_lint_attrs() {
+  // Generic parameter lint attributes (`allow`, `warn`, `deny`, `forbid`, and `expect` converted
+  // to `allow`) are preserved on `type __VitrinaItem<...>` and normalized on generated `impl`s.
+  let by_ref = || GetterSpec::new().with_view(ViewSpec::ByRef);
+  let data = named("data", "t").with_families(Families::new().with_getters(vec![by_ref()]));
+  let extra = named("extra", "u").with_families(Families::new().with_getters(vec![by_ref()]));
+  let wrapped = StructModel::new(ident("Wrapped"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_generics(parse_quote!(
+      <#[allow(non_camel_case_types)] t, #[expect(non_camel_case_types)] u>
+    ))
+    .with_item_attrs(vec![attr(quote!(#[cfg_attr(any(), deprecated)]))])
+    .with_view_impl(ViewImpl::None)
+    .with_fields(vec![data, extra])
+    .with_ctor(CtorModel::new(ident("new")));
+  let text = golden(
+    "deprecated_item_preserves_generic_param_lint_attrs",
+    &wrapped,
+  );
+  assert!(text.contains(
+    "type __VitrinaItem<\n        #[allow(non_camel_case_types)]\n        t,\n        #[allow(non_camel_case_types)]\n        u,\n    > = Wrapped<t, u>;"
+  ));
 }

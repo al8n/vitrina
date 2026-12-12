@@ -63,18 +63,25 @@ impl GeneratedParam {
   }
 }
 
-/// Whether `ty` is exactly one type parameter of `generics`, through invisible groups and
-/// parentheses.
+/// Whether `ty` is exactly one type parameter of `generics`, through invisible groups,
+/// parentheses, and empty generic argument lists (`T<>`).
 pub(crate) fn is_bare_param(ty: &Type, generics: &Generics) -> bool {
   match ty {
     Type::Group(group) => is_bare_param(&group.elem, generics),
     Type::Paren(paren) => is_bare_param(&paren.elem, generics),
-    Type::Path(path) if path.qself.is_none() => path.path.get_ident().is_some_and(|ident| {
-      let raw = ident.unraw();
-      generics
-        .type_params()
-        .any(|param| param.ident.unraw() == raw)
-    }),
+    Type::Path(path)
+      if path.qself.is_none()
+        && path.path.leading_colon.is_none()
+        && path.path.segments.len() == 1 =>
+    {
+      let seg = &path.path.segments[0];
+      seg.arguments.is_empty() && {
+        let raw = seg.ident.unraw();
+        generics
+          .type_params()
+          .any(|param| param.ident.unraw() == raw)
+      }
+    }
     _ => false,
   }
 }

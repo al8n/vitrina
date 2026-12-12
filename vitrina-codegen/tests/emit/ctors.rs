@@ -6,8 +6,8 @@ use syn::{ExprPath, Generics, parse_quote};
 use vitrina_codegen::{
   CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultFnSpec, DefaultMode,
   DefaultModel, DefaultSource, Families, FieldDefault, FieldIdent, FieldModel, FieldShape,
-  FnConversion, GetterSpec, Init, OptionShape, Rule, SetterSpec, Site, StructModel, StructShape,
-  ViewImpl, ViewSpec, WithSpec,
+  FnConversion, GetterSpec, Init, IntoSpec, OptionShape, Rule, SetterSpec, Site, StructModel,
+  StructShape, ViewImpl, ViewSpec, WithSpec,
 };
 
 use super::common::{attr, constant, golden, ident, model, named, pub_vis, ty};
@@ -2151,4 +2151,120 @@ fn deprecated_item_preserves_generic_param_lint_attrs() {
   assert!(text.contains(
     "type __VitrinaItem<\n        #[allow(non_camel_case_types)]\n        t,\n        #[allow(non_camel_case_types)]\n        u,\n    > = Wrap<t, u>;"
   ));
+}
+
+#[test]
+fn view_impl_converts_generic_param_expect_to_allow() {
+  // Even when no generic parameter is `#[cfg]`-gated, `active_generics_branches` normalizes
+  // `expect(...)` (including inside `#[cfg_attr(...)]`) to `allow(...)` across view impls as well
+  // as inherent impls so removing `= (u8)` never leaves an unfulfilled lint expectation.
+  let value = named("value", "T").with_families(
+    Families::new().with_getters(vec![GetterSpec::new().with_view(ViewSpec::ByRef)]),
+  );
+  let c = StructModel::new(ident("C"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_generics(parse_quote!(<#[cfg_attr(all(), expect(unused_parens))] T = (u8)>))
+    .with_fields(vec![value])
+    .with_ctor(CtorModel::new(ident("new")));
+  let text = golden("view_impl_converts_generic_param_expect_to_allow", &c);
+  assert!(text.contains("pub struct C<#[cfg_attr(all(), expect(unused_parens))] T = (u8)>"));
+  assert_eq!(text.matches("expect(unused_parens)").count(), 1);
+  assert_eq!(text.matches("allow(unused_parens)").count(), 7);
+}
+
+#[test]
+fn deprecated_qualified_recursive_paths() {
+  // Qualified self-references (`self::Node<T>`, `crate::...::Node`) use path-preserving localized
+  // aliases (`__VitrinaPath<k>`) while leaving unrelated same-named types (`other::Node<u8, u16>`)
+  // untouched, omitting unused aliases for skipped fields, and gating `#[cfg]`-only aliases.
+  let by_ref = || GetterSpec::new().with_view(ViewSpec::ByRef);
+  let val = named("val", "T").with_families(Families::new().with_getters(vec![by_ref()]));
+  let tail = named("tail", "Option<Box<self::Node<T>>>").with_families(
+    Families::new()
+      .with_getters(vec![by_ref()])
+      .with_setters(vec![SetterSpec::new()]),
+  );
+  let root = named(
+    "root",
+    "Option<Box<crate::goldens::deprecated_qualified_recursive_paths::Node>>",
+  )
+  .with_families(Families::new().with_getters(vec![by_ref()]));
+  let other = named("other", "other::Node<u8, u16>")
+    .with_families(Families::new().with_getters(vec![by_ref()]));
+  let node = StructModel::new(ident("Node"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_generics(parse_quote!(<T = u32>))
+    .with_item_attrs(vec![attr(quote!(#[deprecated = "old tree"]))])
+    .with_view_impl(ViewImpl::None)
+    .with_fields(vec![val, tail, root, other])
+    .with_ctor(CtorModel::new(ident("new")));
+  let text = golden("deprecated_qualified_recursive_paths", &node);
+  assert!(
+    text.contains(
+      "type __VitrinaPath0<__Vitrina0: ?::core::marker::Sized> = self::Node<__Vitrina0>;"
+    )
+  );
+  assert!(
+    text.contains(
+      "type __VitrinaPath1 = crate::goldens::deprecated_qualified_recursive_paths::Node;"
+    )
+  );
+  assert!(text.contains("pub fn other(&self) -> &other::Node<u8, u16>"));
+
+  let skipped = named("skipped", "Option<Box<self::Node>>").with_families(no_getters());
+  let gated = named("gated", "Option<Box<self::Node<u8>>>")
+    .with_cfgs(vec![attr(quote!(#[cfg(any())]))])
+    .with_families(Families::new().with_getters(vec![by_ref()]));
+  let live = named("live", "u8").with_families(Families::new().with_getters(vec![by_ref()]));
+  let dead_check = StructModel::new(ident("Node"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_generics(parse_quote!(<T = u32>))
+    .with_item_attrs(vec![attr(quote!(#[deprecated = "old"]))])
+    .with_view_impl(ViewImpl::None)
+    .with_fields(vec![skipped, gated, live]);
+  let dead_text = super::common::pretty(dead_check.emit_item().unwrap());
+  assert!(!dead_text.contains("__VitrinaPath0"));
+  assert!(dead_text.contains(
+    "#[cfg(any())]\n    #[allow(deprecated)]\n    type __VitrinaPath1 = self::Node<u8>;"
+  ));
+}
+
+#[test]
+fn empty_generic_arg_list_keeps_sized_bounds() {
+  // Single-segment bare parameter paths with empty generic argument lists (`T<>`) still receive
+  // `T<>: ::core::marker::Sized` across constructors, `into_*` getters, and conversion inputs, and
+  // are recognized as bare generic fields for `Rule::ConstOnBareGeneric`.
+  let x = named("x", "T<>").with_families(
+    Families::new()
+      .with_intos(vec![IntoSpec::new()])
+      .with_setters(vec![SetterSpec::new().with_conversion(Conversion::from(
+        FnConversion::new(path("id_param")).with_ty(ty("T<>")),
+      ))]),
+  );
+  let foo = StructModel::new(ident("Foo"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_generics(parse_quote!(<T: ?Sized>))
+    .with_view_impl(ViewImpl::None)
+    .with_defaults(no_getters())
+    .with_fields(vec![x])
+    .with_ctor(CtorModel::new(ident("new")));
+  let raw = foo.emit_item().unwrap().to_string();
+  assert_eq!(
+    raw.matches(": :: core :: marker :: Sized").count(),
+    4,
+    "{raw}"
+  );
+  let _ = golden("empty_generic_arg_list_keeps_sized_bounds", &foo);
+
+  let bad_const = StructModel::new(ident("Foo"), StructShape::Named)
+    .with_generics(parse_quote!(<T>))
+    .with_fields(vec![named("x", "T<>").with_families(
+      Families::new().with_getters(vec![
+        GetterSpec::new().with_common(CommonOptions::new().with_constness(true)),
+      ]),
+    )]);
+  assert_eq!(
+    bad_const.check().unwrap_err().rule(),
+    &Rule::ConstOnBareGeneric
+  );
 }

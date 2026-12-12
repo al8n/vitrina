@@ -15,9 +15,9 @@ use quote::{ToTokens, quote};
 use syn::{Lifetime, LitByteStr};
 
 use super::{
-  ImplItem, allow_dep_expr, borrow_target, cfg_all, cfg_any, combined_cfgs, deprecation_allow_for,
-  emit_impl_item, emit_localized_impl_scope, existence_cfgs, existence_predicates,
-  gated_deprecation_allow, inherited_deprecation,
+  ImplItem, LocalizedPathAlias, allow_dep_expr, borrow_target, cfg_all, cfg_any, combined_cfgs,
+  deprecation_allow_for, emit_impl_item, emit_localized_impl_scope, existence_cfgs,
+  existence_predicates, gated_deprecation_allow, inherited_deprecation,
   method::{Method, Receiver, method_docs},
   names::{Registry, method_ident, unraw},
   push_unique_tokens,
@@ -43,6 +43,7 @@ pub(super) fn emit(
   raw_generics: &syn::Generics,
   item_cfgs: &[TokenStream],
   item_dep_allow: Option<&TokenStream>,
+  path_aliases: &[LocalizedPathAlias],
 ) -> Result<TokenStream, ModelError> {
   let variants = model.merge_variants()?;
   let variant_names: Vec<String> = variants.iter().map(|v| unraw(v.ident())).collect();
@@ -634,6 +635,7 @@ pub(super) fn emit(
       &alias_ident,
       model.ident(),
       raw_generics,
+      path_aliases,
       quote! {
         #inherent
         #display_impl

@@ -209,7 +209,7 @@ impl Walk<'_> {
 fn starts_at_self_or_param(path: &Path, generics: &Generics) -> bool {
   path.leading_colon.is_none()
     && path.segments.first().is_some_and(|first| {
-      matches!(first.arguments, PathArguments::None) && {
+      first.arguments.is_empty() && {
         let raw = first.ident.unraw();
         first.ident == "Self" || generics.type_params().any(|p| p.ident.unraw() == raw)
       }
@@ -247,10 +247,7 @@ fn is_qualified_primitive(path: &Path) -> bool {
   let (Some(root), Some(prim_mod), Some(prim)) = (iter.next(), iter.next(), iter.next()) else {
     return false;
   };
-  if !matches!(root.arguments, PathArguments::None)
-    || !matches!(prim_mod.arguments, PathArguments::None)
-    || !matches!(prim.arguments, PathArguments::None)
-  {
+  if !root.arguments.is_empty() || !prim_mod.arguments.is_empty() || !prim.arguments.is_empty() {
     return false;
   }
   let root_str = root.ident.unraw().to_string();

@@ -89,8 +89,11 @@ impl StructModel {
     let item_dep_allow = deprecation_allow_for(self.item_attrs());
     let alias_ident = Ident::new("__VitrinaItem", Span::call_site());
     let sanitized_storage;
+    let mut path_aliases = Vec::new();
     let active_model = if item_dep_allow.is_some() {
-      sanitized_storage = sanitize_struct_for_localized_impls(self, "__VitrinaItem");
+      let (sanitized, aliases) = sanitize_struct_for_localized_impls(self, "__VitrinaItem");
+      sanitized_storage = sanitized;
+      path_aliases = aliases;
       &sanitized_storage
     } else {
       self
@@ -140,6 +143,7 @@ impl StructModel {
         &alias_ident,
         self.ident(),
         self.generics(),
+        &path_aliases,
         quote! {
           #methods
           #default
@@ -257,8 +261,11 @@ impl EnumModel {
     let item_cfgs = existence_cfgs(&[self.item_attrs()]);
     let item_dep_allow = deprecation_allow_for(self.item_attrs());
     let sanitized_storage;
+    let mut path_aliases = Vec::new();
     let active_model = if item_dep_allow.is_some() {
-      sanitized_storage = sanitize_enum_for_localized_impls(self, "__VitrinaItem");
+      let (sanitized, aliases) = sanitize_enum_for_localized_impls(self, "__VitrinaItem");
+      sanitized_storage = sanitized;
+      path_aliases = aliases;
       &sanitized_storage
     } else {
       self
@@ -268,6 +275,7 @@ impl EnumModel {
       self.generics(),
       &item_cfgs,
       item_dep_allow.as_ref(),
+      &path_aliases,
     )?;
     let views = views::emit(
       self.ident(),
@@ -1008,6 +1016,13 @@ fn alias_generics_tokens(generics: &Generics) -> TokenStream {
   quote!(<#(#params),*>)
 }
 
+pub(crate) struct LocalizedPathAlias {
+  ident: Ident,
+  has_type_param_bounds: bool,
+  decl_generics: TokenStream,
+  rhs_path: TokenStream,
+}
+
 /// Wraps `impls` in `const _: () = { #item_dep_allow type #alias_ident ... = #ident ...; #impls };`
 /// so item-level deprecation is localized to the private type alias and never suppresses
 /// deprecation diagnostics inside associated methods, constants, or isolated helpers.
@@ -1017,6 +1032,7 @@ pub(crate) fn emit_localized_impl_scope(
   alias_ident: &Ident,
   ident: &Ident,
   generics: &Generics,
+  path_aliases: &[LocalizedPathAlias],
   impls: TokenStream,
 ) -> TokenStream {
   if impls.is_empty() {
@@ -1037,12 +1053,200 @@ pub(crate) fn emit_localized_impl_scope(
     }
     None => emit_macro_chain_alias(item_dep_allow, alias_ident, ident, generics),
   };
+  let extra_path_defs = path_aliases.iter().filter_map(|pa| {
+    let usage_cfg = usage_cfg_of_ident(&impls, &pa.ident)?;
+    let pa_ident = &pa.ident;
+    let decl_gen = &pa.decl_generics;
+    let rhs_path = &pa.rhs_path;
+    let tab_allow = pa
+      .has_type_param_bounds
+      .then(|| quote!(#[allow(type_alias_bounds)]));
+    Some(quote! {
+      #usage_cfg
+      #item_dep_allow
+      #tab_allow
+      type #pa_ident #decl_gen = #rhs_path;
+    })
+  });
   quote! {
     #(#item_cfgs)*
     const _: () = {
       #alias_defs
+      #(#extra_path_defs)*
       #impls
     };
+  }
+}
+
+struct LeadingOuterAttrs(Vec<Attribute>);
+
+impl syn::parse::Parse for LeadingOuterAttrs {
+  fn parse(input: syn::parse::ParseStream<'_>) -> syn::Result<Self> {
+    let attrs = input.call(Attribute::parse_outer)?;
+    let _: TokenStream = input.parse()?;
+    Ok(Self(attrs))
+  }
+}
+
+fn token_stream_mentions_ident(tokens: &TokenStream, target_raw: &str) -> bool {
+  for tt in tokens.clone() {
+    match tt {
+      TokenTree::Ident(id) if unraw(&id) == target_raw => return true,
+      TokenTree::Group(g) if token_stream_mentions_ident(&g.stream(), target_raw) => return true,
+      _ => {}
+    }
+  }
+  false
+}
+
+/// Determines whether `ident` is referenced in `impls` and, if every reference sits under
+/// `#[cfg(...)]` attributes, returns their disjunction `Some(Some(quote!(#[cfg(...)])))` so the
+/// private path alias is never dead code under `#![forbid(dead_code)]`.
+fn usage_cfg_of_ident(impls: &TokenStream, ident: &Ident) -> Option<Option<TokenStream>> {
+  let target_raw = unraw(ident);
+  if !token_stream_mentions_ident(impls, &target_raw) {
+    return None;
+  }
+  let Ok(file) = syn::parse2::<syn::File>(impls.clone()) else {
+    return Some(None);
+  };
+  let mut or_branches: Vec<TokenStream> = Vec::new();
+  let mut or_keys: Vec<String> = Vec::new();
+  let mut record_use = |preds: Vec<TokenStream>| -> bool {
+    if preds.is_empty() {
+      return true;
+    }
+    let branch = cfg_all(preds);
+    let key = branch.to_string();
+    if !or_keys.contains(&key) {
+      or_keys.push(key);
+      or_branches.push(branch);
+    }
+    false
+  };
+  let assoc_attrs = |assoc: &syn::ImplItem| -> &[Attribute] {
+    match assoc {
+      syn::ImplItem::Fn(f) => &f.attrs,
+      syn::ImplItem::Const(c) => &c.attrs,
+      syn::ImplItem::Type(t) => &t.attrs,
+      syn::ImplItem::Macro(m) => &m.attrs,
+      _ => &[],
+    }
+  };
+
+  for item in &file.items {
+    match item {
+      syn::Item::Impl(item_impl) => {
+        let impl_preds = existence_predicates(&[&item_impl.attrs]);
+        let mut hdr = item_impl.generics.to_token_stream();
+        if let Some((path, _)) = &item_impl.trait_ {
+          path.to_tokens(&mut hdr);
+        }
+        item_impl.self_ty.to_tokens(&mut hdr);
+        if token_stream_mentions_ident(&hdr, &target_raw) && record_use(impl_preds.clone()) {
+          return Some(None);
+        }
+        for assoc in &item_impl.items {
+          if token_stream_mentions_ident(&assoc.to_token_stream(), &target_raw) {
+            let mut preds = impl_preds.clone();
+            preds.extend(existence_predicates(&[assoc_attrs(assoc)]));
+            if record_use(preds) {
+              return Some(None);
+            }
+          }
+        }
+      }
+      syn::Item::Const(item_const) => {
+        if !token_stream_mentions_ident(&item_const.to_token_stream(), &target_raw) {
+          continue;
+        }
+        let const_preds = existence_predicates(&[&item_const.attrs]);
+        let mut handled_macro = false;
+        if let syn::Expr::Block(eb) = &*item_const.expr {
+          if let Some(syn::Stmt::Macro(sm)) = eb.block.stmts.last() {
+            let groups: Vec<TokenStream> = sm
+              .mac
+              .tokens
+              .clone()
+              .into_iter()
+              .filter_map(|tt| match tt {
+                TokenTree::Group(g) if g.delimiter() == Delimiter::Bracket => Some(g.stream()),
+                _ => None,
+              })
+              .collect();
+            if let Some(last_bracket) = groups.last() {
+              let mut inner_iter = last_bracket.clone().into_iter();
+              if let (Some(TokenTree::Group(brace)), None) = (inner_iter.next(), inner_iter.next())
+              {
+                if brace.delimiter() == Delimiter::Brace {
+                  let brace_stream = brace.stream();
+                  if let Ok(dummy_impl) =
+                    syn::parse2::<syn::ItemImpl>(quote!(impl __VitrinaDummy { #brace_stream }))
+                  {
+                    handled_macro = true;
+                    for prev in &groups[..groups.len() - 1] {
+                      if token_stream_mentions_ident(prev, &target_raw)
+                        && record_use(const_preds.clone())
+                      {
+                        return Some(None);
+                      }
+                    }
+                    for assoc in &dummy_impl.items {
+                      if token_stream_mentions_ident(&assoc.to_token_stream(), &target_raw) {
+                        let mut preds = const_preds.clone();
+                        preds.extend(existence_predicates(&[assoc_attrs(assoc)]));
+                        if record_use(preds) {
+                          return Some(None);
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            if !handled_macro && groups.len() >= 3 {
+              let fn_head = &groups[groups.len() - 2];
+              let fn_body = &groups[groups.len() - 1];
+              if let Ok(LeadingOuterAttrs(attrs)) =
+                syn::parse2::<LeadingOuterAttrs>(fn_head.clone())
+              {
+                handled_macro = true;
+                for prev in &groups[..groups.len() - 2] {
+                  if token_stream_mentions_ident(prev, &target_raw)
+                    && record_use(const_preds.clone())
+                  {
+                    return Some(None);
+                  }
+                }
+                if token_stream_mentions_ident(fn_head, &target_raw)
+                  || token_stream_mentions_ident(fn_body, &target_raw)
+                {
+                  let mut preds = const_preds.clone();
+                  preds.extend(existence_predicates(&[&attrs]));
+                  if record_use(preds) {
+                    return Some(None);
+                  }
+                }
+              }
+            }
+          }
+        }
+        if !handled_macro && record_use(const_preds) {
+          return Some(None);
+        }
+      }
+      other => {
+        if token_stream_mentions_ident(&other.to_token_stream(), &target_raw) {
+          return Some(None);
+        }
+      }
+    }
+  }
+  if or_branches.is_empty() {
+    None
+  } else {
+    let pred = cfg_any(or_branches);
+    Some(Some(quote!(#[cfg(#pred)])))
   }
 }
 
@@ -1125,15 +1329,18 @@ fn emit_macro_chain_alias(
   }
 }
 
-/// Rewrites bare type-level references to a deprecated item's own identifier into `Self` (for an
-/// identical generic instantiation) or `alias_name` (`__VitrinaItem`, for non-uniform or
-/// lifetime/defaulted instantiations), leaving user value expressions and unrelated types
-/// untouched.
+/// Rewrites type-level self-references to a deprecated item into `Self` (for an identical
+/// unqualified generic instantiation), `alias_name` (`__VitrinaItem`, for non-uniform or
+/// lifetime/defaulted unqualified instantiations), or a path-preserving localized alias
+/// (`__VitrinaPath<k>`, for `self::`, `super::`, or `crate::`-qualified recursive paths), leaving
+/// user value expressions and unrelated types untouched.
 struct ItemSelfSanitizer<'a> {
   item_raw: String,
   alias_name: &'a str,
   generics: &'a Generics,
   can_use_self_for_matching_args: bool,
+  path_aliases: Vec<LocalizedPathAlias>,
+  path_alias_keys: Vec<(bool, String, String)>,
 }
 
 impl<'a> ItemSelfSanitizer<'a> {
@@ -1148,12 +1355,14 @@ impl<'a> ItemSelfSanitizer<'a> {
       alias_name,
       generics,
       can_use_self_for_matching_args,
+      path_aliases: Vec::new(),
+      path_alias_keys: Vec::new(),
     }
   }
 
   fn is_same_instantiation(&self, args: &PathArguments) -> bool {
     if self.generics.params.is_empty() {
-      return matches!(args, PathArguments::None);
+      return args.is_empty();
     }
     if !self.can_use_self_for_matching_args {
       return false;
@@ -1174,7 +1383,143 @@ impl<'a> ItemSelfSanitizer<'a> {
       })
   }
 
-  fn ty(&self, ty: &mut Type) {
+  fn is_qualified_self_candidate(&self, path: &Path) -> bool {
+    if path.leading_colon.is_some() || path.segments.len() < 2 {
+      return false;
+    }
+    let len = path.segments.len();
+    let last = &path.segments[len - 1];
+    if unraw(&last.ident) != self.item_raw
+      || matches!(last.arguments, PathArguments::Parenthesized(_))
+    {
+      return false;
+    }
+    if path.segments[..len - 1]
+      .iter()
+      .any(|seg| !matches!(seg.arguments, PathArguments::None))
+    {
+      return false;
+    }
+    let first = &path.segments[0].ident;
+    (first == "self" && len == 2) || first == "crate" || first == "super"
+  }
+
+  fn intern_qualified_path(&mut self, path: &Path) -> Option<Path> {
+    let len = path.segments.len();
+    let last = &path.segments[len - 1];
+    let mut prefix_path = path.clone();
+    prefix_path.segments[len - 1].arguments = PathArguments::None;
+
+    let mut lt_decls: Vec<TokenStream> = Vec::new();
+    let mut tc_decls: Vec<TokenStream> = Vec::new();
+    let mut rhs_args: Vec<TokenStream> = Vec::new();
+    let mut call_args: Vec<TokenStream> = Vec::new();
+    let mut has_bounds = false;
+
+    match &last.arguments {
+      PathArguments::Parenthesized(_) => return None,
+      PathArguments::None => {}
+      PathArguments::AngleBracketed(ab) => {
+        for (idx, arg) in ab.args.iter().enumerate() {
+          match arg {
+            GenericArgument::Lifetime(lt) => {
+              if lt.ident == "static" {
+                rhs_args.push(quote!(#lt));
+              } else {
+                let p_lt = Lifetime::new(&format!("'__vitrina_{idx}"), Span::call_site());
+                lt_decls.push(quote!(#p_lt));
+                rhs_args.push(quote!(#p_lt));
+                call_args.push(quote!(#lt));
+              }
+            }
+            GenericArgument::Const(expr) => {
+              if let Some(cp) = self
+                .generics
+                .const_params()
+                .find(|cp| is_bare_const_arg(arg, &cp.ident))
+              {
+                let p_c = Ident::new(&format!("__VITRINA_{idx}"), Span::call_site());
+                let cp_ty = &cp.ty;
+                let cp_ident = &cp.ident;
+                tc_decls.push(quote!(const #p_c: #cp_ty));
+                rhs_args.push(quote!({ #p_c }));
+                call_args.push(quote!({ #cp_ident }));
+              } else if tokens_mention_item_or_reserved(expr.to_token_stream(), self.generics) {
+                return None;
+              } else {
+                rhs_args.push(quote!(#expr));
+              }
+            }
+            GenericArgument::Type(ty) => {
+              if let Some(cp) = self
+                .generics
+                .const_params()
+                .find(|cp| is_bare_const_arg(arg, &cp.ident))
+              {
+                let p_c = Ident::new(&format!("__VITRINA_{idx}"), Span::call_site());
+                let cp_ty = &cp.ty;
+                let cp_ident = &cp.ident;
+                tc_decls.push(quote!(const #p_c: #cp_ty));
+                rhs_args.push(quote!({ #p_c }));
+                call_args.push(quote!({ #cp_ident }));
+              } else if crate::model::mentions_param(ty, self.generics)
+                || tokens_mention_vitrina_or_lifetime(ty.to_token_stream())
+                || crate::model::merge::holds_impl_trait(ty)
+              {
+                let p_t = Ident::new(&format!("__Vitrina{idx}"), Span::call_site());
+                tc_decls.push(quote!(#p_t: ?::core::marker::Sized));
+                rhs_args.push(quote!(#p_t));
+                call_args.push(quote!(#ty));
+                has_bounds = true;
+              } else {
+                rhs_args.push(quote!(#ty));
+              }
+            }
+            _ => return None,
+          }
+        }
+      }
+    }
+
+    let all_decls: Vec<TokenStream> = lt_decls.into_iter().chain(tc_decls).collect();
+    let decl_generics = if all_decls.is_empty() {
+      TokenStream::new()
+    } else {
+      quote!(<#(#all_decls),*>)
+    };
+    let rhs_path = if rhs_args.is_empty() {
+      quote!(#prefix_path)
+    } else {
+      quote!(#prefix_path<#(#rhs_args),*>)
+    };
+
+    let key = (has_bounds, decl_generics.to_string(), rhs_path.to_string());
+    let alias_ident = match self.path_alias_keys.iter().position(|k| *k == key) {
+      Some(existing) => self.path_aliases[existing].ident.clone(),
+      None => {
+        let next_idx = self.path_aliases.len();
+        let ident = Ident::new(&format!("__VitrinaPath{next_idx}"), Span::call_site());
+        self.path_alias_keys.push(key);
+        self.path_aliases.push(LocalizedPathAlias {
+          ident: ident.clone(),
+          has_type_param_bounds: has_bounds,
+          decl_generics,
+          rhs_path,
+        });
+        ident
+      }
+    };
+
+    let span = last.ident.span();
+    let call_ident = Ident::new(&alias_ident.to_string(), span);
+    if call_args.is_empty() {
+      Some(Path::from(call_ident))
+    } else {
+      Some(parse_quote!(#call_ident<#(#call_args),*>))
+    }
+  }
+
+  fn ty(&mut self, ty: &mut Type) {
     match ty {
       Type::Array(array) => self.ty(&mut array.elem),
       Type::FnPtr(fn_ptr) => {
@@ -1198,14 +1543,24 @@ impl<'a> ItemSelfSanitizer<'a> {
           self.segment_args(&mut seg.arguments);
         }
         if tp.qself.is_none() && tp.path.leading_colon.is_none() {
-          if let Some(first) = tp.path.segments.first_mut() {
-            if unraw(&first.ident) == self.item_raw {
+          if tp.path.segments.len() == 1 {
+            let first = &mut tp.path.segments[0];
+            if unraw(&first.ident) == self.item_raw
+              && !matches!(first.arguments, PathArguments::Parenthesized(_))
+            {
               if self.is_same_instantiation(&first.arguments) {
                 first.ident = Ident::new("Self", first.ident.span());
                 first.arguments = PathArguments::None;
               } else {
                 first.ident = Ident::new(self.alias_name, first.ident.span());
+                if first.arguments.is_empty() {
+                  first.arguments = PathArguments::None;
+                }
               }
+            }
+          } else if self.is_qualified_self_candidate(&tp.path) {
+            if let Some(rewritten) = self.intern_qualified_path(&tp.path) {
+              tp.path = rewritten;
             }
           }
         }
@@ -1227,7 +1582,7 @@ impl<'a> ItemSelfSanitizer<'a> {
     }
   }
 
-  fn segment_args(&self, args: &mut PathArguments) {
+  fn segment_args(&mut self, args: &mut PathArguments) {
     match args {
       PathArguments::None => {}
       PathArguments::AngleBracketed(ab) => self.angle_args(ab),
@@ -1240,7 +1595,7 @@ impl<'a> ItemSelfSanitizer<'a> {
     }
   }
 
-  fn angle_args(&self, ab: &mut AngleBracketedGenericArguments) {
+  fn angle_args(&mut self, ab: &mut AngleBracketedGenericArguments) {
     for arg in &mut ab.args {
       match arg {
         GenericArgument::Type(ty) => self.ty(ty),
@@ -1263,7 +1618,7 @@ impl<'a> ItemSelfSanitizer<'a> {
     }
   }
 
-  fn bound(&self, bound: &mut TypeParamBound) {
+  fn bound(&mut self, bound: &mut TypeParamBound) {
     if let TypeParamBound::Trait(tb) = bound {
       for seg in &mut tb.path.segments {
         self.segment_args(&mut seg.arguments);
@@ -1271,13 +1626,13 @@ impl<'a> ItemSelfSanitizer<'a> {
     }
   }
 
-  fn ret(&self, output: &mut ReturnType) {
+  fn ret(&mut self, output: &mut ReturnType) {
     if let ReturnType::Type(_, ty) = output {
       self.ty(ty);
     }
   }
 
-  fn where_predicate(&self, pred: &mut WherePredicate) {
+  fn where_predicate(&mut self, pred: &mut WherePredicate) {
     if let WherePredicate::Type(pt) = pred {
       self.ty(&mut pt.bounded_ty);
       for bound in &mut pt.bounds {
@@ -1286,7 +1641,7 @@ impl<'a> ItemSelfSanitizer<'a> {
     }
   }
 
-  fn generics_bounds(&self, generics: &mut Generics) {
+  fn generics_bounds(&mut self, generics: &mut Generics) {
     for param in &mut generics.params {
       if let GenericParam::Type(tp) = param {
         for bound in &mut tp.bounds {
@@ -1301,13 +1656,13 @@ impl<'a> ItemSelfSanitizer<'a> {
     }
   }
 
-  fn common(&self, common: &mut CommonOptions) {
+  fn common(&mut self, common: &mut CommonOptions) {
     for pred in common.bounds_mut() {
       self.where_predicate(pred);
     }
   }
 
-  fn view(&self, view: &mut ViewSpec) {
+  fn view(&mut self, view: &mut ViewSpec) {
     match view {
       ViewSpec::TraitAs(ty) => self.ty(ty),
       ViewSpec::Pinned(pinned) => self.ty(pinned.ty_mut()),
@@ -1315,7 +1670,7 @@ impl<'a> ItemSelfSanitizer<'a> {
     }
   }
 
-  fn conversion(&self, conv: &mut Conversion) {
+  fn conversion(&mut self, conv: &mut Conversion) {
     match conv {
       Conversion::TryInto(try_into) => {
         if let Some(err) = try_into.error_mut() {
@@ -1334,7 +1689,7 @@ impl<'a> ItemSelfSanitizer<'a> {
     }
   }
 
-  fn families(&self, families: &mut Families) {
+  fn families(&mut self, families: &mut Families) {
     for spec in families.getters_mut() {
       self.common(spec.common_mut());
       if let Some(view) = spec.view_mut() {
@@ -1406,7 +1761,7 @@ impl<'a> ItemSelfSanitizer<'a> {
     }
   }
 
-  fn variant_families(&self, families: &mut VariantFamilies) {
+  fn variant_families(&mut self, families: &mut VariantFamilies) {
     for spec in families.predicates_mut() {
       self.common(spec.common_mut());
     }
@@ -1419,6 +1774,49 @@ impl<'a> ItemSelfSanitizer<'a> {
   }
 }
 
+fn tokens_mention_vitrina_or_lifetime(tokens: TokenStream) -> bool {
+  let mut iter = tokens.into_iter().peekable();
+  while let Some(tt) = iter.next() {
+    match tt {
+      TokenTree::Punct(p) if p.as_char() == '\'' => {
+        if let Some(TokenTree::Ident(id)) = iter.peek() {
+          if unraw(id) != "static" {
+            return true;
+          }
+          iter.next();
+        }
+      }
+      TokenTree::Punct(p) if p.as_char() == '&' => return true,
+      TokenTree::Ident(id) if unraw(&id).starts_with("__Vitrina") => return true,
+      TokenTree::Group(g) if tokens_mention_vitrina_or_lifetime(g.stream()) => return true,
+      _ => {}
+    }
+  }
+  false
+}
+
+fn tokens_mention_item_or_reserved(tokens: TokenStream, generics: &Generics) -> bool {
+  for tt in tokens {
+    match tt {
+      TokenTree::Ident(id) => {
+        let raw = unraw(&id);
+        if id == "Self"
+          || raw.starts_with("__Vitrina")
+          || raw.starts_with("__vitrina")
+          || raw.starts_with("__VITRINA")
+          || generics.type_params().any(|tp| unraw(&tp.ident) == raw)
+          || generics.const_params().any(|cp| unraw(&cp.ident) == raw)
+        {
+          return true;
+        }
+      }
+      TokenTree::Group(g) if tokens_mention_item_or_reserved(g.stream(), generics) => return true,
+      _ => {}
+    }
+  }
+  false
+}
+
 fn is_bare_type_arg(arg: &GenericArgument, expected: &Ident) -> bool {
   matches!(
     arg,
@@ -1426,7 +1824,7 @@ fn is_bare_type_arg(arg: &GenericArgument, expected: &Ident) -> bool {
       if tp.qself.is_none()
         && tp.path.leading_colon.is_none()
         && tp.path.segments.len() == 1
-        && matches!(tp.path.segments[0].arguments, PathArguments::None)
+        && tp.path.segments[0].arguments.is_empty()
         && unraw(&tp.path.segments[0].ident) == unraw(expected)
   )
 }
@@ -1443,7 +1841,7 @@ fn is_bare_const_arg(arg: &GenericArgument, expected: &Ident) -> bool {
       && ep.qself.is_none()
       && ep.path.leading_colon.is_none()
       && ep.path.segments.len() == 1
-      && matches!(ep.path.segments[0].arguments, PathArguments::None)
+      && ep.path.segments[0].arguments.is_empty()
       && unraw(&ep.path.segments[0].ident) == unraw(expected)
   };
   match expr {
@@ -1460,9 +1858,12 @@ fn is_bare_const_arg(arg: &GenericArgument, expected: &Ident) -> bool {
   }
 }
 
-fn sanitize_struct_for_localized_impls(model: &StructModel, alias_name: &str) -> StructModel {
+fn sanitize_struct_for_localized_impls(
+  model: &StructModel,
+  alias_name: &str,
+) -> (StructModel, Vec<LocalizedPathAlias>) {
   let mut out = model.clone();
-  let sanitizer = ItemSelfSanitizer::new(model.ident(), alias_name, model.generics());
+  let mut sanitizer = ItemSelfSanitizer::new(model.ident(), alias_name, model.generics());
   sanitizer.generics_bounds(out.generics_mut());
   sanitizer.families(out.defaults_mut());
   for field in out.fields_mut() {
@@ -1507,12 +1908,15 @@ fn sanitize_struct_for_localized_impls(model: &StructModel, alias_name: &str) ->
       sanitizer.where_predicate(pred);
     }
   }
-  out
+  (out, sanitizer.path_aliases)
 }
 
-fn sanitize_enum_for_localized_impls(model: &EnumModel, alias_name: &str) -> EnumModel {
+fn sanitize_enum_for_localized_impls(
+  model: &EnumModel,
+  alias_name: &str,
+) -> (EnumModel, Vec<LocalizedPathAlias>) {
   let mut out = model.clone();
-  let sanitizer = ItemSelfSanitizer::new(model.ident(), alias_name, model.generics());
+  let mut sanitizer = ItemSelfSanitizer::new(model.ident(), alias_name, model.generics());
   sanitizer.generics_bounds(out.generics_mut());
   sanitizer.variant_families(out.defaults_mut());
   for variant in out.variants_mut() {
@@ -1537,7 +1941,7 @@ fn sanitize_enum_for_localized_impls(model: &EnumModel, alias_name: &str) -> Enu
   if let Some(parse) = out.parse_mut() {
     sanitizer.common(parse.common_mut());
   }
-  out
+  (out, sanitizer.path_aliases)
 }
 
 /// Formats `ty` for placement directly behind `&` or `&mut`.
@@ -2340,7 +2744,11 @@ pub(crate) fn active_generics_branches(
   }
 
   if preds.is_empty() {
-    return Some(vec![(None, generics.clone())]);
+    let mut active = generics.clone();
+    for param in &mut active.params {
+      strip_plain_cfg_attrs(param);
+    }
+    return Some(vec![(None, active)]);
   }
   if preds.len() > DIRECT_LIMIT {
     return None;

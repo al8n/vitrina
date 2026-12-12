@@ -3321,3 +3321,89 @@ mod deprecated_item_preserves_generic_param_lint_attrs {
     assert_eq!((*wrapped.data(), *wrapped.extra()), (7, 9));
   }
 }
+
+#[forbid(dead_code)]
+#[deny(unfulfilled_lint_expectations, warnings)]
+mod view_impl_converts_generic_param_expect_to_allow {
+  include!("view_impl_converts_generic_param_expect_to_allow.rs");
+
+  #[test]
+  fn view_impls_and_methods_compile_under_deny_unfulfilled_lint_expectations() {
+    let c: C = C::new(42);
+    assert_eq!(*c.value(), 42);
+    let viewed = <C as ::vitrina::Viewable>::view(&c);
+    assert_eq!(*viewed.value(), 42);
+  }
+}
+
+#[deny(deprecated, warnings)]
+mod deprecated_qualified_recursive_paths {
+  pub mod other {
+    pub struct Node<A, B>(pub A, pub B);
+  }
+
+  include!("deprecated_qualified_recursive_paths.rs");
+
+  #[test]
+  #[allow(deprecated)]
+  fn qualified_recursive_struct_getters_and_setters_run() {
+    let leaf = Node::<u32>::new(1, None, None, other::Node(2, 3));
+    let mut top = Node::<u16>::new(
+      10,
+      Some(Box::new(Node::<u16>::new(
+        11,
+        None,
+        None,
+        other::Node(4, 5),
+      ))),
+      Some(Box::new(leaf)),
+      other::Node(6, 7),
+    );
+    assert_eq!(*top.val(), 10);
+    assert_eq!(*top.tail().as_ref().unwrap().val(), 11);
+    assert_eq!(*top.root().as_ref().unwrap().val(), 1);
+    assert_eq!((top.other().0, top.other().1), (6, 7));
+    top.set_tail(None);
+    assert!(top.tail().is_none());
+  }
+}
+
+#[forbid(dead_code)]
+#[deny(warnings)]
+mod empty_generic_arg_list_keeps_sized_bounds {
+  fn id_param<X>(x: X) -> X {
+    x
+  }
+
+  include!("empty_generic_arg_list_keeps_sized_bounds.rs");
+
+  pub struct RawEmptyArgs<T: ?Sized> {
+    x: T,
+  }
+
+  impl<T: ?Sized> RawEmptyArgs<T> {
+    pub fn new(x: T) -> Self
+    where
+      T: ::core::marker::Sized,
+    {
+      Self { x }
+    }
+
+    pub fn into_x(self) -> T
+    where
+      T: ::core::marker::Sized,
+      Self: ::core::marker::Sized,
+    {
+      self.x
+    }
+  }
+
+  #[test]
+  fn empty_generic_arg_list_methods_run() {
+    let mut foo = Foo::<u32>::new(5);
+    foo.set_x(9);
+    assert_eq!(foo.into_x(), 9);
+    let raw = RawEmptyArgs::<u32>::new(13);
+    assert_eq!(raw.into_x(), 13);
+  }
+}

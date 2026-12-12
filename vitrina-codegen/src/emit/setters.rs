@@ -1,0 +1,987 @@
+//! The mutator families (`set`, `with`, `clear`, `update`, `maybe_set`, `maybe_with`, `without`,
+//! `take`, `toggle`, `set_if`, `with_if`) and the `vec` table.
+//!
+//! Every mutator's return type follows its receiver (§21):
+//!
+//! - `&mut self` mutators that yield no value return `&mut Self`;
+//! - `mut self` builders return `Self` and carry `#[must_use]`;
+//! - methods that yield a value (`take`, `remove`, `pop`) return that value;
+//! - fallible `set` and `with` return `Result<&mut Self, E>` and `Result<Self, E>`.
+//!
+//! No method carries a where-clause on the field type for `Optional` or `Sequence`: a signature
+//! that names `Inner<F>` or `Item<F>` carries the check itself, and a method whose signature names
+//! neither asserts in its body through `__private::__assert_optional` or calls `Sequence` by path.
+
+use proc_macro2::{Ident, Span, TokenStream};
+use quote::{ToTokens, quote};
+use syn::Lifetime;
+
+use super::{
+  FieldCx, Presence, borrow_target, cfg_any, combined_cfgs, fresh_param_ident,
+  getters::{assert_optional, deprecated},
+  is_builtin,
+  lifetimes::{Elision, fill_elided, may_hide_lifetime},
+  method::{Method, Receiver, method_docs},
+  names::{
+    Registry, clear_name, maybe_set_name, maybe_with_name, method_ident, set_if_name, set_name,
+    take_name, toggle_name, unraw, update_name, with_if_name, with_name, without_name,
+  },
+  presence, push_unique_tokens, sized_bound_of,
+};
+use crate::{
+  ModelError, Rule,
+  model::{CommonOptions, Conversion, FieldShape, GeneratedParam, VecKey},
+};
+
+/// Emits the methods of the mutator families and the `vec` table of a merged field.
+pub(super) fn emit(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+) -> Result<(), ModelError> {
+  let families = cx.field.families();
+  for spec in families.setters() {
+    assign(
+      cx,
+      names,
+      out,
+      spec.common(),
+      spec.conversion(),
+      spec.wrap_some().unwrap_or(false),
+      false,
+    )?;
+  }
+  for spec in families.withs() {
+    assign(
+      cx,
+      names,
+      out,
+      spec.common(),
+      spec.conversion(),
+      spec.wrap_some().unwrap_or(false),
+      true,
+    )?;
+  }
+  for spec in families.clears() {
+    clear(cx, names, out, spec.common(), false)?;
+  }
+  for spec in families.updates() {
+    update(cx, names, out, spec.common())?;
+  }
+  for spec in families.maybe_sets() {
+    maybe(cx, names, out, spec.common(), false)?;
+  }
+  for spec in families.maybe_withs() {
+    maybe(cx, names, out, spec.common(), true)?;
+  }
+  for spec in families.withouts() {
+    clear(cx, names, out, spec.common(), true)?;
+  }
+  for spec in families.takes() {
+    take(cx, names, out, spec.common())?;
+  }
+  for spec in families.toggles() {
+    toggle(cx, names, out, spec.common())?;
+  }
+  for spec in families.set_ifs() {
+    flag_if(cx, names, out, spec.common(), false)?;
+  }
+  for spec in families.with_ifs() {
+    flag_if(cx, names, out, spec.common(), true)?;
+  }
+  vec_rows(cx, names, out)?;
+  Ok(())
+}
+
+/// Emits one `set` (`consuming = false`) or `with` (`consuming = true`) method.
+fn assign(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+  common: &CommonOptions,
+  conversion: Option<&Conversion>,
+  wrap_some: bool,
+  consuming: bool,
+) -> Result<(), ModelError> {
+  let c = cx.item.crate_path;
+  let ty = cx.ty();
+  let constness = common.constness().unwrap_or(false);
+  let (inner_ty, inner_stated) = option_inner(cx);
+  let target_ty = if wrap_some { inner_ty } else { quote!(#ty) };
+  let ok_ty = if consuming {
+    quote!(Self)
+  } else {
+    quote!(&mut Self)
+  };
+  let mut receiver = if consuming {
+    Receiver::MutValue
+  } else {
+    Receiver::Mut
+  };
+  let conversion = conversion.unwrap_or(&Conversion::None);
+  let fallible = match conversion {
+    Conversion::TryInto(_) => true,
+    Conversion::Fn(fn_conv) => fn_conv.fallible(),
+    Conversion::None | Conversion::Into => false,
+  };
+  let mut extra_attrs = Vec::new();
+  if consuming && !fallible {
+    push_must_use(common, &mut extra_attrs);
+  }
+  let sig_names_inner = wrap_some
+    && !inner_stated
+    && !matches!(conversion, Conversion::Fn(fn_conv) if fn_conv.ty().is_some());
+  let assertion = if wrap_some && !sig_names_inner {
+    assert_optional(c, ty)
+  } else {
+    TokenStream::new()
+  };
+
+  let store = |value: TokenStream| cx.assign_value_stmt(value, wrap_some);
+
+  let mut generics = TokenStream::new();
+  let mut predicates = Vec::new();
+  let (params, ret, body) = match conversion {
+    Conversion::None => {
+      let assign = store(quote!(__vitrina_value));
+      (
+        quote!(__vitrina_value: #target_ty),
+        quote!(-> #ok_ty),
+        quote! {
+          #assertion
+          #assign
+          self
+        },
+      )
+    }
+    Conversion::Into => {
+      let assign = store(quote!(::core::convert::Into::<#target_ty>::into(__vitrina_value)));
+      (
+        quote!(__vitrina_value: impl ::core::convert::Into<#target_ty>),
+        quote!(-> #ok_ty),
+        quote! {
+          #assertion
+          #assign
+          self
+        },
+      )
+    }
+    Conversion::TryInto(try_into) => {
+      let v_param = Ident::new(GeneratedParam::Value.name(), Span::call_site());
+      generics = quote!(<#v_param: ::core::convert::TryInto<#target_ty>>);
+      // An elided lifetime of the error is the receiver's, and the where-clause cannot elide one
+      // (E0637 / E0106): the receiver's lifetime is named, in the receiver, the return type and
+      // the clause. When the error path may hide a lifetime (`ConversionError` for
+      // `ConversionError<'a>`), `fn(&()) -> #err_ty` evaluates `#err_ty` at that lifetime.
+      let ret = match try_into.error() {
+        Some(err_ty) if !consuming && may_hide_lifetime(err_ty, cx.item.generics) => {
+          let lifetime = Lifetime::new(GeneratedParam::Lifetime.name(), Span::call_site());
+          let filled_err = fill_elided(err_ty, &lifetime);
+          receiver = Receiver::MutNamed;
+          generics = quote!(<#lifetime, #v_param: ::core::convert::TryInto<#target_ty>>);
+          predicates.push(quote!(
+            #c::__private::ReturnOf<#lifetime, fn(&()) -> #filled_err>:
+              ::core::convert::From<<#v_param as ::core::convert::TryInto<#target_ty>>::Error>
+          ));
+          quote!(-> #c::__private::TrySetResult<#lifetime, Self, fn(&()) -> #filled_err>)
+        }
+        Some(err_ty) => {
+          let mut ok_ty = ok_ty.clone();
+          let err_ty = if !consuming && Elision::of(err_ty).elided > 0 {
+            let lifetime = Lifetime::new(GeneratedParam::Lifetime.name(), Span::call_site());
+            receiver = Receiver::MutNamed;
+            ok_ty = quote!(&#lifetime mut Self);
+            generics = quote!(<#lifetime, #v_param: ::core::convert::TryInto<#target_ty>>);
+            fill_elided(err_ty, &lifetime)
+          } else {
+            err_ty.clone()
+          };
+          predicates.push(quote!(
+            #err_ty: ::core::convert::From<<#v_param as ::core::convert::TryInto<#target_ty>>::Error>
+          ));
+          quote!(-> ::core::result::Result<#ok_ty, #err_ty>)
+        }
+        None => {
+          quote!(-> ::core::result::Result<#ok_ty, <#v_param as ::core::convert::TryInto<#target_ty>>::Error>)
+        }
+      };
+      let assign = store(quote!(__vitrina_value));
+      (
+        quote!(__vitrina_value: #v_param),
+        ret,
+        quote! {
+          #assertion
+          let __vitrina_value = <#v_param as ::core::convert::TryInto<#target_ty>>::try_into(__vitrina_value)?;
+          #assign
+          ::core::result::Result::Ok(self)
+        },
+      )
+    }
+    Conversion::Fn(fn_conv) => {
+      let param_ty = fn_conv
+        .ty()
+        .map(ToTokens::to_token_stream)
+        .unwrap_or_else(|| target_ty.clone());
+      let func = fn_conv.func();
+      let param = fresh_param_ident(
+        &Ident::new("__vitrina_value", Span::call_site()),
+        &[func],
+        &[],
+      );
+      if fn_conv.fallible() {
+        let err_ty = fn_conv
+          .error()
+          .ok_or_else(|| ModelError::new(cx.site(), Rule::TryWithoutError))?;
+        let assign = store(quote!(#param));
+        let converted = if constness {
+          quote! {
+            let #param = match #func(#param) {
+              ::core::result::Result::Ok(__vitrina_value) => __vitrina_value,
+              ::core::result::Result::Err(__vitrina_err) => {
+                return ::core::result::Result::Err(__vitrina_err);
+              }
+            };
+          }
+        } else {
+          quote!(let #param = #func(#param)?;)
+        };
+        (
+          quote!(#param: #param_ty),
+          quote!(-> ::core::result::Result<#ok_ty, #err_ty>),
+          quote! {
+            #assertion
+            #converted
+            #assign
+            ::core::result::Result::Ok(self)
+          },
+        )
+      } else {
+        let assign = store(quote!(#func(#param)));
+        (
+          quote!(#param: #param_ty),
+          quote!(-> #ok_ty),
+          quote! {
+            #assertion
+            #assign
+            self
+          },
+        )
+      }
+    }
+  };
+
+  // The value moves in by value, as does a conversion's input: each such type is sized.
+  if wrap_some {
+    if let Ok(target) = syn::parse2::<syn::Type>(target_ty.clone()) {
+      if let Some(bound) = sized_bound_of(&target, cx.item.generics) {
+        push_unique_tokens(&mut predicates, bound);
+      }
+    }
+  } else if let Some(bound) = cx.sized_bound() {
+    push_unique_tokens(&mut predicates, bound);
+  }
+  if let Conversion::Fn(fn_conv) = conversion {
+    if let Some(bound) = fn_conv
+      .ty()
+      .and_then(|input| sized_bound_of(input, cx.item.generics))
+    {
+      push_unique_tokens(&mut predicates, bound);
+    }
+  }
+
+  let label = cx.stem.as_deref().unwrap_or("this field");
+  let summary = if consuming {
+    format!("Sets `{label}` and returns `self`.")
+  } else {
+    format!("Sets `{label}`.")
+  };
+  let name = entry_name(cx, common, if consuming { with_name } else { set_name })?;
+
+  finish(
+    cx,
+    names,
+    out,
+    Built {
+      common,
+      name,
+      summary,
+      constness,
+      generics,
+      receiver,
+      params,
+      ret,
+      predicates,
+      attrs: extra_attrs,
+      body,
+    },
+  )
+}
+
+/// Emits `clear_x` (`consuming = false`) or `without_x` (`consuming = true`).
+fn clear(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+  common: &CommonOptions,
+  consuming: bool,
+) -> Result<(), ModelError> {
+  let c = cx.item.crate_path;
+  let ty = cx.ty();
+  let constness = common.constness().unwrap_or(false);
+  let mut predicates = Vec::new();
+  let mut extra_attrs = Vec::new();
+  if consuming {
+    push_must_use(common, &mut extra_attrs);
+  }
+
+  let body = match cx.field.shape() {
+    FieldShape::Option(_) => {
+      let assertion = assert_optional(c, ty);
+      let assign = cx.assign_stmt(quote!(::core::option::Option::None));
+      quote! {
+        #assertion
+        #assign
+        self
+      }
+    }
+    FieldShape::Vec(_) => {
+      let truncate = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::truncate(#place, 0);));
+      quote! {
+        #truncate
+        self
+      }
+    }
+    FieldShape::Plain => {
+      if cx.field.mentions_generic(cx.item.generics) {
+        predicates.push(quote!(#ty: ::core::default::Default));
+      }
+      let assign = cx.assign_stmt(quote!(::core::default::Default::default()));
+      quote! {
+        #assign
+        self
+      }
+    }
+  };
+
+  let label = cx.stem.as_deref().unwrap_or("this field");
+  let summary = if consuming {
+    format!("Clears `{label}` and returns `self`.")
+  } else {
+    format!("Clears `{label}`.")
+  };
+  let name = entry_name(
+    cx,
+    common,
+    if consuming { without_name } else { clear_name },
+  )?;
+
+  finish(
+    cx,
+    names,
+    out,
+    Built {
+      common,
+      name,
+      summary,
+      constness,
+      generics: TokenStream::new(),
+      receiver: if consuming {
+        Receiver::MutValue
+      } else {
+        Receiver::Mut
+      },
+      params: TokenStream::new(),
+      ret: if consuming {
+        quote!(-> Self)
+      } else {
+        quote!(-> &mut Self)
+      },
+      predicates,
+      attrs: extra_attrs,
+      body,
+    },
+  )
+}
+
+/// Emits `update_x`.
+fn update(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+  common: &CommonOptions,
+) -> Result<(), ModelError> {
+  let ty = cx.ty();
+  let ty_ref = borrow_target(cx.item.crate_path, ty);
+  let label = cx.stem.as_deref().unwrap_or("this field");
+  let name = entry_name(cx, common, update_name)?;
+  let call = cx.mutate_stmt(|place| quote!(__vitrina_f(#place);));
+
+  finish(
+    cx,
+    names,
+    out,
+    Built {
+      common,
+      name,
+      summary: format!("Updates `{label}` in place with `f`."),
+      constness: false,
+      generics: TokenStream::new(),
+      receiver: Receiver::Mut,
+      params: quote!(__vitrina_f: impl ::core::ops::FnOnce(&mut #ty_ref)),
+      ret: quote!(-> &mut Self),
+      predicates: Vec::new(),
+      attrs: Vec::new(),
+      body: quote! {
+        #call
+        self
+      },
+    },
+  )
+}
+
+/// Emits `maybe_set_x` (`consuming = false`) or `maybe_with_x` (`consuming = true`).
+fn maybe(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+  common: &CommonOptions,
+  consuming: bool,
+) -> Result<(), ModelError> {
+  let c = cx.item.crate_path;
+  let ty = cx.ty();
+  let (inner_ty, inner_stated) = option_inner(cx);
+  let assertion = if inner_stated {
+    assert_optional(c, ty)
+  } else {
+    TokenStream::new()
+  };
+  let mut extra_attrs = Vec::new();
+  if consuming {
+    push_must_use(common, &mut extra_attrs);
+  }
+
+  let label = cx.stem.as_deref().unwrap_or("this field");
+  let summary = if consuming {
+    format!("Sets `{label}` to `value` (or `None` to clear it) and returns `self`.")
+  } else {
+    format!("Sets `{label}` to `value` (or `None` to clear it).")
+  };
+  let name = entry_name(
+    cx,
+    common,
+    if consuming {
+      maybe_with_name
+    } else {
+      maybe_set_name
+    },
+  )?;
+  let assign = cx.assign_stmt(quote!(__vitrina_value));
+
+  finish(
+    cx,
+    names,
+    out,
+    Built {
+      common,
+      name,
+      summary,
+      constness: common.constness().unwrap_or(false),
+      generics: TokenStream::new(),
+      receiver: if consuming {
+        Receiver::MutValue
+      } else {
+        Receiver::Mut
+      },
+      params: quote!(__vitrina_value: ::core::option::Option<#inner_ty>),
+      ret: if consuming {
+        quote!(-> Self)
+      } else {
+        quote!(-> &mut Self)
+      },
+      predicates: Vec::new(),
+      attrs: extra_attrs,
+      body: quote! {
+        #assertion
+        #assign
+        self
+      },
+    },
+  )
+}
+
+/// Emits `take_x`.
+fn take(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+  common: &CommonOptions,
+) -> Result<(), ModelError> {
+  let ty = cx.ty();
+  let mut predicates = Vec::new();
+  if cx.field.mentions_generic(cx.item.generics) {
+    predicates.push(quote!(#ty: ::core::default::Default));
+  }
+  let label = cx.stem.as_deref().unwrap_or("this field");
+  let name = entry_name(cx, common, take_name)?;
+
+  finish(
+    cx,
+    names,
+    out,
+    Built {
+      common,
+      name,
+      summary: format!("Takes `{label}` out, leaving its default value."),
+      constness: false,
+      generics: TokenStream::new(),
+      receiver: Receiver::Mut,
+      params: TokenStream::new(),
+      ret: quote!(-> #ty),
+      predicates,
+      attrs: Vec::new(),
+      body: cx.ref_body(true, |place| quote!(::core::mem::take(#place))),
+    },
+  )
+}
+
+/// Emits `toggle_x`.
+fn toggle(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+  common: &CommonOptions,
+) -> Result<(), ModelError> {
+  let label = cx.stem.as_deref().unwrap_or("this field");
+  let name = entry_name(cx, common, toggle_name)?;
+  let flip = cx.toggle_stmt();
+
+  finish(
+    cx,
+    names,
+    out,
+    Built {
+      common,
+      name,
+      summary: format!("Flips `{label}`."),
+      constness: common.constness().unwrap_or(false),
+      generics: TokenStream::new(),
+      receiver: Receiver::Mut,
+      params: TokenStream::new(),
+      ret: quote!(-> &mut Self),
+      predicates: Vec::new(),
+      attrs: Vec::new(),
+      // Pin `bool` so integer fields fail to compile instead of flipping bits (F8).
+      body: quote! {
+        #flip
+        self
+      },
+    },
+  )
+}
+
+/// Emits `set_x_if` (`consuming = false`) or `with_x_if` (`consuming = true`).
+fn flag_if(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+  common: &CommonOptions,
+  consuming: bool,
+) -> Result<(), ModelError> {
+  let mut extra_attrs = Vec::new();
+  if consuming {
+    push_must_use(common, &mut extra_attrs);
+  }
+  let label = cx.stem.as_deref().unwrap_or("this field");
+  let summary = if consuming {
+    format!("Sets `{label}` to `true` when `cond` holds, and returns `self`.")
+  } else {
+    format!("Sets `{label}` to `true` when `cond` holds.")
+  };
+  let name = entry_name(
+    cx,
+    common,
+    if consuming { with_if_name } else { set_if_name },
+  )?;
+  let assign = cx.assign_stmt(quote!(true));
+
+  finish(
+    cx,
+    names,
+    out,
+    Built {
+      common,
+      name,
+      summary,
+      constness: common.constness().unwrap_or(false),
+      generics: TokenStream::new(),
+      receiver: if consuming {
+        Receiver::MutValue
+      } else {
+        Receiver::Mut
+      },
+      params: quote!(__vitrina_cond: ::core::primitive::bool),
+      ret: if consuming {
+        quote!(-> Self)
+      } else {
+        quote!(-> &mut Self)
+      },
+      predicates: Vec::new(),
+      attrs: extra_attrs,
+      body: quote! {
+        if __vitrina_cond {
+          #assign
+        }
+        self
+      },
+    },
+  )
+}
+
+/// Emits every enabled row of a field's `vec` table.
+fn vec_rows(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+) -> Result<(), ModelError> {
+  let c = cx.item.crate_path;
+  let ty = cx.ty();
+  let (singular, elem_ty, elem_ref) = match cx.field.shape() {
+    FieldShape::Vec(shape) => (
+      shape.singular().map(unraw),
+      shape
+        .element()
+        .map(ToTokens::to_token_stream)
+        .unwrap_or_else(|| quote!(#c::Item<#ty>)),
+      shape
+        .element()
+        .map(|elem| borrow_target(c, elem))
+        .unwrap_or_else(|| quote!(#c::Item<#ty>)),
+    ),
+    _ => return Ok(()),
+  };
+
+  let label = cx.stem.as_deref().unwrap_or("this field");
+  let table = cx.field.families().vec();
+  for key in VecKey::ALL {
+    let row = table.row(key);
+    if row.enabled() != Some(true) {
+      continue;
+    }
+    let common = row.common();
+    let name = match common.rename() {
+      Some(rename) => rename.clone(),
+      None => {
+        let default = key
+          .method_name(cx.stem()?, singular.as_deref())
+          .ok_or_else(|| ModelError::new(cx.site(), Rule::AppendWithoutItem))?;
+        method_ident(&default, cx.span())
+      }
+    };
+
+    let mut generics = TokenStream::new();
+    let mut predicates = Vec::new();
+    let mut extra_attrs = Vec::new();
+    let (receiver, params, ret, body, summary) = match key {
+      VecKey::Len => (
+        Receiver::Ref,
+        TokenStream::new(),
+        quote!(-> ::core::primitive::usize),
+        cx.ref_body(
+          false,
+          |place| quote!(<[#elem_ty]>::len(<#ty as #c::Sequence>::as_slice(#place))),
+        ),
+        format!("Returns the number of items in `{label}`."),
+      ),
+      VecKey::IsEmpty => (
+        Receiver::Ref,
+        TokenStream::new(),
+        quote!(-> ::core::primitive::bool),
+        cx.ref_body(
+          false,
+          |place| quote!(<[#elem_ty]>::is_empty(<#ty as #c::Sequence>::as_slice(#place))),
+        ),
+        format!("Returns whether `{label}` is empty."),
+      ),
+      VecKey::At => (
+        Receiver::Ref,
+        quote!(__vitrina_index: ::core::primitive::usize),
+        quote!(-> ::core::option::Option<&#elem_ref>),
+        cx.ref_body(
+          false,
+          |place| quote!(<[#elem_ty]>::get(<#ty as #c::Sequence>::as_slice(#place), __vitrina_index)),
+        ),
+        format!("Returns the item of `{label}` at `index`, if any."),
+      ),
+      VecKey::AtMut => (
+        Receiver::Mut,
+        quote!(__vitrina_index: ::core::primitive::usize),
+        quote!(-> ::core::option::Option<&mut #elem_ref>),
+        cx.ref_body(
+          true,
+          |place| quote!(<[#elem_ty]>::get_mut(<#ty as #c::Sequence>::as_mut_slice(#place), __vitrina_index)),
+        ),
+        format!("Returns the item of `{label}` at `index`, mutably, if any."),
+      ),
+      VecKey::Contains => {
+        // Element `PartialEq` bound lives on a method type parameter so a concrete struct with a
+        // non-`PartialEq` element still compiles unless `contains` is called (R1).
+        let item_param = Ident::new(GeneratedParam::Item.name(), Span::call_site());
+        generics = quote!(<#item_param>);
+        predicates.push(quote!(#ty: #c::Sequence<Item = #item_param>));
+        predicates.push(quote!(#item_param: ::core::cmp::PartialEq));
+        (
+          Receiver::Ref,
+          quote!(__vitrina_value: &#item_param),
+          quote!(-> ::core::primitive::bool),
+          cx.ref_body(
+            false,
+            |place| quote!(<[#item_param]>::contains(<#ty as #c::Sequence>::as_slice(#place), __vitrina_value)),
+          ),
+          format!("Returns whether `{label}` contains `value`."),
+        )
+      }
+      VecKey::Iter => (
+        Receiver::Ref,
+        TokenStream::new(),
+        quote!(-> ::core::slice::Iter<'_, #elem_ty>),
+        cx.ref_body(
+          false,
+          |place| quote!(<[#elem_ty]>::iter(<#ty as #c::Sequence>::as_slice(#place))),
+        ),
+        format!("Returns an iterator over the items of `{label}`."),
+      ),
+      VecKey::IterMut => (
+        Receiver::Mut,
+        TokenStream::new(),
+        quote!(-> ::core::slice::IterMut<'_, #elem_ty>),
+        cx.ref_body(
+          true,
+          |place| quote!(<[#elem_ty]>::iter_mut(<#ty as #c::Sequence>::as_mut_slice(#place))),
+        ),
+        format!("Returns a mutable iterator over the items of `{label}`."),
+      ),
+      VecKey::Push => {
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::push(#place, __vitrina_value);));
+        (
+          Receiver::Mut,
+          quote!(__vitrina_value: #elem_ty),
+          quote!(-> &mut Self),
+          quote! {
+            #call
+            self
+          },
+          format!("Appends `value` to `{label}`."),
+        )
+      }
+      VecKey::With => {
+        push_must_use(common, &mut extra_attrs);
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::push(#place, __vitrina_value);));
+        (
+          Receiver::MutValue,
+          quote!(__vitrina_value: #elem_ty),
+          quote!(-> Self),
+          quote! {
+            #call
+            self
+          },
+          format!("Appends `value` to `{label}` and returns `self`."),
+        )
+      }
+      VecKey::Extend => {
+        let call =
+          cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::extend_from(#place, __vitrina_iter);));
+        (
+          Receiver::Mut,
+          quote!(__vitrina_iter: impl ::core::iter::IntoIterator<Item = #elem_ty>),
+          quote!(-> &mut Self),
+          quote! {
+            #call
+            self
+          },
+          format!("Appends every item of `iter` to `{label}`."),
+        )
+      }
+      VecKey::Insert => {
+        let call = cx.mutate_stmt(|place| {
+          quote!(<#ty as #c::Sequence>::insert(#place, __vitrina_index, __vitrina_value);)
+        });
+        (
+          Receiver::Mut,
+          quote!(__vitrina_index: ::core::primitive::usize, __vitrina_value: #elem_ty),
+          quote!(-> &mut Self),
+          quote! {
+            #call
+            self
+          },
+          format!("Inserts `value` into `{label}` at `index`."),
+        )
+      }
+      VecKey::Remove => (
+        Receiver::Mut,
+        quote!(__vitrina_index: ::core::primitive::usize),
+        quote!(-> #elem_ty),
+        cx.ref_body(
+          true,
+          |place| quote!(<#ty as #c::Sequence>::remove(#place, __vitrina_index)),
+        ),
+        format!("Removes and returns the item of `{label}` at `index`."),
+      ),
+      VecKey::Pop => (
+        Receiver::Mut,
+        TokenStream::new(),
+        quote!(-> ::core::option::Option<#elem_ty>),
+        cx.ref_body(true, |place| quote!(<#ty as #c::Sequence>::pop(#place))),
+        format!("Removes and returns the last item of `{label}`, if any."),
+      ),
+      VecKey::Retain => {
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::retain(#place, __vitrina_f);));
+        (
+          Receiver::Mut,
+          quote!(__vitrina_f: impl ::core::ops::FnMut(&#elem_ref) -> ::core::primitive::bool),
+          quote!(-> &mut Self),
+          quote! {
+            #call
+            self
+          },
+          format!("Keeps only the items of `{label}` for which `f` returns `true`."),
+        )
+      }
+      VecKey::Truncate => {
+        let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::truncate(#place, __vitrina_len);));
+        (
+          Receiver::Mut,
+          quote!(__vitrina_len: ::core::primitive::usize),
+          quote!(-> &mut Self),
+          quote! {
+            #call
+            self
+          },
+          format!("Shortens `{label}` to at most `len` items."),
+        )
+      }
+    };
+
+    finish(
+      cx,
+      names,
+      out,
+      Built {
+        common,
+        name,
+        summary,
+        constness: false,
+        generics,
+        receiver,
+        params,
+        ret,
+        predicates,
+        attrs: extra_attrs,
+        body,
+      },
+    )?;
+  }
+  Ok(())
+}
+
+/// Returns the inner type of an `option` field and whether it was stated concretely in the model.
+fn option_inner(cx: &FieldCx<'_>) -> (TokenStream, bool) {
+  let c = cx.item.crate_path;
+  let ty = cx.ty();
+  match cx.field.shape() {
+    FieldShape::Option(shape) => match shape.inner() {
+      Some(inner) => (quote!(#inner), true),
+      None => (quote!(#c::Inner<#ty>), false),
+    },
+    _ => (quote!(#c::Inner<#ty>), false),
+  }
+}
+
+/// Resolves an entry's method name from `name`, `rename`, or its family default.
+fn entry_name(
+  cx: &FieldCx<'_>,
+  common: &CommonOptions,
+  default: fn(&str) -> String,
+) -> Result<Ident, ModelError> {
+  match (common.name(), common.rename()) {
+    (Some(name), _) | (None, Some(name)) => Ok(name.clone()),
+    (None, None) => Ok(method_ident(&default(cx.stem()?), cx.span())),
+  }
+}
+
+/// Adds `#[must_use]` where the entry gives none of its own: nowhere when one of its attributes is
+/// `must_use`, and under `not(…)` of their conditions when each one sits in a `cfg_attr`, nested
+/// ones included, since rustc warns of a second `must_use` and ignores its message.
+fn push_must_use(common: &CommonOptions, attrs: &mut Vec<TokenStream>) {
+  match presence(common.attrs(), &|meta| is_builtin(meta.path(), "must_use")) {
+    Presence::Always => {}
+    Presence::Never => attrs.push(quote!(#[must_use])),
+    Presence::Under(conds) => {
+      let given = cfg_any(conds);
+      attrs.push(quote!(#[cfg_attr(not(#given), must_use)]));
+    }
+  }
+}
+
+/// A method, before the field's attributes and docs are put on it.
+struct Built<'a> {
+  common: &'a CommonOptions,
+  name: Ident,
+  summary: String,
+  constness: bool,
+  generics: TokenStream,
+  receiver: Receiver,
+  params: TokenStream,
+  ret: TokenStream,
+  predicates: Vec<TokenStream>,
+  attrs: Vec<TokenStream>,
+  body: TokenStream,
+}
+
+/// Takes the method's name, puts the field's docs, `cfg`s and `deprecated` on it, and adds it.
+fn finish(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+  built: Built<'_>,
+) -> Result<(), ModelError> {
+  let Built {
+    common,
+    name,
+    summary,
+    constness,
+    generics,
+    receiver,
+    params,
+    ret,
+    mut predicates,
+    attrs: extra_attrs,
+    body,
+  } = built;
+  let reg_cfgs = combined_cfgs(cx.cfgs(), common.attrs());
+  names.take(&name, cx.site(), &reg_cfgs)?;
+
+  if cx.item.generic && matches!(receiver, Receiver::Value | Receiver::MutValue) {
+    predicates.push(quote!(Self: ::core::marker::Sized));
+  }
+  predicates.extend(common.bounds().iter().map(ToTokens::to_token_stream));
+  let mut attrs = deprecated(cx, common.attrs());
+  attrs.extend(extra_attrs);
+  attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
+
+  let method = Method {
+    cfgs: cx.cfgs(),
+    docs: method_docs(cx.field.docs(), common, summary),
+    attrs,
+    vis: common.vis().unwrap_or(cx.item.vis),
+    constness,
+    name,
+    generics,
+    receiver,
+    params,
+    ret,
+    predicates,
+    body,
+  };
+  out.push(method.into_token_stream());
+  Ok(())
+}

@@ -1,0 +1,4 @@
+# The goldens of `vitrina-codegen` are compared byte for byte with prettyplease's output, which ends
+# its lines with `\n`, and are also `include!`d as Rust. A Windows checkout with `core.autocrlf`
+# would turn them into CRLF, so they stay LF everywhere.
+vitrina-codegen/tests/goldens/** text eol=lf

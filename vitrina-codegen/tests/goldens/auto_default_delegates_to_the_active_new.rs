@@ -1,0 +1,41 @@
+pub struct S {
+    x: u8,
+}
+impl S {
+    #[cfg(all())]
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn __vitrina_ctor_0() -> Self {
+        Self { x: 7 }
+    }
+    /// Creates a new instance.
+    #[cfg(all())]
+    pub fn new() -> Self {
+        Self::__vitrina_ctor_0()
+    }
+    #[cfg(not(all()))]
+    #[inline(always)]
+    #[allow(clippy::too_many_arguments)]
+    fn __vitrina_ctor_1() -> Self {
+        Self { x: 7 }
+    }
+    /// Creates a new instance.
+    #[cfg(not(all()))]
+    pub fn new() -> Self {
+        Self::__vitrina_ctor_1()
+    }
+}
+#[cfg(all())]
+#[automatically_derived]
+impl ::core::default::Default for S {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+#[cfg(not(all()))]
+#[automatically_derived]
+impl ::core::default::Default for S {
+    fn default() -> Self {
+        Self::new()
+    }
+}

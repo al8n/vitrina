@@ -1,5 +1,12 @@
 [workspace]
-members = ["crates/*"]
+members = [
+  "vitrina",
+  "vitrina-codegen",
+  "vitrina-derive",
+  "vitrina-grammar",
+  # Compiles the goldens of `vitrina-codegen` in edition 2021; it is never published.
+  "vitrina-codegen/tests/edition2021",
+]
 resolver = "3"
 
 [workspace.package]
@@ -12,19 +19,25 @@ repository = "https://github.com/al8n/vitrina"
 [workspace.dependencies]
 # The crates that depend on each other: a path dependency in the workspace and a versioned one once
 # published, so the release publishes them in dependency order (`release.yml`).
-vitrina-codegen = { path = "crates/vitrina-codegen", version = "0.0.0" }
-vitrina-derive = { path = "crates/vitrina-derive", version = "0.0.0" }
-vitrina-grammar = { path = "crates/vitrina-grammar", version = "0.0.0" }
+vitrina-codegen = { path = "vitrina-codegen", version = "0.0.0" }
+vitrina-derive = { path = "vitrina-derive", version = "0.0.0" }
+vitrina-grammar = { path = "vitrina-grammar", version = "0.0.0" }
 
 # `full` and `extra-traits`: the model carries `syn::Type`, `Expr`, `WherePredicate` and the rest,
 # which are only complete under `full`, and the grammar and the tests compare and print them.
-syn = { version = "2", features = ["full", "extra-traits"] }
-quote = "1"
-proc-macro2 = "1"
-prettyplease = "0.2"
+#
+# syn 3, as the macros of serde and clap already are. Its minimums for `proc-macro2` and `quote` are
+# the floors here. The model carries `syn` types in its public API, so a later move between majors
+# would be a breaking release of `vitrina-codegen` and `vitrina-grammar`.
+syn = { version = "3", features = ["full", "extra-traits"] }
+quote = "1.0.35"
+proc-macro2 = "1.0.91"
+prettyplease = "0.3"
+# Splits a variant's string into words, for the forms `from_str(ignore_case)` accepts.
+heck = "0.5"
 trybuild = "1"
 
-# The tiers are in `crates/vitrina/Cargo.toml`. Lints are inherited by each member with
+# The tiers are in `vitrina/Cargo.toml`. Lints are inherited by each member with
 # `[lints] workspace = true`.
 [workspace.lints.rust]
 rust_2018_idioms = "warn"

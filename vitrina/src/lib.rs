@@ -1,0 +1,57 @@
+//! The vitrina runtime.
+//!
+//! vitrina generates the accessors, constructors and enum helpers of a type, through a derive
+//! macro for hand-written types and a codegen API for generated ones. This crate is the part a
+//! user's code depends on: the traits that choose the most effective view of a field, and the
+//! viewers that read one in a `const fn`. With the default `derive` feature it also re-exports
+//! the `Vitrina` derive macro.
+//!
+//! The crate follows the house feature tiers: with no feature it is `no_std` and allocates
+//! nothing, `alloc` adds the heap types, and `std` adds the standard library. `std` and `alloc`
+//! are independent.
+#![cfg_attr(not(feature = "std"), no_std)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![cfg_attr(docsrs, allow(unused_attributes))]
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+
+#[cfg(all(not(feature = "std"), feature = "alloc"))]
+extern crate alloc as std;
+
+#[cfg(feature = "std")]
+extern crate std;
+
+mod impls;
+mod macros;
+mod sequence;
+mod traits;
+mod viewer;
+
+#[doc(hidden)]
+pub mod __private;
+
+pub use sequence::{Item, Sequence};
+pub use traits::{
+  ConstOptionViewable, ConstOptionViewableMut, ConstViewable, ConstViewableMut, Inner, Optional,
+  Ref, RefMut, View, ViewMut, Viewable, ViewableMut,
+};
+pub use viewer::{
+  BorrowViewer, CopyViewer, OptionBorrowViewer, OptionCopyViewer, OptionRefMutViewer,
+  OptionRefViewer, ReborrowMutViewer, ReborrowViewer, RefMutViewer, RefViewer,
+};
+
+#[cfg(any(feature = "std", feature = "alloc"))]
+#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+pub use viewer::{
+  BoxMutViewer, BoxViewer, OptionBoxMutViewer, OptionBoxViewer, OptionSliceMutViewer,
+  OptionSliceViewer, OptionStrMutViewer, OptionStrViewer, SliceMutViewer, SliceViewer,
+  StrMutViewer, StrViewer,
+};
+
+/// Not public API: `viewable!` reaches `PhantomData` through this path.
+#[doc(hidden)]
+pub use core::marker::PhantomData as __PhantomData;
+
+#[cfg(feature = "derive")]
+#[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
+pub use vitrina_derive::Vitrina;

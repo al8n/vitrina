@@ -1099,6 +1099,16 @@ fn token_stream_mentions_ident(tokens: &TokenStream, target_raw: &str) -> bool {
   false
 }
 
+fn assoc_attrs(assoc: &syn::ImplItem) -> &[Attribute] {
+  match assoc {
+    syn::ImplItem::Fn(f) => &f.attrs,
+    syn::ImplItem::Const(c) => &c.attrs,
+    syn::ImplItem::Type(t) => &t.attrs,
+    syn::ImplItem::Macro(m) => &m.attrs,
+    _ => &[],
+  }
+}
+
 /// Determines whether `ident` is referenced in `impls` and, if every reference sits under
 /// `#[cfg(...)]` attributes, returns their disjunction `Some(Some(quote!(#[cfg(...)])))` so the
 /// private path alias is never dead code under `#![forbid(dead_code)]`.
@@ -1123,15 +1133,6 @@ fn usage_cfg_of_ident(impls: &TokenStream, ident: &Ident) -> Option<Option<Token
       or_branches.push(branch);
     }
     false
-  };
-  let assoc_attrs = |assoc: &syn::ImplItem| -> &[Attribute] {
-    match assoc {
-      syn::ImplItem::Fn(f) => &f.attrs,
-      syn::ImplItem::Const(c) => &c.attrs,
-      syn::ImplItem::Type(t) => &t.attrs,
-      syn::ImplItem::Macro(m) => &m.attrs,
-      _ => &[],
-    }
   };
 
   for item in &file.items {
@@ -1394,8 +1395,10 @@ impl<'a> ItemSelfSanitizer<'a> {
     {
       return false;
     }
-    if path.segments[..len - 1]
+    if path
+      .segments
       .iter()
+      .take(len - 1)
       .any(|seg| !matches!(seg.arguments, PathArguments::None))
     {
       return false;
@@ -1462,7 +1465,7 @@ impl<'a> ItemSelfSanitizer<'a> {
                 tc_decls.push(quote!(const #p_c: #cp_ty));
                 rhs_args.push(quote!({ #p_c }));
                 call_args.push(quote!({ #cp_ident }));
-              } else if crate::model::mentions_param(ty, self.generics)
+              } else if crate::model::mentions_generic(ty, self.generics)
                 || tokens_mention_vitrina_or_lifetime(ty.to_token_stream())
                 || crate::model::merge::holds_impl_trait(ty)
               {

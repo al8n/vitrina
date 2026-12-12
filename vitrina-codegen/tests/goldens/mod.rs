@@ -3045,8 +3045,9 @@ mod borrowed_impls_compile_under_forbid_single_use_lifetimes {
   }
 }
 
-#[cfg_attr(not(reliable_lt), allow(unknown_lints, renamed_and_removed_lints))]
-#[deny(warnings, elided_named_lifetimes)]
+#[deny(warnings)]
+#[allow(unknown_lints, renamed_and_removed_lints)]
+#[deny(elided_named_lifetimes, mismatched_lifetime_syntaxes)]
 #[forbid(dead_code)]
 mod const_param_shadowed_by_borrowing_alias_in_projection {
   #[allow(non_camel_case_types)]

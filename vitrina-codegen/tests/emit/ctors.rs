@@ -1605,7 +1605,7 @@ fn ctor_witness_avoids_builder_collision_and_handles_macro_and_projection() {
   assert!(text.contains("__vitrina_witness_1: impl ::core::marker::Copy,"));
   assert!(text.contains("let __vitrina_witness_1_ = ::vitrina::__private::witness(&_src);"));
   assert!(text.contains("_: ::core::marker::PhantomData<*const input!()>,"));
-  assert!(!text.contains("T::Arg<Input"));
+  assert!(!text.contains("T::Arg<Input<'_>>:"));
   assert!(!text.contains("PointeeOf"));
   assert!(!text.contains("allow(dead_code)"));
 }

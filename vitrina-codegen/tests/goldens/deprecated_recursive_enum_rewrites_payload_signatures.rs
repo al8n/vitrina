@@ -9,17 +9,11 @@ const _: () = {
     impl __VitrinaItem {
         /// Returns whether `self` is `End`.
         pub const fn is_end(&self) -> ::core::primitive::bool {
-            #[allow(deprecated)]
-            {
-                ::core::matches!(self, Self::End)
-            }
+            #[allow(deprecated)] { ::core::matches!(self, Self::End) }
         }
         /// Returns whether `self` is `Tail`.
         pub const fn is_tail(&self) -> ::core::primitive::bool {
-            #[allow(deprecated)]
-            {
-                ::core::matches!(self, Self::Tail(..))
-            }
+            #[allow(deprecated)] { ::core::matches!(self, Self::Tail(..)) }
         }
         /// Returns the payload of `Tail`, panicking on any other variant.
         pub fn unwrap_tail(self) -> Vec<Self> {

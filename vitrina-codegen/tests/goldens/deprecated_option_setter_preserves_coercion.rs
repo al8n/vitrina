@@ -13,7 +13,9 @@ impl OptCoerce {
     /// Returns the view of `buf`.
     #[cfg_attr(any(), deprecated)]
     pub fn buf(&self) -> ::vitrina::View<'_, Option<&'static [u8]>> {
-        <Option<&'static [u8]> as ::vitrina::Viewable>::view({
+        <Option<
+            &'static [u8],
+        > as ::vitrina::Viewable>::view({
             #[cfg_attr(any(), allow(deprecated))]
             let __vitrina_dep = &self.buf;
             __vitrina_dep

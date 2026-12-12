@@ -7,7 +7,11 @@ pub struct BorrowOrder {
 impl BorrowOrder {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
-    fn __vitrina_ctor_0_build(#[cfg(all())] __vitrina_f0: bool, __vitrina_f1: bool) -> Self {
+    fn __vitrina_ctor_0_build(
+        #[cfg(all())]
+        __vitrina_f0: bool,
+        __vitrina_f1: bool,
+    ) -> Self {
         Self {
             #[cfg(all())]
             #[cfg_attr(all(all(), any()), allow(deprecated))]

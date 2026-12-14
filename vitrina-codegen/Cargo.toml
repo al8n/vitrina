@@ -7,6 +7,7 @@ license.workspace = true
 repository.workspace = true
 documentation = "https://docs.rs/vitrina-codegen"
 description = "The vitrina model and its emitters: a model goes in, tokens come out."
+readme = "README.md"
 keywords = ["accessor", "codegen", "derive", "tokens"]
 categories = ["development-tools::procedural-macro-helpers", "development-tools"]
 
@@ -20,7 +21,15 @@ debug = ["dep:prettyplease"]
 syn.workspace = true
 quote.workspace = true
 proc-macro2.workspace = true
+heck.workspace = true
 prettyplease = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The goldens print through `prettyplease` whether or not `debug` is on.
+prettyplease.workspace = true
+# Path-only, so that publishing strips it: the goldens' emitted code is compiled against the real
+# runtime (`tests/compiled.rs`). No default features: `derive` would link this crate back in.
+vitrina = { path = "../vitrina", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

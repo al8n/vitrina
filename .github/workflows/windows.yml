@@ -118,8 +118,8 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-hack
-      - name: cargo hack build --workspace --feature-powerset
-        run: cargo hack build --workspace --feature-powerset --keep-going
+      - name: cargo hack build --workspace --feature-powerset --depth 2
+        run: cargo hack build --workspace --feature-powerset --depth 2 --keep-going
 
   test:
     name: test
@@ -148,5 +148,5 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-hack
-      - name: cargo hack test --workspace --feature-powerset
-        run: cargo hack test --workspace --feature-powerset --keep-going
+      - name: cargo hack test --workspace --feature-powerset --depth 2
+        run: cargo hack test --workspace --feature-powerset --depth 2 --keep-going

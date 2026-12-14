@@ -1,0 +1,11 @@
+error: use of deprecated function `old`
+  --> tests/ui/fail/tuple_ctor_argument_deprecated.rs:16:61
+   |
+16 | struct Node(#[view(skip, default(value = Some(Box::new(Self(old())))))] Option<Box<Self>>);
+   |                                                             ^^^
+   |
+note: the lint level is defined here
+  --> tests/ui/fail/tuple_ctor_argument_deprecated.rs:1:9
+   |
+ 1 | #![deny(deprecated)]
+   |         ^^^^^^^^^^

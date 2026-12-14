@@ -1,0 +1,5 @@
+error: this string literal ends in the suffix `oops`, which would be dropped: a comma is missing before it
+ --> tests/ui/fail/suffixed_literal.rs:9:26
+  |
+9 |   #[view(default(value = "abc"oops))]
+  |                          ^^^^^^^^^

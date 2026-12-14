@@ -1,0 +1,59 @@
+error[E0277]: `Opaque` has no `vitrina::Viewable` impl
+ --> tests/ui/fail/const_without_const_view.rs:9:10
+  |
+9 | #[derive(View)]
+  |          ^^^^ unsatisfied trait bound
+  |
+help: the trait `Viewable` is not implemented for `Opaque`
+ --> tests/ui/fail/const_without_const_view.rs:7:1
+  |
+7 | pub struct Opaque;
+  | ^^^^^^^^^^^^^^^^^
+  = note: use `get(by = ref)` or `get(by = copy)` on this field or on the type, or pin the view with `get(type = ..., fn = ...)`; an `Option` field takes `get(by = as_ref)` and a type parameter takes `bound = ...`
+  = help: the following other types implement trait `Viewable`:
+            &'b T
+            &'b mut T
+            ()
+            (A, B)
+            (A, B, C)
+            (A, B, C, D)
+            (A, B, C, D, E)
+            (A, B, C, D, E, F)
+          and $N others
+  = note: this error originates in the derive macro `View` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Opaque` has no const view
+  --> tests/ui/fail/const_without_const_view.rs:12:10
+   |
+12 |   value: Opaque,
+   |          ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `ConstViewable` is not implemented for `Opaque`
+  --> tests/ui/fail/const_without_const_view.rs:7:1
+   |
+ 7 | pub struct Opaque;
+   | ^^^^^^^^^^^^^^^^^
+   = note: write `get(const = false)` on this field, use `get(by = ref)` / `get(by = copy)`, or pin a const function with `get(type = ..., fn = ..., const)`
+   = help: the following other types implement trait `ConstViewable`:
+             &T
+             &mut T
+             ()
+             (A, B)
+             (A, B, C)
+             (A, B, C, D)
+             (A, B, C, D, E)
+             (A, B, C, D, E, F)
+           and $N others
+
+error[E0599]: no associated function or constant named `view` found for type `_` in the current scope
+ --> tests/ui/fail/const_without_const_view.rs:9:10
+  |
+9 | #[derive(View)]
+  |          ^^^^ associated function or constant not found in `_`
+  |
+  = help: items from traits can only be used if the trait is in scope
+  = note: this error originates in the derive macro `View` (in Nightly builds, run with -Z macro-backtrace for more info)
+help: trait `Viewable` which provides `view` is implemented but not in scope; perhaps you want to import it
+  |
+3 + use crate::vitrina::Viewable;
+  |

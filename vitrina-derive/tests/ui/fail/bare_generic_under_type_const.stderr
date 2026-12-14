@@ -1,0 +1,5 @@
+error: a field whose type is a type parameter of the item has no const view: write `const = false` on this field
+ --> tests/ui/fail/bare_generic_under_type_const.rs:8:12
+  |
+8 | #[view(get(const))]
+  |            ^^^^^

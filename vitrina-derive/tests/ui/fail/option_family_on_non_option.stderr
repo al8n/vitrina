@@ -1,0 +1,5 @@
+error: `maybe_set` needs the `option` word on the field
+ --> tests/ui/fail/option_family_on_non_option.rs:9:10
+  |
+9 |   #[view(maybe_set)]
+  |          ^^^^^^^^^

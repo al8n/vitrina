@@ -1,0 +1,11 @@
+error: use of deprecated function `_::<impl Node>::__vitrina_default_0::Node`
+  --> tests/ui/fail/tuple_shadow_deprecated.rs:19:7
+   |
+19 |       Node(1)
+   |       ^^^^
+   |
+note: the lint level is defined here
+  --> tests/ui/fail/tuple_shadow_deprecated.rs:1:9
+   |
+ 1 | #![deny(deprecated)]
+   |         ^^^^^^^^^^

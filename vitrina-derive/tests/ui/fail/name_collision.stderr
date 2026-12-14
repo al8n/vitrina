@@ -1,0 +1,5 @@
+error: field `x_ref`: two generated methods are named `x_ref`; the other one comes from field `x`
+  --> tests/ui/fail/name_collision.rs:11:3
+   |
+11 |   x_ref: u8,
+   |   ^^^^^

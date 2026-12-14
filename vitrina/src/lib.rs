@@ -55,4 +55,4 @@ pub use core::marker::PhantomData as __PhantomData;
 
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use vitrina_derive::Vitrina;
+pub use vitrina_derive::View;

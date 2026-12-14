@@ -66,6 +66,10 @@ arrayvec_0_7 = { package = "arrayvec", version = "0.7.9", default-features = fal
 compact_str_0_10 = { package = "compact_str", version = "0.10.0", default-features = false, optional = true }
 uuid_1 = { package = "uuid", version = "1.29.3", default-features = false, optional = true }
 
+[[test]]
+name = "msrv_consumer"
+path = "tests/msrv_consumer.rs"
+required-features = ["std", "derive"]
 
 [lints]
 workspace = true

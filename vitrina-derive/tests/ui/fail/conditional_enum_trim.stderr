@@ -1,0 +1,5 @@
+error: " bad" has leading or trailing ASCII whitespace, which `from_str(trim)` strips from every input
+  --> tests/ui/fail/conditional_enum_trim.rs:10:18
+   |
+10 |   #[view(alias = " bad")]
+   |                  ^^^^^^

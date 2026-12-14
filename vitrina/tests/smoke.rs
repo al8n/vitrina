@@ -7,9 +7,9 @@ fn the_runtime_links() {
 #[test]
 fn the_derive_is_re_exported_and_expands_to_nothing() {
   #[allow(dead_code)]
-  #[derive(vitrina::Vitrina)]
+  #[derive(vitrina::View)]
   struct Point {
-    #[vitrina(skip)]
+    #[view(skip)]
     x: u32,
   }
 }

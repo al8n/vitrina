@@ -9,6 +9,110 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
-- The workspace scaffold: the `vitrina`, `vitrina-derive`, `vitrina-grammar` and `vitrina-codegen`
-  crates, each empty for now, on edition 2024 with a minimum Rust of 1.87, and the CI, coverage,
-  dependency and release workflows adapted to the workspace.
+- Rust checks caller-authored types, expressions, paths and lint settings in generated code.
+  Under strict deprecation lints, use `Self` for an equivalent self-reference or add an explicit
+  allowance at the relevant item, method or expression. Arbitrary lint combinations may produce
+  Rust diagnostics.
+- `viewable!` accepts omitted role lifetimes for owned results and values borrowed from the type.
+  A role that names its projection borrow declares it explicitly, as in `view<'a>(v) -> &'a T`.
+- The workspace includes `vitrina`, `vitrina-derive`, `vitrina-grammar` and `vitrina-codegen`
+  as edition 2024 crates with a minimum Rust of 1.87. CI, coverage, dependency and release
+  workflows support the workspace.
+- The `vitrina` runtime: the view traits `Viewable` and `ViewableMut` and their const counterparts
+  `ConstViewable` and `ConstViewableMut`, `Optional`, and the inner-type traits
+  `ConstOptionViewable` and `ConstOptionViewableMut` that give `Option<UserType>` a const view. The
+  generic viewers `RefViewer`, `RefMutViewer` and `CopyViewer`, the `viewable!` helper macro, and
+  the impls for the types of `core`, `alloc` and `std`.
+- The ecosystem features `bytes_1`, `smol_str_0_3`, `hipstr_0_8`, `hipstr_0_9`, `smallvec_1`,
+  `arrayvec_0_7`, `compact_str_0_10` and `uuid_1`, which implement the view traits for the types of
+  those crates. `smol_str_0_3` and `uuid_1` need Rust 1.89, and `hipstr_0_9` 1.100. The cargo-hack
+  powerset in CI is bounded with `--depth 2`.
+- `Sequence`, the list shape of the `vec` word, with `Item<F>`: `as_slice`, `as_mut_slice`, `push`,
+  `insert`, `remove`, `pop`, `retain`, `truncate`, and the provided `extend_from`, which `Vec`,
+  `SmallVec` (`smallvec_1`) and `ArrayVec` (`arrayvec_0_7`) override with their own `Extend`. After
+  1.0 the trait grows only by provided methods. The module holding the impls denies
+  `unconditional_recursion`, and each method of each impl has a test.
+- The hidden `__private` helpers that generated code calls: `__assert_optional`,
+  `__assert_sequence` and the `const` `eq_ignore_ascii_case`. The note of `Optional`'s diagnostic
+  now names the `option` word.
+- The workspace is on syn 3 and prettyplease 0.3, at the minimums of `proc-macro2` and `quote` that
+  syn 3 declares.
+- The `vitrina-codegen` model: `StructModel` and `EnumModel` with their fields and variants, one spec
+  per method family with the common options, the shape words `option` and `vec` with the `vec`
+  table, the conversions and views, constructors, `Default` and the enum string forms; the merge of
+  type-level entries; and `ModelError`, which names the rule and the site. It depends on heck.
+- A direct field-level `#[view(bound = "T: Copy")]` adds predicates to that field's methods and
+  default sources, and to constructors and `Default` under the field's `cfg`. The predicates do not
+  constrain the type, other fields' methods or the type's view trait implementations.
+- The `vitrina-codegen` emitters for the getter families, in the two emit modes. `emit_impls` writes
+  the impls and nothing else, as a derive must; `emit_item` writes the item first, with its docs,
+  derives and attributes and each field private. The views `get`, `mut`, `ref`, `ref_mut` and
+  `into` go through the traits, a reference, a copy, `Option::as_ref`, a stated return type or a
+  pinned function, in a `const fn` through the viewer where asked; under `option` the two storage
+  roles are `const` for every inner type. The impls of the view traits for the item itself, for
+  structs and enums, are written from `ViewImpl`. Generated code has no method-call syntax on the
+  runtime and no relative path. The tests compare the goldens and compile them against the real
+  runtime.
+- The `vitrina-codegen` emitters for the mutators, constructors, `Default`, the enum helpers and
+  the options pattern. Every mutator returns what its receiver gives: `&mut Self` from `&mut self`,
+  `Self` from `self`, and the value it takes out otherwise. A constructor names its parameters after
+  the fields. Inputs with anonymous types inside paths and inputs containing type macros stay in
+  the constructor's context, and independent default expressions keep their own return scope.
+  `from_str(ignore_case)` splits words as heck does, and a string it could not read back is refused.
+  A `#[cfg]` on a field of a tuple struct is refused, since the positions after it
+  would depend on the configuration. The type parameters that generated methods declare are
+  `__VitrinaV` and `__VitrinaI`, under the reserved prefix.
+- The model refuses the reserved prefix `__vitrina` in every identifier of the user's, those in its
+  expressions, paths, types and bounds included; a generic parameter with the item's name; and a
+  constructor parameter named like a const parameter of the item. The helpers that run a
+  constructor's expressions carry its `track_caller` and lint attributes, and spell the lifetime its
+  error type elides. A `Default` bound counts the item's lifetimes, a user's conditional
+  `must_use` replaces the default one where it applies, and `viewable!` accepts `Self` in a
+  projection's result type.
+- A fallible conversion's value meets the field's type at `Ok(…)`, its coercion site. A borrowed
+  `try_into` error names the receiver's lifetime, and the helpers that run a constructor's
+  expressions carry its `target_feature`. On a generic struct, a method that takes `self` by value
+  carries `Self: Sized`, and a generated function that moves a field's value, a constructor and
+  its helpers and `Default` included, bounds the field's type `Sized` under the field's `cfg`s.
+- vitrina refuses `target_feature`, plain or under a `cfg_attr`, on what its generated code calls:
+  a constructor that `Default` delegates to, a generated default function or constant, and an
+  enum's parser. A constructor's `error = impl …` is refused, since each helper would make an
+  opaque type of its own.
+- An automatic `Default` is `Self::new()` whenever a `new` takes no parameter, under that `new`'s
+  `cfg`s, and is refused when that `new` is fallible or has `target_feature`; without one it builds
+  field by field from the declared defaults, and refuses a field that has none. Same-named
+  constructors may repeat under different `cfg`s, a constructor parameter keeps its field's name
+  as written, raw or not, a type parameter named like a constructor parameter is refused, and a
+  bare type parameter or an associated type taken by value, a conversion's input or an extra
+  argument's included, is bound `Sized`. An automatic `Default` beside a `new` with a
+  `cfg`-gated parameter is refused.
+- Every variant shape is supported: `VariantShape` is unit, a tuple or named fields, the
+  predicates match any shape, and `unwrap` and `try_unwrap` are refused on a variant that is no
+  newtype. A method's own `deprecated` replaces its field's or variant's where it applies. The
+  model refuses a suffixed string literal in a value, at the literal, and the reserved prefix
+  in an attribute's path: an entry's `attrs(...)`, a nested `cfg_attr`, or an attribute or a
+  derive the item keeps on itself, a field or a variant.
+- vitrina is serde- and clap-agnostic. The code generator passes field attributes through
+  unchanged. `StructModel::default_sources` names each generated default function and constant
+  through `Self`, and `StructModel::default_sources_for` names them through an explicit host.
+  A generator can use `#[serde(default = "Options::default_port")]` and
+  `#[arg(default_value_t = Self::DEFAULT_PORT)]`. Serde calls a default from a visitor with its
+  own `Self`.
+- A type macro counts as naming the item's lifetimes, and `'r#a` is `'a`. The tokens of a macro
+  call, a format string's included, are the user's to keep off the reserved prefix, and
+  `viewable!` refuses `Self` in its generics and predicates (E0411) and `'_` in its type (E0106).
+- The `vitrina-grammar` parser of the `#[view(...)]` attribute, with bare `#[view]` equivalent
+  to `#[view()]`. It reasons about no configuration: generated items may share a name under `cfg`s
+  the user makes exclusive, and a real overlap is rustc's duplicate definition. A derive's
+  surviving `#[cfg]` on a field or variant is dropped, and built-in attributes are read by their
+  unrawed name. The derive leaves
+  `#[serde(...)]`, `#[arg(...)]` and `#[clap(...)]` attributes to their respective crates. A string
+  literal with a suffix in a vitrina value is refused, a type-level `vec(take = false)` turns off
+  only the `vec` fields' default `take`, and the model refuses two extra arguments of one
+  constructor with one name. Every variant shape parses. A refusal points at its token: a
+  suffixed literal, a reserved attribute path, the refused duplicate argument, and the
+  `target_feature` of an item that generated code calls.
+- `#[derive(View)]` expands through the grammar and the emitters, and its documentation covers
+  every family and option, with an example each, and the surface it supports. An end-to-end suite
+  compiles a pool with constructors and defaults, fallible setters, borrowed and `const` getters,
+  and a re-exported runtime against the real crate, and pins the derive's refusals.

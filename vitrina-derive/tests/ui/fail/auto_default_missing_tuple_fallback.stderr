@@ -1,0 +1,5 @@
+error: automatic `default` requires a declared field default when no zero-argument `new` is active. Declare one or use `default(fields)`
+  --> tests/ui/fail/auto_default_missing_tuple_fallback.rs:11:33
+   |
+11 |   #[view(new(init(value = 7)))] u16,
+   |                                 ^^^

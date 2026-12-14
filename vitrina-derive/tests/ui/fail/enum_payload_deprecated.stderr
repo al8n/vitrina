@@ -1,0 +1,11 @@
+error: use of deprecated field `Status::Code::0`
+  --> tests/ui/fail/enum_payload_deprecated.rs:16:23
+   |
+16 |   if let Status::Code(value) = Status::Code(1) {
+   |                       ^^^^^
+   |
+note: the lint level is defined here
+  --> tests/ui/fail/enum_payload_deprecated.rs:1:9
+   |
+ 1 | #![deny(deprecated)]
+   |         ^^^^^^^^^^

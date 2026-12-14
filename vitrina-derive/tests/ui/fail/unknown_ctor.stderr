@@ -1,0 +1,5 @@
+error: no constructor is named `build`
+  --> tests/ui/fail/unknown_ctor.rs:10:14
+   |
+10 |   #[view(new(ctor = build, arg))]
+   |              ^^^^

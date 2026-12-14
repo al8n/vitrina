@@ -1,0 +1,5 @@
+error: `__vitrina_extra` begins with `__vitrina`, which vitrina reserves for the names it generates: choose another name
+ --> tests/ui/fail/reserved_prefix.rs:8:17
+  |
+8 | #[view(new(args(__vitrina_extra: u8)))]
+  |                 ^^^^^^^^^^^^^^^

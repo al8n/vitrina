@@ -1,0 +1,5 @@
+error: a field of a tuple struct with several fields needs `rename = ...` to name its methods
+ --> tests/ui/fail/multi_field_tuple_without_rename.rs:8:17
+  |
+8 | pub struct Pair(u8, u16);
+  |                 ^^

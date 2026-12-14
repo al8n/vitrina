@@ -1,0 +1,11 @@
+error: use of deprecated function `legacy`
+  --> tests/ui/fail/deprecated_setter_conversion.rs:16:30
+   |
+16 |   #[view(set(type = u8, fn = legacy))]
+   |                              ^^^^^^
+   |
+note: the lint level is defined here
+  --> tests/ui/fail/deprecated_setter_conversion.rs:1:9
+   |
+ 1 | #![deny(deprecated)]
+   |         ^^^^^^^^^^

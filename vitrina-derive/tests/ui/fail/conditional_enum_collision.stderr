@@ -1,0 +1,5 @@
+error: "userpost" is accepted by both variant `A` and variant `B`
+  --> tests/ui/fail/conditional_enum_collision.rs:12:18
+   |
+12 |   #[view(alias = "USER-POST")]
+   |                  ^^^^^^^^^^^

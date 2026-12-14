@@ -1,0 +1,5 @@
+error: `try` in a field's constructor entry needs a fallible constructor, one declared by `try_new`
+  --> tests/ui/fail/try_outside_try_new.rs:16:39
+   |
+16 |   #[view(new(type = &str, fn = parse, try))]
+   |                                       ^^^

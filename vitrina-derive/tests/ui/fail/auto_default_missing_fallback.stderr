@@ -1,0 +1,5 @@
+error: automatic `default` requires a declared field default when no zero-argument `new` is active. Declare one or use `default(fields)`
+  --> tests/ui/fail/auto_default_missing_fallback.rs:11:3
+   |
+11 |   value: u8,
+   |   ^^^^^

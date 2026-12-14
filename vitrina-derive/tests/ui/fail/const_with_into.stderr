@@ -1,0 +1,5 @@
+error: `into` and `try_into` call a trait method, which a `const fn` cannot: write `const = false`
+ --> tests/ui/fail/const_with_into.rs:9:14
+  |
+9 |   #[view(set(const, into))]
+  |              ^^^^^

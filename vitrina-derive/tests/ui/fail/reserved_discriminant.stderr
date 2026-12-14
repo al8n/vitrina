@@ -1,0 +1,5 @@
+error: `__VITRINA_TAG` begins with `__vitrina`, which vitrina reserves for the names it generates: choose another name
+  --> tests/ui/fail/reserved_discriminant.rs:12:14
+   |
+12 |   A = crate::__VITRINA_TAG,
+   |              ^^^^^^^^^^^^^

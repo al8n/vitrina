@@ -1,0 +1,12 @@
+error: literal out of range for `u8`
+  --> tests/ui/fail/sibling_default_lint_scope.rs:13:26
+   |
+13 |   #[view(default(value = 300))]
+   |                          ^^^
+   |
+   = note: the literal `300` does not fit into the type `u8` whose range is `0..=255`
+note: the lint level is defined here
+  --> tests/ui/fail/sibling_default_lint_scope.rs:1:9
+   |
+ 1 | #![deny(overflowing_literals)]
+   |         ^^^^^^^^^^^^^^^^^^^^

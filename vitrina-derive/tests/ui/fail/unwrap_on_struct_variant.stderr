@@ -1,0 +1,5 @@
+error: `unwrap` returns the value inside a variant with exactly one unnamed field, and this variant has another shape
+ --> tests/ui/fail/unwrap_on_struct_variant.rs:9:10
+  |
+9 |   #[view(unwrap)]
+  |          ^^^^^^

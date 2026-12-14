@@ -1,0 +1,23 @@
+error[E0277]: `Opaque` has no `vitrina::Viewable` impl
+ --> tests/ui/fail/no_viewable_impl.rs:9:10
+  |
+9 | #[derive(View)]
+  |          ^^^^ unsatisfied trait bound
+  |
+help: the trait `Viewable` is not implemented for `Opaque`
+ --> tests/ui/fail/no_viewable_impl.rs:7:1
+  |
+7 | pub struct Opaque;
+  | ^^^^^^^^^^^^^^^^^
+  = note: use `get(by = ref)` or `get(by = copy)` on this field or on the type, or pin the view with `get(type = ..., fn = ...)`; an `Option` field takes `get(by = as_ref)` and a type parameter takes `bound = ...`
+  = help: the following other types implement trait `Viewable`:
+            &'b T
+            &'b mut T
+            ()
+            (A, B)
+            (A, B, C)
+            (A, B, C, D)
+            (A, B, C, D, E)
+            (A, B, C, D, E, F)
+          and $N others
+  = note: this error originates in the derive macro `View` (in Nightly builds, run with -Z macro-backtrace for more info)

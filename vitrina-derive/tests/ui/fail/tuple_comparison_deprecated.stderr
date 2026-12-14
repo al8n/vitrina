@@ -1,0 +1,11 @@
+error: use of deprecated tuple struct `Flag`
+  --> tests/ui/fail/tuple_comparison_deprecated.rs:10:52
+   |
+10 | struct Flag(#[view(skip, new(init(value = input == Flag(true))))] bool);
+   |                                                    ^^^^
+   |
+note: the lint level is defined here
+  --> tests/ui/fail/tuple_comparison_deprecated.rs:1:9
+   |
+ 1 | #![deny(deprecated)]
+   |         ^^^^^^^^^^

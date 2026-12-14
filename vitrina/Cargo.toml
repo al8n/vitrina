@@ -11,21 +11,6 @@ readme = "README.md"
 keywords = ["accessor", "getter", "derive", "codegen", "no-std"]
 categories = ["no-std", "no-std::no-alloc", "rust-patterns"]
 
-# The tiers. With no feature the crate is `no_std` and allocates nothing; `alloc` adds the heap
-# types and `std` the standard library, and the two are independent: `std` does not imply `alloc`.
-# All four combinations are valid builds, with and without `derive`, and `ci.yml` builds and tests
-# each of them. `vitrina-derive` has no tiers of its own, so neither tier forwards to it.
-#
-# The ecosystem features, one per crate, are named after the dependency key and the major version
-# of the crate they implement the views for (`bytes_1`, `smol_str_0_3`), so that a new major of a
-# crate adds a feature and breaks nobody. Each turns that dependency on and nothing else: none
-# implies a tier. `std` forwards to the dependency's own `std` weakly, with `?/`, so that it passes
-# the tier on only to a dependency that is already on. `smallvec` 1 has no `std` feature, and no
-# crate here has an `alloc` feature, so `alloc` forwards to none of them. Every one of the crates
-# links `alloc` itself where it needs the heap, and vitrina's own `alloc` is not needed for them.
-# `smol_str_0_3`, `uuid_1` and `hipstr_0_9` need a Rust newer than the floor, which an optional
-# dependency does not move; `ci.yml` leaves them out of the `msrv` job, and the README table gives
-# each feature's crate, version and minimum Rust.
 [features]
 default = ["std", "derive"]
 std = [
@@ -52,19 +37,19 @@ compact_str_0_10 = ["dep:compact_str_0_10"]
 uuid_1 = ["dep:uuid_1"]
 
 [dependencies]
-cower = { version = "0.1.3", default-features = false }
+cower = { version = "0.1", default-features = false }
 vitrina-derive = { workspace = true, optional = true }
 
-bytes_1 = { package = "bytes", version = "1.12.2", default-features = false, optional = true }
-smol_str_0_3 = { package = "smol_str", version = "0.3.7", default-features = false, optional = true }
-hipstr_0_8 = { package = "hipstr", version = "0.8.2", default-features = false, optional = true }
+bytes_1 = { package = "bytes", version = "1", default-features = false, optional = true }
+smol_str_0_3 = { package = "smol_str", version = "0.3", default-features = false, optional = true }
+hipstr_0_8 = { package = "hipstr", version = "0.8", default-features = false, optional = true }
 # 0.9 turns every family and representation off with `default-features = false`: `hip` and `str`
 # give `HipStr` and `LocalHipStr`, the types these views are for.
-hipstr_0_9 = { package = "hipstr", version = "0.9.0", default-features = false, features = ["hip", "str"], optional = true }
-smallvec_1 = { package = "smallvec", version = "1.16.6", default-features = false, optional = true }
-arrayvec_0_7 = { package = "arrayvec", version = "0.7.9", default-features = false, optional = true }
-compact_str_0_10 = { package = "compact_str", version = "0.10.0", default-features = false, optional = true }
-uuid_1 = { package = "uuid", version = "1.29.3", default-features = false, optional = true }
+hipstr_0_9 = { package = "hipstr", version = "0.9", default-features = false, features = ["hip", "str"], optional = true }
+smallvec_1 = { package = "smallvec", version = "1", default-features = false, optional = true }
+arrayvec_0_7 = { package = "arrayvec", version = "0.7", default-features = false, optional = true }
+compact_str_0_10 = { package = "compact_str", version = "0.10", default-features = false, optional = true }
+uuid_1 = { package = "uuid", version = "1", default-features = false, optional = true }
 
 [[test]]
 name = "msrv_consumer"

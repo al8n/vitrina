@@ -8,35 +8,24 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.87"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/al8n/vitrina"
 
 [workspace.dependencies]
-# The crates that depend on each other: a path dependency in the workspace and a versioned one once
-# published, so the release publishes them in dependency order (`release.yml`).
-vitrina-codegen = { path = "vitrina-codegen", version = "0.0.0" }
-vitrina-derive = { path = "vitrina-derive", version = "0.0.0" }
-vitrina-grammar = { path = "vitrina-grammar", version = "0.0.0" }
+vitrina-codegen = { path = "vitrina-codegen", version = "0.1" }
+vitrina-derive = { path = "vitrina-derive", version = "0.1" }
+vitrina-grammar = { path = "vitrina-grammar", version = "0.1" }
 
-# `full` and `extra-traits`: the model carries `syn::Type`, `Expr`, `WherePredicate` and the rest,
-# which are only complete under `full`, and the grammar and the tests compare and print them.
-#
-# syn 3, as the macros of serde and clap already are. Its minimums for `proc-macro2` and `quote` are
-# the floors here. The model carries `syn` types in its public API, so a later move between majors
-# would be a breaking release of `vitrina-codegen` and `vitrina-grammar`.
 syn = { version = "3", features = ["full", "extra-traits"] }
-quote = "1.0.35"
-proc-macro2 = "1.0.91"
+quote = "1"
+proc-macro2 = "1"
 prettyplease = "0.3"
-# Splits a variant's string into words, for the forms `from_str(ignore_case)` accepts.
 heck = "0.5"
 trybuild = "1"
 
-# The tiers are in `vitrina/Cargo.toml`. Lints are inherited by each member with
-# `[lints] workspace = true`.
 [workspace.lints.rust]
 rust_2018_idioms = "warn"
 single_use_lifetimes = "warn"

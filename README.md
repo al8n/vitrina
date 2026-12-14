@@ -47,6 +47,13 @@ struct Cache<T> {
 The field's default function and constant receive the same bounds. A field's `cfg` gates its bounds
 on constructors and `Default`.
 
+## Installation
+
+```toml
+[dependencies]
+vitrina = { version = "0.1", features = ["derive"] }
+```
+
 ## Crates
 
 | Crate | Holds |
@@ -75,35 +82,6 @@ With neither `std` nor `alloc` the crate is `no_std` and allocates nothing. The 
 `vitrina-codegen`, which adds `prettyplease` for requested debug output. `debug` on its own leaves
 `derive` disabled. The code generator writes raw token text when pretty-printing is disabled or
 the emitted tokens cannot be parsed as a file.
-
-### Ecosystem features
-
-Each feature implements the view traits for the types of one crate, and is named after the crate
-and its major version (`bytes_1`), so that a new major adds a feature and breaks nobody. A feature
-turns on its dependency and nothing else: none implies `std` or `alloc`, and `std` passes itself on
-to the dependencies that have a `std` feature, but only to those already on. The storage views are
-`&Self` and `&mut Self` for every type. A role is `const` when the crate's own accessor is a
-`const fn` at the version below, and runtime otherwise.
-
-| Feature | Crate | Version | Minimum Rust | Types: view, and mutable view | `const` roles |
-| --- | --- | --- | --- | --- | --- |
-| `bytes_1` | `bytes` | 1.12.2 | 1.57 | `Bytes`: `&[u8]`, `&mut Bytes`. `BytesMut`: `&[u8]`, `&mut [u8]` | `Bytes`: the mutable views. `BytesMut`: none |
-| `smol_str_0_3` | `smol_str` | 0.3.7 | 1.89 | `SmolStr`: `&str`, `&mut SmolStr` | the mutable views |
-| `hipstr_0_8` | `hipstr` | 0.8.2 | 1.84 | `HipStr` and `LocalHipStr`, any backend: `&str`, `&mut HipStr` | all |
-| `hipstr_0_9` | `hipstr` | 0.9.0 | 1.100 | `HipStr` and `LocalHipStr`, any backend: `&str`, `&mut HipStr` | all |
-| `smallvec_1` | `smallvec` | 1.16.6 | none declared | `SmallVec<A>`: `&[A::Item]`, `&mut [A::Item]` | none |
-| `arrayvec_0_7` | `arrayvec` | 0.7.9 | 1.51 | `ArrayVec<T, N>`: `&[T]`, `&mut [T]`. `ArrayString<N>`: `&str`, `&mut str` | none |
-| `compact_str_0_10` | `compact_str` | 0.10.0 | 1.71 | `CompactString` gives `&str` and `&mut CompactString` | the mutable views |
-| `uuid_1` | `uuid` | 1.29.3 | 1.89 | `Uuid`: by value, `&mut Uuid` | all |
-
-`smallvec_1` and `arrayvec_0_7` also implement `Sequence`, the list shape, as `Vec` does under
-`alloc` or `std`. `ArrayVec`'s `push` and `insert` panic when it is full. `extend_from` panics
-when its iterator yields more items than the remaining capacity.
-
-`Option` of each type has the same views, and a `const` one for each role the type has in a
-`const fn`. `smol_str_0_3`, `uuid_1` and `hipstr_0_9` need a newer Rust than the rest of the crate,
-and an optional dependency does not move the crate's own minimum, so `ci.yml` leaves them out of the
-`msrv` job.
 
 ## Minimum supported Rust version
 

@@ -4,7 +4,8 @@
 //! macro for hand-written types and a codegen API for generated ones. This crate is the part a
 //! user's code depends on: the traits that choose the most effective view of a field, and the
 //! viewers that read one in a `const fn`. With the default `derive` feature it also re-exports
-//! the `Vitrina` derive macro.
+//! the `View` derive macro. It shares its name with the `View<'a, T>` type alias. One
+//! `use vitrina::View` brings both into scope.
 //!
 //! The crate follows the house feature tiers: with no feature it is `no_std` and allocates
 //! nothing, `alloc` adds the heap types, and `std` adds the standard library. `std` and `alloc`
@@ -21,11 +22,36 @@ extern crate alloc as std;
 #[cfg(feature = "std")]
 extern crate std;
 
-// The heap types arrive with the first impls. Until then this is the one use of the alias, which
-// keeps `unused_extern_crates` quiet in an `alloc` build.
+mod impls;
+mod macros;
+mod sequence;
+mod traits;
+mod viewer;
+
+#[doc(hidden)]
+pub mod __private;
+
+pub use sequence::{Item, Sequence};
+pub use traits::{
+  ConstOptionViewable, ConstOptionViewableMut, ConstViewable, ConstViewableMut, Inner, Optional,
+  Ref, RefMut, View, ViewMut, Viewable, ViewableMut,
+};
+pub use viewer::{
+  BorrowViewer, CopyViewer, OptionBorrowViewer, OptionCopyViewer, OptionRefMutViewer,
+  OptionRefViewer, ReborrowMutViewer, ReborrowViewer, RefMutViewer, RefViewer,
+};
+
 #[cfg(any(feature = "std", feature = "alloc"))]
-#[allow(unused_imports)]
-use std::boxed::Box as _;
+#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+pub use viewer::{
+  BoxMutViewer, BoxViewer, OptionBoxMutViewer, OptionBoxViewer, OptionSliceMutViewer,
+  OptionSliceViewer, OptionStrMutViewer, OptionStrViewer, SliceMutViewer, SliceViewer,
+  StrMutViewer, StrViewer,
+};
+
+/// Not public API: `viewable!` reaches `PhantomData` through this path.
+#[doc(hidden)]
+pub use core::marker::PhantomData as __PhantomData;
 
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]

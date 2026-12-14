@@ -106,11 +106,14 @@ jobs:
         run: cargo clippy --workspace --all-features --all-targets -- -D warnings
 
   # The libraries as a consumer builds them: no dev-dependencies, so no feature one of them would
-  # switch on. `--feature-powerset` builds every combination of each crate's features, the empty
-  # one included. For `vitrina` that is the tier matrix: `no features`, `alloc`, `std` and
-  # `std + alloc`, each with and without `derive`, the eight builds the house tier rules ask for.
-  # `vitrina-codegen` has one feature, `debug`. A crate with many features makes the powerset
-  # large: change it to `--each-feature`, or bound it with `--depth 2`.
+  # switch on. `--feature-powerset` builds combinations of each crate's features, the empty one
+  # included. `vitrina` has the tiers, `derive` and one feature for each ecosystem crate, which
+  # is too many for the whole powerset, so `--depth 2` bounds it to every feature alone and every
+  # pair. That is seven of the eight builds the house tier rules ask for (`no features`, `alloc`,
+  # `std` and `std + alloc`, each with and without `derive`) and each tier with each ecosystem
+  # feature; the eighth, all three, is built by the `--all-features` steps of the clippy, test and
+  # cross jobs. The same `--depth` is on the same command in `macos.yml` and `windows.yml`.
+  # `vitrina-codegen` has one feature, `debug`.
   build:
     name: build
     strategy:
@@ -136,8 +139,8 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-hack
-      - name: cargo hack build --workspace --feature-powerset
-        run: cargo hack build --workspace --feature-powerset --keep-going
+      - name: cargo hack build --workspace --feature-powerset --depth 2
+        run: cargo hack build --workspace --feature-powerset --depth 2 --keep-going
 
   test:
     name: test
@@ -164,8 +167,8 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-hack
-      - name: cargo hack test --workspace --feature-powerset
-        run: cargo hack test --workspace --feature-powerset --keep-going
+      - name: cargo hack test --workspace --feature-powerset --depth 2
+        run: cargo hack test --workspace --feature-powerset --depth 2 --keep-going
       # The profile users ship. `debug_assertions` and overflow checks are what separate the two
       # profiles, and a suite that only runs in debug cannot see a divergence between them.
       - name: cargo test --workspace --release --all-features
@@ -233,9 +236,8 @@ jobs:
             ${{ runner.os }}-msrv-
       # The lockfile is not committed. The current cargo resolves it, with the MSRV-aware resolver,
       # so that dependency choice does not rest on the floor's own cargo and picks releases the
-      # floor can build, dev-dependencies included. Edition 2024 resolves that way by default
-      # (resolver 3); the variable keeps it true if the crate goes back to edition 2021. The
-      # lockfile it writes is version 4, which the floor's cargo reads.
+      # floor can build, dev-dependencies included. The variable makes the fallback explicit for
+      # resolver 3. The lockfile it writes is version 4, which the floor's cargo reads.
       - name: Resolve dependencies for the declared MSRV
         env:
           CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
@@ -257,15 +259,32 @@ jobs:
               exit 1
               ;;
           esac
-      # `--lib` because the floor is a promise to consumers, who never build dev-dependencies. The
-      # last line covers every feature a crate adds later.
+      # `--lib` because the floor is a promise to consumers, who never build dev-dependencies.
+      #
+      # The ecosystem features are listed, and not selected with `--all-features`, because three of
+      # them need a Rust newer than the floor: `smol_str_0_3` (smol_str 0.3.7 needs 1.89),
+      # `uuid_1` (uuid 1.29.3 needs 1.89) and `hipstr_0_9` (hipstr 0.9.0 needs 1.100). An optional
+      # dependency does not move the crate's own floor. They are built by every other job, on
+      # stable. A feature whose crate needs more than the floor stays out of ECOSYSTEM, and a new
+      # one is added to it. The README feature table gives each crate's minimum Rust.
       - name: cargo +${{ steps.msrv.outputs.version }} check --lib, each tier
         run: |
+          ECOSYSTEM="bytes_1 hipstr_0_8 smallvec_1 arrayvec_0_7 compact_str_0_10"
           cargo "+$MSRV" check -p vitrina --lib --no-default-features
           cargo "+$MSRV" check -p vitrina --lib --no-default-features --features alloc
           cargo "+$MSRV" check -p vitrina --lib --no-default-features --features std
           cargo "+$MSRV" check -p vitrina --lib --no-default-features --features derive
-          cargo "+$MSRV" check --workspace --lib --all-features
+          for feature in $ECOSYSTEM; do
+            cargo "+$MSRV" check -p vitrina --lib --no-default-features --features "$feature"
+          done
+          cargo "+$MSRV" check -p vitrina --lib --features "alloc,${ECOSYSTEM// /,}"
+          cargo "+$MSRV" check --workspace --exclude vitrina --lib --all-features
+      # Exercise real derive expansion and behavior, then compile and compare the codegen goldens
+      # at the declared floor. None of these targets needs trybuild.
+      - name: Test consumers and codegen at the declared MSRV
+        run: |
+          cargo "+$MSRV" test -p vitrina --no-default-features --features std,derive --test msrv_consumer
+          cargo "+$MSRV" test -p vitrina-codegen --test compiled --test emit
 
   doc:
     name: doc
@@ -370,6 +389,12 @@ jobs:
             ${{ runner.os }}-publish-dry-run-
       - name: Install Rust
         run: rustup update stable --no-self-update && rustup default stable
+      # Every crate stays at 0.0.0, and cargo takes a packaged dependency, a registry package, as
+      # fresh by its name and version: it reuses the copy it unpacked under `~/.cargo/registry/src`
+      # and the build of it under `target`. The cache restores both from an older commit, so drop
+      # them, and the dry run builds this commit's packages.
+      - name: Drop restored builds of the workspace's packages
+        run: rm -rf target ~/.cargo/registry/src/*/vitrina-*
       - name: cargo publish --workspace --dry-run
         run: cargo publish --workspace --dry-run
 

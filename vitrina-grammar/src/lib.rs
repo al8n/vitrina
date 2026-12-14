@@ -1,9 +1,74 @@
-//! The `#[vitrina(...)]` attribute grammar.
+//! The `#[view(...)]` attribute grammar.
 //!
-//! This crate will hold the parser of every word, value form and refusal of the attribute: its
-//! output is the model of `vitrina-codegen`, and its errors carry the span of the author's token.
-//! It is a crate of its own, apart from the derive, because no library can link a proc-macro
-//! crate: a parser inside the derive is a parser that no other proc-macro can reach. The
-//! emitters stay out of it, in `vitrina-codegen`, which parses nothing.
+//! This crate parses the words and value forms of the `#[view(...)]` attribute into a
+//! `vitrina-codegen` model. Errors carry the span of the author's token. The parser lives apart
+//! from the derive so other proc-macros can use it. The emitters live in `vitrina-codegen`, which
+//! also accepts models built directly by code generators.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
+
+mod conflict;
+mod entry;
+mod field;
+mod item;
+mod spans;
+mod value;
+mod variant;
+mod words;
+
+use proc_macro2::Span;
+use syn::{DeriveInput, Result};
+use vitrina_codegen::ItemModel;
+
+type ParsedWithSpans<F> = Result<(ItemModel, F)>;
+
+/// Parses `#[view(...)]` attributes on `input` into a validated [`ItemModel`].
+///
+/// A bare `#[view]` is equivalent to `#[view()]`.
+///
+/// Validates all grammar rules, model inheritance and consistency rules, and method-name and
+/// constructor-parameter collisions, attaching each refusal to the offending token's span. It
+/// reads no `#[serde(...)]`, `#[arg(...)]` or `#[clap(...)]` attribute: a user who points one at
+/// a generated default writes it, `#[serde(default = "Pool::default_port")]` or
+/// `#[arg(default_value_t = Self::DEFAULT_PORT)]`, and rustc reports a reference that does not
+/// resolve.
+///
+/// The parser reasons about no configuration. Generated items may share a name under `cfg`s the
+/// user makes exclusive, and a real overlap is rustc's duplicate-definition error in the
+/// configuration where both exist; a pair under the same `cfg` text, or with one of the two under
+/// none, is refused here.
+///
+/// This parser targets derive-style (`emit_impls`) expansion where the original item definition
+/// remains in source. Because `rustc` removes disabled fields and variants and expands
+/// `#[cfg_attr(...)]` before invoking a derive macro while leaving enabled `#[cfg(...)]`
+/// attributes attached to surviving fields and variants, `parse` drops top-level `#[cfg(...)]`
+/// attributes on fields and variants (they are true by construction in derive input). Whole-item
+/// generators building [`vitrina_codegen::StructModel`] directly still trigger
+/// `Rule::CfgOnTupleField` for `#[cfg]` on a tuple field.
+///
+/// Rust syntax that `vitrina-codegen`'s model does not carry (field visibilities, explicit enum
+/// variant discriminants, and non-`view` attributes on a variant's fields) is accepted for
+/// `emit_impls` and is not re-emitted by `emit_item`.
+///
+/// # Errors
+///
+/// Returns a [`syn::Error`] pointing at the offending attribute, option, field, or variant.
+pub fn parse(input: &DeriveInput) -> Result<ItemModel> {
+  let mut spans = spans::SpanMap::new(input.ident.span());
+  item::parse_input(input, &mut spans)
+}
+
+/// Parses an item and retains literal spans for deferred derive diagnostics.
+///
+/// # Errors
+///
+/// Returns the same errors as [`parse`].
+#[doc(hidden)]
+pub fn parse_with_spans(
+  input: &DeriveInput,
+) -> ParsedWithSpans<impl Fn(usize, Option<usize>) -> Option<Span>> {
+  let mut spans = spans::SpanMap::new(input.ident.span());
+  let model = item::parse_input(input, &mut spans)?;
+  let lookup = move |index, alias| spans.variant_spelling_span(index, alias);
+  Ok((model, lookup))
+}

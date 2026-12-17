@@ -46,10 +46,9 @@ use crate::{
 
 /// A shape trait, by what its associated types are called.
 #[derive(Clone, Copy)]
-pub(super) enum ShapeTrait {
+enum ShapeTrait {
   Mapping,
   Set,
-  Sequence,
 }
 
 impl ShapeTrait {
@@ -58,7 +57,6 @@ impl ShapeTrait {
     match self {
       Self::Mapping => "Mapping",
       Self::Set => "Set",
-      Self::Sequence => "Sequence",
     }
   }
 
@@ -67,7 +65,6 @@ impl ShapeTrait {
     match self {
       Self::Mapping => &["Mapping", "MapLookup"],
       Self::Set => &["Set", "SetLookup"],
-      Self::Sequence => &["Sequence"],
     }
   }
 
@@ -76,33 +73,27 @@ impl ShapeTrait {
     match self {
       Self::Mapping => &["Key", "Value"],
       Self::Set => &["Member"],
-      Self::Sequence => &["Item"],
     }
   }
 }
 
 /// One associated type of a field's shape, as the rows write it: the type the model states, or the
 /// runtime's alias for the field's own, `vitrina::Key<F>`.
-pub(super) struct Slot {
+struct Slot {
   /// The type a signature names.
-  pub(super) ty: TokenStream,
+  ty: TokenStream,
   /// The type a signature names behind `&`.
-  pub(super) by_ref: TokenStream,
+  by_ref: TokenStream,
   /// `Key = K`, for a clause on the field type, where the model states a type other than the
   /// field's own projection.
   binding: Option<TokenStream>,
   /// The `Sized` bounds of a row that takes or returns the type by value.
-  pub(super) sized: Vec<TokenStream>,
+  sized: Vec<TokenStream>,
 }
 
 impl Slot {
   /// The slot `item` of the field's `shape`, with the type the model states, if any.
-  pub(super) fn new(
-    cx: &FieldCx<'_>,
-    stated: Option<&Type>,
-    shape: ShapeTrait,
-    item: &'static str,
-  ) -> Self {
+  fn new(cx: &FieldCx<'_>, stated: Option<&Type>, shape: ShapeTrait, item: &'static str) -> Self {
     let c = cx.item.crate_path;
     let field = cx.ty();
     let generics = cx.item.generics;

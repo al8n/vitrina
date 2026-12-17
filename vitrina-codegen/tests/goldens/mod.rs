@@ -4777,55 +4777,6 @@ mod map_and_members_rows_bound_sized_a_stated_unsized_parameter {
   }
 }
 
-mod vec_rows_bound_sized_an_unsized_item {
-  include!("vec_rows_bound_sized_an_unsized_item.rs");
-
-  #[test]
-  fn every_row_exists_for_a_sized_item() {
-    // `T` is `?Sized` on the item: a row that slices the items or moves one is bounded `Sized`.
-    let s: S<String, Vec<String>, Vec<String>> = S {
-      items: Vec::new(),
-      more: Vec::new(),
-      __phantom: ::core::marker::PhantomData,
-    };
-    let mut s = s.with_item(String::from("a")).with_one(String::from("w"));
-    s.push_item(String::from("b"))
-      .insert_item(0, String::from("c"))
-      .items_extend([String::from("d")]);
-    assert_eq!(s.items_len(), 4);
-    assert!(!s.items_is_empty());
-    assert_eq!(s.item_at(0).map(String::as_str), Some("c"));
-    s.item_at_mut(0).unwrap().push('!');
-    assert!(s.contains_item(&String::from("c!")));
-    assert_eq!(s.items_iter().count(), 4);
-    for item in s.items_iter_mut() {
-      item.push('.');
-    }
-    assert_eq!(s.remove_item(0), "c!.");
-    assert_eq!(s.pop_item().as_deref(), Some("d."));
-    s.items_retain(|item| item != "a.").items_truncate(1);
-    assert_eq!(s.take_items(), [String::from("b.")]);
-
-    // `more` states its item, `T`.
-    s.push_one(String::from("x"))
-      .insert_one(0, String::from("v"))
-      .more_extend([String::from("y")]);
-    assert_eq!(s.more_len(), 4);
-    assert!(!s.more_is_empty());
-    assert_eq!(s.one_at(1).map(String::as_str), Some("w"));
-    s.one_at_mut(1).unwrap().push('!');
-    assert!(s.contains_one(&String::from("w!")));
-    assert_eq!(s.more_iter().count(), 4);
-    for one in s.more_iter_mut() {
-      one.push('.');
-    }
-    assert_eq!(s.remove_one(0), "v.");
-    assert_eq!(s.pop_one().as_deref(), Some("y."));
-    s.more_retain(|one| one != "w!.").more_truncate(1);
-    assert_eq!(s.take_more(), [String::from("x.")]);
-  }
-}
-
 mod a_stated_own_projection_is_left_out_of_the_clause {
   use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 

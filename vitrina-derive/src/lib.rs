@@ -218,6 +218,89 @@ use vitrina_codegen::ItemModel;
 /// assert_eq!((request.timeout(), request.verbose()), (None, false));
 /// ```
 ///
+/// # Maps and sets: `map` and `members`
+///
+/// - **`map`,** or `map(item = singular)`: the table of map methods, through the runtime's
+///   `Mapping` and `MapLookup`, for a `HashMap`, a `BTreeMap`, or an `IndexMap` under the runtime's
+///   `indexmap_2` feature. On by default: `insert`, `extend`, `remove`, `retain`, `take`, and the
+///   append builder `with`, which needs a singular. Opt in: `len`, `is_empty`, `get`, `get_mut` and
+///   `contains_key`. `clear` and `without` empty the map.
+/// - **`members`,** or `members(item = singular)`: the set's table, through `Set` and
+///   `SetLookup`, for a `HashSet`, a `BTreeSet` or an `IndexSet`. On by default: `insert`,
+///   `extend`, `remove`, `retain`, `take` and `with`. Opt in: `len`, `is_empty` and `contains`.
+///   The word is not `set`, which is the setter family's.
+/// - **The rows.** A lookup takes any form the key or member borrows as, `get_score("ada")` for a
+///   `String` key. `insert` and `remove` return what the collection's own methods return, and the
+///   append builder drops a value it replaces. On an `IndexMap` or `IndexSet`, `remove` keeps the
+///   order of the rest; `x_ref_mut().swap_remove(&k)` is the O(1) form. Each row switches with
+///   `map(remove = false)` and takes `vis`, `attrs`, `doc`, `rename` and `bound`, and
+///   `skip(insert)` switches off the row of each table that has the key.
+/// - **`take`** needs the field's type to be `Default`: a map whose hasher has none writes
+///   `map(take = false)`.
+///
+/// `scores: HashMap<String, u32>` under `map(item = score)` gets these rows. Without `item` each
+/// row is `scores_<key>`, as `scores_get` and `scores_contains_key`, and there is no `with`:
+///
+/// | Key | Method | Returns |
+/// |---|---|---|
+/// | `len`, `is_empty` | `scores_len(&self)`, `scores_is_empty(&self)` | `usize`, `bool` |
+/// | `get`, `get_mut` | `get_score(&self, key: &Q)`, `get_score_mut(&mut self, key: &Q)` | `Option<&u32>`, `Option<&mut u32>` |
+/// | `contains_key` | `contains_score(&self, key: &Q)` | `bool` |
+/// | `insert` | `insert_score(&mut self, key: String, value: u32)` | `Option<u32>`, the value it replaces |
+/// | `with` | `with_score(self, key: String, value: u32)` | `Self` |
+/// | `extend` | `scores_extend(&mut self, iter)` | `&mut Self` |
+/// | `remove` | `remove_score(&mut self, key: &Q)` | `Option<u32>`, the value removed |
+/// | `retain` | `scores_retain(&mut self, f: impl FnMut(&String, &mut u32) -> bool)` | `&mut Self` |
+/// | `take` | `take_scores(&mut self)` | the map |
+///
+/// ```
+/// # extern crate vitrina_runtime as vitrina;
+/// use std::collections::HashMap;
+///
+/// use vitrina::View;
+///
+/// #[derive(View, Default)]
+/// pub struct Scoreboard {
+///   #[view(map(item = score, get, contains_key, len))]
+///   scores: HashMap<String, u32>,
+/// }
+///
+/// let mut board = Scoreboard::default().with_score(String::from("ada"), 3);
+/// assert_eq!(board.insert_score(String::from("ada"), 5), Some(3));
+/// assert_eq!(board.get_score("ada"), Some(&5));
+/// assert!(board.contains_score("ada"));
+/// board.scores_extend([(String::from("bob"), 1)]).scores_retain(|_, score| *score > 1);
+/// assert_eq!(board.scores_len(), 1);
+/// assert_eq!(board.remove_score("ada"), Some(5));
+/// ```
+///
+/// `tags: BTreeSet<String>` under `members(item = tag)` gets `tags_len`, `tags_is_empty`,
+/// `contains_tag(&self, member: &Q) -> bool`, `insert_tag(&mut self, member: String) -> bool`,
+/// which is whether the member is new, `with_tag(self, member) -> Self`, `tags_extend`,
+/// `remove_tag(&mut self, member: &Q) -> bool`, which is whether it was there, `tags_retain` and
+/// `take_tags`:
+///
+/// ```
+/// # extern crate vitrina_runtime as vitrina;
+/// use std::collections::BTreeSet;
+///
+/// use vitrina::View;
+///
+/// #[derive(View, Default)]
+/// pub struct Article {
+///   #[view(members(item = tag, contains), clear)]
+///   tags: BTreeSet<String>,
+/// }
+///
+/// let mut article = Article::default().with_tag(String::from("rust"));
+/// assert!(article.insert_tag(String::from("macros")));
+/// assert!(!article.insert_tag(String::from("rust")));
+/// assert!(article.contains_tag("macros"));
+/// assert!(article.remove_tag("macros"));
+/// article.clear_tags();
+/// assert!(article.tags().is_empty());
+/// ```
+///
 /// # Constructors
 ///
 /// Constructors are opt in, and there may be several. At type level, each `new(...)` or
@@ -418,7 +501,10 @@ use vitrina_codegen::ItemModel;
 /// - **Inside:**
 ///   - structs, named, tuple and unit, and enums with unit, tuple and struct variants;
 ///   - type, const and lifetime parameters, with bounds inline or in `where`, and defaults;
-///     `?Sized` on a type parameter; and associated types in field types;
+///     `?Sized` on a type parameter; and associated types in field types, a projection such as
+///     `T::NonNull` included;
+///   - `map` and `members` fields whose types implement `Mapping` or `Set`, concrete or naming
+///     the item's parameters;
 ///   - `cfg` on the item, on a field and on a variant, and on a generated method through
 ///     `attrs(cfg(…))`. vitrina reasons about no configuration: generated items may share a name
 ///     under `cfg`s the user makes exclusive, such as `#[cfg(unix)]` and `#[cfg(not(unix))]`, and a
@@ -463,7 +549,13 @@ use vitrina_codegen::ItemModel;
 ///   - a caller-authored reference that triggers a Rust lint in generated code. For a deprecated
 ///     item, use `Self` when equivalent, or an explicit local `#[allow(deprecated)]`;
 ///   - more than about 128 fields under distinct `cfg`s in one `Default` (the macro recursion
-///     limit).
+///     limit);
+///   - a map or set whose key or member lacks its collection's bound, `Eq` and `Hash` or `Ord`:
+///     no code can fill it, and rustc names the missing trait at its rows, lookups included;
+///   - `take` on a map or set whose hasher has no `Default` (E0277): write `map(take = false)` or
+///     `members(take = false)`;
+///   - a `const` getter through the view traits on a field whose type is a projection,
+///     `T::NonNull`, which does not normalise there: pin the view with `get(by = ref)`.
 #[proc_macro_derive(View, attributes(view))]
 pub fn derive_view(input: TokenStream) -> TokenStream {
   let input = parse_macro_input!(input as DeriveInput);

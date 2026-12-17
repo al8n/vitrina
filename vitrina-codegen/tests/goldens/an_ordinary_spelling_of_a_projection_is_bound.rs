@@ -1,0 +1,135 @@
+pub struct S<M>
+where
+    M: other::Mapping,
+{
+    m: M,
+}
+impl<M> S<M>
+where
+    M: other::Mapping,
+{
+    /// Takes `m` out, leaving its default value.
+    pub fn take_m(&mut self) -> M
+    where
+        M: ::core::default::Default,
+    {
+        ::core::mem::take(&mut self.m)
+    }
+    /// Returns the number of entries in `m`.
+    pub fn m_len(&self) -> ::core::primitive::usize
+    where
+        M: ::vitrina::Mapping,
+    {
+        <M as ::vitrina::Mapping>::len(&self.m)
+    }
+    /// Returns whether `m` has no entry.
+    pub fn m_is_empty(&self) -> ::core::primitive::bool
+    where
+        M: ::vitrina::Mapping,
+    {
+        <M as ::vitrina::Mapping>::is_empty(&self.m)
+    }
+    /// Returns the value under `key` in `m`, if any.
+    pub fn get_entry<__VitrinaI: ?::core::marker::Sized>(
+        &self,
+        __vitrina_key: &__VitrinaI,
+    ) -> ::core::option::Option<&<M as other::Mapping>::Value>
+    where
+        M: ::vitrina::MapLookup<__VitrinaI, Value = <M as other::Mapping>::Value>,
+        <M as other::Mapping>::Value: ::core::marker::Sized,
+    {
+        <M as ::vitrina::MapLookup<__VitrinaI>>::get(&self.m, __vitrina_key)
+    }
+    /// Returns the value under `key` in `m`, mutably, if any.
+    pub fn get_entry_mut<__VitrinaI: ?::core::marker::Sized>(
+        &mut self,
+        __vitrina_key: &__VitrinaI,
+    ) -> ::core::option::Option<&mut <M as other::Mapping>::Value>
+    where
+        M: ::vitrina::MapLookup<__VitrinaI, Value = <M as other::Mapping>::Value>,
+        <M as other::Mapping>::Value: ::core::marker::Sized,
+    {
+        <M as ::vitrina::MapLookup<__VitrinaI>>::get_mut(&mut self.m, __vitrina_key)
+    }
+    /// Returns whether `m` has an entry under `key`.
+    pub fn contains_entry<__VitrinaI: ?::core::marker::Sized>(
+        &self,
+        __vitrina_key: &__VitrinaI,
+    ) -> ::core::primitive::bool
+    where
+        M: ::vitrina::MapLookup<__VitrinaI>,
+    {
+        <M as ::vitrina::MapLookup<__VitrinaI>>::contains_key(&self.m, __vitrina_key)
+    }
+    /// Inserts `value` under `key` in `m`, and returns the value it replaces, if any.
+    pub fn insert_entry(
+        &mut self,
+        __vitrina_key: ::vitrina::Key<M>,
+        __vitrina_value: <M as other::Mapping>::Value,
+    ) -> ::core::option::Option<<M as other::Mapping>::Value>
+    where
+        M: ::vitrina::Mapping<Value = <M as other::Mapping>::Value>,
+        ::vitrina::Key<M>: ::core::marker::Sized,
+        <M as other::Mapping>::Value: ::core::marker::Sized,
+    {
+        <M as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value)
+    }
+    /// Inserts `value` under `key` in `m` and returns `self`. A value it replaces is dropped.
+    #[must_use]
+    pub fn with_entry(
+        mut self,
+        __vitrina_key: ::vitrina::Key<M>,
+        __vitrina_value: <M as other::Mapping>::Value,
+    ) -> Self
+    where
+        M: ::vitrina::Mapping<Value = <M as other::Mapping>::Value>,
+        ::vitrina::Key<M>: ::core::marker::Sized,
+        <M as other::Mapping>::Value: ::core::marker::Sized,
+        Self: ::core::marker::Sized,
+    {
+        <M as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value);
+        self
+    }
+    /// Inserts every entry of `iter` into `m`.
+    pub fn m_extend(
+        &mut self,
+        __vitrina_iter: impl ::core::iter::IntoIterator<
+            Item = (::vitrina::Key<M>, <M as other::Mapping>::Value),
+        >,
+    ) -> &mut Self
+    where
+        M: ::vitrina::Mapping<Value = <M as other::Mapping>::Value>,
+        ::vitrina::Key<M>: ::core::marker::Sized,
+        <M as other::Mapping>::Value: ::core::marker::Sized,
+    {
+        <M as ::vitrina::Mapping>::extend_from(&mut self.m, __vitrina_iter);
+        self
+    }
+    /// Removes the entry under `key` from `m`, and returns its value, if any.
+    pub fn remove_entry<__VitrinaI: ?::core::marker::Sized>(
+        &mut self,
+        __vitrina_key: &__VitrinaI,
+    ) -> ::core::option::Option<<M as other::Mapping>::Value>
+    where
+        M: ::vitrina::MapLookup<__VitrinaI, Value = <M as other::Mapping>::Value>,
+        <M as other::Mapping>::Value: ::core::marker::Sized,
+    {
+        <M as ::vitrina::MapLookup<__VitrinaI>>::remove(&mut self.m, __vitrina_key)
+    }
+    /// Keeps only the entries of `m` for which `f` returns `true`.
+    pub fn m_retain(
+        &mut self,
+        __vitrina_f: impl ::core::ops::FnMut(
+            &::vitrina::Key<M>,
+            &mut <M as other::Mapping>::Value,
+        ) -> ::core::primitive::bool,
+    ) -> &mut Self
+    where
+        M: ::vitrina::Mapping<Value = <M as other::Mapping>::Value>,
+        ::vitrina::Key<M>: ::core::marker::Sized,
+        <M as other::Mapping>::Value: ::core::marker::Sized,
+    {
+        <M as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
+        self
+    }
+}

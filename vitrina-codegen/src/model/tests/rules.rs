@@ -1252,6 +1252,59 @@ fn elided_lifetime_in_stated_type() {
   assert!(off.check().is_ok());
 }
 
+#[test]
+fn crossed_projection() {
+  // A key stated as the field's own `Value`, or a value as its own `Key`, read through the
+  // runtime's path as the emitter reads a projection: both together overflow rustc (E0275), and
+  // either alone states a map whose key is its value's type, which the type itself says as well.
+  let map = |shape: MapShape| {
+    model(vec![
+      field("m", parse_quote!(M)).with_shape(FieldShape::Map(shape)),
+    ])
+    .with_generics(parse_quote!(<M>))
+  };
+  let (site, rule) =
+    refusal(map(MapShape::new().with_key(parse_quote!(<M as ::vitrina::Mapping>::Value))).check());
+  assert_eq!(rule, Rule::CrossedProjection("key"));
+  assert_eq!(
+    site.entry(),
+    Some(&EntrySite::new("map", 0).with_option("key"))
+  );
+  assert_eq!(
+    rule.to_string(),
+    "the stated `key` type of a `map` field is the field's own `Value`, and a key stated as the \
+     value's projection, or a value as the key's, is refused: state the type itself"
+  );
+  assert_eq!(
+    rule_of(map(MapShape::new().with_value(parse_quote!(::vitrina::Key<M>))).check()),
+    Rule::CrossedProjection("value")
+  );
+  // Both crossed: the key is refused first.
+  assert_eq!(
+    rule_of(
+      map(
+        MapShape::new()
+          .with_key(parse_quote!(::vitrina::Value<M>))
+          .with_value(parse_quote!(::vitrina::Key<M>))
+      )
+      .check()
+    ),
+    Rule::CrossedProjection("key")
+  );
+  // Another spelling is an ordinary type, which the model does not read: rustc decides it.
+  assert!(
+    map(MapShape::new().with_key(parse_quote!(M::Value)))
+      .check()
+      .is_ok()
+  );
+  // The field's own projection of the same item is left out of the clause, not refused.
+  assert!(
+    map(MapShape::new().with_key(parse_quote!(<M as ::vitrina::Mapping>::Key)))
+      .check()
+      .is_ok()
+  );
+}
+
 // ---- constructors and `Default` ----
 
 #[test]

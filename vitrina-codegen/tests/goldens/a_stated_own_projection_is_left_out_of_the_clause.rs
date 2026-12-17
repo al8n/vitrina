@@ -34,6 +34,7 @@ impl<M, N, B, C> S<M, N, B, C> {
     ) -> ::core::option::Option<&::vitrina::Value<M>>
     where
         M: ::vitrina::MapLookup<__VitrinaI>,
+        ::vitrina::Value<M>: ::core::marker::Sized,
     {
         <M as ::vitrina::MapLookup<__VitrinaI>>::get(&self.m, __vitrina_key)
     }
@@ -44,6 +45,7 @@ impl<M, N, B, C> S<M, N, B, C> {
     ) -> ::core::option::Option<&mut ::vitrina::Value<M>>
     where
         M: ::vitrina::MapLookup<__VitrinaI>,
+        ::vitrina::Value<M>: ::core::marker::Sized,
     {
         <M as ::vitrina::MapLookup<__VitrinaI>>::get_mut(&mut self.m, __vitrina_key)
     }
@@ -60,12 +62,12 @@ impl<M, N, B, C> S<M, N, B, C> {
     /// Inserts `value` under `key` in `m`, and returns the value it replaces, if any.
     pub fn insert_entry(
         &mut self,
-        __vitrina_key: M::Key,
+        __vitrina_key: <M as ::vitrina::Mapping>::Key,
         __vitrina_value: ::vitrina::Value<M>,
     ) -> ::core::option::Option<::vitrina::Value<M>>
     where
         M: ::vitrina::Mapping,
-        M::Key: ::core::marker::Sized,
+        <M as ::vitrina::Mapping>::Key: ::core::marker::Sized,
         ::vitrina::Value<M>: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value)
@@ -74,12 +76,12 @@ impl<M, N, B, C> S<M, N, B, C> {
     #[must_use]
     pub fn with_entry(
         mut self,
-        __vitrina_key: M::Key,
+        __vitrina_key: <M as ::vitrina::Mapping>::Key,
         __vitrina_value: ::vitrina::Value<M>,
     ) -> Self
     where
         M: ::vitrina::Mapping,
-        M::Key: ::core::marker::Sized,
+        <M as ::vitrina::Mapping>::Key: ::core::marker::Sized,
         ::vitrina::Value<M>: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
@@ -90,12 +92,13 @@ impl<M, N, B, C> S<M, N, B, C> {
     pub fn m_extend(
         &mut self,
         __vitrina_iter: impl ::core::iter::IntoIterator<
-            Item = (M::Key, ::vitrina::Value<M>),
+            Item = (<M as ::vitrina::Mapping>::Key, ::vitrina::Value<M>),
         >,
     ) -> &mut Self
     where
         M: ::vitrina::Mapping,
-        M::Key: ::core::marker::Sized,
+        <M as ::vitrina::Mapping>::Key: ::core::marker::Sized,
+        ::vitrina::Value<M>: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::extend_from(&mut self.m, __vitrina_iter);
         self
@@ -115,12 +118,14 @@ impl<M, N, B, C> S<M, N, B, C> {
     pub fn m_retain(
         &mut self,
         __vitrina_f: impl ::core::ops::FnMut(
-            &M::Key,
+            &<M as ::vitrina::Mapping>::Key,
             &mut ::vitrina::Value<M>,
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
         M: ::vitrina::Mapping,
+        <M as ::vitrina::Mapping>::Key: ::core::marker::Sized,
+        ::vitrina::Value<M>: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
         self
@@ -150,9 +155,10 @@ impl<M, N, B, C> S<M, N, B, C> {
     pub fn get_pair<__VitrinaI: ?::core::marker::Sized>(
         &self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&u32>
+    ) -> ::core::option::Option<&<N as ::vitrina::Mapping>::Value>
     where
-        N: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
+        N: ::vitrina::MapLookup<__VitrinaI>,
+        <N as ::vitrina::Mapping>::Value: ::core::marker::Sized,
     {
         <N as ::vitrina::MapLookup<__VitrinaI>>::get(&self.n, __vitrina_key)
     }
@@ -160,9 +166,10 @@ impl<M, N, B, C> S<M, N, B, C> {
     pub fn get_pair_mut<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&mut u32>
+    ) -> ::core::option::Option<&mut <N as ::vitrina::Mapping>::Value>
     where
-        N: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
+        N: ::vitrina::MapLookup<__VitrinaI>,
+        <N as ::vitrina::Mapping>::Value: ::core::marker::Sized,
     {
         <N as ::vitrina::MapLookup<__VitrinaI>>::get_mut(&mut self.n, __vitrina_key)
     }
@@ -179,12 +186,12 @@ impl<M, N, B, C> S<M, N, B, C> {
     /// Inserts `value` under `key` in `n`, and returns the value it replaces, if any.
     pub fn insert_pair(
         &mut self,
-        __vitrina_key: <N as ::vitrina::Mapping>::Key,
-        __vitrina_value: u32,
-    ) -> ::core::option::Option<u32>
+        __vitrina_key: u32,
+        __vitrina_value: <N as ::vitrina::Mapping>::Value,
+    ) -> ::core::option::Option<<N as ::vitrina::Mapping>::Value>
     where
-        N: ::vitrina::Mapping<Value = u32>,
-        <N as ::vitrina::Mapping>::Key: ::core::marker::Sized,
+        N: ::vitrina::Mapping<Key = u32>,
+        <N as ::vitrina::Mapping>::Value: ::core::marker::Sized,
     {
         <N as ::vitrina::Mapping>::insert(&mut self.n, __vitrina_key, __vitrina_value)
     }
@@ -192,12 +199,12 @@ impl<M, N, B, C> S<M, N, B, C> {
     #[must_use]
     pub fn with_pair(
         mut self,
-        __vitrina_key: <N as ::vitrina::Mapping>::Key,
-        __vitrina_value: u32,
+        __vitrina_key: u32,
+        __vitrina_value: <N as ::vitrina::Mapping>::Value,
     ) -> Self
     where
-        N: ::vitrina::Mapping<Value = u32>,
-        <N as ::vitrina::Mapping>::Key: ::core::marker::Sized,
+        N: ::vitrina::Mapping<Key = u32>,
+        <N as ::vitrina::Mapping>::Value: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <N as ::vitrina::Mapping>::insert(&mut self.n, __vitrina_key, __vitrina_value);
@@ -207,12 +214,12 @@ impl<M, N, B, C> S<M, N, B, C> {
     pub fn n_extend(
         &mut self,
         __vitrina_iter: impl ::core::iter::IntoIterator<
-            Item = (<N as ::vitrina::Mapping>::Key, u32),
+            Item = (u32, <N as ::vitrina::Mapping>::Value),
         >,
     ) -> &mut Self
     where
-        N: ::vitrina::Mapping<Value = u32>,
-        <N as ::vitrina::Mapping>::Key: ::core::marker::Sized,
+        N: ::vitrina::Mapping<Key = u32>,
+        <N as ::vitrina::Mapping>::Value: ::core::marker::Sized,
     {
         <N as ::vitrina::Mapping>::extend_from(&mut self.n, __vitrina_iter);
         self
@@ -221,9 +228,10 @@ impl<M, N, B, C> S<M, N, B, C> {
     pub fn remove_pair<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<u32>
+    ) -> ::core::option::Option<<N as ::vitrina::Mapping>::Value>
     where
-        N: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
+        N: ::vitrina::MapLookup<__VitrinaI>,
+        <N as ::vitrina::Mapping>::Value: ::core::marker::Sized,
     {
         <N as ::vitrina::MapLookup<__VitrinaI>>::remove(&mut self.n, __vitrina_key)
     }
@@ -231,12 +239,13 @@ impl<M, N, B, C> S<M, N, B, C> {
     pub fn n_retain(
         &mut self,
         __vitrina_f: impl ::core::ops::FnMut(
-            &<N as ::vitrina::Mapping>::Key,
-            &mut u32,
+            &u32,
+            &mut <N as ::vitrina::Mapping>::Value,
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        N: ::vitrina::Mapping<Value = u32>,
+        N: ::vitrina::Mapping<Key = u32>,
+        <N as ::vitrina::Mapping>::Value: ::core::marker::Sized,
     {
         <N as ::vitrina::Mapping>::retain(&mut self.n, __vitrina_f);
         self
@@ -273,19 +282,22 @@ impl<M, N, B, C> S<M, N, B, C> {
         <B as ::vitrina::SetLookup<__VitrinaI>>::contains(&self.b, __vitrina_member)
     }
     /// Adds `member` to `b`, and returns whether it was not there.
-    pub fn insert_tag(&mut self, __vitrina_member: B::Member) -> ::core::primitive::bool
+    pub fn insert_tag(
+        &mut self,
+        __vitrina_member: <B as ::vitrina::Set>::Member,
+    ) -> ::core::primitive::bool
     where
         B: ::vitrina::Set,
-        B::Member: ::core::marker::Sized,
+        <B as ::vitrina::Set>::Member: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::insert(&mut self.b, __vitrina_member)
     }
     /// Adds `member` to `b` and returns `self`.
     #[must_use]
-    pub fn with_tag(mut self, __vitrina_member: B::Member) -> Self
+    pub fn with_tag(mut self, __vitrina_member: <B as ::vitrina::Set>::Member) -> Self
     where
         B: ::vitrina::Set,
-        B::Member: ::core::marker::Sized,
+        <B as ::vitrina::Set>::Member: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::insert(&mut self.b, __vitrina_member);
@@ -294,10 +306,13 @@ impl<M, N, B, C> S<M, N, B, C> {
     /// Adds every member of `iter` to `b`.
     pub fn b_extend(
         &mut self,
-        __vitrina_iter: impl ::core::iter::IntoIterator<Item = B::Member>,
+        __vitrina_iter: impl ::core::iter::IntoIterator<
+            Item = <B as ::vitrina::Set>::Member,
+        >,
     ) -> &mut Self
     where
         B: ::vitrina::Set,
+        <B as ::vitrina::Set>::Member: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::extend_from(&mut self.b, __vitrina_iter);
         self
@@ -315,10 +330,13 @@ impl<M, N, B, C> S<M, N, B, C> {
     /// Keeps only the members of `b` for which `f` returns `true`.
     pub fn b_retain(
         &mut self,
-        __vitrina_f: impl ::core::ops::FnMut(&B::Member) -> ::core::primitive::bool,
+        __vitrina_f: impl ::core::ops::FnMut(
+            &<B as ::vitrina::Set>::Member,
+        ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
         B: ::vitrina::Set,
+        <B as ::vitrina::Set>::Member: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::retain(&mut self.b, __vitrina_f);
         self
@@ -357,20 +375,20 @@ impl<M, N, B, C> S<M, N, B, C> {
     /// Adds `member` to `c`, and returns whether it was not there.
     pub fn insert_label(
         &mut self,
-        __vitrina_member: Member<C>,
+        __vitrina_member: ::vitrina::Member<C>,
     ) -> ::core::primitive::bool
     where
         C: ::vitrina::Set,
-        Member<C>: ::core::marker::Sized,
+        ::vitrina::Member<C>: ::core::marker::Sized,
     {
         <C as ::vitrina::Set>::insert(&mut self.c, __vitrina_member)
     }
     /// Adds `member` to `c` and returns `self`.
     #[must_use]
-    pub fn with_label(mut self, __vitrina_member: Member<C>) -> Self
+    pub fn with_label(mut self, __vitrina_member: ::vitrina::Member<C>) -> Self
     where
         C: ::vitrina::Set,
-        Member<C>: ::core::marker::Sized,
+        ::vitrina::Member<C>: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <C as ::vitrina::Set>::insert(&mut self.c, __vitrina_member);
@@ -379,10 +397,11 @@ impl<M, N, B, C> S<M, N, B, C> {
     /// Adds every member of `iter` to `c`.
     pub fn c_extend(
         &mut self,
-        __vitrina_iter: impl ::core::iter::IntoIterator<Item = Member<C>>,
+        __vitrina_iter: impl ::core::iter::IntoIterator<Item = ::vitrina::Member<C>>,
     ) -> &mut Self
     where
         C: ::vitrina::Set,
+        ::vitrina::Member<C>: ::core::marker::Sized,
     {
         <C as ::vitrina::Set>::extend_from(&mut self.c, __vitrina_iter);
         self
@@ -400,10 +419,13 @@ impl<M, N, B, C> S<M, N, B, C> {
     /// Keeps only the members of `c` for which `f` returns `true`.
     pub fn c_retain(
         &mut self,
-        __vitrina_f: impl ::core::ops::FnMut(&Member<C>) -> ::core::primitive::bool,
+        __vitrina_f: impl ::core::ops::FnMut(
+            &::vitrina::Member<C>,
+        ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
         C: ::vitrina::Set,
+        ::vitrina::Member<C>: ::core::marker::Sized,
     {
         <C as ::vitrina::Set>::retain(&mut self.c, __vitrina_f);
         self

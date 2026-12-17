@@ -554,6 +554,10 @@ use vitrina_codegen::ItemModel;
 ///     no code can fill it, and rustc names the missing trait at its rows, lookups included;
 ///   - `take` on a map or set whose hasher has no `Default` (E0277): write `map(take = false)` or
 ///     `members(take = false)`;
+///   - a map or set of a type that names no parameter of the item, which a where-clause equates
+///     with a `?Sized` parameter through a path other than the runtime's, as `Set<Member = T>`
+///     for `::vitrina::Set<Member = T>` (E0277): write the bound through the runtime's path, or
+///     drop the `?Sized`;
 ///   - a `const` getter through the view traits on a field whose type is a projection,
 ///     `T::NonNull`, which does not normalise there: pin the view with `get(by = ref)`.
 #[proc_macro_derive(View, attributes(view))]

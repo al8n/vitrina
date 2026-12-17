@@ -248,19 +248,28 @@ impl Default for VecShape {
 ///
 /// A stated key or value is written in the signatures, and each row that names it binds it in its
 /// clause on the field type, `F: vitrina::Mapping<Key = K, Value = V>`, on any field: the two agree
-/// exactly, and a row whose stated type names a parameter of the item exists where they do. The
-/// field's own projection, `vitrina::Key<F>`, `F::Key` or `<F as vitrina::Mapping>::Key`, binds
-/// nothing, as an unstated type does.
+/// exactly, and a row whose stated type names a parameter of the item exists where they do.
 ///
+/// - **The field's own projection, stated, binds nothing,** as an unstated type does, when it is
+///   written exactly through the runtime's path: `<F as vitrina::Mapping>::Key` or
+///   `vitrina::Key<F>`, with the crate's path as the model configures it and `F` the field's type
+///   up to equivalent syntax, such as `F<>` or a trailing comma. Every other spelling is an
+///   ordinary type, and is bound: the shorthand `F::Key`, an imported `Key<F>`, another crate's
+///   `Mapping`, or a type of the user's called `Key`. A projection so spelled binds to itself,
+///   which rustc refuses (E0275, or E0391 through the shorthand): state a projection only in the
+///   qualified form, or state no type.
+/// - **A key stated as the field's own `Value`, or a value as its own `Key`,** is refused with
+///   `Rule::CrossedProjection` where a row names it.
 /// - **A stated type names every lifetime it carries,** as `&'a str` with a lifetime of the item
 ///   or `&'static str`, since a where-clause cannot elide one. A stated type that elides one,
 ///   `&str` or `'_`, is refused with `Rule::ElidedLifetimeInStatedType` where a row names it. A
 ///   lifetime that a path hides, `Cow<str>` for `Cow<'a, str>`, cannot be seen in the tokens, and
 ///   rustc refuses the clause (E0106).
-/// - **An alias that hides the projection is a limitation.** With
-///   `type MyValue<M> = <M as vitrina::Mapping>::Value`, a stated `MyValue<M>` is bound as any
-///   other type, and the binding equates the projection with itself (E0275). State the
-///   projection directly, in one of the spellings above, or state no type.
+/// - **The rows need the key and the value `Sized`.** Each row that names one bounds it, and the
+///   elements its well-formedness needs, such as `T` in `[T; 2]`. On a field whose type names no
+///   parameter of the item, the rows bound instead the type a where-clause equality gives the
+///   key or the value, `HashMap<String, u8>: vitrina::Mapping<Value = V>`, read through the
+///   runtime's path as above.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapShape {
   singular: Option<Ident>,
@@ -308,17 +317,16 @@ impl Default for MapShape {
 ///
 /// A stated member is written in the signatures, and each row that names it binds it in its clause
 /// on the field type, `F: vitrina::Set<Member = M>`, on any field, as [`MapShape`] binds its key
-/// and value. The field's own projection, `vitrina::Member<F>`, `F::Member` or
-/// `<F as vitrina::Set>::Member`, binds nothing, as an unstated type does.
+/// and value.
 ///
+/// - **The field's own projection, stated, binds nothing** when it is written exactly through the
+///   runtime's path, `<F as vitrina::Set>::Member` or `vitrina::Member<F>`, as for a map. Every
+///   other spelling is an ordinary type, and is bound.
 /// - **A stated member names every lifetime it carries,** as `&'a str` or `&'static str`, since a
 ///   where-clause cannot elide one. A member that elides one, `&str` or `'_`, is refused with
 ///   `Rule::ElidedLifetimeInStatedType` where a row names it. A lifetime that a path hides,
 ///   `Cow<str>`, cannot be seen in the tokens, and rustc refuses the clause (E0106).
-/// - **An alias that hides the projection is a limitation.** With
-///   `type MyMember<S> = <S as vitrina::Set>::Member`, a stated `MyMember<S>` is bound as any other
-///   type, and the binding equates the projection with itself (E0275). State the projection
-///   directly, in one of the spellings above, or state no type.
+/// - **The rows need the member `Sized`,** and bound it as a map's rows bound the key and value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetShape {
   singular: Option<Ident>,

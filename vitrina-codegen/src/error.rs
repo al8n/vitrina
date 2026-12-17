@@ -341,6 +341,11 @@ pub enum Rule {
   /// elides a lifetime, as `&str` and `'_` do, where a row names it: the row binds it in a
   /// where-clause, which cannot elide one (E0637).
   ElidedLifetimeInStatedType(ShapeWord, &'static str),
+  /// A stated key of a `map` field that is the field's own `Value`, or a stated value that is its
+  /// own `Key`, named by its option, as the emitter reads a projection: through the runtime's path.
+  /// A binding of each projection to the other overflows rustc (E0275), and either alone states a
+  /// map whose key is its value's type, which a stated type says as well.
+  CrossedProjection(&'static str),
 
   // ---- constructors and `Default` ----
   /// `try_new` without `error = E` (grammar).
@@ -553,6 +558,15 @@ impl fmt::Display for Rule {
          `x()` and `x_mut()`",
         word.word()
       ),
+      Self::CrossedProjection(option) => {
+        let other = if *option == "key" { "Value" } else { "Key" };
+        write!(
+          f,
+          "the stated `{option}` type of a `map` field is the field's own `{other}`, and a key \
+           stated as the value's projection, or a value as the key's, is refused: state the type \
+           itself"
+        )
+      }
       Self::ElidedLifetimeInStatedType(word, option) => write!(
         f,
         "the stated `{option}` type of a `{}` field elides a lifetime, and the rows that name it \

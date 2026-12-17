@@ -15,19 +15,21 @@
 //!   impl's `Key` would have to match a stated type that names a parameter, which it never does,
 //!   and a by-value argument could coerce to it instead of agreeing.
 //! - **A type the model does not state** is written `Key<F>`, `Value<F>` or `Member<F>`, and is
-//!   left out of the clause. So is a stated type that is the field's own projection,
-//!   `vitrina::Value<F>`, `F::Value` or `<F as vitrina::Mapping>::Value`: an equality of the
-//!   projection with itself overflows (E0275), and the shorthand cycles (E0391). Inside any other
-//!   stated type, the clause writes that shorthand in full.
-//! - **A row bounds `Sized` each key, value or member it takes or returns by value,** and
-//!   `extend` the key of its pairs: on a field whose type names a type parameter, `Member<F>` may
-//!   be a `?Sized` parameter of the item, through `S: Set<Member = T>`. A borrowed one needs none.
+//!   left out of the clause. So is a stated type that is exactly the field's own projection,
+//!   through the runtime's path: `<F as vitrina::Mapping>::Value` or `vitrina::Value<F>`, `F` up to
+//!   equivalent syntax. An equality of the projection with itself overflows (E0275). Any other
+//!   spelling is an ordinary type, and is bound; the model refuses a key stated as the value's own
+//!   projection, or the reverse.
+//! - **A row bounds `Sized` each key, value or member type it names,** whether it moves, borrows or
+//!   iterates it, and the elements that type's well-formedness needs. A projection of the field may
+//!   be a `?Sized` parameter of the item, through `S: Set<Member = T>`. A bound that names no
+//!   parameter of the item is one rustc checks where it is written, against the item's own
+//!   equalities: for a projection of a concrete field, the row bounds the type such an equality
+//!   gives it instead.
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
-use syn::{
-  GenericArgument, Generics, Path, PathArguments, ReturnType, Type, TypeParamBound, parse_quote,
-};
+use syn::{GenericArgument, Generics, Path, PathArguments, ReturnType, Type, WherePredicate};
 
 use super::{
   FieldCx, borrow_target,
@@ -35,24 +37,23 @@ use super::{
   names::{Registry, method_ident, unraw},
   predicate_subject, push_unique_tokens,
   setters::{Built, finish, push_must_use},
-  sized_bounds_of,
 };
 use crate::{
   EntrySite, ModelError, Rule,
   model::{
-    CommonOptions, FieldShape, GeneratedParam, MapRow, MapShape, SetRow, SetShape, is_bare_param,
+    CommonOptions, FieldShape, GeneratedParam, MapRow, MapShape, SetRow, SetShape, mentions_generic,
   },
 };
 
 /// A shape trait, by what its associated types are called.
 #[derive(Clone, Copy)]
-enum ShapeTrait {
+pub(crate) enum ShapeTrait {
   Mapping,
   Set,
 }
 
 impl ShapeTrait {
-  /// The trait's name, which also names the associated types.
+  /// The trait's name.
   fn name(self) -> &'static str {
     match self {
       Self::Mapping => "Mapping",
@@ -60,11 +61,11 @@ impl ShapeTrait {
     }
   }
 
-  /// The traits a qualified path to an associated type may name: the trait, and its lookup.
-  fn names(self) -> &'static [&'static str] {
+  /// The lookup trait, whose bounds can bind the trait's associated types too.
+  fn lookup(self) -> &'static str {
     match self {
-      Self::Mapping => &["Mapping", "MapLookup"],
-      Self::Set => &["Set", "SetLookup"],
+      Self::Mapping => "MapLookup",
+      Self::Set => "SetLookup",
     }
   }
 
@@ -87,7 +88,7 @@ struct Slot {
   /// `Key = K`, for a clause on the field type, where the model states a type other than the
   /// field's own projection.
   binding: Option<TokenStream>,
-  /// The `Sized` bounds of a row that takes or returns the type by value.
+  /// The `Sized` bounds of a row that names the type.
   sized: Vec<TokenStream>,
 }
 
@@ -97,17 +98,15 @@ impl Slot {
     let c = cx.item.crate_path;
     let field = cx.ty();
     let generics = cx.item.generics;
-    // Only a type parameter can be `?Sized`: a projection through a field that names none
-    // normalises to a type its impl proves `Sized`.
-    let through_param = cx.field.mentions_param(generics);
     let alias = Ident::new(item, Span::call_site());
+    let mut sized = Vec::new();
     let Some(stated) = stated else {
       let ty = quote!(#c::#alias<#field>);
-      let sized = if through_param {
-        vec![quote!(#ty: ::core::marker::Sized)]
+      if cx.field.mentions_generic(generics) {
+        sized.push(quote!(#ty: ::core::marker::Sized));
       } else {
-        Vec::new()
-      };
+        bound_equalities(generics, field, c, shape, item, &mut sized);
+      }
       return Self {
         by_ref: ty.clone(),
         ty,
@@ -115,31 +114,22 @@ impl Slot {
         sized,
       };
     };
-    let param = bare_param(field, generics);
-    let mut sized = sized_bounds_of(stated, generics);
-    let binding = if is_own_projection(stated, field, param, c, shape, item) {
-      if through_param {
-        push_unique_tokens(&mut sized, quote!(#stated: ::core::marker::Sized));
-      }
-      None
-    } else {
-      let mut bound = stated.clone();
-      if let Some(param) = param {
-        let name = Ident::new(shape.name(), Span::call_site());
-        qualify_own(&mut bound, param, &quote!(#c::#name), shape.items());
-      }
-      Some(quote!(#alias = #bound))
-    };
+    let own = own_projection(stated, field, c, shape) == Some(item);
+    if mentions_generic(stated, generics) {
+      sized_and_well_formed(stated, generics, &mut sized);
+    } else if own {
+      bound_equalities(generics, field, c, shape, item, &mut sized);
+    }
     Self {
       ty: stated.to_token_stream(),
       by_ref: borrow_target(c, stated),
-      binding,
+      binding: (!own).then(|| quote!(#alias = #stated)),
       sized,
     }
   }
 }
 
-/// The `Sized` bounds of a row that takes or returns each of `slots` by value.
+/// The `Sized` bounds of a row that names each of `slots`.
 fn sized_of(slots: &[&Slot]) -> Vec<TokenStream> {
   let mut out = Vec::new();
   for slot in slots {
@@ -148,6 +138,175 @@ fn sized_of(slots: &[&Slot]) -> Vec<TokenStream> {
     }
   }
   out
+}
+
+/// `ty: Sized`, and the `Sized` bounds its well-formedness needs, each where the type names a
+/// parameter of the item.
+fn sized_and_well_formed(ty: &Type, generics: &Generics, out: &mut Vec<TokenStream>) {
+  if !mentions_generic(ty, generics) {
+    return;
+  }
+  let subject = predicate_subject(ty);
+  push_unique_tokens(out, quote!(#subject: ::core::marker::Sized));
+  well_formed(ty, generics, out);
+}
+
+/// The `Sized` bounds the well-formedness of `ty` needs: an array's or a slice's element, and
+/// each element of a tuple but the last, through references and pointers. rustc refuses an
+/// unsized one even where the type is only borrowed, and `[T; 2]: Sized` does not bound `T`.
+fn well_formed(ty: &Type, generics: &Generics, out: &mut Vec<TokenStream>) {
+  match ty {
+    Type::Group(group) => well_formed(&group.elem, generics, out),
+    Type::Paren(paren) => well_formed(&paren.elem, generics, out),
+    Type::Array(array) => sized_and_well_formed(&array.elem, generics, out),
+    Type::Slice(slice) => sized_and_well_formed(&slice.elem, generics, out),
+    Type::Reference(reference) => well_formed(&reference.elem, generics, out),
+    Type::Ptr(ptr) => well_formed(&ptr.elem, generics, out),
+    Type::Tuple(tuple) => {
+      let last = tuple.elems.len().saturating_sub(1);
+      for (index, elem) in tuple.elems.iter().enumerate() {
+        if index < last {
+          sized_and_well_formed(elem, generics, out);
+        } else {
+          well_formed(elem, generics, out);
+        }
+      }
+    }
+    _ => {}
+  }
+}
+
+/// For a projection of a field whose type names no parameter of the item, the `Sized` bounds of
+/// the types the item's own where-clause equates it with: `F: vitrina::Set<Member = T>`, read
+/// exactly as [`own_projection`] reads a projection, or through the lookup trait. Bounding the
+/// projection itself would be a bound that names no parameter, which rustc checks where it is
+/// written, through that same equality, and refuses for every `T`.
+fn bound_equalities(
+  generics: &Generics,
+  field: &Type,
+  crate_path: &Path,
+  shape: ShapeTrait,
+  item: &str,
+  out: &mut Vec<TokenStream>,
+) {
+  let Some(where_clause) = &generics.where_clause else {
+    return;
+  };
+  for predicate in &where_clause.predicates {
+    let WherePredicate::Type(predicate) = predicate else {
+      continue;
+    };
+    if !same_type(&predicate.bounded_ty, field) {
+      continue;
+    }
+    for bound in &predicate.bounds {
+      let syn::TypeParamBound::Trait(bound) = bound else {
+        continue;
+      };
+      let segments = &bound.path.segments;
+      let Some(last) = segments.last() else {
+        continue;
+      };
+      let named = last.ident == shape.name() || last.ident == shape.lookup();
+      let through_crate = is_crate_path(
+        bound.path.leading_colon.is_some(),
+        segments.iter().take(segments.len() - 1),
+        crate_path,
+      );
+      let PathArguments::AngleBracketed(arguments) = &last.arguments else {
+        continue;
+      };
+      if !(named && through_crate) {
+        continue;
+      }
+      for argument in &arguments.args {
+        match argument {
+          GenericArgument::AssocType(assoc) if assoc.ident == item && assoc.generics.is_none() => {
+            sized_and_well_formed(&assoc.ty, generics, out);
+          }
+          _ => {}
+        }
+      }
+    }
+  }
+}
+
+/// Which of the field's own associated types `stated` is, written exactly through the runtime's
+/// path: `<F as vitrina::Mapping>::Value` or `vitrina::Value<F>`, with `F` the field's type up to
+/// equivalent syntax. Any other spelling is an ordinary type: `F::Value`, an imported `Value<F>`,
+/// another crate's `Mapping`, or a type of the user's that is called `Value`.
+pub(crate) fn own_projection(
+  stated: &Type,
+  field: &Type,
+  crate_path: &Path,
+  shape: ShapeTrait,
+) -> Option<&'static str> {
+  let Type::Path(path) = peel(stated) else {
+    return None;
+  };
+  let segments = &path.path.segments;
+  let last = segments.last()?;
+  let item = shape
+    .items()
+    .iter()
+    .copied()
+    .find(|item| last.ident == item)?;
+  let leading = path.path.leading_colon.is_some();
+  let matched = match &path.qself {
+    // `<F as vitrina::Mapping>::Value`: the trait names the crate's path, and it is the last of
+    // the segments but one.
+    Some(qself) => {
+      let position = qself.position;
+      last.arguments.is_none()
+        && position >= 1
+        && position + 1 == segments.len()
+        && segments
+          .iter()
+          .nth(position - 1)
+          .is_some_and(|tr| tr.ident == shape.name() && tr.arguments.is_none())
+        && is_crate_path(leading, segments.iter().take(position - 1), crate_path)
+        && same_type(&qself.ty, field)
+    }
+    // `vitrina::Value<F>`.
+    None => {
+      is_crate_path(
+        leading,
+        segments.iter().take(segments.len() - 1),
+        crate_path,
+      ) && matches!(
+        &last.arguments,
+        PathArguments::AngleBracketed(arguments)
+          if arguments.args.len() == 1
+            && matches!(
+              arguments.args.first(),
+              Some(GenericArgument::Type(argument)) if same_type(argument, field)
+            )
+      )
+    }
+  };
+  matched.then_some(item)
+}
+
+/// Whether `segments`, after a leading `::` if `leading`, are the crate's path as configured.
+fn is_crate_path<'a>(
+  leading: bool,
+  segments: impl ExactSizeIterator<Item = &'a syn::PathSegment>,
+  crate_path: &Path,
+) -> bool {
+  leading == crate_path.leading_colon.is_some()
+    && segments.len() == crate_path.segments.len()
+    && segments.zip(&crate_path.segments).all(|(segment, root)| {
+      segment.ident == root.ident && segment.arguments.is_none() && root.arguments.is_none()
+    })
+}
+
+/// Whether `a` and `b` are one type, up to equivalent syntax: parentheses and invisible groups,
+/// `F<>` for `F`, and a trailing comma in a list of type arguments or of a tuple's elements.
+fn same_type(a: &Type, b: &Type) -> bool {
+  let (mut a, mut b) = (a.clone(), b.clone());
+  canonical(&mut a);
+  canonical(&mut b);
+  a == b
 }
 
 /// `ty` through invisible groups and parentheses.
@@ -159,129 +318,54 @@ fn peel(ty: &Type) -> &Type {
   }
 }
 
-/// The parameter a field's type is, where it is one: the `F` of a shorthand `F::Key`.
-fn bare_param<'a>(ty: &'a Type, generics: &Generics) -> Option<&'a Ident> {
-  if !is_bare_param(ty, generics) {
-    return None;
+/// Rewrites `ty` to one spelling of the syntax [`same_type`] treats as equivalent.
+fn canonical(ty: &mut Type) {
+  loop {
+    let inner = match ty {
+      Type::Group(group) => (*group.elem).clone(),
+      Type::Paren(paren) => (*paren.elem).clone(),
+      _ => break,
+    };
+    *ty = inner;
   }
-  match peel(ty) {
-    Type::Path(path) => path.path.segments.first().map(|segment| &segment.ident),
-    _ => None,
-  }
-}
-
-/// Whether `stated` is the field's own `item`: the runtime's alias, through the crate's path or
-/// imported, `vitrina::Value<F>` or `Value<F>`; the shorthand `F::Value` on a field whose type is
-/// the parameter `F`; or `<F as vitrina::Mapping>::Value`, with `Mapping`, `MapLookup` or the set's
-/// traits by name.
-fn is_own_projection(
-  stated: &Type,
-  field: &Type,
-  param: Option<&Ident>,
-  crate_path: &Path,
-  shape: ShapeTrait,
-  item: &str,
-) -> bool {
-  let Type::Path(path) = peel(stated) else {
-    return false;
-  };
-  let segments = &path.path.segments;
-  let Some(last) = segments.last() else {
-    return false;
-  };
-  if last.ident != item {
-    return false;
-  }
-  if let Some(qself) = &path.qself {
-    return last.arguments.is_none()
-      && qself.position >= 1
-      && qself.position + 1 == segments.len()
-      && shape
-        .names()
-        .iter()
-        .any(|name| segments[qself.position - 1].ident == name)
-      && peel(&qself.ty) == peel(field);
-  }
-  let shorthand = param.is_some_and(|param| {
-    path.path.leading_colon.is_none()
-      && segments.len() == 2
-      && segments[0].arguments.is_none()
-      && unraw(&segments[0].ident) == unraw(param)
-      && last.arguments.is_none()
-  });
-  let through_crate = segments.len() == crate_path.segments.len() + 1
-    && segments
-      .iter()
-      .zip(&crate_path.segments)
-      .all(|(segment, root)| segment.ident == root.ident && segment.arguments.is_none());
-  let imported = segments.len() == 1 && path.path.leading_colon.is_none();
-  let alias = (through_crate || imported)
-    && matches!(
-      &last.arguments,
-      PathArguments::AngleBracketed(arguments)
-        if arguments.args.len() == 1
-          && matches!(
-            arguments.args.first(),
-            Some(GenericArgument::Type(argument)) if peel(argument) == peel(field)
-          )
-    );
-  shorthand || alias
-}
-
-/// Writes each shorthand of the field's own parameter inside `ty` in full, `F::Key` as
-/// `<F as vitrina::Mapping>::Key`: a clause on `F` that holds the shorthand asks for `F`'s bounds
-/// while rustc computes them (E0391).
-fn qualify_own(ty: &mut Type, param: &Ident, shape: &TokenStream, items: &[&str]) {
   match ty {
     Type::Path(path) => {
-      let segments = &path.path.segments;
-      let shorthand = path.qself.is_none()
-        && path.path.leading_colon.is_none()
-        && segments.len() == 2
-        && segments[0].arguments.is_none()
-        && unraw(&segments[0].ident) == unraw(param)
-        && segments[1].arguments.is_none()
-        && items.iter().any(|item| segments[1].ident == item);
-      if shorthand {
-        let item = segments[1].ident.clone();
-        *ty = parse_quote!(<#param as #shape>::#item);
-        return;
-      }
       if let Some(qself) = &mut path.qself {
-        qualify_own(&mut qself.ty, param, shape, items);
+        canonical(&mut qself.ty);
       }
-      qualify_path(&mut path.path, param, shape, items);
+      canonical_path(&mut path.path);
     }
-    Type::Array(array) => qualify_own(&mut array.elem, param, shape, items),
-    Type::Group(group) => qualify_own(&mut group.elem, param, shape, items),
-    Type::Paren(paren) => qualify_own(&mut paren.elem, param, shape, items),
-    Type::Ptr(ptr) => qualify_own(&mut ptr.elem, param, shape, items),
-    Type::Reference(reference) => qualify_own(&mut reference.elem, param, shape, items),
-    Type::Slice(slice) => qualify_own(&mut slice.elem, param, shape, items),
+    Type::Array(array) => canonical(&mut array.elem),
+    Type::Ptr(ptr) => canonical(&mut ptr.elem),
+    Type::Reference(reference) => canonical(&mut reference.elem),
+    Type::Slice(slice) => canonical(&mut slice.elem),
     Type::Tuple(tuple) => {
+      if tuple.elems.len() > 1 && tuple.elems.trailing_punct() {
+        tuple.elems.pop_punct();
+      }
       for elem in &mut tuple.elems {
-        qualify_own(elem, param, shape, items);
+        canonical(elem);
       }
     }
     Type::FnPtr(fn_ptr) => {
       for input in &mut fn_ptr.inputs {
-        qualify_own(&mut input.ty, param, shape, items);
+        canonical(&mut input.ty);
       }
       if let ReturnType::Type(_, output) = &mut fn_ptr.output {
-        qualify_own(output, param, shape, items);
+        canonical(output);
       }
     }
     Type::ImplTrait(impl_trait) => {
       for bound in &mut impl_trait.bounds {
-        if let TypeParamBound::Trait(bound) = bound {
-          qualify_path(&mut bound.path, param, shape, items);
+        if let syn::TypeParamBound::Trait(bound) = bound {
+          canonical_path(&mut bound.path);
         }
       }
     }
     Type::TraitObject(object) => {
       for bound in &mut object.bounds {
-        if let TypeParamBound::Trait(bound) = bound {
-          qualify_path(&mut bound.path, param, shape, items);
+        if let syn::TypeParamBound::Trait(bound) = bound {
+          canonical_path(&mut bound.path);
         }
       }
     }
@@ -289,25 +373,31 @@ fn qualify_own(ty: &mut Type, param: &Ident, shape: &TokenStream, items: &[&str]
   }
 }
 
-/// [`qualify_own`] over the type arguments of each segment of `path`.
-fn qualify_path(path: &mut Path, param: &Ident, shape: &TokenStream, items: &[&str]) {
+/// [`canonical`] over the arguments of each segment of `path`.
+fn canonical_path(path: &mut Path) {
   for segment in &mut path.segments {
     match &mut segment.arguments {
+      PathArguments::AngleBracketed(arguments) if arguments.args.is_empty() => {
+        segment.arguments = PathArguments::None;
+      }
       PathArguments::AngleBracketed(arguments) => {
+        if arguments.args.trailing_punct() {
+          arguments.args.pop_punct();
+        }
         for argument in &mut arguments.args {
           match argument {
-            GenericArgument::Type(ty) => qualify_own(ty, param, shape, items),
-            GenericArgument::AssocType(assoc) => qualify_own(&mut assoc.ty, param, shape, items),
+            GenericArgument::Type(ty) => canonical(ty),
+            GenericArgument::AssocType(assoc) => canonical(&mut assoc.ty),
             _ => {}
           }
         }
       }
       PathArguments::Parenthesized(arguments) => {
         for input in &mut arguments.inputs {
-          qualify_own(&mut input.ty, param, shape, items);
+          canonical(&mut input.ty);
         }
         if let ReturnType::Type(_, output) = &mut arguments.output {
-          qualify_own(output, param, shape, items);
+          canonical(output);
         }
       }
       PathArguments::None => {}
@@ -413,6 +503,7 @@ fn map_rows(
       MapRow::Get => {
         generics = quote!(<#item: ?::core::marker::Sized>);
         predicates.push(quote!(#subject: #value_lookup));
+        predicates.extend(sized_of(&[&value_slot]));
         (
           Receiver::Ref,
           quote!(__vitrina_key: &#item),
@@ -427,6 +518,7 @@ fn map_rows(
       MapRow::GetMut => {
         generics = quote!(<#item: ?::core::marker::Sized>);
         predicates.push(quote!(#subject: #value_lookup));
+        predicates.extend(sized_of(&[&value_slot]));
         (
           Receiver::Mut,
           quote!(__vitrina_key: &#item),
@@ -491,9 +583,8 @@ fn map_rows(
         )
       }
       MapRow::Extend => {
-        // A pair's first element is `Sized` as every element of a tuple but the last.
         predicates.extend(mapping.clone());
-        predicates.extend(sized_of(&[&key_slot]));
+        predicates.extend(sized_of(&[&key_slot, &value_slot]));
         let call = cx
           .mutate_stmt(|place| quote!(<#ty as #c::Mapping>::extend_from(#place, __vitrina_iter);));
         (
@@ -524,6 +615,7 @@ fn map_rows(
       }
       MapRow::Retain => {
         predicates.extend(mapping.clone());
+        predicates.extend(sized_of(&[&key_slot, &value_slot]));
         let call =
           cx.mutate_stmt(|place| quote!(<#ty as #c::Mapping>::retain(#place, __vitrina_f);));
         (
@@ -676,6 +768,7 @@ fn members_rows(
       }
       SetRow::Extend => {
         predicates.extend(set.clone());
+        predicates.extend(sized_of(&[&member_slot]));
         let call =
           cx.mutate_stmt(|place| quote!(<#ty as #c::Set>::extend_from(#place, __vitrina_iter);));
         (
@@ -705,6 +798,7 @@ fn members_rows(
       }
       SetRow::Retain => {
         predicates.extend(set.clone());
+        predicates.extend(sized_of(&[&member_slot]));
         let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Set>::retain(#place, __vitrina_f);));
         (
           Receiver::Mut,

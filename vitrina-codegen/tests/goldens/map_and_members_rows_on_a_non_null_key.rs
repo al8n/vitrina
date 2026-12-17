@@ -32,6 +32,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     ) -> ::core::option::Option<&V>
     where
         HashMap<K::NonNull, V>: ::vitrina::MapLookup<__VitrinaI, Value = V>,
+        V: ::core::marker::Sized,
     {
         <HashMap<
             K::NonNull,
@@ -45,6 +46,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     ) -> ::core::option::Option<&mut V>
     where
         HashMap<K::NonNull, V>: ::vitrina::MapLookup<__VitrinaI, Value = V>,
+        V: ::core::marker::Sized,
     {
         <HashMap<
             K::NonNull,
@@ -103,6 +105,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     where
         HashMap<K::NonNull, V>: ::vitrina::Mapping<Key = K::NonNull, Value = V>,
         K::NonNull: ::core::marker::Sized,
+        V: ::core::marker::Sized,
     {
         <HashMap<
             K::NonNull,
@@ -134,6 +137,8 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     ) -> &mut Self
     where
         HashMap<K::NonNull, V>: ::vitrina::Mapping<Key = K::NonNull, Value = V>,
+        K::NonNull: ::core::marker::Sized,
+        V: ::core::marker::Sized,
     {
         <HashMap<K::NonNull, V> as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
         self
@@ -200,6 +205,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     ) -> &mut Self
     where
         BTreeSet<K::NonNull>: ::vitrina::Set<Member = K::NonNull>,
+        K::NonNull: ::core::marker::Sized,
     {
         <BTreeSet<
             K::NonNull,
@@ -225,6 +231,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     ) -> &mut Self
     where
         BTreeSet<K::NonNull>: ::vitrina::Set<Member = K::NonNull>,
+        K::NonNull: ::core::marker::Sized,
     {
         <BTreeSet<K::NonNull> as ::vitrina::Set>::retain(&mut self.s, __vitrina_f);
         self

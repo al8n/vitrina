@@ -4696,14 +4696,14 @@ mod a_map_on_a_field_that_names_only_a_lifetime {
   }
 }
 
-mod map_and_members_rows_bound_sized_what_they_take_by_value {
+mod map_and_members_rows_bound_sized_every_type_they_name {
   use std::collections::{BTreeSet, HashMap};
 
-  include!("map_and_members_rows_bound_sized_what_they_take_by_value.rs");
+  include!("map_and_members_rows_bound_sized_every_type_they_name.rs");
 
   #[test]
   fn every_row_exists_for_sized_parameters() {
-    // `T`, `K` and `V` are `?Sized` on the item: a row that moves one is bounded `Sized`.
+    // `T`, `K` and `V` are `?Sized` on the item: a row that names one is bounded `Sized`.
     let s: S<String, String, u32, BTreeSet<String>, HashMap<String, u32>> = S {
       tags: BTreeSet::new(),
       index: HashMap::new(),
@@ -4780,15 +4780,14 @@ mod map_and_members_rows_bound_sized_a_stated_unsized_parameter {
 mod a_stated_own_projection_is_left_out_of_the_clause {
   use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-  use ::vitrina::Member;
-
   include!("a_stated_own_projection_is_left_out_of_the_clause.rs");
 
-  type Own = S<HashMap<String, u32>, BTreeMap<String, u32>, BTreeSet<String>, HashSet<String>>;
+  type Own = S<HashMap<String, u32>, BTreeMap<u32, u32>, BTreeSet<String>, HashSet<String>>;
 
   #[test]
   fn every_row_on_a_stated_own_projection() {
-    // Each stated type is the field's own projection, in a spelling of its own, but `n`'s value.
+    // Each stated type but `n`'s key and `d`'s key is the field's own projection, written
+    // through the runtime's path, as a qualified path or as the runtime's alias.
     let mut s: Own = S {
       m: HashMap::new(),
       n: BTreeMap::new(),
@@ -4797,13 +4796,13 @@ mod a_stated_own_projection_is_left_out_of_the_clause {
       d: HashMap::new(),
     };
     assert_eq!(s.insert_entry(String::from("a"), 1), None);
-    assert_eq!(s.insert_pair(String::from("a"), 2), None);
+    assert_eq!(s.insert_pair(1, 2), None);
     assert!(s.insert_tag(String::from("a")));
     assert!(s.insert_label(String::from("a")));
     assert_eq!(s.insert_score(String::from("a"), 3), None);
     let mut s = s
       .with_entry(String::from("b"), 4)
-      .with_pair(String::from("b"), 5)
+      .with_pair(2, 5)
       .with_tag(String::from("b"))
       .with_label(String::from("b"))
       .with_score(String::from("b"), 6);
@@ -4814,25 +4813,25 @@ mod a_stated_own_projection_is_left_out_of_the_clause {
     assert!(!(s.m_is_empty() || s.n_is_empty() || s.b_is_empty() || s.c_is_empty()));
     assert!(!s.d_is_empty());
     assert_eq!(s.get_entry("a"), Some(&1));
-    assert_eq!(s.get_pair("a"), Some(&2));
+    assert_eq!(s.get_pair(&1), Some(&2));
     assert_eq!(s.get_score("a"), Some(&3));
     *s.get_entry_mut("a").unwrap() += 10;
-    *s.get_pair_mut("a").unwrap() += 10;
+    *s.get_pair_mut(&1).unwrap() += 10;
     *s.get_score_mut("a").unwrap() += 10;
-    assert!(s.contains_entry("b") && s.contains_pair("b") && s.contains_score("b"));
+    assert!(s.contains_entry("b") && s.contains_pair(&2) && s.contains_score("b"));
     assert!(s.contains_tag("b") && s.contains_label("b"));
     s.m_extend([(String::from("c"), 7)])
-      .n_extend([(String::from("c"), 8)])
+      .n_extend([(3, 8)])
       .b_extend([String::from("c")])
       .c_extend([String::from("c")])
       .d_extend([(String::from("c"), 9)]);
     s.m_retain(|key, _| key != "c")
-      .n_retain(|key, _| key != "c")
+      .n_retain(|key, _| *key != 3)
       .b_retain(|tag| tag != "c")
       .c_retain(|label| label != "c")
       .d_retain(|key, _| key != "c");
     assert_eq!(s.remove_entry("a"), Some(11));
-    assert_eq!(s.remove_pair("a"), Some(12));
+    assert_eq!(s.remove_pair(&1), Some(12));
     assert_eq!(s.remove_score("a"), Some(13));
     assert!(s.remove_tag("a") && s.remove_label("a"));
     assert_eq!(s.take_m().len(), 1);
@@ -4840,38 +4839,6 @@ mod a_stated_own_projection_is_left_out_of_the_clause {
     assert_eq!(s.take_b().len(), 1);
     assert_eq!(s.take_c().len(), 1);
     assert_eq!(s.take_d().len(), 1);
-  }
-}
-
-mod a_shorthand_projection_in_a_stated_type_is_written_in_full {
-  use std::collections::BTreeMap;
-
-  include!("a_shorthand_projection_in_a_stated_type_is_written_in_full.rs");
-
-  #[test]
-  fn every_row_on_a_shorthand_inside_a_stated_type() {
-    // `m`'s key is its own value type, and `n`'s value an optional key.
-    let s: S<BTreeMap<u32, u32>, BTreeMap<u32, Option<u32>>> = S {
-      m: BTreeMap::new(),
-      n: BTreeMap::new(),
-    };
-    let mut s = s.with_entry(1, 10).with_pair(1, Some(10));
-    assert_eq!(s.insert_entry(2, 20), None);
-    assert_eq!(s.insert_pair(2, None), None);
-    assert_eq!((s.m_len(), s.n_len()), (2, 2));
-    assert!(!s.m_is_empty());
-    assert!(!s.n_is_empty());
-    assert_eq!(s.get_entry(&1), Some(&10));
-    assert_eq!(s.get_pair(&1), Some(&Some(10)));
-    *s.get_entry_mut(&2).unwrap() += 1;
-    *s.get_pair_mut(&2).unwrap() = Some(21);
-    assert!(s.contains_entry(&2) && s.contains_pair(&2));
-    s.m_extend([(3, 30)]).m_retain(|key, _| *key != 3);
-    s.n_extend([(3, None)]).n_retain(|key, _| *key != 3);
-    assert_eq!(s.remove_entry(&2), Some(21));
-    assert_eq!(s.remove_pair(&2), Some(Some(21)));
-    assert_eq!(s.take_m().len(), 1);
-    assert_eq!(s.take_n().len(), 1);
   }
 }
 
@@ -4917,5 +4884,129 @@ mod concrete_storage_binds_a_stated_type_that_names_a_parameter {
     assert_eq!(h.take_data().len(), 1);
     assert_eq!(h.take_tags().len(), 1);
     assert_eq!(h.other, 0);
+  }
+}
+
+mod an_ordinary_spelling_of_a_projection_is_bound {
+  use std::collections::BTreeMap;
+
+  // A trait of the user's that shares `Mapping`'s name: the stated type is bound as any other.
+  mod other {
+    pub trait Mapping {
+      type Value;
+    }
+
+    impl<K, V> Mapping for std::collections::BTreeMap<K, V> {
+      type Value = V;
+    }
+  }
+
+  include!("an_ordinary_spelling_of_a_projection_is_bound.rs");
+
+  #[test]
+  fn every_row_binds_the_other_trait_s_projection() {
+    let s: S<BTreeMap<String, u32>> = S { m: BTreeMap::new() };
+    let mut s = s.with_entry(String::from("a"), 1);
+    assert_eq!(s.insert_entry(String::from("b"), 2), None);
+    assert_eq!((s.m_len(), s.m_is_empty()), (2, false));
+    assert_eq!(s.get_entry("a"), Some(&1));
+    *s.get_entry_mut("b").unwrap() += 1;
+    assert!(s.contains_entry("b"));
+    s.m_extend([(String::from("c"), 4)])
+      .m_retain(|key, _| key != "c");
+    assert_eq!(s.remove_entry("b"), Some(3));
+    assert_eq!(s.take_m().len(), 1);
+  }
+}
+
+mod an_array_stated_type_bounds_its_element {
+  use std::collections::{BTreeMap, BTreeSet};
+
+  include!("an_array_stated_type_bounds_its_element.rs");
+
+  #[test]
+  fn every_row_exists_for_a_sized_element() {
+    // `T` is `?Sized` on the item, and `[T; 2]` needs it `Sized` wherever it is written.
+    let s: S<u8, BTreeMap<u32, [u8; 2]>, BTreeSet<[u8; 2]>> = S {
+      m: BTreeMap::new(),
+      s: BTreeSet::new(),
+      __phantom: ::core::marker::PhantomData,
+    };
+    let mut s = s.with_entry(1, [1, 2]).with_tag([1, 2]);
+    assert_eq!(s.insert_entry(2, [3, 4]), None);
+    assert!(s.insert_tag([3, 4]));
+    assert_eq!((s.m_len(), s.s_len()), (2, 2));
+    assert!(!s.m_is_empty() && !s.s_is_empty());
+    assert_eq!(s.get_entry(&1), Some(&[1, 2]));
+    s.get_entry_mut(&2).unwrap()[0] = 5;
+    assert!(s.contains_entry(&2) && s.contains_tag(&[3, 4]));
+    s.m_extend([(3, [6, 7])]).m_retain(|key, _| *key != 3);
+    s.s_extend([[6, 7]]).s_retain(|tag| tag[0] != 6);
+    assert_eq!(s.remove_entry(&2), Some([5, 4]));
+    assert!(s.remove_tag(&[3, 4]));
+    assert_eq!(s.take_m().len(), 1);
+    assert_eq!(s.take_s().len(), 1);
+  }
+}
+
+mod concrete_storage_bounds_the_type_its_equality_gives {
+  use std::collections::{BTreeMap, BTreeSet};
+
+  include!("concrete_storage_bounds_the_type_its_equality_gives.rs");
+
+  #[test]
+  fn every_row_exists_for_the_storage_s_types() {
+    // The where-clause equates the storage's value and member with `?Sized` parameters: the rows
+    // bound those, and the projections, which name no parameter, are not bounded themselves.
+    let s: S<u8, u8> = S {
+      m: BTreeMap::new(),
+      s: BTreeSet::new(),
+      __phantom: ::core::marker::PhantomData,
+    };
+    let mut s = s.with_entry(1, 1).with_tag(1);
+    assert_eq!(s.insert_entry(2, 2), None);
+    assert!(s.insert_tag(2));
+    assert_eq!((s.m_len(), s.s_len()), (2, 2));
+    assert!(!s.m_is_empty() && !s.s_is_empty());
+    assert_eq!(s.get_entry(&1), Some(&1));
+    *s.get_entry_mut(&2).unwrap() += 1;
+    assert!(s.contains_entry(&2) && s.contains_tag(&2));
+    s.m_extend([(3, 3)]).m_retain(|key, _| *key != 3);
+    s.s_extend([3]).s_retain(|tag| *tag != 3);
+    assert_eq!(s.remove_entry(&2), Some(3));
+    assert!(s.remove_tag(&2));
+    assert_eq!(s.take_m().len(), 1);
+    assert_eq!(s.take_s().len(), 1);
+  }
+}
+
+mod lifetime_only_storage_bounds_its_projection_sized {
+  use std::collections::{BTreeMap, BTreeSet};
+
+  include!("lifetime_only_storage_bounds_its_projection_sized.rs");
+
+  #[test]
+  fn every_row_exists_for_the_storage_s_types() {
+    // The storage names only `'a`, and the where-clause equates its value and member with
+    // `?Sized` parameters: the projections are bounded, and normalise to those parameters.
+    let s: S<'static, &'static str, u32> = S {
+      m: BTreeMap::new(),
+      s: BTreeSet::new(),
+      __phantom: ::core::marker::PhantomData,
+    };
+    let mut s = s.with_entry("a", 1).with_tag("a");
+    assert_eq!(s.insert_entry("b", 2), None);
+    assert!(s.insert_tag("b"));
+    assert_eq!((s.m_len(), s.s_len()), (2, 2));
+    assert!(!s.m_is_empty() && !s.s_is_empty());
+    assert_eq!(s.get_entry("a"), Some(&1));
+    *s.get_entry_mut("b").unwrap() += 1;
+    assert!(s.contains_entry("b") && s.contains_tag("b"));
+    s.m_extend([("c", 3)]).m_retain(|key, _| *key != "c");
+    s.s_extend(["c"]).s_retain(|tag| *tag != "c");
+    assert_eq!(s.remove_entry("b"), Some(3));
+    assert!(s.remove_tag("b"));
+    assert_eq!(s.take_m().len(), 1);
+    assert_eq!(s.take_s().len(), 1);
   }
 }

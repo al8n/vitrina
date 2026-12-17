@@ -70,6 +70,7 @@ impl<'a> S<'a> {
     ) -> ::core::option::Option<u32>
     where
         HashMap<&'a str, u32>: ::vitrina::Mapping<Key = &'a str, Value = u32>,
+        &'a str: ::core::marker::Sized,
     {
         <HashMap<
             &'a str,
@@ -81,6 +82,7 @@ impl<'a> S<'a> {
     pub fn with_word(mut self, __vitrina_key: &'a str, __vitrina_value: u32) -> Self
     where
         HashMap<&'a str, u32>: ::vitrina::Mapping<Key = &'a str, Value = u32>,
+        &'a str: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <HashMap<
@@ -100,6 +102,7 @@ impl<'a> S<'a> {
     ) -> &mut Self
     where
         HashMap<&'a str, u32>: ::vitrina::Mapping<Key = &'a str, Value = u32>,
+        &'a str: ::core::marker::Sized,
     {
         <HashMap<
             &'a str,
@@ -130,6 +133,7 @@ impl<'a> S<'a> {
     ) -> &mut Self
     where
         HashMap<&'a str, u32>: ::vitrina::Mapping<Key = &'a str, Value = u32>,
+        &'a str: ::core::marker::Sized,
     {
         <HashMap<
             &'a str,

@@ -23,6 +23,7 @@ impl<T> S<T> {
     ) -> ::core::option::Option<&T>
     where
         HashMap<String, usize>: ::vitrina::MapLookup<__VitrinaI, Value = T>,
+        T: ::core::marker::Sized,
     {
         <HashMap<
             String,
@@ -36,6 +37,7 @@ impl<T> S<T> {
     ) -> ::core::option::Option<&mut T>
     where
         HashMap<String, usize>: ::vitrina::MapLookup<__VitrinaI, Value = T>,
+        T: ::core::marker::Sized,
     {
         <HashMap<
             String,
@@ -91,6 +93,7 @@ impl<T> S<T> {
     ) -> &mut Self
     where
         HashMap<String, usize>: ::vitrina::Mapping<Key = String, Value = T>,
+        T: ::core::marker::Sized,
     {
         <HashMap<
             String,
@@ -119,6 +122,7 @@ impl<T> S<T> {
     ) -> &mut Self
     where
         HashMap<String, usize>: ::vitrina::Mapping<Key = String, Value = T>,
+        T: ::core::marker::Sized,
     {
         <HashMap<
             String,
@@ -176,6 +180,7 @@ impl<T> S<T> {
     ) -> &mut Self
     where
         BTreeSet<usize>: ::vitrina::Set<Member = T>,
+        T: ::core::marker::Sized,
     {
         <BTreeSet<usize> as ::vitrina::Set>::extend_from(&mut self.tags, __vitrina_iter);
         self
@@ -199,6 +204,7 @@ impl<T> S<T> {
     ) -> &mut Self
     where
         BTreeSet<usize>: ::vitrina::Set<Member = T>,
+        T: ::core::marker::Sized,
     {
         <BTreeSet<usize> as ::vitrina::Set>::retain(&mut self.tags, __vitrina_f);
         self

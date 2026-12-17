@@ -73,6 +73,7 @@ impl<
     ) -> &mut Self
     where
         B: ::vitrina::Set<Member = T>,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::extend_from(&mut self.tags, __vitrina_iter);
         self
@@ -94,6 +95,7 @@ impl<
     ) -> &mut Self
     where
         B: ::vitrina::Set<Member = T>,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::retain(&mut self.tags, __vitrina_f);
         self
@@ -126,6 +128,7 @@ impl<
     ) -> ::core::option::Option<&V>
     where
         M: ::vitrina::MapLookup<__VitrinaI, Value = V>,
+        V: ::core::marker::Sized,
     {
         <M as ::vitrina::MapLookup<__VitrinaI>>::get(&self.index, __vitrina_key)
     }
@@ -136,6 +139,7 @@ impl<
     ) -> ::core::option::Option<&mut V>
     where
         M: ::vitrina::MapLookup<__VitrinaI, Value = V>,
+        V: ::core::marker::Sized,
     {
         <M as ::vitrina::MapLookup<__VitrinaI>>::get_mut(&mut self.index, __vitrina_key)
     }
@@ -190,6 +194,7 @@ impl<
     where
         M: ::vitrina::Mapping<Key = K, Value = V>,
         K: ::core::marker::Sized,
+        V: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::extend_from(&mut self.index, __vitrina_iter);
         self
@@ -212,6 +217,8 @@ impl<
     ) -> &mut Self
     where
         M: ::vitrina::Mapping<Key = K, Value = V>,
+        K: ::core::marker::Sized,
+        V: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::retain(&mut self.index, __vitrina_f);
         self

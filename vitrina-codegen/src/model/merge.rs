@@ -48,6 +48,7 @@ impl StructModel {
     merge_field(
       self.defaults(),
       self.generics(),
+      self.crate_path(),
       field,
       &field_site(index, field),
     )
@@ -68,6 +69,7 @@ impl StructModel {
         merge_field(
           self.defaults(),
           self.generics(),
+          self.crate_path(),
           field,
           &field_site(index, field),
         )
@@ -954,6 +956,7 @@ impl<S> Merged<S> {
 fn merge_field(
   defaults: &Families,
   generics: &Generics,
+  crate_path: &Path,
   field: &FieldModel,
   site: &Site,
 ) -> Result<FieldModel, ModelError> {
@@ -1065,7 +1068,7 @@ fn merge_field(
   }
 
   let vec = merge_vec(defaults, field, &cx)?;
-  let map = merge_map(defaults, field, &cx)?;
+  let map = merge_map(defaults, crate_path, field, &cx)?;
   let members = merge_members(defaults, field, &cx)?;
 
   let mut families = Families::new();
@@ -1329,6 +1332,7 @@ fn merge_vec(
 /// Merges the `map` table: each row's switch.
 fn merge_map(
   defaults: &Families,
+  crate_path: &Path,
   field: &FieldModel,
   cx: &FieldCx<'_>,
 ) -> Result<MapTable, ModelError> {
@@ -1380,6 +1384,28 @@ fn merge_map(
       &[("key", shape.key(), key), ("value", shape.value(), value)],
       cx.site,
     )?;
+    // A key stated as the field's own `Value`, or a value as its own `Key`, read exactly as the
+    // emitter reads a projection it leaves out of the clause.
+    for (option, stated, named, other) in [
+      ("key", shape.key(), key, "Value"),
+      ("value", shape.value(), value, "Key"),
+    ] {
+      let crossed = stated.is_some_and(|stated| {
+        crate::emit::own_projection(
+          stated,
+          field.ty(),
+          crate_path,
+          crate::emit::ShapeTrait::Mapping,
+        ) == Some(other)
+      });
+      if named && crossed {
+        return Err(refuse(
+          cx.site,
+          EntrySite::new(ShapeWord::Map.word(), 0).with_option(option),
+          Rule::CrossedProjection(option),
+        ));
+      }
+    }
   }
   Ok(table)
 }

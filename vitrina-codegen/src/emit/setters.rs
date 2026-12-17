@@ -365,7 +365,7 @@ fn clear(
       } else {
         quote!(#c::Set)
       };
-      if cx.field.mentions_generic(cx.item.generics) {
+      if super::table_generics::mentions(ty, cx.item.generics) {
         let subject = predicate_subject(ty);
         predicates.push(quote!(#subject: #shape_trait));
       }
@@ -543,7 +543,15 @@ fn take(
 ) -> Result<(), ModelError> {
   let ty = cx.ty();
   let mut predicates = Vec::new();
-  if cx.field.mentions_generic(cx.item.generics) {
+  let generic = match cx.field.shape() {
+    FieldShape::Map(_) | FieldShape::Members(_) => {
+      super::table_generics::mentions(ty, cx.item.generics)
+    }
+    FieldShape::Plain | FieldShape::Option(_) | FieldShape::Vec(_) => {
+      cx.field.mentions_generic(cx.item.generics)
+    }
+  };
+  if generic {
     let subject = predicate_subject(ty);
     predicates.push(quote!(#subject: ::core::default::Default));
   }

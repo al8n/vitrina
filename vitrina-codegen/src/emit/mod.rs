@@ -31,6 +31,7 @@ mod method;
 mod names;
 mod options;
 mod setters;
+mod table_generics;
 mod tables;
 mod views;
 

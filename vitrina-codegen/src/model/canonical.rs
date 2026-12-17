@@ -68,7 +68,11 @@ impl VisitMut for LifetimeSyntax {
     self.in_signature = previous;
   }
 
-  fn visit_macro_mut(&mut self, _: &mut syn::Macro) {}
+  fn visit_macro_mut(&mut self, mac: &mut syn::Macro) {
+    for segment in &mut mac.path.segments {
+      segment.ident = segment.ident.unraw();
+    }
+  }
 
   fn visit_attribute_mut(&mut self, _: &mut syn::Attribute) {}
 }
@@ -91,6 +95,16 @@ impl VisitMut for ConstSyntax {
 
   fn visit_path_mut(&mut self, path: &mut Path) {
     canonicalize_path(path);
+  }
+
+  fn visit_expr_call_mut(&mut self, call: &mut syn::ExprCall) {
+    drop_trailing(&mut call.args);
+    visit_mut::visit_expr_call_mut(self, call);
+  }
+
+  fn visit_expr_method_call_mut(&mut self, call: &mut syn::ExprMethodCall) {
+    drop_trailing(&mut call.args);
+    visit_mut::visit_expr_method_call_mut(self, call);
   }
 
   fn visit_type_mut(&mut self, ty: &mut Type) {

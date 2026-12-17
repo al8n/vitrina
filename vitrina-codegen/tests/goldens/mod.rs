@@ -5225,6 +5225,46 @@ mod const_spellings_match_own_map_and_set_projections {
   }
 }
 
+mod concrete_tables_with_negation_and_qualified_constants_use_equalities {
+  #![allow(unused_parens)]
+
+  use std::collections::{BTreeMap, BTreeSet};
+
+  mod limits {
+    pub const T: usize = 0;
+  }
+
+  include!("concrete_tables_with_negation_and_qualified_constants_use_equalities.rs");
+
+  #[test]
+  fn every_row_operates_on_the_concrete_storage() {
+    let s: S<[u8; 0]> = S {
+      s: BTreeSet::new(),
+      m: BTreeMap::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.s_is_empty() && s.m_is_empty());
+    let mut s = s.with_tag([]).with_entry(1, []);
+    assert_eq!((s.s_len(), s.m_len()), (1, 1));
+    assert!(!s.insert_tag([]));
+    assert_eq!(s.insert_entry(2, []), None);
+    assert!(s.contains_tag(&[]) && s.contains_entry(&1));
+    assert_eq!(s.get_entry(&1), Some(&[]));
+    assert_eq!(s.get_entry_mut(&2), Some(&mut []));
+    s.s_extend([[]]).s_retain(|_| true);
+    s.m_extend([(3, [])]).m_retain(|key, _| *key != 3);
+    assert!(s.remove_tag(&[]));
+    assert_eq!(s.remove_entry(&2), Some([]));
+    s.clear_s().clear_m();
+    assert!(s.s_is_empty() && s.m_is_empty());
+    let mut s = s.with_tag([]).with_entry(4, []).without_s().without_m();
+    assert!(s.s_is_empty() && s.m_is_empty());
+    assert!(s.insert_tag([]));
+    assert_eq!(s.insert_entry(5, []), None);
+    assert_eq!((s.take_s().len(), s.take_m().len()), (1, 1));
+  }
+}
+
 mod a_bound_of_the_field_or_the_row_equates_concrete_storage {
   use std::collections::{BTreeMap, BTreeSet};
 

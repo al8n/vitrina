@@ -271,6 +271,21 @@ impl Default for VecShape {
 /// a nominal type's own declaration must also be supplied by the caller. User-written bounds are
 /// not inspected for structural requirements: for example, a bound `F: Set<Member = [T; 2]>`
 /// with `T: ?Sized` also needs a field or row bound `T: Sized`.
+///
+/// A row writes a predicate of its own on the field's type: a lookup on any field, through
+/// `MapLookup<__VitrinaI>`, whose supertrait is `Mapping`, and the other rows, `clear` and
+/// `without` on a field whose type names a parameter of the item, or starts a path with one's name,
+/// as `N::SIZE` does beside a const parameter `N`. Where the field's type writes out a type with a
+/// lifetime binder, a callback such as `fn(&str)` or `Box<dyn Fn(&str)>`, a predicate on it whose
+/// trait is `Mapping` or `MapLookup`, directly or through a supertrait, among the item's
+/// where-clause or the field's or the row's bounds, is a second where-clause candidate: the trait
+/// solver of Rust 1.87 to at least 1.100.1 reads each written occurrence of such a type as a
+/// distinct type, and reports E0283 or E0284 at the generated method. The next-generation solver
+/// accepts the code. Write the callback type once as an alias and name the alias in the field's
+/// type and in the bound, or leave out a bound the item does not need. On Rust 1.87 to 1.89, where
+/// such a field's type names a parameter of the item, a bound whose subject is the projection that
+/// holds the callback type, such as `Value<F>: Copy` on `BTreeMap<K, fn(&str)>`, is refused at a
+/// row that names it (E0282); 1.95 and later accept it, and the same alias avoids it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapShape {
   singular: Option<Ident>,
@@ -318,7 +333,9 @@ impl Default for MapShape {
 ///
 /// A stated member must equal the field's associated member for each row that names it. An
 /// unstated member uses the associated type directly. The lifetime, explicit binder and `Sized`
-/// rules are the same as for the key and value of [`MapShape`].
+/// rules are the same as for the key and value of [`MapShape`], and so is its limitation on a
+/// field whose type writes out a type with a lifetime binder, with `Set` and
+/// `SetLookup<__VitrinaI>` in place of `Mapping` and `MapLookup<__VitrinaI>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetShape {
   singular: Option<Ident>,

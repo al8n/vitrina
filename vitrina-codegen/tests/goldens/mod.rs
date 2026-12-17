@@ -5031,12 +5031,12 @@ mod a_nested_element_is_bound_sized {
     pair[1]
   }
 
-  fn ignore(_: &u8, _: [W<'_, u8>; 2]) {}
+  fn ignore(_: [W<'_, u8>; 2]) {}
 
   #[test]
   fn every_row_exists_for_a_sized_element() {
     // `T` is `?Sized` on the item, and `[T]` and `[T; 2]` need it `Sized` wherever they nest.
-    type Pair = for<'a> fn(&'a u8, [W<'a, u8>; 2]);
+    type Pair = fn([W<'_, u8>; 2]);
     let s: S<u8, BTreeMap<u32, Box<[u8]>>, BTreeSet<fn([u8; 2]) -> u8>, BTreeMap<u32, Pair>> = S {
       m: BTreeMap::new(),
       s: BTreeSet::new(),
@@ -5069,6 +5069,132 @@ mod a_nested_element_is_bound_sized {
       (s.take_m().len(), s.take_s().len(), s.take_n().len()),
       (1, 1, 1)
     );
+  }
+}
+
+mod parenthesized_trait_arguments_bound_nonfinal_elements {
+  #![allow(clippy::type_complexity)]
+
+  use core::ops::Fn as Callback;
+  use std::collections::BTreeMap;
+
+  include!("parenthesized_trait_arguments_bound_nonfinal_elements.rs");
+
+  fn bare(_: u8, _: u8) {}
+
+  #[test]
+  fn named_rows_exist_for_sized_arguments() {
+    type Pair = Box<dyn Fn(u8, u8)>;
+    type TripleMut = Box<dyn FnMut(u8, u8, u16)>;
+    type Once = Box<dyn FnOnce(u8, u8)>;
+    type Nested = Box<dyn Fn(u8, [u8; 2]) -> [u8; 2]>;
+    type Bare = fn(u8, u8);
+    type M<T> = BTreeMap<u8, T>;
+    let mut s: S<u8, M<Pair>, M<TripleMut>, M<Once>, M<Pair>, M<Pair>, M<Nested>, M<Bare>> = S {
+      first: M::new(),
+      middle: M::new(),
+      once: M::new(),
+      alias: M::new(),
+      last: M::new(),
+      nested: M::new(),
+      bare: M::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_first(1, Box::new(|_, _| {})).is_none());
+    assert!(s.insert_middle(1, Box::new(|_, _, _| {})).is_none());
+    assert!(s.insert_once(1, Box::new(|_, _| {})).is_none());
+    assert!(s.insert_alias(1, Box::new(|_, _| {})).is_none());
+    assert!(s.insert_last(1, Box::new(|_, _| {})).is_none());
+    assert!(s.insert_nested(1, Box::new(|_, values| values)).is_none());
+    assert!(s.insert_bare(1, bare).is_none());
+    assert_eq!(s.take_first().len(), 1);
+    assert_eq!(s.take_middle().len(), 1);
+    assert_eq!(s.take_once().len(), 1);
+    assert_eq!(s.take_alias().len(), 1);
+    assert_eq!(s.take_last().len(), 1);
+    assert_eq!(s.take_nested().len(), 1);
+    assert_eq!(s.take_bare().len(), 1);
+
+    // The struct itself need not constrain `T` to `Sized`.
+    let _: Option<S<str, (), (), (), (), (), (), ()>> = None;
+  }
+}
+
+mod equality_bounds_keep_the_original_types_and_closed_binders {
+  #![allow(non_camel_case_types, clippy::type_complexity)]
+  #![allow(
+    single_use_lifetimes,
+    reason = "the fixture tests preservation of an explicit binder and raw lifetime"
+  )]
+
+  use std::collections::{BTreeMap, BTreeSet};
+
+  pub struct W<'a, T: ?Sized>(&'a (), T);
+
+  include!("equality_bounds_keep_the_original_types_and_closed_binders.rs");
+
+  fn f(_: [W<'_, u8>; 2]) {}
+
+  #[test]
+  fn original_rhs_types_compile_and_the_rows_work() {
+    let mut s: S<u8, u8> = S {
+      m: BTreeMap::new(),
+      s: BTreeSet::new(),
+      n: BTreeSet::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_entry(1, Box::new(|_| {})).is_none());
+    assert!(s.insert_member(1));
+    assert!(s.insert_function(f));
+    assert_eq!(s.take_m().len(), 1);
+    assert_eq!(s.take_s().len(), 1);
+    assert_eq!(s.take_n().len(), 1);
+  }
+}
+
+mod projections_match_grouped_lengths_raw_and_elided_lifetimes {
+  #![allow(unused_parens)]
+
+  use std::collections::{BTreeMap, BTreeSet};
+
+  include!("projections_match_grouped_lengths_raw_and_elided_lifetimes.rs");
+
+  fn f(_: &str) {}
+
+  #[test]
+  fn equivalent_projection_spellings_do_not_form_recursive_equalities() {
+    let s = S {
+      s: BTreeSet::<[u8; 2]>::new(),
+      words: BTreeMap::new(),
+      functions: BTreeSet::new(),
+    };
+    let callback: fn(&str) = f;
+    let mut s = s
+      .with_member([0, 0])
+      .with_word("b", 7)
+      .with_function(callback);
+    assert!(s.insert_member([1, 2]));
+    assert_eq!(s.insert_word("a", 3), None);
+    assert!(!s.insert_function(callback));
+    assert_eq!(s.functions_len(), 1);
+    assert_eq!(s.get_word("a"), Some(&3));
+    *s.get_word_mut("a").unwrap() += 1;
+    assert!(s.contains_word("a"));
+    assert!(s.contains_member(&[1, 2]));
+    assert!(s.contains_function(&callback));
+    assert!(s.remove_function(&callback));
+    assert!(s.functions_is_empty());
+    s.s_extend([[3, 4]]).s_retain(|member| member[0] != 3);
+    s.words_extend([("c", 5)])
+      .words_retain(|key, _| *key != "c");
+    s.functions_extend([callback]).functions_retain(|_| true);
+    assert!(s.remove_member(&[0, 0]));
+    assert_eq!(s.remove_word("b"), Some(7));
+    assert_eq!((s.s_len(), s.words_len(), s.functions_len()), (1, 1, 1));
+    assert!(!s.s_is_empty() && !s.words_is_empty() && !s.functions_is_empty());
+    assert_eq!(s.take_s().len(), 1);
+    assert_eq!(s.take_words().get("a"), Some(&4));
+    assert_eq!(s.take_functions().len(), 1);
   }
 }
 
@@ -5111,26 +5237,26 @@ mod an_equivalent_spelling_of_an_own_projection_is_left_out {
 
   fn ignore(_: u8) {}
 
-  fn drop_it(_: u8) {}
-
   #[test]
   fn every_row_exists_in_any_spelling_of_the_field_s_type() {
     let s: S<u8> = S {
       s: BTreeSet::new(),
       m: BTreeMap::new(),
     };
-    let mut s = s.with_tag(ignore).with_entry(1, 1);
-    assert!(s.insert_tag(drop_it));
+    let callback: fn(u8) = ignore;
+    let mut s = s.with_tag(callback).with_entry(1, 1);
+    assert!(!s.insert_tag(callback));
     assert_eq!(s.insert_entry(2, 2), None);
-    assert_eq!((s.s_len(), s.m_len()), (2, 2));
+    assert_eq!((s.s_len(), s.m_len()), (1, 2));
     assert!(!s.s_is_empty() && !s.m_is_empty());
-    assert!(s.contains_tag(&(ignore as fn(u8))));
+    assert!(s.contains_tag(&callback));
+    assert!(s.remove_tag(&callback));
+    assert!(s.s_is_empty());
     assert_eq!(s.get_entry(&1), Some(&1));
     *s.get_entry_mut(&2).unwrap() += 1;
     assert!(s.contains_entry(&2));
-    s.s_extend([ignore as fn(u8)]).s_retain(|_| true);
+    s.s_extend([callback]).s_retain(|_| true);
     s.m_extend([(3, 3)]).m_retain(|key, _| *key != 3);
-    assert!(s.remove_tag(&(drop_it as fn(u8))));
     assert_eq!(s.remove_entry(&2), Some(3));
     assert_eq!((s.take_s().len(), s.take_m().len()), (1, 1));
   }

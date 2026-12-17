@@ -155,6 +155,10 @@ pub enum FieldIdent {
 /// states.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
+#[allow(
+  clippy::large_enum_variant,
+  reason = "boxing a shape would change the public variants and add an allocation"
+)]
 pub enum FieldShape {
   /// No shape word.
   Plain,
@@ -267,13 +271,21 @@ impl Default for VecShape {
 ///   `&str` or `'_`, is refused with `Rule::ElidedLifetimeInStatedType` where a row names it. A
 ///   lifetime that a path hides, `Cow<str>` for `Cow<'a, str>`, cannot be seen in the tokens, and
 ///   rustc refuses the clause (E0106).
+/// - **Explicit higher-ranked binders are refused** with `Rule::ExplicitBinderInShape` in a stated
+///   key or value, even inside a nested type. The same rule refuses an equality under a nonempty
+///   `for<…>` on its predicate or trait bound when an enabled row reads it. The model does not
+///   compare bound lifetimes by position. Omit the stated type to use the field's projection.
+///   Elided lifetimes in `fn` and `Fn(…)` signatures and binders closed inside an equality's
+///   right-hand type remain available. A macro's tokens are not inspected.
 /// - **The rows need the key and the value `Sized`.** Each row that names one bounds it, and each
 ///   element its well-formedness needs `Sized` wherever it nests: `T` in `[T; 2]`, in `Box<[T]>`
 ///   and in `fn([T; 2])`. An element that names a lifetime a `for<…>` binds, or one a signature
 ///   elides, is one rustc does not check, and is not bound. The model does not see a declaration:
-///   a nominal type's own requirement, `T: Sized` for `Vec<T>`, is not bound, nor is an element in
-///   a signature written as a path, `fn([W<T>; 2])`, which may hide such a lifetime. A bound of the
-///   field or the row states what those need.
+///   a nominal type's own requirement, `T: Sized` for `Vec<T>`, is not bound. Nor is an element in
+///   a signature if it contains a path that may hide such a lifetime, including a path inside a
+///   composite element such as `fn([(T, W<U>); 2])`. Even an unqualified `u8` can name an alias;
+///   `::core::primitive::u8` names the primitive. A bound of the field or row states what those
+///   elements need.
 /// - **On a field whose type names no parameter of the item,** the rows bound instead the type an
 ///   equality gives the key or the value, `HashMap<String, u8>: vitrina::Mapping<Value = V>`, read
 ///   through the runtime's path and in the canonical form as above. An equality in the item's
@@ -335,8 +347,14 @@ impl Default for MapShape {
 ///   where-clause cannot elide one. A member that elides one, `&str` or `'_`, is refused with
 ///   `Rule::ElidedLifetimeInStatedType` where a row names it. A lifetime that a path hides,
 ///   `Cow<str>`, cannot be seen in the tokens, and rustc refuses the clause (E0106).
+/// - **Explicit higher-ranked binders are refused** with `Rule::ExplicitBinderInShape` in a stated
+///   member, or on a predicate or trait bound whose equality an enabled row reads, as for
+///   [`MapShape`]. A binder closed inside the equality's right-hand type is allowed.
 /// - **The rows need the member `Sized`,** and bound it, its nested elements and the type an
-///   equality gives it as a map's rows bound the key and value.
+///   equality gives it as a map's rows bound the key and value. An element in a signature that
+///   contains a path which may hide a lifetime is not bound, even when the path is inside a
+///   composite element, as with `fn([(T, W<U>); 2])`. An unqualified `u8` may be an alias; write
+///   `::core::primitive::u8` to name the primitive, or state the needed bound on the field or row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetShape {
   singular: Option<Ident>,

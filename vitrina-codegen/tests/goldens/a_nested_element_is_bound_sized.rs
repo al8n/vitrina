@@ -254,10 +254,10 @@ impl<T: ?Sized, M, B, N> S<T, M, B, N> {
     pub fn get_pair<__VitrinaI: ?::core::marker::Sized>(
         &self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&for<'a> fn(&'a u8, [W<'a, T>; 2])>
+    ) -> ::core::option::Option<&fn([W<'_, T>; 2])>
     where
-        N: ::vitrina::MapLookup<__VitrinaI, Value = for<'a> fn(&'a u8, [W<'a, T>; 2])>,
-        (for<'a> fn(&'a u8, [W<'a, T>; 2])): ::core::marker::Sized,
+        N: ::vitrina::MapLookup<__VitrinaI, Value = fn([W<'_, T>; 2])>,
+        fn([W<'_, T>; 2]): ::core::marker::Sized,
     {
         <N as ::vitrina::MapLookup<__VitrinaI>>::get(&self.n, __vitrina_key)
     }
@@ -265,10 +265,10 @@ impl<T: ?Sized, M, B, N> S<T, M, B, N> {
     pub fn get_pair_mut<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&mut for<'a> fn(&'a u8, [W<'a, T>; 2])>
+    ) -> ::core::option::Option<&mut fn([W<'_, T>; 2])>
     where
-        N: ::vitrina::MapLookup<__VitrinaI, Value = for<'a> fn(&'a u8, [W<'a, T>; 2])>,
-        (for<'a> fn(&'a u8, [W<'a, T>; 2])): ::core::marker::Sized,
+        N: ::vitrina::MapLookup<__VitrinaI, Value = fn([W<'_, T>; 2])>,
+        fn([W<'_, T>; 2]): ::core::marker::Sized,
     {
         <N as ::vitrina::MapLookup<__VitrinaI>>::get_mut(&mut self.n, __vitrina_key)
     }
@@ -286,12 +286,12 @@ impl<T: ?Sized, M, B, N> S<T, M, B, N> {
     pub fn insert_pair(
         &mut self,
         __vitrina_key: ::vitrina::Key<N>,
-        __vitrina_value: for<'a> fn(&'a u8, [W<'a, T>; 2]),
-    ) -> ::core::option::Option<for<'a> fn(&'a u8, [W<'a, T>; 2])>
+        __vitrina_value: fn([W<'_, T>; 2]),
+    ) -> ::core::option::Option<fn([W<'_, T>; 2])>
     where
-        N: ::vitrina::Mapping<Value = for<'a> fn(&'a u8, [W<'a, T>; 2])>,
+        N: ::vitrina::Mapping<Value = fn([W<'_, T>; 2])>,
         ::vitrina::Key<N>: ::core::marker::Sized,
-        (for<'a> fn(&'a u8, [W<'a, T>; 2])): ::core::marker::Sized,
+        fn([W<'_, T>; 2]): ::core::marker::Sized,
     {
         <N as ::vitrina::Mapping>::insert(&mut self.n, __vitrina_key, __vitrina_value)
     }
@@ -300,12 +300,12 @@ impl<T: ?Sized, M, B, N> S<T, M, B, N> {
     pub fn with_pair(
         mut self,
         __vitrina_key: ::vitrina::Key<N>,
-        __vitrina_value: for<'a> fn(&'a u8, [W<'a, T>; 2]),
+        __vitrina_value: fn([W<'_, T>; 2]),
     ) -> Self
     where
-        N: ::vitrina::Mapping<Value = for<'a> fn(&'a u8, [W<'a, T>; 2])>,
+        N: ::vitrina::Mapping<Value = fn([W<'_, T>; 2])>,
         ::vitrina::Key<N>: ::core::marker::Sized,
-        (for<'a> fn(&'a u8, [W<'a, T>; 2])): ::core::marker::Sized,
+        fn([W<'_, T>; 2]): ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <N as ::vitrina::Mapping>::insert(&mut self.n, __vitrina_key, __vitrina_value);
@@ -315,13 +315,13 @@ impl<T: ?Sized, M, B, N> S<T, M, B, N> {
     pub fn n_extend(
         &mut self,
         __vitrina_iter: impl ::core::iter::IntoIterator<
-            Item = (::vitrina::Key<N>, for<'a> fn(&'a u8, [W<'a, T>; 2])),
+            Item = (::vitrina::Key<N>, fn([W<'_, T>; 2])),
         >,
     ) -> &mut Self
     where
-        N: ::vitrina::Mapping<Value = for<'a> fn(&'a u8, [W<'a, T>; 2])>,
+        N: ::vitrina::Mapping<Value = fn([W<'_, T>; 2])>,
         ::vitrina::Key<N>: ::core::marker::Sized,
-        (for<'a> fn(&'a u8, [W<'a, T>; 2])): ::core::marker::Sized,
+        fn([W<'_, T>; 2]): ::core::marker::Sized,
     {
         <N as ::vitrina::Mapping>::extend_from(&mut self.n, __vitrina_iter);
         self
@@ -330,10 +330,10 @@ impl<T: ?Sized, M, B, N> S<T, M, B, N> {
     pub fn remove_pair<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<for<'a> fn(&'a u8, [W<'a, T>; 2])>
+    ) -> ::core::option::Option<fn([W<'_, T>; 2])>
     where
-        N: ::vitrina::MapLookup<__VitrinaI, Value = for<'a> fn(&'a u8, [W<'a, T>; 2])>,
-        (for<'a> fn(&'a u8, [W<'a, T>; 2])): ::core::marker::Sized,
+        N: ::vitrina::MapLookup<__VitrinaI, Value = fn([W<'_, T>; 2])>,
+        fn([W<'_, T>; 2]): ::core::marker::Sized,
     {
         <N as ::vitrina::MapLookup<__VitrinaI>>::remove(&mut self.n, __vitrina_key)
     }
@@ -342,13 +342,13 @@ impl<T: ?Sized, M, B, N> S<T, M, B, N> {
         &mut self,
         __vitrina_f: impl ::core::ops::FnMut(
             &::vitrina::Key<N>,
-            &mut for<'a> fn(&'a u8, [W<'a, T>; 2]),
+            &mut fn([W<'_, T>; 2]),
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        N: ::vitrina::Mapping<Value = for<'a> fn(&'a u8, [W<'a, T>; 2])>,
+        N: ::vitrina::Mapping<Value = fn([W<'_, T>; 2])>,
         ::vitrina::Key<N>: ::core::marker::Sized,
-        (for<'a> fn(&'a u8, [W<'a, T>; 2])): ::core::marker::Sized,
+        fn([W<'_, T>; 2]): ::core::marker::Sized,
     {
         <N as ::vitrina::Mapping>::retain(&mut self.n, __vitrina_f);
         self

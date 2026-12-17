@@ -51,10 +51,15 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   parameter, the rows bound instead the type that an equality gives the projection, read through
   the runtime's path: one in the item's where-clause or the field's own bounds in every row of the
   field, and one in a row's own bounds in that row.
+- A stated key, value or member containing a nonempty explicit `for<…>` binder is refused with
+  `ExplicitBinderInShape`, as is an equality under such a predicate or trait bound when an enabled
+  row reads it. The model does not compare bound lifetimes by position; omitting the stated type
+  uses the projection. Elided lifetimes in function signatures and binders closed within an
+  equality's right-hand type remain supported.
 - `ShapeWord::WORDS` lists every shape word. `ShapeWord::ALL` keeps 0.1.0's type and value, the
   two words `option` and `vec`, and is deprecated.
 - The rules `TwoShapeWords`, `NeedsShape`, `UnknownTableKey`, `TableOptionAtTypeLevel`,
-  `ConstTableMethod`, `ElidedLifetimeInStatedType` and `CrossedProjection`. The message of
+  `ConstTableMethod`, `ElidedLifetimeInStatedType`, `ExplicitBinderInShape` and `CrossedProjection`. The message of
   `AppendWithoutItem` names every table, since a `map` or `members` field breaks it too, and on
   those fields its site names the word.
 - In `skip(...)`, a key that several tables share, such as `insert`, names the row of each of

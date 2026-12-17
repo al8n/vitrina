@@ -25,7 +25,7 @@ mod variant;
 mod vec;
 mod words;
 
-pub(crate) use canonical::{canonical, canonical_path, same_type};
+pub(crate) use canonical::{canonical, same_type};
 pub use common::CommonOptions;
 pub use ctor::{CtorArg, CtorModel, CtorRole, Init};
 pub use default::{

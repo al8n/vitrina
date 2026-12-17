@@ -24,6 +24,7 @@ extern crate std;
 
 mod impls;
 mod macros;
+mod nullness;
 mod sequence;
 mod traits;
 mod viewer;
@@ -31,6 +32,7 @@ mod viewer;
 #[doc(hidden)]
 pub mod __private;
 
+pub use nullness::Nullness;
 pub use sequence::{Item, Sequence};
 pub use traits::{
   ConstOptionViewable, ConstOptionViewableMut, ConstViewable, ConstViewableMut, Inner, Optional,

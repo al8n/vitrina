@@ -1,5 +1,5 @@
-//! The `Mapping` and `MapLookup` traits, the map shape, and their impls for `HashMap` and
-//! `BTreeMap`.
+//! The `Mapping` and `MapLookup` traits, the map shape, and their impls for `HashMap`, `BTreeMap`
+//! and `IndexMap`.
 
 // Every impl forwards to an inherent method by a path, and a path to a method the type does not
 // have resolves to the trait method being written: the impl then calls itself. rustc only warns
@@ -8,12 +8,15 @@
 
 #[cfg(any(feature = "std", feature = "alloc"))]
 use core::borrow::Borrow;
-#[cfg(feature = "std")]
+#[cfg(any(feature = "std", feature = "indexmap_2"))]
 use core::hash::{BuildHasher, Hash};
 #[cfg(any(feature = "std", feature = "alloc"))]
 use std::collections::BTreeMap;
 #[cfg(feature = "std")]
 use std::collections::HashMap;
+
+#[cfg(feature = "indexmap_2")]
+use indexmap_2::{Equivalent, IndexMap};
 
 /// The map shape: entries, each a key with one value, for the method families of the `map` word.
 ///
@@ -274,6 +277,73 @@ where
 
   fn remove(&mut self, key: &Q) -> Option<V> {
     BTreeMap::<K, V>::remove(self, key)
+  }
+}
+
+// `IndexMap::remove` is deprecated, for it reorders the rest in silence. `remove` here is
+// `shift_remove`, which keeps the order a user picks an `IndexMap` for.
+#[cfg(feature = "indexmap_2")]
+#[cfg_attr(docsrs, doc(cfg(feature = "indexmap_2")))]
+impl<K, V, S> Mapping for IndexMap<K, V, S>
+where
+  K: Hash + Eq,
+  S: BuildHasher,
+{
+  type Key = K;
+  type Value = V;
+
+  fn len(&self) -> usize {
+    IndexMap::<K, V, S>::len(self)
+  }
+
+  fn is_empty(&self) -> bool {
+    IndexMap::<K, V, S>::is_empty(self)
+  }
+
+  fn insert(&mut self, key: K, value: V) -> Option<V> {
+    IndexMap::<K, V, S>::insert(self, key, value)
+  }
+
+  fn retain<P: FnMut(&K, &mut V) -> bool>(&mut self, pred: P) {
+    IndexMap::<K, V, S>::retain(self, pred)
+  }
+
+  fn clear(&mut self) {
+    IndexMap::<K, V, S>::clear(self)
+  }
+
+  fn extend_from<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) {
+    <IndexMap<K, V, S> as Extend<(K, V)>>::extend(self, iter)
+  }
+}
+
+#[cfg(feature = "indexmap_2")]
+#[cfg_attr(docsrs, doc(cfg(feature = "indexmap_2")))]
+impl<K, V, S, Q> MapLookup<Q> for IndexMap<K, V, S>
+where
+  K: Hash + Eq,
+  Q: ?Sized + Hash + Equivalent<K>,
+  S: BuildHasher,
+{
+  fn get(&self, key: &Q) -> Option<&V> {
+    IndexMap::<K, V, S>::get(self, key)
+  }
+
+  fn get_mut(&mut self, key: &Q) -> Option<&mut V> {
+    IndexMap::<K, V, S>::get_mut(self, key)
+  }
+
+  fn contains_key(&self, key: &Q) -> bool {
+    IndexMap::<K, V, S>::contains_key(self, key)
+  }
+
+  /// Removes the entry under `key`, and returns its value, through `IndexMap::shift_remove`: the
+  /// rest keep their order, at O(n).
+  ///
+  /// The O(1) form is `IndexMap::swap_remove`, which moves the last entry into the removed one's
+  /// place. A generated field reaches it through its storage, `x_ref_mut().swap_remove(&key)`.
+  fn remove(&mut self, key: &Q) -> Option<V> {
+    IndexMap::<K, V, S>::shift_remove(self, key)
   }
 }
 

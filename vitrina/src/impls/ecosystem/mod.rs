@@ -13,6 +13,8 @@ mod compact_str;
 mod hipstr_0_8;
 #[cfg(feature = "hipstr_0_9")]
 mod hipstr_0_9;
+#[cfg(feature = "indexmap_2")]
+mod indexmap;
 #[cfg(feature = "smallvec_1")]
 mod smallvec;
 #[cfg(feature = "smol_str_0_3")]

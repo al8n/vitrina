@@ -1,7 +1,7 @@
 // One module for each impl, and in it one test for each method of the two traits. A test calls a
 // method as `<Members as Set>::method`, never `set.method(..)`: the method syntax would take the
 // inherent method of the type, and a trait method that only calls itself would pass. The results
-// are read back through the type's inherent methods, `Members::contains(&set, &1)`.
+// are read back through the type's inherent methods, as `holds` does.
 
 // The macros are unused in a build with no set type.
 #[allow(unused_macros)]
@@ -14,6 +14,11 @@ macro_rules! set_tests {
 
       fn make(members: &[u8]) -> Members {
         members.iter().copied().collect()
+      }
+
+      // Whether the set holds `member`, through the set's inherent `contains`.
+      fn holds(set: &Members, member: u8) -> bool {
+        Members::contains(set, &member)
       }
 
       #[test]
@@ -35,7 +40,7 @@ macro_rules! set_tests {
         assert!(<Members as Set>::insert(&mut set, 2));
         assert!(!<Members as Set>::insert(&mut set, 1));
         assert_eq!(Members::len(&set), 2);
-        assert!(Members::contains(&set, &1));
+        assert!(holds(&set, 1));
       }
 
       #[test]
@@ -48,8 +53,8 @@ macro_rules! set_tests {
         });
         assert_eq!(seen, 4);
         assert_eq!(Members::len(&set), 2);
-        assert!(Members::contains(&set, &2) && Members::contains(&set, &4));
-        assert!(!Members::contains(&set, &1));
+        assert!(holds(&set, 2) && holds(&set, 4));
+        assert!(!holds(&set, 1));
       }
 
       #[test]
@@ -65,7 +70,7 @@ macro_rules! set_tests {
         <Members as Set>::extend_from(&mut set, [2, 1, 3]);
         <Members as Set>::extend_from(&mut set, core::iter::empty());
         assert_eq!(Members::len(&set), 3);
-        assert!(Members::contains(&set, &3));
+        assert!(holds(&set, 3));
       }
 
       #[test]
@@ -81,7 +86,7 @@ macro_rules! set_tests {
         assert!(<Members as SetLookup<u8>>::remove(&mut set, &1));
         assert!(!<Members as SetLookup<u8>>::remove(&mut set, &1));
         assert_eq!(Members::len(&set), 1);
-        assert!(Members::contains(&set, &2));
+        assert!(holds(&set, 2));
       }
 
       #[test]
@@ -89,7 +94,7 @@ macro_rules! set_tests {
         let member: Member<Members> = 7;
         let mut set = make(&[]);
         <Members as Set>::insert(&mut set, member);
-        assert!(Members::contains(&set, &7));
+        assert!(holds(&set, 7));
       }
     }
   };
@@ -140,6 +145,53 @@ borrowed_lookup_tests!(
   btree_set_by_str,
   std::collections::BTreeSet<std::string::String>
 );
+
+#[cfg(feature = "indexmap_2")]
+set_tests!(
+  index_set,
+  indexmap_2::IndexSet<u8, crate::test_hasher::State>
+);
+
+#[cfg(all(feature = "indexmap_2", any(feature = "std", feature = "alloc")))]
+borrowed_lookup_tests!(
+  index_set_by_str,
+  indexmap_2::IndexSet<std::string::String, crate::test_hasher::State>
+);
+
+// `remove` is `shift_remove`, and the rest keep their order. `swap_remove`, one call away on the
+// set itself, moves the last member into the gap.
+#[cfg(feature = "indexmap_2")]
+mod index_set_order {
+  use indexmap_2::IndexSet;
+
+  use crate::{Set, SetLookup, test_hasher::State};
+
+  type Members = IndexSet<u32, State>;
+
+  fn five() -> Members {
+    (0..5).collect()
+  }
+
+  #[test]
+  fn remove_keeps_the_order_of_the_rest() {
+    let mut set = five();
+    assert!(<Members as SetLookup<u32>>::remove(&mut set, &1));
+    assert!(Members::iter(&set).copied().eq([0, 2, 3, 4]));
+
+    let mut swapped = five();
+    assert!(Members::swap_remove(&mut swapped, &1));
+    assert!(Members::iter(&swapped).copied().eq([0, 4, 2, 3]));
+  }
+
+  #[test]
+  fn insert_and_retain_keep_the_order() {
+    let mut set = five();
+    assert!(!<Members as Set>::insert(&mut set, 2));
+    assert!(<Members as Set>::insert(&mut set, 5));
+    <Members as Set>::retain(&mut set, |member| member % 2 == 0);
+    assert!(Members::iter(&set).copied().eq([0, 2, 4]));
+  }
+}
 
 // A type that writes only the required methods keeps the provided `is_empty` and `extend_from`,
 // which go through `len` and `insert`.

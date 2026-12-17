@@ -1,7 +1,7 @@
 // One module for each impl, and in it one test for each method of the two traits. A test calls a
 // method as `<Map as Mapping>::method`, never `map.method(..)`: the method syntax would take the
 // inherent method of the type, and a trait method that only calls itself would pass. The results
-// are read back through the type's inherent methods, `Map::get(&map, &1)`.
+// are read back through the type's inherent methods, as `value_under` does.
 
 // The macros are unused in a build with no map type.
 #[allow(unused_macros)]
@@ -14,6 +14,11 @@ macro_rules! mapping_tests {
 
       fn make(entries: &[(u8, u8)]) -> Map {
         entries.iter().copied().collect()
+      }
+
+      // The value under `key`, through the map's inherent `get`.
+      fn value_under(map: &Map, key: u8) -> Option<u8> {
+        Map::get(map, &key).copied()
       }
 
       #[test]
@@ -35,7 +40,7 @@ macro_rules! mapping_tests {
         assert_eq!(<Map as Mapping>::insert(&mut map, 2, 20), None);
         assert_eq!(<Map as Mapping>::insert(&mut map, 1, 11), Some(10));
         assert_eq!(Map::len(&map), 2);
-        assert_eq!(Map::get(&map, &1), Some(&11));
+        assert_eq!(value_under(&map, 1), Some(11));
       }
 
       #[test]
@@ -49,9 +54,9 @@ macro_rules! mapping_tests {
         });
         assert_eq!(seen, 4);
         assert_eq!(Map::len(&map), 2);
-        assert_eq!(Map::get(&map, &2), Some(&21));
-        assert_eq!(Map::get(&map, &4), Some(&41));
-        assert_eq!(Map::get(&map, &1), None);
+        assert_eq!(value_under(&map, 2), Some(21));
+        assert_eq!(value_under(&map, 4), Some(41));
+        assert_eq!(value_under(&map, 1), None);
       }
 
       #[test]
@@ -67,8 +72,8 @@ macro_rules! mapping_tests {
         <Map as Mapping>::extend_from(&mut map, [(2, 20), (1, 11)]);
         <Map as Mapping>::extend_from(&mut map, core::iter::empty());
         assert_eq!(Map::len(&map), 2);
-        assert_eq!(Map::get(&map, &1), Some(&11));
-        assert_eq!(Map::get(&map, &2), Some(&20));
+        assert_eq!(value_under(&map, 1), Some(11));
+        assert_eq!(value_under(&map, 2), Some(20));
       }
 
       #[test]
@@ -83,7 +88,7 @@ macro_rules! mapping_tests {
         let mut map = make(&[(1, 10)]);
         *<Map as MapLookup<u8>>::get_mut(&mut map, &1).unwrap() += 5;
         assert_eq!(<Map as MapLookup<u8>>::get_mut(&mut map, &2), None);
-        assert_eq!(Map::get(&map, &1), Some(&15));
+        assert_eq!(value_under(&map, 1), Some(15));
       }
 
       #[test]
@@ -99,7 +104,7 @@ macro_rules! mapping_tests {
         assert_eq!(<Map as MapLookup<u8>>::remove(&mut map, &1), Some(10));
         assert_eq!(<Map as MapLookup<u8>>::remove(&mut map, &1), None);
         assert_eq!(Map::len(&map), 1);
-        assert_eq!(Map::get(&map, &2), Some(&20));
+        assert_eq!(value_under(&map, 2), Some(20));
       }
 
       #[test]
@@ -108,7 +113,7 @@ macro_rules! mapping_tests {
         let value: Value<Map> = 10;
         let mut map = make(&[]);
         <Map as Mapping>::insert(&mut map, key, value);
-        assert_eq!(Map::get(&map, &1), Some(&10));
+        assert_eq!(value_under(&map, 1), Some(10));
       }
     }
   };
@@ -161,6 +166,53 @@ borrowed_lookup_tests!(
   btree_map_by_str,
   std::collections::BTreeMap<std::string::String, u8>
 );
+
+#[cfg(feature = "indexmap_2")]
+mapping_tests!(
+  index_map,
+  indexmap_2::IndexMap<u8, u8, crate::test_hasher::State>
+);
+
+#[cfg(all(feature = "indexmap_2", any(feature = "std", feature = "alloc")))]
+borrowed_lookup_tests!(
+  index_map_by_str,
+  indexmap_2::IndexMap<std::string::String, u8, crate::test_hasher::State>
+);
+
+// `remove` is `shift_remove`, and the rest keep their order. `swap_remove`, one call away on the
+// map itself, moves the last entry into the gap.
+#[cfg(feature = "indexmap_2")]
+mod index_map_order {
+  use indexmap_2::IndexMap;
+
+  use crate::{MapLookup, Mapping, test_hasher::State};
+
+  type Map = IndexMap<u32, u32, State>;
+
+  fn five() -> Map {
+    (0..5).map(|i| (i, i)).collect()
+  }
+
+  #[test]
+  fn remove_keeps_the_order_of_the_rest() {
+    let mut map = five();
+    assert_eq!(<Map as MapLookup<u32>>::remove(&mut map, &1), Some(1));
+    assert!(Map::keys(&map).copied().eq([0, 2, 3, 4]));
+
+    let mut swapped = five();
+    assert_eq!(Map::swap_remove(&mut swapped, &1), Some(1));
+    assert!(Map::keys(&swapped).copied().eq([0, 4, 2, 3]));
+  }
+
+  #[test]
+  fn insert_and_retain_keep_the_order() {
+    let mut map = five();
+    assert_eq!(<Map as Mapping>::insert(&mut map, 2, 20), Some(2));
+    assert_eq!(<Map as Mapping>::insert(&mut map, 5, 5), None);
+    <Map as Mapping>::retain(&mut map, |key, _| key % 2 == 0);
+    assert!(Map::iter(&map).eq([(&0, &0), (&2, &20), (&4, &4)]));
+  }
+}
 
 // A type that writes only the required methods keeps the provided `is_empty` and `extend_from`,
 // which go through `len` and `insert`.

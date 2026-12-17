@@ -1,4 +1,5 @@
-//! The `Set` and `SetLookup` traits, the set shape, and their impls for `HashSet` and `BTreeSet`.
+//! The `Set` and `SetLookup` traits, the set shape, and their impls for `HashSet`, `BTreeSet` and
+//! `IndexSet`.
 
 // Every impl forwards to an inherent method by a path, and a path to a method the type does not
 // have resolves to the trait method being written: the impl then calls itself. rustc only warns
@@ -7,12 +8,15 @@
 
 #[cfg(any(feature = "std", feature = "alloc"))]
 use core::borrow::Borrow;
-#[cfg(feature = "std")]
+#[cfg(any(feature = "std", feature = "indexmap_2"))]
 use core::hash::{BuildHasher, Hash};
 #[cfg(any(feature = "std", feature = "alloc"))]
 use std::collections::BTreeSet;
 #[cfg(feature = "std")]
 use std::collections::HashSet;
+
+#[cfg(feature = "indexmap_2")]
+use indexmap_2::{Equivalent, IndexSet};
 
 /// The set shape: distinct members, for the method families of the `members` word.
 ///
@@ -176,6 +180,64 @@ where
 
   fn remove(&mut self, member: &Q) -> bool {
     BTreeSet::<T>::remove(self, member)
+  }
+}
+
+// `IndexSet::remove` is deprecated, for it reorders the rest in silence. `remove` here is
+// `shift_remove`, which keeps the order a user picks an `IndexSet` for.
+#[cfg(feature = "indexmap_2")]
+#[cfg_attr(docsrs, doc(cfg(feature = "indexmap_2")))]
+impl<T, S> Set for IndexSet<T, S>
+where
+  T: Hash + Eq,
+  S: BuildHasher,
+{
+  type Member = T;
+
+  fn len(&self) -> usize {
+    IndexSet::<T, S>::len(self)
+  }
+
+  fn is_empty(&self) -> bool {
+    IndexSet::<T, S>::is_empty(self)
+  }
+
+  fn insert(&mut self, member: T) -> bool {
+    IndexSet::<T, S>::insert(self, member)
+  }
+
+  fn retain<P: FnMut(&T) -> bool>(&mut self, pred: P) {
+    IndexSet::<T, S>::retain(self, pred)
+  }
+
+  fn clear(&mut self) {
+    IndexSet::<T, S>::clear(self)
+  }
+
+  fn extend_from<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+    <IndexSet<T, S> as Extend<T>>::extend(self, iter)
+  }
+}
+
+#[cfg(feature = "indexmap_2")]
+#[cfg_attr(docsrs, doc(cfg(feature = "indexmap_2")))]
+impl<T, S, Q> SetLookup<Q> for IndexSet<T, S>
+where
+  T: Hash + Eq,
+  Q: ?Sized + Hash + Equivalent<T>,
+  S: BuildHasher,
+{
+  fn contains(&self, member: &Q) -> bool {
+    IndexSet::<T, S>::contains(self, member)
+  }
+
+  /// Removes `member`, and returns whether the set held it, through `IndexSet::shift_remove`:
+  /// the rest keep their order, at O(n).
+  ///
+  /// The O(1) form is `IndexSet::swap_remove`, which moves the last member into the removed one's
+  /// place. A generated field reaches it through its storage, `x_ref_mut().swap_remove(&member)`.
+  fn remove(&mut self, member: &Q) -> bool {
+    IndexSet::<T, S>::shift_remove(self, member)
   }
 }
 

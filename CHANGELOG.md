@@ -34,6 +34,19 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   associated type for each row that names it; rustc resolves these equalities and checks
   user-provided bounds. Signatures use the field's associated types, with separate witness
   contexts for a map's key and value. Lookup bounds apply to the borrowed form at the call site.
+- A known limitation, on a `map` or `members` field whose type writes out a type with a lifetime
+  binder, a callback such as `fn(&str)` or `Box<dyn Fn(&str)>`: a `Mapping`, `MapLookup`, `Set` or
+  `SetLookup` predicate on that type, directly or through a supertrait, in the item's where-clause
+  or a field's or row's bound, meets the row's own predicate on the field's type, which a lookup
+  writes on any field and the other rows, `clear` and `without` write when the type names a
+  parameter of the item, or starts a path with one's name, as `N::SIZE` does beside a const
+  parameter `N`. The trait solver of Rust 1.87 to at least 1.100.1 reads each written occurrence of
+  such a type as a distinct type, finds two where-clause candidates, and reports E0283 or E0284 at
+  the generated method; the next-generation solver accepts the code. Write the callback type once as
+  an alias and name the alias in the field and the predicate, or drop a predicate the item does not
+  need. On Rust 1.87 to 1.89, where such a field's type names a parameter, a predicate whose subject
+  is the projection that holds the callback type, such as `Value<F>: Copy`, is refused at a row that
+  names it (E0282); 1.95 and later accept it, and the same alias avoids it.
 - A row requires each key, value or member it names to be `Sized`, including nested elements whose
   well-formedness needs `Sized` in a stated type. It also preserves explicit reference outlives
   requirements when the referent and lifetime can be named outside their binder. Bounds do not

@@ -26,11 +26,11 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
         A: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<A>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<A>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -60,11 +60,11 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
         B: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<B>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<B>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -97,11 +97,11 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
         C: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<C>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<C>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -130,11 +130,11 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
         D: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<D>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<D>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -167,11 +167,11 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
         E: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<E>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<E>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -196,11 +196,11 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
         F: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<F>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<F>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -233,11 +233,11 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
         G: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<G>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<G>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,

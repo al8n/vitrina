@@ -21,11 +21,11 @@ impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<u8, Box<dyn Fn(u8)>>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<u8, Box<dyn Fn(u8)>>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         BTreeMap<u8, Box<dyn Fn(u8)>>: ::vitrina::Mapping<Value = Box<dyn Fn(T)>>,
     {
@@ -46,7 +46,7 @@ impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<u8>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         BTreeSet<u8>: ::vitrina::Set<Member = r#type>,
     {
@@ -69,7 +69,7 @@ impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<for<'a> fn([W<'a, u8>; 2])>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         BTreeSet<
             for<'a> fn([W<'a, u8>; 2]),

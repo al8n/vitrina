@@ -34,7 +34,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         HashMap<K::NonNull, V>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<K::NonNull, V>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -57,7 +57,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         HashMap<K::NonNull, V>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<K::NonNull, V>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -94,7 +94,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         HashMap<K::NonNull, V>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<K::NonNull, V>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -104,7 +104,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         >,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<K::NonNull, V>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -129,7 +129,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         HashMap<K::NonNull, V>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<K::NonNull, V>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -139,7 +139,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         >,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<K::NonNull, V>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -169,7 +169,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         HashMap<K::NonNull, V>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<K::NonNull, V>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -179,7 +179,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         >,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<K::NonNull, V>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -203,7 +203,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         HashMap<K::NonNull, V>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<K::NonNull, V>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -229,7 +229,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         HashMap<K::NonNull, V>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<K::NonNull, V>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -239,7 +239,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         >,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<K::NonNull, V>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -293,7 +293,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         BTreeSet<K::NonNull>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<K::NonNull>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             K::NonNull,
@@ -312,7 +312,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         BTreeSet<K::NonNull>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<K::NonNull>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             K::NonNull,
@@ -334,7 +334,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         BTreeSet<K::NonNull>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<K::NonNull>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             K::NonNull,
@@ -369,7 +369,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         BTreeSet<K::NonNull>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<K::NonNull>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             K::NonNull,

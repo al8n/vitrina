@@ -4622,6 +4622,98 @@ mod map_and_members_rows_bind_their_stated_types {
   }
 }
 
+mod table_stated_types_accept_equal_lifetimes {
+  use std::{
+    collections::{BTreeMap, BTreeSet},
+    marker::PhantomData,
+  };
+
+  include!("table_stated_types_accept_equal_lifetimes.rs");
+
+  fn insert_crossed<'s>(key: &'s str, value: &'s str) {
+    let mut s: S<'s, 's, BTreeMap<&'s str, &'s str>> = S {
+      map: BTreeMap::new(),
+      set: BTreeSet::new(),
+      marker: PhantomData,
+    };
+    assert_eq!(s.insert_entry(key, value), None);
+    assert_eq!(s.map.get(key), Some(&value));
+  }
+
+  #[test]
+  fn equal_lifetimes_and_static_members_work() {
+    let key = String::from("key");
+    let value = String::from("value");
+    insert_crossed(&key, &value);
+
+    let mut s: S<'static, 'static, BTreeMap<&'static str, &'static str>> = S {
+      map: BTreeMap::new(),
+      set: BTreeSet::new(),
+      marker: PhantomData,
+    };
+    assert!(s.insert_member("member"));
+    assert!(s.set.contains("member"));
+  }
+}
+
+#[allow(clippy::type_complexity)]
+mod table_references_preserve_outlives_requirements {
+  use std::{collections::BTreeMap, marker::PhantomData};
+
+  include!("table_references_preserve_outlives_requirements.rs");
+
+  type Map<V> = BTreeMap<u8, V>;
+
+  fn use_references<'a, 'b>(value: &'a u8, nested: &'a &'b u8) {
+    let mut s: S<
+      'a,
+      'b,
+      u8,
+      Map<&'a u8>,
+      Map<(&'a u8, &'a u8, &'a &'b u8)>,
+      Map<fn(&'static u8)>,
+      Map<fn(&'a u8)>,
+    > = S {
+      direct: Map::new(),
+      nested: Map::new(),
+      callback: Map::new(),
+      free: Map::new(),
+      marker: PhantomData,
+    };
+    assert!(s.insert_direct(1, value).is_none());
+    assert!(s.insert_nested(1, (value, value, nested)).is_none());
+    assert!(s.insert_callback(1, |_| ()).is_none());
+    assert!(s.insert_free(1, |_| ()).is_none());
+    assert_eq!(s.direct_len(), 1);
+  }
+
+  fn len_without_a_bound_on_t<'a>(s: &S<'a, 'a, &str, Map<u8>, (), (), ()>) -> usize {
+    s.direct_len()
+  }
+
+  #[test]
+  fn references_and_unrelated_rows_work() {
+    let value = 7;
+    let inner = &value;
+    use_references(&value, &inner);
+
+    fn with_short_value<'short>(value: &'short str) -> usize {
+      let s: S<'static, 'static, &'short str, Map<u8>, (), (), ()> = S {
+        direct: Map::new(),
+        nested: (),
+        callback: (),
+        free: (),
+        marker: PhantomData,
+      };
+      assert!(!value.is_empty());
+      len_without_a_bound_on_t(&s)
+    }
+
+    let value = String::from("short");
+    assert_eq!(with_short_value(&value), 0);
+  }
+}
+
 #[allow(clippy::type_complexity)]
 mod map_and_members_rows_on_a_non_null_key {
   use std::collections::{BTreeSet, HashMap};

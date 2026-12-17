@@ -12,7 +12,7 @@ impl<T: ?Sized> S<T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<[u8; r#N]>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             ::vitrina::Member<BTreeSet<[u8; N]>>,
@@ -31,11 +31,11 @@ impl<T: ?Sized> S<T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<u8, Tag<{ (2) }>>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<u8, Tag<{ (2) }>>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,

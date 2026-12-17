@@ -32,6 +32,26 @@ fn members_field(field: FieldModel, shape: SetShape, rows: &[SetRow], clears: bo
   })
 }
 
+fn only_map_rows(field: FieldModel, shape: MapShape, rows: &[MapRow]) -> FieldModel {
+  let mut field = map_field(field, shape, rows, false);
+  field.families_mut().push_skip(Family::Take);
+  let table = field.families_mut().map_mut();
+  for &row in MapRow::ALL {
+    table.row_mut(row).set_enabled(rows.contains(&row));
+  }
+  field
+}
+
+fn only_members_rows(field: FieldModel, shape: SetShape, rows: &[SetRow]) -> FieldModel {
+  let mut field = members_field(field, shape, rows, false);
+  field.families_mut().push_skip(Family::Take);
+  let table = field.families_mut().members_mut();
+  for &row in SetRow::ALL {
+    table.row_mut(row).set_enabled(rows.contains(&row));
+  }
+  field
+}
+
 fn with_clears(families: Families, clears: bool) -> Families {
   if clears {
     families
@@ -220,6 +240,129 @@ fn map_and_members_rows_bind_their_stated_types() {
 }
 
 #[test]
+fn table_stated_types_accept_equal_lifetimes() {
+  let map = only_map_rows(
+    named("map", "M"),
+    MapShape::new()
+      .with_singular(ident("entry"))
+      .with_key(ty("::vitrina::Value<M>")),
+    &[MapRow::Insert],
+  );
+  let set = only_members_rows(
+    named("set", "BTreeSet<&'static str>"),
+    SetShape::new()
+      .with_singular(ident("member"))
+      .with_member(ty("&'a str")),
+    &[SetRow::Insert],
+  );
+  let marker = with_families(
+    named("marker", "::core::marker::PhantomData<(&'a (), &'b ())>"),
+    |f| f.with_skip_all(true),
+  );
+  let generics = parse_quote!(<'a, 'b, M: ::vitrina::Mapping<Key = &'a str, Value = &'b str>>);
+  let text = golden(
+    "table_stated_types_accept_equal_lifetimes",
+    &model(vec![map, set, marker]).with_generics(generics),
+  );
+  let compact = without_whitespace(&text);
+  for part in [
+    "Via<::vitrina::Key<M>,(::vitrina::__private::KeyCtx<Self>,)",
+    "Via<::vitrina::Value<M>,(::vitrina::__private::ValueCtx<Self>,)",
+    "Via<::vitrina::Member<BTreeSet<&'staticstr>>,(Self,)",
+    "Witness<::vitrina::Value<M>,Out=::vitrina::Key<M>>",
+    "Witness<&'astr,Out=::vitrina::Member<BTreeSet<&'staticstr>>",
+  ] {
+    assert!(compact.contains(part), "missing {part}");
+  }
+}
+
+#[test]
+fn table_references_preserve_outlives_requirements() {
+  let direct = only_map_rows(
+    named("direct", "M"),
+    MapShape::new()
+      .with_singular(ident("direct"))
+      .with_value(ty("&'a T")),
+    &[MapRow::Len, MapRow::Insert],
+  );
+  let nested = only_map_rows(
+    named("nested", "N"),
+    MapShape::new()
+      .with_singular(ident("nested"))
+      .with_value(ty("(&'a T, &'a T, &'a &'b T)")),
+    &[MapRow::Insert],
+  );
+  let callback = only_map_rows(
+    named("callback", "C"),
+    MapShape::new()
+      .with_singular(ident("callback"))
+      .with_value(ty("fn(&'static T)")),
+    &[MapRow::Insert],
+  );
+  let free = only_map_rows(
+    named("free", "F"),
+    MapShape::new()
+      .with_singular(ident("free"))
+      .with_value(ty("fn(&'a T)")),
+    &[MapRow::Insert],
+  );
+  let marker = with_families(
+    named("marker", "::core::marker::PhantomData<(&'a (), &'b (), T)>"),
+    |f| f.with_skip_all(true),
+  );
+  let text = golden(
+    "table_references_preserve_outlives_requirements",
+    &model(vec![direct, nested, callback, free, marker])
+      .with_generics(parse_quote!(<'a, 'b, T, M, N, C, F>)),
+  );
+  let method = |name: &str| {
+    text
+      .split(&format!("pub fn {name}("))
+      .nth(1)
+      .unwrap()
+      .split("pub fn ")
+      .next()
+      .unwrap()
+  };
+  let direct = without_whitespace(method("insert_direct"));
+  let nested = without_whitespace(method("insert_nested"));
+  let callback = without_whitespace(method("insert_callback"));
+  let free = without_whitespace(method("insert_free"));
+  let len = without_whitespace(method("direct_len"));
+  assert_eq!(direct.matches(",T:'a,").count(), 1);
+  assert_eq!(nested.matches(",T:'a,").count(), 1);
+  assert_eq!(nested.matches(",&'bT:'a,").count(), 1);
+  assert_eq!(nested.matches(",T:'b,").count(), 1);
+  assert_eq!(callback.matches(",T:'static,").count(), 1);
+  assert_eq!(free.matches(",T:'a,").count(), 1);
+  assert!(!len.contains("T:'a"));
+  assert!(!len.contains("T:'b"));
+  assert!(!len.contains("T:'static"));
+}
+
+#[test]
+fn table_reference_bounds_do_not_escape_signature_binders() {
+  for (stated, forbidden) in [
+    ("fn(&T)", "T:'_"),
+    ("fn(&'a &'_ T)", "&'_T:'a"),
+    ("fn(&'a Wrapper<'_, T>)", "Wrapper<'_,T>:'a"),
+    ("fn(&'a Wrapper)", "Wrapper:'a"),
+  ] {
+    let field = only_map_rows(
+      named("map", "M"),
+      MapShape::new().with_value(ty(stated)),
+      &[MapRow::Insert],
+    );
+    let tree = model(vec![field]).with_generics(parse_quote!(<'a, T, M>));
+    let text = super::common::pretty(tree.emit_item().unwrap());
+    assert!(
+      !without_whitespace(&text).contains(forbidden),
+      "{stated} emitted an escaping bound: {text}"
+    );
+  }
+}
+
+#[test]
 fn map_and_members_rows_on_a_non_null_key() {
   // A generated tree's key: the non-null form of a bounded parameter, `K::NonNull`.
   let m = map_field(
@@ -328,9 +471,9 @@ fn map_and_members_rows_bound_sized_every_type_they_name() {
   );
   let compact = without_whitespace(&text);
   for part in [
-    "Via<::vitrina::Member<B>,Self>:::core::marker::Sized",
-    "Via<::vitrina::Key<M>,::vitrina::__private::KeyCtx<Self>",
-    "Via<::vitrina::Value<M>,::vitrina::__private::ValueCtx<Self>",
+    "Via<::vitrina::Member<B>,(Self,)>:::core::marker::Sized",
+    "Via<::vitrina::Key<M>,(::vitrina::__private::KeyCtx<Self>",
+    "Via<::vitrina::Value<M>,(::vitrina::__private::ValueCtx<Self>",
     "B:::vitrina::SetLookup<__VitrinaI>",
     "M:::vitrina::MapLookup<__VitrinaI>",
   ] {
@@ -338,7 +481,7 @@ fn map_and_members_rows_bound_sized_every_type_they_name() {
   }
   assert_eq!(
     compact
-      .matches("Via<::vitrina::Member<B>,Self>:::core::marker::Sized")
+      .matches("Via<::vitrina::Member<B>,(Self,)>:::core::marker::Sized")
       .count(),
     4
   );
@@ -391,7 +534,7 @@ fn map_and_members_rows_bound_sized_a_stated_unsized_parameter() {
     "Witness<T,Out=::vitrina::Member<B>",
     "Witness<K,Out=::vitrina::Key<M>",
     "Witness<V,Out=::vitrina::Value<M>",
-    "Via<::vitrina::Member<B>,Self>:::core::marker::Sized",
+    "Via<::vitrina::Member<B>,(Self,)>:::core::marker::Sized",
   ] {
     assert!(compact.contains(part), "missing {part}");
   }

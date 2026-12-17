@@ -25,7 +25,7 @@ impl<T> S<T> {
         HashMap<String, usize>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<String, usize>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -48,7 +48,7 @@ impl<T> S<T> {
         HashMap<String, usize>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<String, usize>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -84,7 +84,7 @@ impl<T> S<T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<String, usize>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -94,7 +94,7 @@ impl<T> S<T> {
         >,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<String, usize>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -118,7 +118,7 @@ impl<T> S<T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<String, usize>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -128,7 +128,7 @@ impl<T> S<T> {
         >,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<String, usize>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -157,7 +157,7 @@ impl<T> S<T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<String, usize>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -167,7 +167,7 @@ impl<T> S<T> {
         >,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<String, usize>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -191,7 +191,7 @@ impl<T> S<T> {
         HashMap<String, usize>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<String, usize>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -216,7 +216,7 @@ impl<T> S<T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<String, usize>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -226,7 +226,7 @@ impl<T> S<T> {
         >,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<String, usize>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -273,7 +273,7 @@ impl<T> S<T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<usize>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<T, Out = ::vitrina::Member<BTreeSet<usize>>>,
     {
@@ -288,7 +288,7 @@ impl<T> S<T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<usize>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<T, Out = ::vitrina::Member<BTreeSet<usize>>>,
         Self: ::core::marker::Sized,
@@ -306,7 +306,7 @@ impl<T> S<T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<usize>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<T, Out = ::vitrina::Member<BTreeSet<usize>>>,
     {
@@ -335,7 +335,7 @@ impl<T> S<T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<usize>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<T, Out = ::vitrina::Member<BTreeSet<usize>>>,
     {

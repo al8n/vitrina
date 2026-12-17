@@ -421,7 +421,7 @@ impl SpanMap {
         let target = target_key_of(err.site().target());
         let opt = err.site().entry().and_then(|entry| entry.option());
         self
-          .lookup(target, table_span_word(*word, *key), 0, opt)
+          .lookup(target, table_span_word(*word, key), 0, opt)
           .unwrap_or_else(|| self.span_for_site(err.site()))
       }
       Rule::TableOptionAtTypeLevel(word, _) => match err.site().entry() {

@@ -33,6 +33,9 @@ mod set;
 mod traits;
 mod viewer;
 
+#[cfg(all(test, feature = "indexmap_2"))]
+mod test_hasher;
+
 #[doc(hidden)]
 pub mod __private;
 

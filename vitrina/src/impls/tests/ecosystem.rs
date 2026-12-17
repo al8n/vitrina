@@ -211,6 +211,51 @@ mod hipstr_0_9 {
   }
 }
 
+#[cfg(feature = "indexmap_2")]
+mod indexmap {
+  use indexmap_2::{IndexMap, IndexSet};
+
+  use super::super::{const_view, const_view_mut, runtime_view, runtime_view_mut};
+  use crate::{Viewable, ViewableMut, test_hasher::State};
+
+  type Map = IndexMap<u8, u8, State>;
+  type Members = IndexSet<u8, State>;
+
+  // The view is `&Self`, as for `HashMap` and `HashSet`, so every role is `const`.
+  const fn map_ref(map: &Map) -> &Map {
+    cview!(Map, map)
+  }
+
+  const fn map_mut(map: &mut Map) -> &mut Map {
+    cview_mut!(Map, map)
+  }
+
+  const fn maybe_members(set: &Option<Members>) -> Option<&Members> {
+    cview!(Option<Members>, set)
+  }
+
+  #[test]
+  fn indexmap_2_views() {
+    const_in_every_role!(Map, Members, Option<Map>, Option<Members>);
+
+    let mut map = Map::default();
+    map.view_mut().insert(1, 2);
+    assert_eq!(map.view().len(), 1);
+    map_mut(&mut map).insert(3, 4);
+    assert_eq!(map_ref(&map).len(), 2);
+    map.view_ref_mut().insert(5, 6);
+    assert_eq!(map.view_ref().len(), 3);
+
+    let mut set = Members::default();
+    set.view_mut().insert(1);
+    set.view_ref_mut().insert(2);
+    assert_eq!((set.view().len(), set.view_ref().len()), (2, 2));
+    let maybe = Some(set);
+    assert_eq!(maybe_members(&maybe).map(IndexSet::len), Some(2));
+    assert_eq!(maybe.view().map(IndexSet::len), Some(2));
+  }
+}
+
 #[cfg(feature = "smallvec_1")]
 mod smallvec {
   use smallvec_1::SmallVec;

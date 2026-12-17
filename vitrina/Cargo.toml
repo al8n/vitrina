@@ -22,6 +22,7 @@ std = [
   "arrayvec_0_7?/std",
   "compact_str_0_10?/std",
   "uuid_1?/std",
+  "indexmap_2?/std",
 ]
 alloc = ["cower/alloc"]
 derive = ["dep:vitrina-derive"]
@@ -35,6 +36,7 @@ smallvec_1 = ["dep:smallvec_1"]
 arrayvec_0_7 = ["dep:arrayvec_0_7"]
 compact_str_0_10 = ["dep:compact_str_0_10"]
 uuid_1 = ["dep:uuid_1"]
+indexmap_2 = ["dep:indexmap_2"]
 
 [dependencies]
 cower = { version = "0.1", default-features = false }
@@ -50,6 +52,9 @@ smallvec_1 = { package = "smallvec", version = "1", default-features = false, op
 arrayvec_0_7 = { package = "arrayvec", version = "0.7", default-features = false, optional = true }
 compact_str_0_10 = { package = "compact_str", version = "0.10", default-features = false, optional = true }
 uuid_1 = { package = "uuid", version = "1", default-features = false, optional = true }
+# indexmap links `alloc` itself, so its impls need no tier. Without `std` it has no default hasher,
+# and every impl here is generic over the hasher.
+indexmap_2 = { package = "indexmap", version = "2", default-features = false, optional = true }
 
 [[test]]
 name = "msrv_consumer"

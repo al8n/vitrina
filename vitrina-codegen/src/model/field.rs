@@ -245,6 +245,12 @@ impl Default for VecShape {
 }
 
 /// The `map` shape.
+///
+/// A stated key or value is written in the signatures, and each row that names it binds it in its
+/// clause on the field type, `F: vitrina::Mapping<Key = K, Value = V>`, on any field: the two agree
+/// exactly, and a row whose stated type names a parameter of the item exists where they do. The
+/// field's own projection, `vitrina::Key<F>`, `F::Key` or `<F as vitrina::Mapping>::Key`, binds
+/// nothing, as an unstated type does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapShape {
   singular: Option<Ident>,
@@ -289,6 +295,11 @@ impl Default for MapShape {
 }
 
 /// The `members` shape: the set shape.
+///
+/// A stated member is written in the signatures, and each row that names it binds it in its clause
+/// on the field type, `F: vitrina::Set<Member = M>`, on any field, as [`MapShape`] binds its key
+/// and value. The field's own projection, `vitrina::Member<F>`, `F::Member` or
+/// `<F as vitrina::Set>::Member`, binds nothing, as an unstated type does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetShape {
   singular: Option<Ident>,

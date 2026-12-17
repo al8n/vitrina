@@ -32,7 +32,7 @@ impl S {
         __vitrina_key: &__VitrinaI,
     ) -> ::core::option::Option<&u32>
     where
-        F: ::vitrina::MapLookup<__VitrinaI>,
+        F: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
     {
         <F as ::vitrina::MapLookup<__VitrinaI>>::get(&self.scores, __vitrina_key)
     }
@@ -42,7 +42,7 @@ impl S {
         __vitrina_key: &__VitrinaI,
     ) -> ::core::option::Option<&mut u32>
     where
-        F: ::vitrina::MapLookup<__VitrinaI>,
+        F: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
     {
         <F as ::vitrina::MapLookup<__VitrinaI>>::get_mut(&mut self.scores, __vitrina_key)
     }
@@ -63,7 +63,10 @@ impl S {
         &mut self,
         __vitrina_key: String,
         __vitrina_value: u32,
-    ) -> ::core::option::Option<u32> {
+    ) -> ::core::option::Option<u32>
+    where
+        F: ::vitrina::Mapping<Key = String, Value = u32>,
+    {
         <F as ::vitrina::Mapping>::insert(
             &mut self.scores,
             __vitrina_key,
@@ -72,7 +75,10 @@ impl S {
     }
     /// Inserts `value` under `key` in `scores` and returns `self`. A value it replaces is dropped.
     #[must_use]
-    pub fn with_score(mut self, __vitrina_key: String, __vitrina_value: u32) -> Self {
+    pub fn with_score(mut self, __vitrina_key: String, __vitrina_value: u32) -> Self
+    where
+        F: ::vitrina::Mapping<Key = String, Value = u32>,
+    {
         <F as ::vitrina::Mapping>::insert(
             &mut self.scores,
             __vitrina_key,
@@ -84,7 +90,10 @@ impl S {
     pub fn scores_extend(
         &mut self,
         __vitrina_iter: impl ::core::iter::IntoIterator<Item = (String, u32)>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        F: ::vitrina::Mapping<Key = String, Value = u32>,
+    {
         <F as ::vitrina::Mapping>::extend_from(&mut self.scores, __vitrina_iter);
         self
     }
@@ -94,7 +103,7 @@ impl S {
         __vitrina_key: &__VitrinaI,
     ) -> ::core::option::Option<u32>
     where
-        F: ::vitrina::MapLookup<__VitrinaI>,
+        F: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
     {
         <F as ::vitrina::MapLookup<__VitrinaI>>::remove(&mut self.scores, __vitrina_key)
     }
@@ -105,7 +114,10 @@ impl S {
             &String,
             &mut u32,
         ) -> ::core::primitive::bool,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        F: ::vitrina::Mapping<Key = String, Value = u32>,
+    {
         <F as ::vitrina::Mapping>::retain(&mut self.scores, __vitrina_f);
         self
     }
@@ -143,12 +155,18 @@ impl S {
         <G as ::vitrina::SetLookup<__VitrinaI>>::contains(&self.tags, __vitrina_member)
     }
     /// Adds `member` to `tags`, and returns whether it was not there.
-    pub fn insert_tag(&mut self, __vitrina_member: String) -> ::core::primitive::bool {
+    pub fn insert_tag(&mut self, __vitrina_member: String) -> ::core::primitive::bool
+    where
+        G: ::vitrina::Set<Member = String>,
+    {
         <G as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member)
     }
     /// Adds `member` to `tags` and returns `self`.
     #[must_use]
-    pub fn with_tag(mut self, __vitrina_member: String) -> Self {
+    pub fn with_tag(mut self, __vitrina_member: String) -> Self
+    where
+        G: ::vitrina::Set<Member = String>,
+    {
         <G as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member);
         self
     }
@@ -156,7 +174,10 @@ impl S {
     pub fn tags_extend(
         &mut self,
         __vitrina_iter: impl ::core::iter::IntoIterator<Item = String>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        G: ::vitrina::Set<Member = String>,
+    {
         <G as ::vitrina::Set>::extend_from(&mut self.tags, __vitrina_iter);
         self
     }
@@ -174,7 +195,10 @@ impl S {
     pub fn tags_retain(
         &mut self,
         __vitrina_f: impl ::core::ops::FnMut(&String) -> ::core::primitive::bool,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        G: ::vitrina::Set<Member = String>,
+    {
         <G as ::vitrina::Set>::retain(&mut self.tags, __vitrina_f);
         self
     }

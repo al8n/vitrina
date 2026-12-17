@@ -72,6 +72,8 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     ) -> ::core::option::Option<V>
     where
         HashMap<K::NonNull, V>: ::vitrina::Mapping<Key = K::NonNull, Value = V>,
+        K::NonNull: ::core::marker::Sized,
+        V: ::core::marker::Sized,
     {
         <HashMap<
             K::NonNull,
@@ -83,6 +85,8 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     pub fn with_entry(mut self, __vitrina_key: K::NonNull, __vitrina_value: V) -> Self
     where
         HashMap<K::NonNull, V>: ::vitrina::Mapping<Key = K::NonNull, Value = V>,
+        K::NonNull: ::core::marker::Sized,
+        V: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <HashMap<
@@ -98,6 +102,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     ) -> &mut Self
     where
         HashMap<K::NonNull, V>: ::vitrina::Mapping<Key = K::NonNull, Value = V>,
+        K::NonNull: ::core::marker::Sized,
     {
         <HashMap<
             K::NonNull,
@@ -112,6 +117,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     ) -> ::core::option::Option<V>
     where
         HashMap<K::NonNull, V>: ::vitrina::MapLookup<__VitrinaI, Value = V>,
+        V: ::core::marker::Sized,
     {
         <HashMap<
             K::NonNull,
@@ -172,6 +178,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     ) -> ::core::primitive::bool
     where
         BTreeSet<K::NonNull>: ::vitrina::Set<Member = K::NonNull>,
+        K::NonNull: ::core::marker::Sized,
     {
         <BTreeSet<K::NonNull> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member)
     }
@@ -180,6 +187,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     pub fn with_member(mut self, __vitrina_member: K::NonNull) -> Self
     where
         BTreeSet<K::NonNull>: ::vitrina::Set<Member = K::NonNull>,
+        K::NonNull: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <BTreeSet<K::NonNull> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);

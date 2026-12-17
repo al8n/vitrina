@@ -4622,6 +4622,7 @@ mod map_and_members_rows_bind_their_stated_types {
   }
 }
 
+#[allow(clippy::type_complexity)]
 mod map_and_members_rows_on_a_non_null_key {
   use std::collections::{BTreeSet, HashMap};
 
@@ -4692,5 +4693,278 @@ mod a_map_on_a_field_that_names_only_a_lifetime {
       .words_retain(|word, _| *word != "one");
     assert_eq!(s.remove_word("two"), Some(3));
     assert_eq!(s.take_words().len(), 1);
+  }
+}
+
+mod map_and_members_rows_bound_sized_what_they_take_by_value {
+  use std::collections::{BTreeSet, HashMap};
+
+  include!("map_and_members_rows_bound_sized_what_they_take_by_value.rs");
+
+  #[test]
+  fn every_row_exists_for_sized_parameters() {
+    // `T`, `K` and `V` are `?Sized` on the item: a row that moves one is bounded `Sized`.
+    let s: S<String, String, u32, BTreeSet<String>, HashMap<String, u32>> = S {
+      tags: BTreeSet::new(),
+      index: HashMap::new(),
+      __phantom: ::core::marker::PhantomData,
+    };
+    let mut s = s
+      .with_tag(String::from("a"))
+      .with_entry(String::from("a"), 1);
+    assert!(s.insert_tag(String::from("b")));
+    assert_eq!(s.insert_entry(String::from("b"), 2), None);
+    assert_eq!((s.tags_len(), s.index_len()), (2, 2));
+    assert!(!s.tags_is_empty());
+    assert!(!s.index_is_empty());
+    assert!(s.contains_tag("a"));
+    assert!(s.contains_entry("a"));
+    assert_eq!(s.get_entry("a"), Some(&1));
+    *s.get_entry_mut("b").unwrap() += 1;
+    s.tags_extend([String::from("c")])
+      .tags_retain(|tag| tag != "c");
+    s.index_extend([(String::from("c"), 3)])
+      .index_retain(|key, _| key != "c");
+    assert!(s.remove_tag("a"));
+    assert_eq!(s.remove_entry("b"), Some(3));
+    assert_eq!(s.take_tags().len(), 1);
+    assert_eq!(s.take_index().len(), 1);
+    s.insert_tag(String::from("d"));
+    s.insert_entry(String::from("d"), 4);
+    s.clear_tags().clear_index();
+    let s = s
+      .with_tag(String::from("e"))
+      .with_entry(String::from("e"), 5)
+      .without_tags()
+      .without_index();
+    assert!(s.tags.is_empty());
+    assert!(s.index.is_empty());
+  }
+}
+
+mod map_and_members_rows_bound_sized_a_stated_unsized_parameter {
+  use std::collections::{BTreeMap, HashSet};
+
+  include!("map_and_members_rows_bound_sized_a_stated_unsized_parameter.rs");
+
+  #[test]
+  fn every_row_binds_and_bounds_its_stated_parameters() {
+    let s: S<String, u32, String, HashSet<String>, BTreeMap<u32, String>> = S {
+      tags: HashSet::new(),
+      index: BTreeMap::new(),
+      __phantom: ::core::marker::PhantomData,
+    };
+    let mut s = s
+      .with_tag(String::from("a"))
+      .with_entry(1, String::from("a"));
+    assert!(s.insert_tag(String::from("b")));
+    assert_eq!(s.insert_entry(2, String::from("b")), None);
+    assert_eq!((s.tags_len(), s.index_len()), (2, 2));
+    assert!(!s.tags_is_empty());
+    assert!(!s.index_is_empty());
+    assert!(s.contains_tag("b"));
+    assert!(s.contains_entry(&2));
+    assert_eq!(s.get_entry(&1).map(String::as_str), Some("a"));
+    s.get_entry_mut(&2).unwrap().push('!');
+    s.tags_extend([String::from("c")])
+      .tags_retain(|tag| tag != "c");
+    s.index_extend([(3, String::from("c"))])
+      .index_retain(|key, _| *key != 3);
+    assert!(s.remove_tag("a"));
+    assert_eq!(s.remove_entry(&2).as_deref(), Some("b!"));
+    assert_eq!(s.take_tags().len(), 1);
+    assert_eq!(s.take_index().len(), 1);
+  }
+}
+
+mod vec_rows_bound_sized_an_unsized_item {
+  include!("vec_rows_bound_sized_an_unsized_item.rs");
+
+  #[test]
+  fn every_row_exists_for_a_sized_item() {
+    // `T` is `?Sized` on the item: a row that slices the items or moves one is bounded `Sized`.
+    let s: S<String, Vec<String>, Vec<String>> = S {
+      items: Vec::new(),
+      more: Vec::new(),
+      __phantom: ::core::marker::PhantomData,
+    };
+    let mut s = s.with_item(String::from("a")).with_one(String::from("w"));
+    s.push_item(String::from("b"))
+      .insert_item(0, String::from("c"))
+      .items_extend([String::from("d")]);
+    assert_eq!(s.items_len(), 4);
+    assert!(!s.items_is_empty());
+    assert_eq!(s.item_at(0).map(String::as_str), Some("c"));
+    s.item_at_mut(0).unwrap().push('!');
+    assert!(s.contains_item(&String::from("c!")));
+    assert_eq!(s.items_iter().count(), 4);
+    for item in s.items_iter_mut() {
+      item.push('.');
+    }
+    assert_eq!(s.remove_item(0), "c!.");
+    assert_eq!(s.pop_item().as_deref(), Some("d."));
+    s.items_retain(|item| item != "a.").items_truncate(1);
+    assert_eq!(s.take_items(), [String::from("b.")]);
+
+    // `more` states its item, `T`.
+    s.push_one(String::from("x"))
+      .insert_one(0, String::from("v"))
+      .more_extend([String::from("y")]);
+    assert_eq!(s.more_len(), 4);
+    assert!(!s.more_is_empty());
+    assert_eq!(s.one_at(1).map(String::as_str), Some("w"));
+    s.one_at_mut(1).unwrap().push('!');
+    assert!(s.contains_one(&String::from("w!")));
+    assert_eq!(s.more_iter().count(), 4);
+    for one in s.more_iter_mut() {
+      one.push('.');
+    }
+    assert_eq!(s.remove_one(0), "v.");
+    assert_eq!(s.pop_one().as_deref(), Some("y."));
+    s.more_retain(|one| one != "w!.").more_truncate(1);
+    assert_eq!(s.take_more(), [String::from("x.")]);
+  }
+}
+
+mod a_stated_own_projection_is_left_out_of_the_clause {
+  use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+  use ::vitrina::Member;
+
+  include!("a_stated_own_projection_is_left_out_of_the_clause.rs");
+
+  type Own = S<HashMap<String, u32>, BTreeMap<String, u32>, BTreeSet<String>, HashSet<String>>;
+
+  #[test]
+  fn every_row_on_a_stated_own_projection() {
+    // Each stated type is the field's own projection, in a spelling of its own, but `n`'s value.
+    let mut s: Own = S {
+      m: HashMap::new(),
+      n: BTreeMap::new(),
+      b: BTreeSet::new(),
+      c: HashSet::new(),
+      d: HashMap::new(),
+    };
+    assert_eq!(s.insert_entry(String::from("a"), 1), None);
+    assert_eq!(s.insert_pair(String::from("a"), 2), None);
+    assert!(s.insert_tag(String::from("a")));
+    assert!(s.insert_label(String::from("a")));
+    assert_eq!(s.insert_score(String::from("a"), 3), None);
+    let mut s = s
+      .with_entry(String::from("b"), 4)
+      .with_pair(String::from("b"), 5)
+      .with_tag(String::from("b"))
+      .with_label(String::from("b"))
+      .with_score(String::from("b"), 6);
+    assert_eq!(
+      (s.m_len(), s.n_len(), s.b_len(), s.c_len(), s.d_len()),
+      (2, 2, 2, 2, 2)
+    );
+    assert!(!(s.m_is_empty() || s.n_is_empty() || s.b_is_empty() || s.c_is_empty()));
+    assert!(!s.d_is_empty());
+    assert_eq!(s.get_entry("a"), Some(&1));
+    assert_eq!(s.get_pair("a"), Some(&2));
+    assert_eq!(s.get_score("a"), Some(&3));
+    *s.get_entry_mut("a").unwrap() += 10;
+    *s.get_pair_mut("a").unwrap() += 10;
+    *s.get_score_mut("a").unwrap() += 10;
+    assert!(s.contains_entry("b") && s.contains_pair("b") && s.contains_score("b"));
+    assert!(s.contains_tag("b") && s.contains_label("b"));
+    s.m_extend([(String::from("c"), 7)])
+      .n_extend([(String::from("c"), 8)])
+      .b_extend([String::from("c")])
+      .c_extend([String::from("c")])
+      .d_extend([(String::from("c"), 9)]);
+    s.m_retain(|key, _| key != "c")
+      .n_retain(|key, _| key != "c")
+      .b_retain(|tag| tag != "c")
+      .c_retain(|label| label != "c")
+      .d_retain(|key, _| key != "c");
+    assert_eq!(s.remove_entry("a"), Some(11));
+    assert_eq!(s.remove_pair("a"), Some(12));
+    assert_eq!(s.remove_score("a"), Some(13));
+    assert!(s.remove_tag("a") && s.remove_label("a"));
+    assert_eq!(s.take_m().len(), 1);
+    assert_eq!(s.take_n().len(), 1);
+    assert_eq!(s.take_b().len(), 1);
+    assert_eq!(s.take_c().len(), 1);
+    assert_eq!(s.take_d().len(), 1);
+  }
+}
+
+mod a_shorthand_projection_in_a_stated_type_is_written_in_full {
+  use std::collections::BTreeMap;
+
+  include!("a_shorthand_projection_in_a_stated_type_is_written_in_full.rs");
+
+  #[test]
+  fn every_row_on_a_shorthand_inside_a_stated_type() {
+    // `m`'s key is its own value type, and `n`'s value an optional key.
+    let s: S<BTreeMap<u32, u32>, BTreeMap<u32, Option<u32>>> = S {
+      m: BTreeMap::new(),
+      n: BTreeMap::new(),
+    };
+    let mut s = s.with_entry(1, 10).with_pair(1, Some(10));
+    assert_eq!(s.insert_entry(2, 20), None);
+    assert_eq!(s.insert_pair(2, None), None);
+    assert_eq!((s.m_len(), s.n_len()), (2, 2));
+    assert!(!s.m_is_empty());
+    assert!(!s.n_is_empty());
+    assert_eq!(s.get_entry(&1), Some(&10));
+    assert_eq!(s.get_pair(&1), Some(&Some(10)));
+    *s.get_entry_mut(&2).unwrap() += 1;
+    *s.get_pair_mut(&2).unwrap() = Some(21);
+    assert!(s.contains_entry(&2) && s.contains_pair(&2));
+    s.m_extend([(3, 30)]).m_retain(|key, _| *key != 3);
+    s.n_extend([(3, None)]).n_retain(|key, _| *key != 3);
+    assert_eq!(s.remove_entry(&2), Some(21));
+    assert_eq!(s.remove_pair(&2), Some(Some(21)));
+    assert_eq!(s.take_m().len(), 1);
+    assert_eq!(s.take_n().len(), 1);
+  }
+}
+
+mod concrete_storage_binds_a_stated_type_that_names_a_parameter {
+  use std::collections::{BTreeSet, HashMap};
+
+  include!("concrete_storage_binds_a_stated_type_that_names_a_parameter.rs");
+
+  // The rows exist where `T` is the storage's type; the item is a type for any `T`.
+  fn any_other(_: &S<String>) {}
+
+  #[test]
+  fn the_item_is_a_type_for_any_parameter() {
+    any_other(&S {
+      data: HashMap::new(),
+      tags: BTreeSet::new(),
+      other: String::new(),
+    });
+  }
+
+  #[test]
+  fn every_row_exists_where_the_parameter_is_the_storage_type() {
+    let h: S<usize> = S {
+      data: HashMap::new(),
+      tags: BTreeSet::new(),
+      other: 0,
+    };
+    let mut h = h.with_entry(String::from("a"), 1).with_tag(1);
+    assert_eq!(h.insert_entry(String::from("b"), 2), None);
+    assert!(h.insert_tag(2));
+    assert_eq!((h.data_len(), h.tags_len()), (2, 2));
+    assert!(!h.data_is_empty());
+    assert!(!h.tags_is_empty());
+    assert_eq!(h.get_entry("a"), Some(&1));
+    *h.get_entry_mut("b").unwrap() += 1;
+    assert!(h.contains_entry("b"));
+    assert!(h.contains_tag(&2));
+    h.data_extend([(String::from("c"), 3)])
+      .data_retain(|key, _| key != "c");
+    h.tags_extend([3]).tags_retain(|tag| *tag != 3);
+    assert_eq!(h.remove_entry("b"), Some(3));
+    assert!(h.remove_tag(&2));
+    assert_eq!(h.take_data().len(), 1);
+    assert_eq!(h.take_tags().len(), 1);
+    assert_eq!(h.other, 0);
   }
 }

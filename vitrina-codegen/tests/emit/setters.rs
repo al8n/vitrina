@@ -389,6 +389,62 @@ fn vec_table_and_singular() {
 }
 
 #[test]
+fn vec_rows_bound_sized_an_unsized_item() {
+  // `Q: Sequence<Item = T>` with `T: ?Sized`: `Item<Q>` is `T`, which a row that slices the items or
+  // moves one bounds `Sized`, so the struct is a type for an unsized `T` and each row exists for a
+  // sized one. `contains`, `extend`, `retain` and `truncate` need nothing. `more` states its item,
+  // `T`, and bounds it the same way.
+  let reads = [
+    VecKey::Len,
+    VecKey::IsEmpty,
+    VecKey::At,
+    VecKey::AtMut,
+    VecKey::Contains,
+    VecKey::Iter,
+    VecKey::IterMut,
+  ];
+  let mut items = named("items", "Q").with_shape(FieldShape::Vec(
+    VecShape::new().with_singular(ident("item")),
+  ));
+  let mut more = named("more", "R").with_shape(FieldShape::Vec(
+    VecShape::new()
+      .with_singular(ident("one"))
+      .with_element(ty("T")),
+  ));
+  for field in [&mut items, &mut more] {
+    let families = field.families_mut();
+    families.push_skip(Family::Get);
+    for key in reads {
+      families.vec_mut().row_mut(key).set_enabled(true);
+    }
+  }
+  let phantom = with_families(
+    named("__phantom", "::core::marker::PhantomData<Box<T>>"),
+    |f| f.with_skip_all(true),
+  );
+  let generics: Generics = parse_quote!(
+    <T: ?Sized, Q: ::vitrina::Sequence<Item = T>, R: ::vitrina::Sequence<Item = T>>
+  );
+  let text = golden(
+    "vec_rows_bound_sized_an_unsized_item",
+    &model(vec![items, more, phantom]).with_generics(generics),
+  );
+  for (part, count) in [
+    ("        ::vitrina::Item<Q>: ::core::marker::Sized,", 11),
+    ("        T: ::core::marker::Sized,", 11),
+  ] {
+    assert_eq!(text.matches(part).count(), count, "{part}");
+  }
+  for part in [
+    "pub fn items_truncate(\n        &mut self,\n        __vitrina_len: ::core::primitive::usize,\n    ) -> &mut Self {",
+    "__vitrina_iter: impl ::core::iter::IntoIterator<Item = ::vitrina::Item<Q>>,\n    ) -> &mut Self {",
+    "pub fn contains_item<__VitrinaI>(\n        &self,\n        __vitrina_value: &__VitrinaI,\n    ) -> ::core::primitive::bool\n    where\n        Q: ::vitrina::__private::SequenceContains<__VitrinaI>,\n    {",
+  ] {
+    assert!(text.contains(part), "{part}");
+  }
+}
+
+#[test]
 fn mutators_hostile_scope() {
   let name = with_families(named("name", "::std::string::String"), |f| {
     f.with_setters(vec![SetterSpec::new().with_conversion(Conversion::Into)])

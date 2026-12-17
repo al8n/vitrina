@@ -42,7 +42,7 @@ where
         BTreeMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <BTreeMap<
@@ -59,7 +59,7 @@ where
         BTreeMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <BTreeMap<
@@ -90,11 +90,11 @@ where
         BTreeMap<&'a str, u32>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<&'a str, u32>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <BTreeMap<
@@ -113,11 +113,11 @@ where
         BTreeMap<&'a str, u32>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<&'a str, u32>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
@@ -141,11 +141,11 @@ where
         BTreeMap<&'a str, u32>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<&'a str, u32>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <BTreeMap<
@@ -163,7 +163,7 @@ where
         BTreeMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <BTreeMap<
@@ -183,11 +183,11 @@ where
         BTreeMap<&'a str, u32>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<&'a str, u32>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <BTreeMap<&'a str, u32> as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
@@ -235,7 +235,7 @@ where
         BTreeSet<&'a str>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<&'a str>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
     {
         <BTreeSet<&'a str> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member)
@@ -250,7 +250,7 @@ where
         BTreeSet<&'a str>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<&'a str>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
@@ -268,7 +268,7 @@ where
         BTreeSet<&'a str>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<&'a str>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
     {
         <BTreeSet<&'a str> as ::vitrina::Set>::extend_from(&mut self.s, __vitrina_iter);
@@ -297,7 +297,7 @@ where
         BTreeSet<&'a str>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<&'a str>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
     {
         <BTreeSet<&'a str> as ::vitrina::Set>::retain(&mut self.s, __vitrina_f);

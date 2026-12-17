@@ -35,7 +35,7 @@ impl S {
         F: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<F>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <F as ::vitrina::MapLookup<__VitrinaI>>::get(&self.scores, __vitrina_key)
@@ -49,7 +49,7 @@ impl S {
         F: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<F>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <F as ::vitrina::MapLookup<__VitrinaI>>::get_mut(&mut self.scores, __vitrina_key)
@@ -75,11 +75,11 @@ impl S {
     where
         ::vitrina::__private::Via<
             ::vitrina::Key<F>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<F>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <F as ::vitrina::Mapping>::insert(
@@ -98,11 +98,11 @@ impl S {
     where
         ::vitrina::__private::Via<
             ::vitrina::Key<F>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<F>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <F as ::vitrina::Mapping>::insert(
@@ -122,11 +122,11 @@ impl S {
     where
         ::vitrina::__private::Via<
             ::vitrina::Key<F>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<F>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <F as ::vitrina::Mapping>::extend_from(&mut self.scores, __vitrina_iter);
@@ -141,7 +141,7 @@ impl S {
         F: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<F>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <F as ::vitrina::MapLookup<__VitrinaI>>::remove(&mut self.scores, __vitrina_key)
@@ -157,11 +157,11 @@ impl S {
     where
         ::vitrina::__private::Via<
             ::vitrina::Key<F>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<F>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
     {
         <F as ::vitrina::Mapping>::retain(&mut self.scores, __vitrina_f);
@@ -206,7 +206,7 @@ impl S {
         __vitrina_member: ::vitrina::Member<G>,
     ) -> ::core::primitive::bool
     where
-        ::vitrina::__private::Via<::vitrina::Member<G>, Self>: ::core::marker::Sized,
+        ::vitrina::__private::Via<::vitrina::Member<G>, (Self,)>: ::core::marker::Sized,
     {
         <G as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member)
     }
@@ -214,7 +214,7 @@ impl S {
     #[must_use]
     pub fn with_tag(mut self, __vitrina_member: ::vitrina::Member<G>) -> Self
     where
-        ::vitrina::__private::Via<::vitrina::Member<G>, Self>: ::core::marker::Sized,
+        ::vitrina::__private::Via<::vitrina::Member<G>, (Self,)>: ::core::marker::Sized,
     {
         <G as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member);
         self
@@ -225,7 +225,7 @@ impl S {
         __vitrina_iter: impl ::core::iter::IntoIterator<Item = ::vitrina::Member<G>>,
     ) -> &mut Self
     where
-        ::vitrina::__private::Via<::vitrina::Member<G>, Self>: ::core::marker::Sized,
+        ::vitrina::__private::Via<::vitrina::Member<G>, (Self,)>: ::core::marker::Sized,
     {
         <G as ::vitrina::Set>::extend_from(&mut self.tags, __vitrina_iter);
         self
@@ -248,7 +248,7 @@ impl S {
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        ::vitrina::__private::Via<::vitrina::Member<G>, Self>: ::core::marker::Sized,
+        ::vitrina::__private::Via<::vitrina::Member<G>, (Self,)>: ::core::marker::Sized,
     {
         <G as ::vitrina::Set>::retain(&mut self.tags, __vitrina_f);
         self

@@ -35,9 +35,11 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   user-provided bounds. Signatures use the field's associated types, with separate witness
   contexts for a map's key and value. Lookup bounds apply to the borrowed form at the call site.
 - A row requires each key, value or member it names to be `Sized`, including nested elements whose
-  well-formedness needs `Sized` in a stated type. Bounds do not move a signature-local lifetime
-  outside its binder. A caller can supply bounds for nominal requirements and paths that may hide
-  a lifetime. User-written equalities are not inspected for structural bounds: a bound
+  well-formedness needs `Sized` in a stated type. It also preserves explicit reference outlives
+  requirements when the referent and lifetime can be named outside their binder. Bounds do not
+  move a signature-local lifetime outside its binder. A caller can supply bounds for nominal
+  requirements and paths that may hide a lifetime. User-written equalities are not inspected for
+  structural bounds: a bound
   `F: Set<Member = [T; 2]>` with `T: ?Sized` needs a field or row bound `T: Sized`.
 - A stated key, value or member containing a nonempty explicit `for<…>` binder is refused with
   `ExplicitBinderInShape`. A stated type that elides a lifetime is refused where a row names it;

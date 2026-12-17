@@ -46,7 +46,7 @@ impl<'a, T> S<'a, T> {
         BTreeSet<[T; (2)]>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<[T; (2)]>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             ::vitrina::Member<BTreeSet<[T; 2]>>,
@@ -66,7 +66,7 @@ impl<'a, T> S<'a, T> {
         BTreeSet<[T; (2)]>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<[T; (2)]>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             ::vitrina::Member<BTreeSet<[T; 2]>>,
@@ -89,7 +89,7 @@ impl<'a, T> S<'a, T> {
         BTreeSet<[T; (2)]>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<[T; (2)]>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             ::vitrina::Member<BTreeSet<[T; 2]>>,
@@ -123,7 +123,7 @@ impl<'a, T> S<'a, T> {
         BTreeSet<[T; (2)]>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<[T; (2)]>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             ::vitrina::Member<BTreeSet<[T; 2]>>,
@@ -164,7 +164,7 @@ impl<'a, T> S<'a, T> {
         BTreeMap<&'r#a str, u8>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -172,6 +172,7 @@ impl<'a, T> S<'a, T> {
             ::vitrina::Value<BTreeMap<&'a str, u8>>,
             Out = ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
         >,
+        str: 'a,
     {
         <BTreeMap<
             &'r#a str,
@@ -187,7 +188,7 @@ impl<'a, T> S<'a, T> {
         BTreeMap<&'r#a str, u8>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -195,6 +196,7 @@ impl<'a, T> S<'a, T> {
             ::vitrina::Value<BTreeMap<&'a str, u8>>,
             Out = ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
         >,
+        str: 'a,
     {
         <BTreeMap<
             &'r#a str,
@@ -224,11 +226,11 @@ impl<'a, T> S<'a, T> {
         BTreeMap<&'r#a str, u8>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<&'r#a str, u8>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -236,6 +238,7 @@ impl<'a, T> S<'a, T> {
             ::vitrina::Value<BTreeMap<&'a str, u8>>,
             Out = ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
         >,
+        str: 'a,
     {
         <BTreeMap<
             &'r#a str,
@@ -253,11 +256,11 @@ impl<'a, T> S<'a, T> {
         BTreeMap<&'r#a str, u8>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<&'r#a str, u8>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -265,6 +268,7 @@ impl<'a, T> S<'a, T> {
             ::vitrina::Value<BTreeMap<&'a str, u8>>,
             Out = ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
         >,
+        str: 'a,
         Self: ::core::marker::Sized,
     {
         <BTreeMap<
@@ -291,11 +295,11 @@ impl<'a, T> S<'a, T> {
         BTreeMap<&'r#a str, u8>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<&'r#a str, u8>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -303,6 +307,7 @@ impl<'a, T> S<'a, T> {
             ::vitrina::Value<BTreeMap<&'a str, u8>>,
             Out = ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
         >,
+        str: 'a,
     {
         <BTreeMap<
             &'r#a str,
@@ -319,7 +324,7 @@ impl<'a, T> S<'a, T> {
         BTreeMap<&'r#a str, u8>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -327,6 +332,7 @@ impl<'a, T> S<'a, T> {
             ::vitrina::Value<BTreeMap<&'a str, u8>>,
             Out = ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
         >,
+        str: 'a,
     {
         <BTreeMap<
             &'r#a str,
@@ -345,11 +351,11 @@ impl<'a, T> S<'a, T> {
         BTreeMap<&'r#a str, u8>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<&'r#a str, u8>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -357,6 +363,7 @@ impl<'a, T> S<'a, T> {
             ::vitrina::Value<BTreeMap<&'a str, u8>>,
             Out = ::vitrina::Value<BTreeMap<&'r#a str, u8>>,
         >,
+        str: 'a,
     {
         <BTreeMap<
             &'r#a str,
@@ -398,7 +405,7 @@ impl<'a, T> S<'a, T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<fn(&str)>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             ::vitrina::Member<BTreeSet<fn(&'_ str)>>,
@@ -418,7 +425,7 @@ impl<'a, T> S<'a, T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<fn(&str)>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             ::vitrina::Member<BTreeSet<fn(&'_ str)>>,
@@ -441,7 +448,7 @@ impl<'a, T> S<'a, T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<fn(&str)>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             ::vitrina::Member<BTreeSet<fn(&'_ str)>>,
@@ -477,7 +484,7 @@ impl<'a, T> S<'a, T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<fn(&str)>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             ::vitrina::Member<BTreeSet<fn(&'_ str)>>,

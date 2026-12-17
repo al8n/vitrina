@@ -38,7 +38,7 @@ where
         M: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -58,7 +58,7 @@ where
         M: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -89,11 +89,11 @@ where
         M: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<M>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -115,11 +115,11 @@ where
         M: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<M>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -143,11 +143,11 @@ where
         M: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<M>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -168,7 +168,7 @@ where
         M: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -191,11 +191,11 @@ where
         M: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<M>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,

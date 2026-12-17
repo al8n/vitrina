@@ -32,7 +32,7 @@ impl<'a> S<'a> {
         HashMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -55,7 +55,7 @@ impl<'a> S<'a> {
         HashMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -92,7 +92,7 @@ impl<'a> S<'a> {
         HashMap<&'a str, u32>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<&'a str, u32>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -100,9 +100,10 @@ impl<'a> S<'a> {
             &'a str,
             Out = ::vitrina::Key<HashMap<&'a str, u32>>,
         >,
+        str: 'a,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -127,7 +128,7 @@ impl<'a> S<'a> {
         HashMap<&'a str, u32>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<&'a str, u32>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -135,9 +136,10 @@ impl<'a> S<'a> {
             &'a str,
             Out = ::vitrina::Key<HashMap<&'a str, u32>>,
         >,
+        str: 'a,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -171,7 +173,7 @@ impl<'a> S<'a> {
         HashMap<&'a str, u32>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<&'a str, u32>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -179,9 +181,10 @@ impl<'a> S<'a> {
             &'a str,
             Out = ::vitrina::Key<HashMap<&'a str, u32>>,
         >,
+        str: 'a,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -205,7 +208,7 @@ impl<'a> S<'a> {
         HashMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -231,7 +234,7 @@ impl<'a> S<'a> {
         HashMap<&'a str, u32>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<HashMap<&'a str, u32>>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
@@ -239,9 +242,10 @@ impl<'a> S<'a> {
             &'a str,
             Out = ::vitrina::Key<HashMap<&'a str, u32>>,
         >,
+        str: 'a,
         ::vitrina::__private::Via<
             ::vitrina::Value<HashMap<&'a str, u32>>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,

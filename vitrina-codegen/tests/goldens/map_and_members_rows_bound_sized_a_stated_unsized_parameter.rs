@@ -54,7 +54,7 @@ impl<
     ) -> ::core::primitive::bool
     where
         B: ::vitrina::Set,
-        ::vitrina::__private::Via<::vitrina::Member<B>, Self>: ::core::marker::Sized,
+        ::vitrina::__private::Via<::vitrina::Member<B>, (Self,)>: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<T, Out = ::vitrina::Member<B>>,
     {
         <B as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member)
@@ -64,7 +64,7 @@ impl<
     pub fn with_tag(mut self, __vitrina_member: ::vitrina::Member<B>) -> Self
     where
         B: ::vitrina::Set,
-        ::vitrina::__private::Via<::vitrina::Member<B>, Self>: ::core::marker::Sized,
+        ::vitrina::__private::Via<::vitrina::Member<B>, (Self,)>: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<T, Out = ::vitrina::Member<B>>,
         Self: ::core::marker::Sized,
     {
@@ -78,7 +78,7 @@ impl<
     ) -> &mut Self
     where
         B: ::vitrina::Set,
-        ::vitrina::__private::Via<::vitrina::Member<B>, Self>: ::core::marker::Sized,
+        ::vitrina::__private::Via<::vitrina::Member<B>, (Self,)>: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<T, Out = ::vitrina::Member<B>>,
     {
         <B as ::vitrina::Set>::extend_from(&mut self.tags, __vitrina_iter);
@@ -103,7 +103,7 @@ impl<
     ) -> &mut Self
     where
         B: ::vitrina::Set,
-        ::vitrina::__private::Via<::vitrina::Member<B>, Self>: ::core::marker::Sized,
+        ::vitrina::__private::Via<::vitrina::Member<B>, (Self,)>: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<T, Out = ::vitrina::Member<B>>,
     {
         <B as ::vitrina::Set>::retain(&mut self.tags, __vitrina_f);
@@ -139,7 +139,7 @@ impl<
         M: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -156,7 +156,7 @@ impl<
         M: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -184,14 +184,14 @@ impl<
         M: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<M>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
         >: ::vitrina::__private::Witness<K, Out = ::vitrina::Key<M>>,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -214,14 +214,14 @@ impl<
         M: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<M>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
         >: ::vitrina::__private::Witness<K, Out = ::vitrina::Key<M>>,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -246,14 +246,14 @@ impl<
         M: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<M>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
         >: ::vitrina::__private::Witness<K, Out = ::vitrina::Key<M>>,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -271,7 +271,7 @@ impl<
         M: ::vitrina::MapLookup<__VitrinaI>,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
@@ -291,14 +291,14 @@ impl<
         M: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<M>,
-            ::vitrina::__private::KeyCtx<Self>,
+            (::vitrina::__private::KeyCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
         >: ::vitrina::__private::Witness<K, Out = ::vitrina::Key<M>>,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
-            ::vitrina::__private::ValueCtx<Self>,
+            (::vitrina::__private::ValueCtx<Self>,),
         >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,

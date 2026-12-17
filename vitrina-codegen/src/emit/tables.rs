@@ -12,8 +12,8 @@
 //! aliases whether the model states a type or not.
 //!
 //! Each row bounds its named associated types `Sized` through that witness. For stated types it
-//! also bounds the nested elements whose well-formedness requires `Sized`, except where the bound
-//! would let a signature-local lifetime escape.
+//! also bounds the nested elements whose well-formedness requires `Sized` and the referents of
+//! explicit references, except where the bound would let a bound lifetime escape.
 
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::{ToTokens, quote};
@@ -84,8 +84,9 @@ impl Slot {
       SlotName::Value => quote!(#c::__private::ValueCtx<Self>),
       SlotName::Member => quote!(Self),
     };
+    // Distinct contexts keep the sizing witness from unifying lifetimes in the equality witness.
     let mut predicates =
-      vec![quote!(#c::__private::Via<#projection, #context>: ::core::marker::Sized)];
+      vec![quote!(#c::__private::Via<#projection, (#context,)>: ::core::marker::Sized)];
     if let Some(stated) = stated {
       predicates.push(quote!(#context: #c::__private::Witness<#stated, Out = #projection>));
       let scope = Scope {
@@ -143,10 +144,11 @@ impl Scope<'_> {
   }
 }
 
-/// The `Sized` bounds the well-formedness of `ty` needs, wherever it nests: an array's or a
-/// slice's element, each element of a tuple but the last, and each parenthesized trait argument but
-/// the last. rustc refuses an unsized one even where the type is only borrowed, or inside a
-/// function pointer, and `[T; 2]: Sized` does not bound `T`. Bare function-pointer arguments and
+/// The bounds the well-formedness of `ty` needs, wherever it nests: an array's or a slice's
+/// element, each element of a tuple but the last, and each parenthesized trait argument but the
+/// last must be `Sized`. rustc refuses an unsized one even where the type is only borrowed, or
+/// inside a function pointer, and `[T; 2]: Sized` does not bound `T`. A referent must outlive its
+/// reference when both can be named outside their binders. Bare function-pointer arguments and
 /// returns, other type arguments, and associated type bindings do not themselves ask for `Sized`.
 fn well_formed(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
   match ty {
@@ -154,7 +156,15 @@ fn well_formed(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
     Type::Paren(paren) => well_formed(&paren.elem, scope, out),
     Type::Array(array) => element(&array.elem, scope, out),
     Type::Slice(slice) => element(&slice.elem, scope, out),
-    Type::Reference(reference) => well_formed(&reference.elem, scope, out),
+    Type::Reference(reference) => {
+      if let Some(lifetime) = &reference.lifetime {
+        if !is_bound(lifetime, &scope.bound, true) && !escapes_scope(&reference.elem, scope) {
+          let subject = predicate_subject(&reference.elem);
+          push_unique_tokens(out, quote!(#subject: #lifetime));
+        }
+      }
+      well_formed(&reference.elem, scope, out);
+    }
     Type::Ptr(ptr) => well_formed(&ptr.elem, scope, out),
     Type::Tuple(tuple) => {
       let last = tuple.elems.len().saturating_sub(1);
@@ -258,13 +268,17 @@ fn bounds_well_formed<P>(
 /// lifetime in a path in a signature, is not bounded outside that binder. The elements nested in
 /// it still need their bounds.
 fn element(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
-  let escapes = names_bound_lifetime(ty, &scope.bound, scope.in_signature)
-    || (scope.in_signature && may_hide_lifetime(ty, scope.generics));
-  if !escapes {
+  if !escapes_scope(ty, scope) {
     let subject = predicate_subject(ty);
     push_unique_tokens(out, quote!(#subject: ::core::marker::Sized));
   }
   well_formed(ty, scope, out);
+}
+
+/// Whether a predicate on `ty` could name a lifetime bound in the scope it leaves.
+fn escapes_scope(ty: &Type, scope: &Scope<'_>) -> bool {
+  names_bound_lifetime(ty, &scope.bound, scope.in_signature)
+    || (scope.in_signature && may_hide_lifetime(ty, scope.generics))
 }
 
 /// Whether `ty` names a lifetime that a binder around it binds: one of `bound`, or, where `elided`

@@ -15,7 +15,7 @@ impl<T: ?Sized> S<T> {
     where
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<[u8; 2]>>,
-            Self,
+            (Self,),
         >: ::core::marker::Sized,
         BTreeSet<[u8; 2]>: ::vitrina::Set<Member = [T; 2]>,
         T: ::core::marker::Sized,

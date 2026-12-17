@@ -263,8 +263,10 @@ impl Default for VecShape {
 ///
 /// Rows require each key or value they name to be `Sized`. For stated types they also bound
 /// nested elements whose well-formedness needs `Sized`, such as `T` in `[T; 2]` or `Box<[T]>`.
-/// A bound cannot carry a lifetime out of its signature. A path within a signature can hide such
-/// a lifetime, including an unqualified `u8` that could be an alias; write
+/// They also preserve explicit reference requirements when the referent and lifetime can be named
+/// outside their binder, such as `T: 'a` for `&'a T`. A bound cannot carry a lifetime out of its
+/// signature. A path within a signature can hide such a lifetime, including an unqualified `u8`
+/// that could be an alias; write
 /// `::core::primitive::u8` or supply a field or row bound when required. Requirements imposed by
 /// a nominal type's own declaration must also be supplied by the caller. User-written bounds are
 /// not inspected for structural requirements: for example, a bound `F: Set<Member = [T; 2]>`

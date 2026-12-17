@@ -1,0 +1,281 @@
+//! The `Mapping` and `MapLookup` traits, the map shape, and their impls for `HashMap` and
+//! `BTreeMap`.
+
+// Every impl forwards to an inherent method by a path, and a path to a method the type does not
+// have resolves to the trait method being written: the impl then calls itself. rustc only warns
+// about that by default.
+#![deny(unconditional_recursion)]
+
+#[cfg(any(feature = "std", feature = "alloc"))]
+use core::borrow::Borrow;
+#[cfg(feature = "std")]
+use core::hash::{BuildHasher, Hash};
+#[cfg(any(feature = "std", feature = "alloc"))]
+use std::collections::BTreeMap;
+#[cfg(feature = "std")]
+use std::collections::HashMap;
+
+/// The map shape: entries, each a key with one value, for the method families of the `map` word.
+///
+/// It is implemented for `HashMap<K, V, S>` (std), `BTreeMap<K, V>` (alloc) and `IndexMap<K, V, S>`
+/// (feature `indexmap_2`), each where the map can hold an entry: a key that its map can hash or
+/// order. The generated methods of a `map` field call it by path. A lookup by a borrowed key is
+/// [`MapLookup`]'s.
+///
+/// After 1.0, `Mapping` grows only by provided methods.
+#[diagnostic::on_unimplemented(
+  message = "`{Self}` is not a `vitrina::Mapping`",
+  label = "this type is not a map that can hold an entry",
+  note = "`map` is written on a field whose type has no `Mapping` impl: remove the word, or implement `vitrina::Mapping` for the type",
+  note = "vitrina implements it for `HashMap<K, V, S>` when `K: Eq + Hash` and `S: BuildHasher`, for `BTreeMap<K, V>` when `K: Ord`, and for `IndexMap<K, V, S>` (feature `indexmap_2`) as for `HashMap`; an `Option` of a map takes `option`, not `map`"
+)]
+pub trait Mapping {
+  /// The type of a key.
+  type Key;
+
+  /// The type of a value.
+  type Value;
+
+  /// Returns the number of entries.
+  fn len(&self) -> usize;
+
+  /// Returns whether the map has no entry.
+  fn is_empty(&self) -> bool {
+    self.len() == 0
+  }
+
+  /// Inserts `value` under `key`, and returns the value it replaces, if any. A map with an
+  /// order keeps a present key in its place.
+  fn insert(&mut self, key: Self::Key, value: Self::Value) -> Option<Self::Value>;
+
+  /// Keeps the entries for which `pred` is true, and drops the rest. A map with an order keeps it.
+  fn retain<P: FnMut(&Self::Key, &mut Self::Value) -> bool>(&mut self, pred: P);
+
+  /// Removes every entry, as the map's own `clear` does.
+  fn clear(&mut self);
+
+  /// Inserts every entry of `iter`, in order: a later entry replaces an earlier one with an equal
+  /// key. The provided body is one `insert` per entry. vitrina's impls use the map's own `Extend`.
+  ///
+  /// It is not named `extend`, for the reason `Sequence::extend_from` is not: a trait method of
+  /// that name in scope makes every `map.extend(..)` ambiguous with `Extend::extend`.
+  fn extend_from<I: IntoIterator<Item = (Self::Key, Self::Value)>>(&mut self, iter: I) {
+    for (key, value) in iter {
+      self.insert(key, value);
+    }
+  }
+}
+
+/// The type of a key that [`Mapping`] names.
+pub type Key<F> = <F as Mapping>::Key;
+
+/// The type of a value that [`Mapping`] names.
+pub type Value<F> = <F as Mapping>::Value;
+
+/// Lookup in a [`Mapping`] by a borrowed form of its key: `&str` for a `String` key, or the key
+/// itself.
+///
+/// Each impl states the bound its map's own lookup needs, so the trait asks no bound of `Q`.
+#[diagnostic::on_unimplemented(
+  message = "`{Self}` cannot be searched by a `&{Q}`",
+  label = "this map's keys cannot be compared with a `{Q}`",
+  note = "a `HashMap<K, V>` is searched by `&Q` when `K: Borrow<Q>` and `Q: Eq + Hash`, a `BTreeMap<K, V>` when `K: Borrow<Q>` and `Q: Ord`, and an `IndexMap<K, V>` when `Q: Hash + Equivalent<K>`: pass `&key`, or a form the key borrows as, such as `&str` for a `String` key"
+)]
+pub trait MapLookup<Q: ?Sized>: Mapping {
+  /// Returns the value under `key`, if any.
+  fn get(&self, key: &Q) -> Option<&Self::Value>;
+
+  /// Returns the value under `key`, mutably, if any.
+  fn get_mut(&mut self, key: &Q) -> Option<&mut Self::Value>;
+
+  /// Returns whether the map has an entry under `key`.
+  fn contains_key(&self, key: &Q) -> bool;
+
+  /// Removes the entry under `key`, and returns its value. A map with an order keeps the order of
+  /// the rest.
+  fn remove(&mut self, key: &Q) -> Option<Self::Value>;
+}
+
+// `Type::method` names the inherent method, which wins over a trait method of the same name, and
+// `<Type as Extend<_>>::extend` is the one `Extend` impl.
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
+impl<K, V, S> Mapping for HashMap<K, V, S>
+where
+  K: Eq + Hash,
+  S: BuildHasher,
+{
+  type Key = K;
+  type Value = V;
+
+  fn len(&self) -> usize {
+    HashMap::<K, V, S>::len(self)
+  }
+
+  fn is_empty(&self) -> bool {
+    HashMap::<K, V, S>::is_empty(self)
+  }
+
+  fn insert(&mut self, key: K, value: V) -> Option<V> {
+    HashMap::<K, V, S>::insert(self, key, value)
+  }
+
+  fn retain<P: FnMut(&K, &mut V) -> bool>(&mut self, pred: P) {
+    HashMap::<K, V, S>::retain(self, pred)
+  }
+
+  fn clear(&mut self) {
+    HashMap::<K, V, S>::clear(self)
+  }
+
+  fn extend_from<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) {
+    <HashMap<K, V, S> as Extend<(K, V)>>::extend(self, iter)
+  }
+}
+
+#[cfg(feature = "std")]
+#[cfg_attr(docsrs, doc(cfg(feature = "std")))]
+impl<K, V, S, Q> MapLookup<Q> for HashMap<K, V, S>
+where
+  K: Eq + Hash + Borrow<Q>,
+  Q: ?Sized + Eq + Hash,
+  S: BuildHasher,
+{
+  fn get(&self, key: &Q) -> Option<&V> {
+    HashMap::<K, V, S>::get(self, key)
+  }
+
+  fn get_mut(&mut self, key: &Q) -> Option<&mut V> {
+    HashMap::<K, V, S>::get_mut(self, key)
+  }
+
+  fn contains_key(&self, key: &Q) -> bool {
+    HashMap::<K, V, S>::contains_key(self, key)
+  }
+
+  fn remove(&mut self, key: &Q) -> Option<V> {
+    HashMap::<K, V, S>::remove(self, key)
+  }
+}
+
+/// A `map` row on a field whose type names a parameter of the item binds, in its clause, every
+/// type its signature states. A bare clause says nothing of `Key` and `Value`, and a stated `K`
+/// then meets `<BTreeMap<K, V> as Mapping>::Key`:
+///
+/// ```compile_fail,E0308
+/// use std::collections::BTreeMap;
+///
+/// pub struct Index<K, V> {
+///   m: BTreeMap<K, V>,
+/// }
+///
+/// impl<K, V> Index<K, V> {
+///   pub fn m_insert(&mut self, key: K, value: V) -> Option<V>
+///   where
+///     BTreeMap<K, V>: vitrina::Mapping,
+///   {
+///     <BTreeMap<K, V> as vitrina::Mapping>::insert(&mut self.m, key, value)
+///   }
+/// }
+/// ```
+///
+/// A lookup row that states the value meets `Value` the same way, through the supertrait:
+///
+/// ```compile_fail,E0308
+/// use std::collections::BTreeMap;
+///
+/// pub struct Index<K, V> {
+///   m: BTreeMap<K, V>,
+/// }
+///
+/// impl<K, V> Index<K, V> {
+///   pub fn m_get<I: ?Sized>(&self, key: &I) -> Option<&V>
+///   where
+///     BTreeMap<K, V>: vitrina::MapLookup<I>,
+///   {
+///     <BTreeMap<K, V> as vitrina::MapLookup<I>>::get(&self.m, key)
+///   }
+/// }
+/// ```
+#[cfg(any(feature = "std", feature = "alloc"))]
+#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+impl<K, V> Mapping for BTreeMap<K, V>
+where
+  K: Ord,
+{
+  type Key = K;
+  type Value = V;
+
+  fn len(&self) -> usize {
+    BTreeMap::<K, V>::len(self)
+  }
+
+  fn is_empty(&self) -> bool {
+    BTreeMap::<K, V>::is_empty(self)
+  }
+
+  fn insert(&mut self, key: K, value: V) -> Option<V> {
+    BTreeMap::<K, V>::insert(self, key, value)
+  }
+
+  fn retain<P: FnMut(&K, &mut V) -> bool>(&mut self, pred: P) {
+    BTreeMap::<K, V>::retain(self, pred)
+  }
+
+  fn clear(&mut self) {
+    BTreeMap::<K, V>::clear(self)
+  }
+
+  fn extend_from<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) {
+    <BTreeMap<K, V> as Extend<(K, V)>>::extend(self, iter)
+  }
+}
+
+/// The borrowed form's bound is checked where a lookup is called: a form the key does not borrow
+/// as refuses the call, and never the method.
+///
+/// ```compile_fail,E0277
+/// use std::collections::BTreeMap;
+///
+/// pub struct Doc {
+///   ranks: BTreeMap<String, u32>,
+/// }
+///
+/// impl Doc {
+///   pub fn get_rank<I: ?Sized>(&self, key: &I) -> Option<&u32>
+///   where
+///     BTreeMap<String, u32>: vitrina::MapLookup<I>,
+///   {
+///     <BTreeMap<String, u32> as vitrina::MapLookup<I>>::get(&self.ranks, key)
+///   }
+/// }
+///
+/// let doc = Doc { ranks: BTreeMap::new() };
+/// let _ = doc.get_rank(&1u64);
+/// ```
+#[cfg(any(feature = "std", feature = "alloc"))]
+#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+impl<K, V, Q> MapLookup<Q> for BTreeMap<K, V>
+where
+  K: Ord + Borrow<Q>,
+  Q: ?Sized + Ord,
+{
+  fn get(&self, key: &Q) -> Option<&V> {
+    BTreeMap::<K, V>::get(self, key)
+  }
+
+  fn get_mut(&mut self, key: &Q) -> Option<&mut V> {
+    BTreeMap::<K, V>::get_mut(self, key)
+  }
+
+  fn contains_key(&self, key: &Q) -> bool {
+    BTreeMap::<K, V>::contains_key(self, key)
+  }
+
+  fn remove(&mut self, key: &Q) -> Option<V> {
+    BTreeMap::<K, V>::remove(self, key)
+  }
+}
+
+#[cfg(test)]
+mod tests;

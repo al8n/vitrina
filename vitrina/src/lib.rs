@@ -3,7 +3,9 @@
 //! vitrina generates the accessors, constructors and enum helpers of a type, through a derive
 //! macro for hand-written types and a codegen API for generated ones. This crate is the part a
 //! user's code depends on: the traits that choose the most effective view of a field, and the
-//! viewers that read one in a `const fn`. With the default `derive` feature it also re-exports
+//! viewers that read one in a `const fn`. It also holds the shape traits that the methods of a
+//! field's shape word call, [`Optional`], [`Sequence`], [`Mapping`] and [`Set`], and [`Nullness`],
+//! the non-null form of a type argument. With the default `derive` feature it also re-exports
 //! the `View` derive macro. It shares its name with the `View<'a, T>` type alias. One
 //! `use vitrina::View` brings both into scope.
 //!
@@ -24,16 +26,20 @@ extern crate std;
 
 mod impls;
 mod macros;
+mod mapping;
 mod nullness;
 mod sequence;
+mod set;
 mod traits;
 mod viewer;
 
 #[doc(hidden)]
 pub mod __private;
 
+pub use mapping::{Key, MapLookup, Mapping, Value};
 pub use nullness::Nullness;
 pub use sequence::{Item, Sequence};
+pub use set::{Member, Set, SetLookup};
 pub use traits::{
   ConstOptionViewable, ConstOptionViewableMut, ConstViewable, ConstViewableMut, Inner, Optional,
   Ref, RefMut, View, ViewMut, Viewable, ViewableMut,

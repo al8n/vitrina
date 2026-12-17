@@ -1705,3 +1705,136 @@ fn user_equality_supplies_nested_sized_bound() {
   assert!(text.contains("BTreeSet<[u8; 2]>: ::vitrina::Set<Member = [T; 2]>,"));
   assert!(text.contains("T: ::core::marker::Sized,"));
 }
+
+// Storage that writes out a type with a lifetime binder, such as `fn(&str)`, is a documented
+// limitation: the stable trait solver reads each written occurrence of it as a distinct type, so a
+// row's own storage predicate and a `Mapping` or `Set` predicate of the item, the field or the row
+// are two where-clause candidates (E0283, E0284). The goldens below spell the callback through one
+// alias, which the modules compiling them define, and the rows keep their predicates.
+
+#[test]
+fn callback_storage_through_an_alias_takes_item_and_field_bounds() {
+  // `Callback` is `fn(&str)`. Every row of both tables, with `clear`, `without` and `take`, beside
+  // the item's `Mapping` and `Set` bounds and a field's `Mapping` equality.
+  let entries = map_field(
+    named("entries", "BTreeMap<K, Callback>"),
+    MapShape::new().with_singular(ident("entry")),
+    MapRow::ALL,
+    true,
+  );
+  let slots = only_map_rows(
+    named("slots", "BTreeMap<K, Callback>").with_bounds(vec![parse_quote!(
+      BTreeMap<K, Callback>: ::vitrina::Mapping<Value = Callback>
+    )]),
+    MapShape::new()
+      .with_singular(ident("slot"))
+      .with_key(ty("K"))
+      .with_value(ty("Callback")),
+    &[MapRow::Get, MapRow::Insert],
+  );
+  let members = members_field(
+    named("members", "BTreeSet<(K, Callback)>"),
+    SetShape::new().with_singular(ident("member")),
+    SetRow::ALL,
+    true,
+  );
+  let mut generics: Generics = parse_quote!(<K: Ord>);
+  let predicates = &mut generics.make_where_clause().predicates;
+  predicates.push(parse_quote!(BTreeMap<K, Callback>: ::vitrina::Mapping));
+  predicates.push(parse_quote!(BTreeSet<(K, Callback)>: ::vitrina::Set));
+  let text = golden(
+    "callback_storage_through_an_alias_takes_item_and_field_bounds",
+    &model(vec![entries, slots, members]).with_generics(generics),
+  );
+  let compact = without_whitespace(&text);
+  for part in [
+    "BTreeMap<K,Callback>:::vitrina::MapLookup<__VitrinaI>",
+    "BTreeSet<(K,Callback)>:::vitrina::SetLookup<__VitrinaI>",
+    "Witness<Callback,Out=::vitrina::Value<BTreeMap<K,Callback>>",
+    "BTreeMap<K,Callback>:::vitrina::Mapping<Value=Callback>",
+  ] {
+    assert!(compact.contains(part), "missing {part}");
+  }
+}
+
+#[test]
+fn callback_storage_through_an_alias_takes_row_bounds() {
+  // `N::SIZE` reads the type `N`, whose name the const parameter shares, so the dependency check
+  // counts `arrays` as naming a parameter and its row writes `Mapping` beside the row's equality.
+  // `copies` has a row bound whose subject is the storage's value, which Rust 1.87 to 1.89 refuse
+  // with E0282 when the callback is written out.
+  let mut arrays = only_map_rows(
+    named("arrays", "BTreeMap<[u8; N::SIZE], Callback>"),
+    MapShape::new().with_singular(ident("array")),
+    &[MapRow::Insert],
+  );
+  arrays
+    .families_mut()
+    .map_mut()
+    .row_mut(MapRow::Insert)
+    .common_mut()
+    .set_bounds(vec![parse_quote!(
+      BTreeMap<[u8; N::SIZE], Callback>: ::vitrina::Mapping<Value = T>
+    )]);
+  let mut copies = only_map_rows(
+    named("copies", "BTreeMap<K, Callback>"),
+    MapShape::new().with_singular(ident("copy")),
+    &[MapRow::Insert],
+  );
+  copies
+    .families_mut()
+    .map_mut()
+    .row_mut(MapRow::Insert)
+    .common_mut()
+    .set_bounds(vec![parse_quote!(
+      ::vitrina::Value<BTreeMap<K, Callback>>: ::core::marker::Copy
+    )]);
+  let marker = with_families(
+    named("marker", "::core::marker::PhantomData<*const T>"),
+    |families| families.with_skip_all(true),
+  );
+  let text = golden(
+    "callback_storage_through_an_alias_takes_row_bounds",
+    &model(vec![arrays, copies, marker])
+      .with_generics(parse_quote!(<K, T: ?Sized, const N: usize>)),
+  );
+  let compact = without_whitespace(&text);
+  for part in [
+    "BTreeMap<[u8;N::SIZE],Callback>:::vitrina::Mapping,",
+    "BTreeMap<[u8;N::SIZE],Callback>:::vitrina::Mapping<Value=T>",
+    "BTreeMap<K,Callback>:::vitrina::Mapping,",
+    "::vitrina::Value<BTreeMap<K,Callback>>:::core::marker::Copy",
+  ] {
+    assert!(compact.contains(part), "missing {part}");
+  }
+}
+
+#[test]
+fn concrete_callback_storage_through_an_alias_takes_a_field_equality() {
+  // `Closed` is `fn(&u8)`. On concrete storage only the lookups write a storage predicate,
+  // `MapLookup<__VitrinaI>`, whose supertrait `Mapping` meets the field's equality.
+  let closed = map_field(
+    named("closed", "BTreeMap<u8, Closed>").with_bounds(vec![parse_quote!(
+      BTreeMap<u8, Closed>: ::vitrina::Mapping<Value = fn(&T)>
+    )]),
+    MapShape::new().with_singular(ident("entry")),
+    MapRow::ALL,
+    true,
+  );
+  let marker = with_families(
+    named("marker", "::core::marker::PhantomData<*const T>"),
+    |families| families.with_skip_all(true),
+  );
+  let text = golden(
+    "concrete_callback_storage_through_an_alias_takes_a_field_equality",
+    &model(vec![closed, marker]).with_generics(parse_quote!(<T: ?Sized>)),
+  );
+  let compact = without_whitespace(&text);
+  assert_eq!(
+    compact
+      .matches("BTreeMap<u8,Closed>:::vitrina::MapLookup<__VitrinaI>")
+      .count(),
+    4
+  );
+  assert!(!compact.contains("BTreeMap<u8,Closed>:::vitrina::Mapping,"));
+}

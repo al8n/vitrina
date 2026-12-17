@@ -5456,3 +5456,104 @@ mod user_equality_supplies_nested_sized_bound {
     assert_eq!(value.take_entries().len(), 1);
   }
 }
+
+mod callback_storage_through_an_alias_takes_item_and_field_bounds {
+  use std::collections::{BTreeMap, BTreeSet};
+
+  /// The callback, spelled once: the storage and every predicate on it name this alias.
+  pub type Callback = fn(&str);
+
+  include!("callback_storage_through_an_alias_takes_item_and_field_bounds.rs");
+
+  fn ignore(_: &str) {}
+
+  #[test]
+  fn every_row_runs_beside_the_item_and_field_bounds() {
+    let callback: Callback = ignore;
+    let mut s = S::<u8> {
+      entries: BTreeMap::new(),
+      slots: BTreeMap::new(),
+      members: BTreeSet::new(),
+    };
+    assert!(s.insert_entry(1, callback).is_none());
+    let mut s = s.with_entry(2, callback);
+    s.entries_extend([(3, callback)])
+      .entries_retain(|_, _| true);
+    assert_eq!((s.entries_len(), s.entries_is_empty()), (3, false));
+    assert!(s.get_entry(&1).is_some() && s.get_entry_mut(&2).is_some());
+    assert!(s.contains_entry(&3));
+    assert!(s.remove_entry(&3).is_some());
+    assert_eq!(s.take_entries().len(), 2);
+    assert!(s.insert_slot(1, callback).is_none());
+    assert!(s.get_slot(&1).is_some());
+    assert!(s.insert_member((1, callback)));
+    let mut s = s.with_member((2, callback));
+    s.members_extend([(3, callback)]).members_retain(|_| true);
+    assert_eq!((s.members_len(), s.members_is_empty()), (3, false));
+    assert!(s.contains_member(&(1, callback)));
+    assert!(s.remove_member(&(1, callback)));
+    assert_eq!(s.take_members().len(), 2);
+    s.clear_entries().clear_members();
+    let s = s.without_entries().without_members();
+    assert!(s.entries.is_empty() && s.members.is_empty());
+  }
+}
+
+mod callback_storage_through_an_alias_takes_row_bounds {
+  use std::collections::BTreeMap;
+
+  /// The callback, spelled once: the storage and every predicate on it name this alias.
+  pub type Callback = fn(&str);
+
+  /// The type that `N::SIZE` reads while the golden's const parameter shares its name.
+  pub enum N {}
+
+  impl N {
+    pub const SIZE: usize = 1;
+  }
+
+  include!("callback_storage_through_an_alias_takes_row_bounds.rs");
+
+  #[test]
+  fn row_bounds_on_alias_spelled_storage_run() {
+    let mut s = S::<u8, Callback, 2> {
+      arrays: BTreeMap::new(),
+      copies: BTreeMap::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_array([0], |_| ()).is_none());
+    assert!(s.insert_copy(1, |_| ()).is_none());
+    assert_eq!((s.arrays.len(), s.copies.len()), (1, 1));
+  }
+}
+
+mod concrete_callback_storage_through_an_alias_takes_a_field_equality {
+  use std::collections::BTreeMap;
+
+  /// The callback, spelled once: the storage and every predicate on it name this alias.
+  pub type Closed = fn(&u8);
+
+  include!("concrete_callback_storage_through_an_alias_takes_a_field_equality.rs");
+
+  fn read(_: &u8) {}
+
+  #[test]
+  fn every_row_runs_beside_the_field_equality() {
+    let callback: Closed = read;
+    let mut s = S::<u8> {
+      closed: BTreeMap::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_entry(1, callback).is_none());
+    let mut s = s.with_entry(2, callback);
+    s.closed_extend([(3, callback)]).closed_retain(|_, _| true);
+    assert_eq!((s.closed_len(), s.closed_is_empty()), (3, false));
+    assert!(s.get_entry(&1).is_some() && s.get_entry_mut(&2).is_some());
+    assert!(s.contains_entry(&3));
+    assert!(s.remove_entry(&3).is_some());
+    assert_eq!(s.take_closed().len(), 2);
+    s.clear_closed();
+    let s = s.without_closed();
+    assert!(s.closed.is_empty());
+  }
+}

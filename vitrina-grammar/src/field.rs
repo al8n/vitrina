@@ -6,13 +6,14 @@ mod tests;
 use proc_macro2::{Ident, Span};
 use syn::{Field, Token, ext::IdentExt, parse::ParseStream, spanned::Spanned};
 use vitrina_codegen::{
-  ClearSpec, Families, Family, FieldIdent, FieldModel, FieldShape, GetterSpec, IntoSpec,
+  ClearSpec, Families, Family, FieldIdent, FieldModel, FieldShape, GetterSpec, IntoSpec, MapShape,
   MaybeSetSpec, MaybeWithSpec, MutSpec, OptionShape, RefMutSpec, RefSpec, Rule, SetIfSpec,
-  SetterSpec, TakeSpec, ToggleSpec, UpdateSpec, VecShape, WithIfSpec, WithSpec, WithoutSpec,
+  SetShape, SetterSpec, ShapeWord, TakeSpec, ToggleSpec, UpdateSpec, VecShape, WithIfSpec,
+  WithSpec, WithoutSpec,
 };
 
 use crate::{
-  entry::{self, EntryCtx},
+  entry::{self, EntryCtx, Table},
   spans::{SpanMap, TargetKey},
   value, words,
 };
@@ -76,6 +77,16 @@ pub(crate) fn parse_field(
     ShapeState::Vec(vec_shape) => {
       model.set_shape(FieldShape::Vec(*vec_shape));
     }
+    ShapeState::Map(singular) => {
+      model.set_shape(FieldShape::Map(
+        MapShape::new().maybe_with_singular(singular),
+      ));
+    }
+    ShapeState::Members(singular) => {
+      model.set_shape(FieldShape::Members(
+        SetShape::new().maybe_with_singular(singular),
+      ));
+    }
   }
 
   Ok(model)
@@ -85,6 +96,7 @@ pub(crate) fn parse_field(
 struct FieldParseState {
   shape_state: ShapeState,
   seen_vec_keys: Vec<&'static str>,
+  seen_table_keys: Vec<&'static str>,
   has_rename: bool,
   pending: PendingFieldEntries,
 }
@@ -95,6 +107,23 @@ enum ShapeState {
   Plain,
   Option,
   Vec(Box<VecShape>),
+  /// `map`, with the singular its `item = …` gives.
+  Map(Option<Ident>),
+  /// `members`, with the singular its `item = …` gives.
+  Members(Option<Ident>),
+}
+
+impl ShapeState {
+  /// The shape word written so far, if any.
+  fn word(&self) -> Option<ShapeWord> {
+    match self {
+      Self::Plain => None,
+      Self::Option => Some(ShapeWord::Option),
+      Self::Vec(_) => Some(ShapeWord::Vec),
+      Self::Map(_) => Some(ShapeWord::Map),
+      Self::Members(_) => Some(ShapeWord::Members),
+    }
+  }
 }
 
 #[derive(Default)]
@@ -262,12 +291,36 @@ fn parse_field_view_list(
             ShapeState::Vec(_) => {
               return Err(syn::Error::new(word_span, Rule::OptionWithVec));
             }
+            ShapeState::Map(_) => {
+              return Err(syn::Error::new(
+                word_span,
+                Rule::TwoShapeWords(ShapeWord::Map, ShapeWord::Option),
+              ));
+            }
+            ShapeState::Members(_) => {
+              return Err(syn::Error::new(
+                word_span,
+                Rule::TwoShapeWords(ShapeWord::Members, ShapeWord::Option),
+              ));
+            }
           }
         }
         "vec" => {
           let vec_shape = match &mut state.shape_state {
             ShapeState::Option => {
               return Err(syn::Error::new(word_span, Rule::OptionWithVec));
+            }
+            ShapeState::Map(_) => {
+              return Err(syn::Error::new(
+                word_span,
+                Rule::TwoShapeWords(ShapeWord::Map, ShapeWord::Vec),
+              ));
+            }
+            ShapeState::Members(_) => {
+              return Err(syn::Error::new(
+                word_span,
+                Rule::TwoShapeWords(ShapeWord::Members, ShapeWord::Vec),
+              ));
             }
             ShapeState::Plain => {
               state.shape_state = ShapeState::Vec(Box::new(VecShape::new()));
@@ -284,6 +337,43 @@ fn parse_field_view_list(
             vec_shape,
             model.families_mut(),
             &mut state.seen_vec_keys,
+            spans,
+            field_index,
+          )?;
+        }
+        "map" | "members" => {
+          let table = if word == "map" {
+            Table::Map
+          } else {
+            Table::Members
+          };
+          match state.shape_state.word() {
+            None => {
+              state.shape_state = match table {
+                Table::Map => ShapeState::Map(None),
+                Table::Members => ShapeState::Members(None),
+              };
+            }
+            Some(first) if first != table.word() => {
+              return Err(syn::Error::new(
+                word_span,
+                Rule::TwoShapeWords(first, table.word()),
+              ));
+            }
+            // A second entry of the same word adds to the first, as a second `vec(...)` does.
+            Some(_) => {}
+          }
+          let singular = match &mut state.shape_state {
+            ShapeState::Map(singular) | ShapeState::Members(singular) => singular,
+            _ => unreachable!("the field's shape is the table's"),
+          };
+          entry::parse_table_field_level(
+            table,
+            word_span,
+            input,
+            singular,
+            model.families_mut(),
+            &mut state.seen_table_keys,
             spans,
             field_index,
           )?;

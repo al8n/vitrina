@@ -5,12 +5,13 @@ use syn::{Expr, ExprPath, Token, Type, ext::IdentExt, parenthesized, parse::Pars
 use vitrina_codegen::{
   AsStrSpec, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultConstSpec,
   DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, Families, Family, FieldDefault,
-  FnConversion, FromStrMode, FromStrSpec, Init, PinnedView, Rule, TakeSpec, TryIntoConversion,
-  VariantFamilies, VecMethodSpec, VecShape, ViewSpec,
+  FnConversion, FromStrMode, FromStrSpec, Init, MapMethodSpec, MapRow, PinnedView, Rule,
+  SetMethodSpec, SetRow, ShapeWord, TakeSpec, TryIntoConversion, VariantFamilies, VecMethodSpec,
+  VecShape, ViewSpec,
 };
 
 use crate::{
-  spans::{SpanMap, TargetKey, vec_span_word},
+  spans::{SpanMap, TargetKey, table_span_word, vec_span_word},
   value, words,
 };
 
@@ -1674,6 +1675,296 @@ pub(crate) fn parse_vec_field_level(
   Ok(())
 }
 
+/// The `map` or the `members` table, as the grammar parses either.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Table {
+  Map,
+  Members,
+}
+
+impl Table {
+  /// The table's shape word.
+  pub(crate) fn word(self) -> ShapeWord {
+    match self {
+      Self::Map => ShapeWord::Map,
+      Self::Members => ShapeWord::Members,
+    }
+  }
+
+  /// The row of the table that `key` spells, if the table has one.
+  fn row(self, key: &str) -> Option<TableRow> {
+    match self {
+      Self::Map => words::map_row_from_word(key).map(TableRow::Map),
+      Self::Members => words::set_row_from_word(key).map(TableRow::Members),
+    }
+  }
+
+  /// Sets whether the word switches the `take` family on, at type level.
+  fn set_take(self, defaults: &mut Families, take: bool) {
+    match self {
+      Self::Map => {
+        defaults.map_mut().set_take(take);
+      }
+      Self::Members => {
+        defaults.members_mut().set_take(take);
+      }
+    }
+  }
+}
+
+/// A row of the `map` or the `members` table.
+#[derive(Clone, Copy)]
+enum TableRow {
+  Map(MapRow),
+  Members(SetRow),
+}
+
+impl TableRow {
+  fn key(self) -> &'static str {
+    match self {
+      Self::Map(row) => row.key(),
+      Self::Members(row) => row.key(),
+    }
+  }
+
+  /// Switches the row in `families`' table, with the options of its entry when it has some.
+  fn set(self, families: &mut Families, enabled: bool, common: Option<CommonOptions>) {
+    match (self, common) {
+      (Self::Map(row), Some(common)) => {
+        let spec = MapMethodSpec::new()
+          .with_enabled(enabled)
+          .with_common(common);
+        families.map_mut().set_row(row, spec);
+      }
+      (Self::Map(row), None) => {
+        families.map_mut().row_mut(row).set_enabled(enabled);
+      }
+      (Self::Members(row), Some(common)) => {
+        let spec = SetMethodSpec::new()
+          .with_enabled(enabled)
+          .with_common(common);
+        families.members_mut().set_row(row, spec);
+      }
+      (Self::Members(row), None) => {
+        families.members_mut().row_mut(row).set_enabled(enabled);
+      }
+    }
+  }
+}
+
+/// Parses a `map(...)` or `members(...)` entry at type level: row switches and `take` only, as
+/// `vec(...)` takes there; `item` and a row's options are refused.
+pub(crate) fn parse_table_type_level(
+  table: Table,
+  word_span: Span,
+  input: ParseStream<'_>,
+  defaults: &mut Families,
+  seen_keys: &mut Vec<&'static str>,
+  take_enabled_span: &mut Option<Span>,
+  spans: &mut SpanMap,
+) -> syn::Result<()> {
+  let word = table.word();
+  let name = word.word();
+  reject_eq(input, name)?;
+  spans.record_entry(TargetKey::Item, name, 0, word_span);
+  if !input.peek(token::Paren) {
+    return Err(syn::Error::new(
+      word_span,
+      format!("at type level `{name}(...)` takes row switches such as `len` or `remove = false`"),
+    ));
+  }
+  let content;
+  let paren = parenthesized!(content in input);
+  if content.is_empty() {
+    return Err(syn::Error::new(
+      paren.span.join(),
+      format!("at type level `{name}(...)` expects at least one row switch"),
+    ));
+  }
+
+  while !content.is_empty() {
+    let key_ident = content.call(Ident::parse_any)?;
+    let key_name = value::grammar_word(&key_ident);
+    let key_span = key_ident.span();
+    if key_name == "item" {
+      return Err(syn::Error::new(
+        key_span,
+        Rule::TableOptionAtTypeLevel(word, "item"),
+      ));
+    }
+    if key_name == "take" {
+      if seen_keys.contains(&"take") {
+        return Err(syn::Error::new(key_span, Rule::DuplicateOption("take")));
+      }
+      seen_keys.push("take");
+      if content.peek(token::Paren) {
+        let row_content;
+        let row_paren = parenthesized!(row_content in content);
+        if let Ok(first) = row_content.call(Ident::parse_any) {
+          let first_name = value::grammar_word(&first);
+          let option = vec_row_option_label(&first_name);
+          return Err(syn::Error::new(
+            first.span(),
+            Rule::TableOptionAtTypeLevel(word, option),
+          ));
+        }
+        return Err(syn::Error::new(
+          row_paren.span.join(),
+          Rule::TableOptionAtTypeLevel(word, "take"),
+        ));
+      }
+      let enabled = value::parse_bool_flag(&content)?;
+      spans.record_option(TargetKey::Item, name, 0, "take", key_span);
+      // The fields of this word only: a field's own unnamed `take` turns it back on.
+      table.set_take(defaults, enabled);
+      if enabled {
+        *take_enabled_span = Some(key_span);
+      }
+    } else if let Some(row) = table.row(&key_name) {
+      let key = row.key();
+      if seen_keys.contains(&key) {
+        return Err(syn::Error::new(key_span, Rule::DuplicateOption(key)));
+      }
+      seen_keys.push(key);
+      let span_word = table_span_word(word, key);
+      spans.record_entry(TargetKey::Item, span_word, 0, key_span);
+      if content.peek(token::Paren) {
+        let row_content;
+        let row_paren = parenthesized!(row_content in content);
+        if row_content.is_empty() {
+          return Err(syn::Error::new(
+            row_paren.span.join(),
+            Rule::TableOptionAtTypeLevel(word, key),
+          ));
+        }
+        let ctx = EntryCtx {
+          target: TargetKey::Item,
+          word: span_word,
+          index: 0,
+          at_type_level: false,
+        };
+        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+        row.set(defaults, true, Some(common));
+      } else {
+        let enabled = value::parse_bool_flag(&content)?;
+        row.set(defaults, enabled, None);
+      }
+    } else {
+      return Err(syn::Error::new(
+        key_span,
+        Rule::UnknownTableKey(word, key_name),
+      ));
+    }
+    value::consume_comma_if_more(&content)?;
+  }
+  Ok(())
+}
+
+/// Parses a `map` or `members` entry on a field, alone or as `map(...)` with `item = …`, `take` and
+/// the rows' switches and options. The singular goes to `singular`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn parse_table_field_level(
+  table: Table,
+  word_span: Span,
+  input: ParseStream<'_>,
+  singular: &mut Option<Ident>,
+  families: &mut Families,
+  seen_keys: &mut Vec<&'static str>,
+  spans: &mut SpanMap,
+  field_index: usize,
+) -> syn::Result<()> {
+  let word = table.word();
+  let name = word.word();
+  reject_eq(input, name)?;
+  let target = TargetKey::Field(field_index);
+  spans.record_entry(target, name, 0, word_span);
+
+  if !input.peek(token::Paren) {
+    return Ok(());
+  }
+  let content;
+  let _paren = parenthesized!(content in input);
+  while !content.is_empty() {
+    let key_ident = content.call(Ident::parse_any)?;
+    let key_name = value::grammar_word(&key_ident);
+    let key_span = key_ident.span();
+    if key_name == "item" {
+      if singular.is_some() {
+        return Err(syn::Error::new(key_span, Rule::DuplicateOption("item")));
+      }
+      let _eq: Token![=] = content.parse()?;
+      *singular = Some(value::parse_ident(&content)?);
+      spans.record_option(target, name, 0, "item", key_span);
+    } else if key_name == "take" {
+      if seen_keys.contains(&"take") {
+        return Err(syn::Error::new(key_span, Rule::DuplicateOption("take")));
+      }
+      seen_keys.push("take");
+      if content.peek(token::Paren) {
+        let take_index = families.takes().len();
+        spans.record_entry(target, "take", take_index, key_span);
+        let row_content;
+        let _row_paren = parenthesized!(row_content in content);
+        let ctx = EntryCtx {
+          target,
+          word: "take",
+          index: take_index,
+          at_type_level: false,
+        };
+        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+        spans.mark_unnamed(target, "take", take_index);
+        families.push_take(TakeSpec::new().with_common(common));
+      } else {
+        let enabled = value::parse_bool_flag(&content)?;
+        if enabled {
+          let take_index = families.takes().len();
+          spans.record_entry(target, "take", take_index, key_span);
+          spans.mark_unnamed(target, "take", take_index);
+          families.push_take(TakeSpec::new());
+        } else {
+          families.push_skip(Family::Take);
+        }
+      }
+    } else if let Some(row) = table.row(&key_name) {
+      let key = row.key();
+      if seen_keys.contains(&key) {
+        return Err(syn::Error::new(key_span, Rule::DuplicateOption(key)));
+      }
+      seen_keys.push(key);
+      let span_word = table_span_word(word, key);
+      spans.record_entry(target, span_word, 0, key_span);
+      spans.mark_unnamed(target, span_word, 0);
+      if key == "with" {
+        // The append builder's refusal cannot name the table, so its site does: the table's word,
+        // with the option `with`.
+        spans.record_option(target, name, 0, "with", key_span);
+      }
+      if content.peek(token::Paren) {
+        let row_content;
+        let _row_paren = parenthesized!(row_content in content);
+        let ctx = EntryCtx {
+          target,
+          word: span_word,
+          index: 0,
+          at_type_level: false,
+        };
+        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+        row.set(families, true, Some(common));
+      } else {
+        let enabled = value::parse_bool_flag(&content)?;
+        row.set(families, enabled, None);
+      }
+    } else {
+      return Err(syn::Error::new(
+        key_span,
+        Rule::UnknownTableKey(word, key_name),
+      ));
+    }
+    value::consume_comma_if_more(&content)?;
+  }
+  Ok(())
+}
+
 fn parse_vec_row_options_inner(
   content: ParseStream<'_>,
   spans: &mut SpanMap,
@@ -1725,8 +2016,9 @@ pub(crate) fn parse_struct_skip(
     let ident = content.call(Ident::parse_any)?;
     let word = value::grammar_word(&ident);
     let span = ident.span();
-    if let Some(family) = words::skip_family_from_word(&word) {
-      families.push_skip(family);
+    let skipped = words::skip_families_from_word(&word);
+    if !skipped.is_empty() {
+      families.skips_extend(skipped);
       count += 1;
     } else if let Some(enum_word) = words::is_enum_only_word(&word) {
       return Err(syn::Error::new(span, Rule::WrongItemKind(enum_word)));

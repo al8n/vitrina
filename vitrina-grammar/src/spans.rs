@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use proc_macro2::{Ident, Span};
 use syn::ext::IdentExt;
 use vitrina_codegen::{
-  Conversion, EnumModel, Family, FromStrMode, ModelError, Rule, Site, StructModel, Target, VecKey,
-  ViewSpec,
+  Conversion, EnumModel, Family, FromStrMode, ModelError, Rule, ShapeWord, Site, StructModel,
+  Target, VecKey, ViewSpec,
 };
 
 use crate::value;
@@ -47,6 +47,17 @@ pub(crate) fn vec_span_word(key: VecKey) -> &'static str {
   match key {
     VecKey::With => "vec::with",
     _ => key.key(),
+  }
+}
+
+/// Returns the span-map key for the row `key` of the `map` or `members` table. The rows spelled
+/// like a family, `get` and `with`, take the table's word as a prefix, as `vec::with` does.
+pub(crate) fn table_span_word(word: ShapeWord, key: &'static str) -> &'static str {
+  match (word, key) {
+    (ShapeWord::Map, "get") => "map::get",
+    (ShapeWord::Map, "with") => "map::with",
+    (ShapeWord::Members, "with") => "members::with",
+    _ => key,
   }
 }
 
@@ -371,6 +382,25 @@ impl SpanMap {
           .unwrap_or_else(|| self.span_for_site(err.site()))
       }
       Rule::SkipWithEntry("with") => self.skip_with_span(err.site(), model),
+      // A row of the `map` or `members` table is recorded under its table's key for the row.
+      Rule::ConstTableMethod(word, key) | Rule::NeedsShape(word, key) => {
+        let target = target_key_of(err.site().target());
+        let opt = err.site().entry().and_then(|entry| entry.option());
+        self
+          .lookup(target, table_span_word(*word, *key), 0, opt)
+          .unwrap_or_else(|| self.span_for_site(err.site()))
+      }
+      Rule::TableOptionAtTypeLevel(word, _) => match err.site().entry() {
+        Some(entry) => self
+          .lookup(
+            TargetKey::Item,
+            table_span_word(*word, entry.word()),
+            0,
+            entry.option(),
+          )
+          .unwrap_or_else(|| self.span_for_site(err.site())),
+        None => self.span_for_site(err.site()),
+      },
       _ => self.span_for_site(err.site()),
     };
     format_model_error(span, err)

@@ -8,7 +8,9 @@ use syn::{
 use vitrina_codegen::{EnumModel, Family, ItemModel, Rule, StructModel, StructShape};
 
 use crate::{
-  conflict, entry, field,
+  conflict,
+  entry::{self, Table},
+  field,
   spans::{SpanMap, TargetKey},
   value, variant, words,
 };
@@ -77,6 +79,8 @@ struct StructTypeState {
   has_debug: bool,
   has_default: bool,
   seen_vec_keys: Vec<&'static str>,
+  seen_map_keys: Vec<&'static str>,
+  seen_members_keys: Vec<&'static str>,
   take_enabled_span: Option<Span>,
 }
 
@@ -119,6 +123,28 @@ fn parse_struct_view_list(
             input,
             model.defaults_mut(),
             &mut state.seen_vec_keys,
+            &mut state.take_enabled_span,
+            spans,
+          )?;
+        }
+        "map" | "members" => {
+          let (table, seen_keys) = if word == "map" {
+            (Table::Map, &mut state.seen_map_keys)
+          } else {
+            (Table::Members, &mut state.seen_members_keys)
+          };
+          if shape == StructShape::Unit {
+            return Err(syn::Error::new(
+              word_span,
+              Rule::FamilyOnUnitStruct(table.word().word()),
+            ));
+          }
+          entry::parse_table_type_level(
+            table,
+            word_span,
+            input,
+            model.defaults_mut(),
+            seen_keys,
             &mut state.take_enabled_span,
             spans,
           )?;

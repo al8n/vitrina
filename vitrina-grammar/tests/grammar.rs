@@ -6,8 +6,8 @@ use std::path::Path;
 use syn::{DeriveInput, parse_quote};
 use vitrina_codegen::{
   Conversion, DebugOut, DefaultMode, DefaultSource, EnumModel, Family, FieldIdent, FieldShape,
-  FromStrMode, Init, ItemModel, RenameRule, StructModel, StructShape, VariantFamily, VariantShape,
-  VecKey, ViewImpl, ViewSpec,
+  FromStrMode, Init, ItemModel, MapRow, RenameRule, SetRow, StructModel, StructShape,
+  VariantFamily, VariantShape, VecKey, ViewImpl, ViewSpec,
 };
 use vitrina_grammar::parse;
 
@@ -2971,6 +2971,358 @@ fn cfg_attr_existence_text_and_dropped_syntax_reserved_paths_are_checked() {
   let err = parse_err("pub enum E { A { #[cfg_attr(unix, view(get))] x: u8 } }");
   assert!(
     err.to_string().contains("not on one of its fields"),
+    "got: {err}"
+  );
+}
+
+// ---- `map` and `members` shape words ----
+
+#[test]
+fn map_and_members_words_and_row_switches() {
+  let model = parse_struct(
+    r#"
+    #[view(map(len, remove = false, take = false), members(contains))]
+    pub struct S<T> {
+      #[view(map(
+        item = score,
+        get,
+        get_mut(rename = score_mut),
+        contains_key,
+        insert(vis = pub(crate), doc = "Inserts a score.", bound = T: Clone),
+        with,
+        take(rename = drain_scores),
+      ))]
+      scores: HashMap<String, T>,
+      #[view(members(item = tag, len, is_empty, retain = false))]
+      tags: BTreeSet<String>,
+      #[view(members)]
+      labels: BTreeSet<String>,
+    }
+    "#,
+  );
+
+  match model.fields()[0].shape() {
+    FieldShape::Map(shape) => {
+      assert_eq!(shape.singular(), Some(&parse_quote!(score)));
+      assert_eq!((shape.key(), shape.value()), (None, None));
+    }
+    other => panic!("expected the map shape, got {other:?}"),
+  }
+  match model.fields()[1].shape() {
+    FieldShape::Members(shape) => {
+      assert_eq!(shape.singular(), Some(&parse_quote!(tag)));
+      assert_eq!(shape.member(), None);
+    }
+    other => panic!("expected the members shape, got {other:?}"),
+  }
+
+  let scores = model.merge_field(0).unwrap();
+  let table = scores.families().map();
+  for (row, enabled) in [
+    (MapRow::Len, true),
+    (MapRow::IsEmpty, false),
+    (MapRow::Get, true),
+    (MapRow::GetMut, true),
+    (MapRow::ContainsKey, true),
+    (MapRow::Insert, true),
+    (MapRow::With, true),
+    (MapRow::Extend, true),
+    (MapRow::Remove, false),
+    (MapRow::Retain, true),
+  ] {
+    assert_eq!(table.row(row).enabled(), Some(enabled), "{row:?}");
+  }
+  assert_eq!(
+    table.row(MapRow::GetMut).common().rename(),
+    Some(&parse_quote!(score_mut))
+  );
+  let insert = table.row(MapRow::Insert).common();
+  assert_eq!(insert.vis(), Some(&parse_quote!(pub(crate))));
+  assert_eq!(insert.doc(), Some("Inserts a score."));
+  assert_eq!(insert.bounds().len(), 1);
+  // The field's own `take` overrides the type-level `map(take = false)`.
+  assert_eq!(scores.families().takes().len(), 1);
+  assert_eq!(
+    scores.families().takes()[0].common().rename(),
+    Some(&parse_quote!(drain_scores))
+  );
+  // A field has one table: the others' rows are off.
+  assert_eq!(
+    scores.families().vec().row(VecKey::Insert).enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    scores.families().members().row(SetRow::Insert).enabled(),
+    Some(false)
+  );
+
+  let tags = model.merge_field(1).unwrap();
+  let table = tags.families().members();
+  for (row, enabled) in [
+    (SetRow::Len, true),
+    (SetRow::IsEmpty, true),
+    (SetRow::Contains, true),
+    (SetRow::Insert, true),
+    (SetRow::With, true),
+    (SetRow::Extend, true),
+    (SetRow::Remove, true),
+    (SetRow::Retain, false),
+  ] {
+    assert_eq!(table.row(row).enabled(), Some(enabled), "{row:?}");
+  }
+  assert_eq!(tags.families().takes().len(), 1);
+
+  // Without `item` the append builder is off, and the type-level `contains` reaches the field.
+  let labels = model.merge_field(2).unwrap();
+  let table = labels.families().members();
+  assert_eq!(table.row(SetRow::With).enabled(), Some(false));
+  assert_eq!(table.row(SetRow::Contains).enabled(), Some(true));
+  assert_eq!(table.row(SetRow::Insert).enabled(), Some(true));
+}
+
+#[test]
+fn a_type_level_table_reaches_its_words_fields_only() {
+  let model = parse_struct(
+    r#"
+    #[view(map(len, take = false), members(take = false))]
+    pub struct S {
+      plain: u8,
+      #[view(vec)]
+      items: Vec<u8>,
+      #[view(map)]
+      scores: HashMap<String, u32>,
+      #[view(members)]
+      tags: BTreeSet<String>,
+    }
+    "#,
+  );
+  let merged = model.merge_fields().unwrap();
+  assert_eq!(
+    merged[0].families().map().row(MapRow::Len).enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    merged[1].families().map().row(MapRow::Len).enabled(),
+    Some(false)
+  );
+  assert_eq!(merged[1].families().takes().len(), 1, "the `vec` field");
+  assert_eq!(
+    merged[2].families().map().row(MapRow::Len).enabled(),
+    Some(true)
+  );
+  assert!(merged[2].families().takes().is_empty());
+  assert!(merged[3].families().takes().is_empty());
+}
+
+#[test]
+fn a_skip_of_a_shared_key_names_the_row_of_each_table() {
+  let model = parse_struct(
+    r#"
+    #[view(skip(insert, contains, len, get, with, take))]
+    pub struct S {
+      #[view(skip(contains_key, get_mut), map)]
+      scores: HashMap<String, u32>,
+    }
+    "#,
+  );
+  let skips = model.defaults().skips();
+  for family in [
+    Family::Vec(VecKey::Insert),
+    Family::Map(MapRow::Insert),
+    Family::Members(SetRow::Insert),
+    Family::Vec(VecKey::Contains),
+    Family::Members(SetRow::Contains),
+    Family::Vec(VecKey::Len),
+    Family::Map(MapRow::Len),
+    Family::Members(SetRow::Len),
+    Family::Get,
+    Family::With,
+    Family::Take,
+  ] {
+    assert!(skips.contains(&family), "{family:?}");
+  }
+  // A family wins where a key shares its spelling: `get` and `with` are the families.
+  for family in [
+    Family::Map(MapRow::Get),
+    Family::Map(MapRow::With),
+    Family::Members(SetRow::With),
+    Family::Vec(VecKey::With),
+  ] {
+    assert!(!skips.contains(&family), "{family:?}");
+  }
+  assert_eq!(
+    model.fields()[0].families().skips(),
+    [
+      Family::Map(MapRow::ContainsKey),
+      Family::Map(MapRow::GetMut)
+    ]
+  );
+
+  let merged = model.merge_field(0).unwrap();
+  let table = merged.families().map();
+  assert_eq!(table.row(MapRow::Insert).enabled(), Some(false));
+  assert_eq!(table.row(MapRow::Remove).enabled(), Some(true));
+}
+
+#[test]
+fn map_and_members_refusals_with_spans() {
+  for (src, message, token) in [
+    (
+      "pub struct S { #[view(option, map)] x: Option<HashMap<u8, u8>> }",
+      "`option` and `map` on one field: a field has one shape",
+      "map",
+    ),
+    (
+      "pub struct S { #[view(map, members)] x: HashMap<u8, u8> }",
+      "`map` and `members` on one field",
+      "members",
+    ),
+    (
+      "pub struct S { #[view(vec, map)] x: Vec<u8> }",
+      "`vec` and `map` on one field",
+      "map",
+    ),
+    (
+      "pub struct S { #[view(members, option)] x: BTreeSet<u8> }",
+      "`members` and `option` on one field",
+      "option",
+    ),
+    (
+      "pub struct S { #[view(map(len), vec)] x: HashMap<u8, u8> }",
+      "`map` and `vec` on one field",
+      "vec",
+    ),
+    (
+      "pub struct S { #[view(map(push))] x: HashMap<u8, u8> }",
+      "`push` is not a key of `map(...)`",
+      "push",
+    ),
+    (
+      "pub struct S { #[view(members(get))] x: BTreeSet<u8> }",
+      "`get` is not a key of `members(...)`",
+      "get",
+    ),
+    (
+      "#[view(members(at))] pub struct S { x: u8 }",
+      "`at` is not a key of `members(...)`",
+      "at",
+    ),
+    (
+      "#[view(map(item = score))] pub struct S { x: u8 }",
+      "at type level `map(...)` takes switches only, such as `len` or `remove = false`: `item` \
+       belongs on a field",
+      "item",
+    ),
+    (
+      "#[view(members(insert(vis = pub)))] pub struct S { #[view(members)] x: BTreeSet<u8> }",
+      "at type level `members(...)` takes switches only",
+      "vis",
+    ),
+    (
+      "#[view(get(vis = pub), map(get(vis = pub)))] pub struct S { x: u8 }",
+      "at type level `map(...)` takes switches only",
+      "vis",
+    ),
+    (
+      "pub struct S { #[view(map(insert(const)))] x: HashMap<u8, u8> }",
+      "the `map` methods are never const, and `insert` asks for `const`",
+      "const",
+    ),
+    (
+      "pub struct S { #[view(map(get(const)))] x: HashMap<u8, u8> }",
+      "the `map` methods are never const, and `get` asks for `const`",
+      "const",
+    ),
+    (
+      "pub struct S { #[view(map(with))] x: HashMap<u8, u8> }",
+      "write `item = ...` in the field's table, as `vec(item = ...)`, `map(item = ...)` or \
+       `members(item = ...)`",
+      "with",
+    ),
+    (
+      "pub struct S { #[view(with, members(with))] x: BTreeSet<u8> }",
+      "needs a singular name",
+      "with",
+    ),
+    (
+      "pub struct S { #[view(map(len, len))] x: HashMap<u8, u8> }",
+      "`len` is given twice",
+      "len",
+    ),
+    (
+      "pub struct S { #[view(map(item = a), map(item = b))] x: HashMap<u8, u8> }",
+      "`item` is given twice",
+      "item",
+    ),
+    (
+      "pub struct S { #[view(skip(insert), map(insert))] x: HashMap<u8, u8> }",
+      "`skip` switches `insert` off",
+      "insert",
+    ),
+    (
+      "pub struct S { #[view(map(insert(name = put)))] x: HashMap<u8, u8> }",
+      "`name` is not allowed",
+      "name",
+    ),
+    (
+      "#[view(map(len))] pub struct U;",
+      "a unit struct has no fields for `map` to act on",
+      "map",
+    ),
+    (
+      "#[view(members)] pub enum E { A }",
+      "`members` does not apply to this kind of item",
+      "members",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains(message), "{src}: {err}");
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+
+  // The second `with` is the row's, inside `members(...)`, not the family's before it.
+  let src = "pub struct S { #[view(with, members(with))] x: BTreeSet<u8> }";
+  let err = parse_err(src);
+  let start = err.span().start();
+  assert_eq!(
+    start.column,
+    src.find("members(with").unwrap() + "members(".len()
+  );
+}
+
+#[test]
+fn a_table_rows_name_joins_the_collision_check() {
+  // `map(item = score)` gives `with_score`, which the sibling field's `with` gives too.
+  let src = r#"
+    pub struct S {
+      #[view(map(item = score))]
+      scores: HashMap<String, u32>,
+      #[view(with)]
+      score: u32,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(
+    err
+      .to_string()
+      .contains("two generated methods are named `with_score`"),
+    "got: {err}"
+  );
+
+  // A row's `rename` takes the place of its name, and collides as any name does.
+  let src = r#"
+    pub struct S {
+      #[view(members(insert(rename = add)))]
+      tags: BTreeSet<String>,
+      #[view(get(name = add, type = u8, fn = core::convert::identity))]
+      other: u8,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(
+    err
+      .to_string()
+      .contains("two generated methods are named `add`"),
     "got: {err}"
   );
 }

@@ -1291,6 +1291,18 @@ fn crossed_projection() {
     ),
     Rule::CrossedProjection("key")
   );
+  // Equivalent syntax is read as the type it spells: parentheses, `<>`, `::<…>`, trailing commas.
+  // From a string, which rustfmt does not rewrite as it does a macro's arguments.
+  let spelled: syn::Type = syn::parse_str("<(M) as ::vitrina::Mapping<>>::Key").unwrap();
+  assert_eq!(
+    rule_of(map(MapShape::new().with_value(spelled)).check()),
+    Rule::CrossedProjection("value")
+  );
+  let tree = model(vec![field("m", parse_quote!(BTreeMap<K, V,>)).with_shape(
+    FieldShape::Map(MapShape::new().with_key(parse_quote!(::vitrina::Value::<BTreeMap<K, V>>))),
+  )])
+  .with_generics(parse_quote!(<K, V>));
+  assert_eq!(rule_of(tree.check()), Rule::CrossedProjection("key"));
   // Another spelling is an ordinary type, which the model does not read: rustc decides it.
   assert!(
     map(MapShape::new().with_key(parse_quote!(M::Value)))

@@ -29,10 +29,21 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   `SetTable` with `MapMethodSpec` and `SetMethodSpec`, and `Families`' parts `map` and `members`.
   The set shape's word is `members`, since `set` is the setter family's. `MapRow::ALL` and
   `SetRow::ALL` are slices, and neither enum has a `COUNT`.
-- A `map` or `members` row on a field whose type names a parameter of the item, a lifetime
-  included, carries a clause on the field type that binds each type the row states, as
-  `HashMap<K, V>: Mapping<Key = K, Value = V>`. On a concrete field only a lookup carries one, on
-  its own parameter, so a form the key does not borrow as refuses the call and not the struct.
+- A `map` or `members` row carries a clause on the field type where the field's type names a
+  parameter of the item, a lifetime included, and where the row's signature names a type the model
+  states. The clause binds each stated type the row names, as
+  `HashMap<K, V>: Mapping<Key = K, Value = V>`, on a concrete field too: the types agree exactly,
+  and a row whose stated type names a parameter exists where they do. A stated type that is the
+  field's own projection, `vitrina::Value<F>`, `F::Value` or `<F as Mapping>::Value`, is left out
+  of the clause, and the clause writes that shorthand in full inside any other stated type. On a
+  concrete field with nothing stated only a lookup carries a clause, on its own parameter, so a form
+  the key does not borrow as refuses the call and not the struct.
+- A `map` or `members` row that takes or returns a key, value or member by value bounds it
+  `Sized`, as `extend` does its pairs' key and as the `vec` rows that move an item or slice the
+  items do the item. On a field whose type names a type parameter it may be a `?Sized` parameter
+  of the item, through `B: Set<Member = T>` or `V: Sequence<Item = T>`: such a struct is a type for
+  an unsized `T`, and each row exists for a sized one. In 0.1.0 a `vec` field of that kind did not
+  compile.
 - `ShapeWord::WORDS` lists every shape word. `ShapeWord::ALL` keeps 0.1.0's type and value, the
   two words `option` and `vec`, and is deprecated.
 - The rules `TwoShapeWords`, `NeedsShape`, `UnknownTableKey`, `TableOptionAtTypeLevel` and

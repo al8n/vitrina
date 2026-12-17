@@ -676,7 +676,7 @@ fn concrete_storage_bounds_the_type_its_equality_gives() {
     assert_eq!(text.matches(part).count(), count, "{part}");
   }
   assert!(!text.contains("<u8, u8>>: ::core::marker::Sized"));
-  assert!(!text.contains("<u8>>: ::core::marker::Sized"));
+  assert!(!text.contains("u8>>: ::core::marker::Sized"));
 }
 
 #[test]
@@ -723,4 +723,136 @@ fn lifetime_only_storage_bounds_its_projection_sized() {
   ] {
     assert_eq!(text.matches(part).count(), count, "{part}");
   }
+}
+
+#[test]
+fn a_nested_element_is_bound_sized() {
+  // An element nested in a stated type needs `Sized` as much as one at the top: `Box<[T]>` and
+  // `fn([T; 2]) -> u8` each need `T: Sized`, which a bound on the whole type does not give
+  // (E0277). An element that names a lifetime its signature's binder binds is not checked by
+  // rustc, and a bound on it would name the lifetime outside the binder: it is left alone.
+  let m = map_field(
+    named("m", "M"),
+    MapShape::new()
+      .with_singular(ident("entry"))
+      .with_value(ty("Box<[T]>")),
+    MapRow::ALL,
+    false,
+  );
+  let s = members_field(
+    named("s", "B"),
+    SetShape::new()
+      .with_singular(ident("tag"))
+      .with_member(ty("fn([T; 2]) -> u8")),
+    SetRow::ALL,
+    false,
+  );
+  let n = map_field(
+    named("n", "N"),
+    MapShape::new()
+      .with_singular(ident("pair"))
+      .with_value(ty("for<'a> fn(&'a u8, [W<'a, T>; 2])")),
+    MapRow::ALL,
+    false,
+  );
+  let phantom = with_families(
+    named("__phantom", "::core::marker::PhantomData<Box<T>>"),
+    |f| f.with_skip_all(true),
+  );
+  let generics: Generics = parse_quote!(<T: ?Sized, M, B, N>);
+  let text = golden(
+    "a_nested_element_is_bound_sized",
+    &model(vec![m, s, n, phantom]).with_generics(generics),
+  );
+  for (part, count) in [
+    ("        Box<[T]>: ::core::marker::Sized,", 7),
+    ("        fn([T; 2]) -> u8: ::core::marker::Sized,", 4),
+    (
+      "        (for<'a> fn(&'a u8, [W<'a, T>; 2])): ::core::marker::Sized,",
+      7,
+    ),
+    ("        T: ::core::marker::Sized,", 11),
+  ] {
+    assert_eq!(text.matches(part).count(), count, "{part}");
+  }
+  assert!(!text.contains("W<'a, T>: ::core::marker::Sized"));
+}
+
+#[test]
+fn a_bound_of_the_field_or_the_row_equates_concrete_storage() {
+  // The field's own bounds and a row's are in the clause as much as the item's where-clause, and
+  // an equality there gives a projection of concrete storage a `?Sized` parameter as well. A
+  // field's bound is in every row of the field, and a row's in that row alone: `insert` bounds
+  // `T`, and the other rows that name the member, with no such equality, do not.
+  let m = map_field(
+    named("m", "BTreeMap<String, u8>").with_bounds(vec![
+      parse_quote!(BTreeMap<String, u8>: ::vitrina::Mapping<Value = V>),
+    ]),
+    MapShape::new().with_singular(ident("entry")),
+    MapRow::ALL,
+    false,
+  );
+  let mut s = members_field(
+    named("s", "BTreeSet<u8>"),
+    SetShape::new().with_singular(ident("tag")),
+    SetRow::ALL,
+    false,
+  );
+  s.families_mut()
+    .members_mut()
+    .row_mut(SetRow::Insert)
+    .common_mut()
+    .set_bounds(vec![parse_quote!(BTreeSet<u8>: ::vitrina::Set<Member = T>)]);
+  let phantom = with_families(
+    named("__phantom", "::core::marker::PhantomData<(Box<T>, Box<V>)>"),
+    |f| f.with_skip_all(true),
+  );
+  let generics: Generics = parse_quote!(<T: ?Sized, V: ?Sized>);
+  let text = golden(
+    "a_bound_of_the_field_or_the_row_equates_concrete_storage",
+    &model(vec![m, s, phantom]).with_generics(generics),
+  );
+  for (part, count) in [
+    ("        V: ::core::marker::Sized,", 7),
+    ("        T: ::core::marker::Sized,", 1),
+  ] {
+    assert_eq!(text.matches(part).count(), count, "{part}");
+  }
+  assert!(!text.contains("u8>>: ::core::marker::Sized"));
+}
+
+#[test]
+fn an_equivalent_spelling_of_an_own_projection_is_left_out() {
+  // `fn(T,)` is `fn(T)`, `BTreeMap::<u32, T>` is `BTreeMap<u32, T>`, `Mapping<>` is `Mapping`:
+  // the field's own projection in any spelling of the field's type is left out of the clause, as
+  // an equality of the projection with itself overflows rustc (E0275).
+  let s = members_field(
+    named("s", "BTreeSet<fn(T,)>"),
+    SetShape::new()
+      .with_singular(ident("tag"))
+      .with_member(ty("::vitrina::Member<BTreeSet<fn(T)>>")),
+    SetRow::ALL,
+    false,
+  );
+  let m = map_field(
+    named("m", "BTreeMap::<u32, T>"),
+    MapShape::new()
+      .with_singular(ident("entry"))
+      .with_value(ty("<BTreeMap<u32, T> as ::vitrina::Mapping<>>::Value")),
+    MapRow::ALL,
+    false,
+  );
+  let generics: Generics = parse_quote!(<T>);
+  let text = golden(
+    "an_equivalent_spelling_of_an_own_projection_is_left_out",
+    &model(vec![s, m]).with_generics(generics),
+  );
+  assert!(!text.contains("Member ="));
+  assert!(!text.contains("Value ="));
+  assert_eq!(
+    text
+      .matches("        ::vitrina::Member<BTreeSet<fn(T)>>: ::core::marker::Sized,")
+      .count(),
+    4
+  );
 }

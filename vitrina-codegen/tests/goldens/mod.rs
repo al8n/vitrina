@@ -5010,3 +5010,128 @@ mod lifetime_only_storage_bounds_its_projection_sized {
     assert_eq!(s.take_s().len(), 1);
   }
 }
+
+// The stated types are what a user might write: `&Box<[T]>` and the long function pointers are
+// theirs, as the lints on them are.
+mod a_nested_element_is_bound_sized {
+  #![allow(clippy::borrowed_box, clippy::type_complexity)]
+
+  use std::collections::{BTreeMap, BTreeSet};
+
+  // A type whose last field may be unsized, as `T` may be.
+  pub struct W<'a, T: ?Sized>(&'a (), T);
+
+  include!("a_nested_element_is_bound_sized.rs");
+
+  fn first(pair: [u8; 2]) -> u8 {
+    pair[0]
+  }
+
+  fn second(pair: [u8; 2]) -> u8 {
+    pair[1]
+  }
+
+  fn ignore(_: &u8, _: [W<'_, u8>; 2]) {}
+
+  #[test]
+  fn every_row_exists_for_a_sized_element() {
+    // `T` is `?Sized` on the item, and `[T]` and `[T; 2]` need it `Sized` wherever they nest.
+    type Pair = for<'a> fn(&'a u8, [W<'a, u8>; 2]);
+    let s: S<u8, BTreeMap<u32, Box<[u8]>>, BTreeSet<fn([u8; 2]) -> u8>, BTreeMap<u32, Pair>> = S {
+      m: BTreeMap::new(),
+      s: BTreeSet::new(),
+      n: BTreeMap::new(),
+      __phantom: ::core::marker::PhantomData,
+    };
+    let mut s = s
+      .with_entry(1, Box::from([1]))
+      .with_tag(first)
+      .with_pair(1, ignore);
+    assert_eq!(s.insert_entry(2, Box::from([2, 3])), None);
+    assert!(s.insert_tag(second));
+    assert!(s.insert_pair(2, ignore).is_none());
+    assert_eq!((s.m_len(), s.s_len(), s.n_len()), (2, 2, 2));
+    assert!(!s.m_is_empty() && !s.s_is_empty() && !s.n_is_empty());
+    assert_eq!(s.get_entry(&1).map(|value| &value[..]), Some(&[1][..]));
+    s.get_entry_mut(&2).unwrap()[0] = 4;
+    assert!(s.get_pair(&1).is_some() && s.get_pair_mut(&2).is_some());
+    assert!(s.contains_entry(&2) && s.contains_pair(&2));
+    assert!(s.contains_tag(&(first as fn([u8; 2]) -> u8)));
+    s.m_extend([(3, Box::from([5]))])
+      .m_retain(|key, _| *key != 3);
+    s.s_extend([first as fn([u8; 2]) -> u8]).s_retain(|_| true);
+    s.n_extend([(3, ignore as Pair)])
+      .n_retain(|key, _| *key != 3);
+    assert_eq!(s.remove_entry(&2).as_deref(), Some(&[4, 3][..]));
+    assert!(s.remove_tag(&(second as fn([u8; 2]) -> u8)));
+    assert!(s.remove_pair(&2).is_some());
+    assert_eq!(
+      (s.take_m().len(), s.take_s().len(), s.take_n().len()),
+      (1, 1, 1)
+    );
+  }
+}
+
+mod a_bound_of_the_field_or_the_row_equates_concrete_storage {
+  use std::collections::{BTreeMap, BTreeSet};
+
+  include!("a_bound_of_the_field_or_the_row_equates_concrete_storage.rs");
+
+  #[test]
+  fn every_row_exists_for_the_storage_s_types() {
+    // The field's bound equates the map's value with `V`, and `insert`'s the set's member with
+    // `T`: each row that names one of them, under that equality, bounds the parameter.
+    let s: S<u8, u8> = S {
+      m: BTreeMap::new(),
+      s: BTreeSet::new(),
+      __phantom: ::core::marker::PhantomData,
+    };
+    let mut s = s.with_entry(String::from("a"), 1).with_tag(1);
+    assert_eq!(s.insert_entry(String::from("b"), 2), None);
+    assert!(s.insert_tag(2));
+    assert_eq!((s.m_len(), s.s_len()), (2, 2));
+    assert!(!s.m_is_empty() && !s.s_is_empty());
+    assert_eq!(s.get_entry("a"), Some(&1));
+    *s.get_entry_mut("b").unwrap() += 1;
+    assert!(s.contains_entry("b") && s.contains_tag(&2));
+    s.m_extend([(String::from("c"), 3)])
+      .m_retain(|key, _| key != "c");
+    s.s_extend([3]).s_retain(|tag| *tag != 3);
+    assert_eq!(s.remove_entry("b"), Some(3));
+    assert!(s.remove_tag(&2));
+    assert_eq!(s.take_m().len(), 1);
+    assert_eq!(s.take_s().len(), 1);
+  }
+}
+
+mod an_equivalent_spelling_of_an_own_projection_is_left_out {
+  use std::collections::{BTreeMap, BTreeSet};
+
+  include!("an_equivalent_spelling_of_an_own_projection_is_left_out.rs");
+
+  fn ignore(_: u8) {}
+
+  fn drop_it(_: u8) {}
+
+  #[test]
+  fn every_row_exists_in_any_spelling_of_the_field_s_type() {
+    let s: S<u8> = S {
+      s: BTreeSet::new(),
+      m: BTreeMap::new(),
+    };
+    let mut s = s.with_tag(ignore).with_entry(1, 1);
+    assert!(s.insert_tag(drop_it));
+    assert_eq!(s.insert_entry(2, 2), None);
+    assert_eq!((s.s_len(), s.m_len()), (2, 2));
+    assert!(!s.s_is_empty() && !s.m_is_empty());
+    assert!(s.contains_tag(&(ignore as fn(u8))));
+    assert_eq!(s.get_entry(&1), Some(&1));
+    *s.get_entry_mut(&2).unwrap() += 1;
+    assert!(s.contains_entry(&2));
+    s.s_extend([ignore as fn(u8)]).s_retain(|_| true);
+    s.m_extend([(3, 3)]).m_retain(|key, _| *key != 3);
+    assert!(s.remove_tag(&(drop_it as fn(u8))));
+    assert_eq!(s.remove_entry(&2), Some(3));
+    assert_eq!((s.take_s().len(), s.take_m().len()), (1, 1));
+  }
+}

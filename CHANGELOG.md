@@ -33,24 +33,25 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   parameter of the item, a lifetime included, and where the row's signature names a type the model
   states. The clause binds each stated type the row names, as
   `HashMap<K, V>: Mapping<Key = K, Value = V>`, on a concrete field too: the types agree exactly,
-  and a row whose stated type names a parameter exists where they do. A stated type that is the
-  field's own projection, `vitrina::Value<F>`, `F::Value` or `<F as Mapping>::Value`, is left out
-  of the clause, and the clause writes that shorthand in full inside any other stated type. A
-  stated type that elides a lifetime, `&str` or `'_`, is refused where a row names it, since a
-  clause cannot elide one. On a concrete field with nothing stated only a lookup carries a clause,
-  on its own parameter, so a form the key does not borrow as refuses the call and not the struct.
-- A `map` or `members` row that takes or returns a key, value or member by value bounds it
-  `Sized`, as `extend` does its pairs' key and as the `vec` rows that move an item or slice the
-  items do the item. On a field whose type names a type parameter it may be a `?Sized` parameter
-  of the item, through `B: Set<Member = T>` or `V: Sequence<Item = T>`: such a struct is a type for
-  an unsized `T`, and each row exists for a sized one. In 0.1.0 a `vec` field of that kind did not
-  compile.
+  and a row whose stated type names a parameter exists where they do. A stated type that is
+  exactly the field's own projection through the runtime's path, `<F as vitrina::Mapping>::Value`
+  or `vitrina::Value<F>`, is left out of the clause, and any other spelling is bound as an ordinary
+  type. A key stated as the field's own `Value`, or the reverse, and a stated type that elides a
+  lifetime, `&str` or `'_`, are refused where a row names them. On a concrete field with nothing
+  stated only a lookup carries a clause, on its own parameter, so a form the key does not borrow as
+  refuses the call and not the struct.
+- A `map` or `members` row bounds `Sized` each key, value or member type it names, whether it
+  moves, borrows or iterates it, with the elements that type's well-formedness needs, such as `T`
+  in `[T; 2]`. A projection of the field may be a `?Sized` parameter of the item, through
+  `B: Set<Member = T>`: such a struct is a type for an unsized `T`, and each row exists for a sized
+  one. On a field whose type names no parameter, the rows bound instead the type that a
+  where-clause equality gives the projection, read through the runtime's path.
 - `ShapeWord::WORDS` lists every shape word. `ShapeWord::ALL` keeps 0.1.0's type and value, the
   two words `option` and `vec`, and is deprecated.
 - The rules `TwoShapeWords`, `NeedsShape`, `UnknownTableKey`, `TableOptionAtTypeLevel`,
-  `ConstTableMethod` and `ElidedLifetimeInStatedType`. The message of `AppendWithoutItem` names
-  every table, since a `map` or `members` field breaks it too, and on those fields its site names
-  the word.
+  `ConstTableMethod`, `ElidedLifetimeInStatedType` and `CrossedProjection`. The message of
+  `AppendWithoutItem` names every table, since a `map` or `members` field breaks it too, and on
+  those fields its site names the word.
 - In `skip(...)`, a key that several tables share, such as `insert`, names the row of each of
   them, and a field reaches the row of its own table: `Families::skips()` of a parsed 0.1.0 input
   lists more rows, and what is emitted for it is unchanged. The families `get` and `with` win

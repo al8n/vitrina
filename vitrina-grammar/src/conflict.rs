@@ -1,9 +1,9 @@
 //! Method-name and constructor-parameter collision detection across structs and enums.
 //!
 //! Mirrors `vitrina-codegen`'s method naming so collisions after affixes (such as fields `x` with
-//! `ref` and `x_ref`), constructors, `default_<field>` / `DEFAULT_<FIELD>`, `vec` rows, enum
-//! helpers, and constructor `args(...)` parameters are refused at parse time with spans and error
-//! messages naming both sites.
+//! `ref` and `x_ref`), constructors, `default_<field>` / `DEFAULT_<FIELD>`, the rows of the `vec`,
+//! `map` and `members` tables, enum helpers, and constructor `args(...)` parameters are refused at
+//! parse time with spans and error messages naming both sites.
 //!
 //! The grammar reasons about no configuration. Two generated items with one name collide here
 //! exactly when the emitters refuse them: under the same `cfg` text, or when either has none, so
@@ -15,12 +15,12 @@ use proc_macro2::{Ident, Span};
 use syn::{Fields, Token, Variant, ext::IdentExt, punctuated::Punctuated};
 use vitrina_codegen::{
   CommonOptions, Conversion, CtorRole, EntrySite, EnumModel, Family, FieldIdent, FieldModel,
-  FieldShape, ModelError, NameCollision, Rule, Site, StructModel, StructShape, VariantFamily,
-  VariantModel, VecKey,
+  FieldShape, MapRow, ModelError, NameCollision, Rule, SetRow, ShapeWord, Site, StructModel,
+  StructShape, VariantFamily, VariantModel, VecKey,
 };
 
 use crate::{
-  spans::{SpanMap, TargetKey, vec_span_word},
+  spans::{SpanMap, TargetKey, table_span_word, vec_span_word},
   value,
 };
 
@@ -245,7 +245,7 @@ pub(crate) fn check_struct(
     check_ctor_params(&ctor_ctx, ctor_index, ctor, &ctor_cfgs)?;
   }
 
-  // 3. Field accessors, mutators, and `vec` rows.
+  // 3. Field accessors, mutators, and the rows of the tables.
   for (index, field) in merged_fields.iter().enumerate() {
     let target = TargetKey::Field(index);
     let site = field_site(index, field);
@@ -402,8 +402,11 @@ pub(crate) fn check_struct(
       )?;
     }
 
+    // A field has one shape, so its singular is its one table's.
     let singular_ident = match field.shape() {
       FieldShape::Vec(vec_shape) => vec_shape.singular(),
+      FieldShape::Map(map_shape) => map_shape.singular(),
+      FieldShape::Members(set_shape) => set_shape.singular(),
       _ => None,
     };
     let singular = singular_ident.map(unraw);
@@ -424,6 +427,44 @@ pub(crate) fn check_struct(
         field.rename()
       };
       take_family(row.common(), vec_span_word(key), default_name, row_stem)?;
+    }
+    for &row in MapRow::ALL {
+      let spec = families.map().row(row);
+      if spec.enabled() != Some(true) {
+        continue;
+      }
+      let default_name = stem
+        .as_deref()
+        .and_then(|s| row.method_name(s, singular.as_deref()));
+      if spec.common().rename().is_none() && default_name.is_none() {
+        continue;
+      }
+      let row_stem = if row.named_by_singular() && singular_ident.is_some() {
+        singular_ident
+      } else {
+        field.rename()
+      };
+      let word = table_span_word(ShapeWord::Map, row.key());
+      take_family(spec.common(), word, default_name, row_stem)?;
+    }
+    for &row in SetRow::ALL {
+      let spec = families.members().row(row);
+      if spec.enabled() != Some(true) {
+        continue;
+      }
+      let default_name = stem
+        .as_deref()
+        .and_then(|s| row.method_name(s, singular.as_deref()));
+      if spec.common().rename().is_none() && default_name.is_none() {
+        continue;
+      }
+      let row_stem = if row.named_by_singular() && singular_ident.is_some() {
+        singular_ident
+      } else {
+        field.rename()
+      };
+      let word = table_span_word(ShapeWord::Members, row.key());
+      take_family(spec.common(), word, default_name, row_stem)?;
     }
   }
 

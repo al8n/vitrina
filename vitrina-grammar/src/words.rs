@@ -1,6 +1,7 @@
-//! Classification of `#[view(...)]` words, family names, and `vec` table keys.
+//! Classification of `#[view(...)]` words, family names, and the keys of the `vec`, `map` and
+//! `members` tables.
 
-use vitrina_codegen::{Family, VariantFamily, VecKey};
+use vitrina_codegen::{Family, MapRow, SetRow, VariantFamily, VecKey};
 
 /// Looks up one of the 16 non-`vec` struct method families by its attribute word.
 pub(crate) fn family_from_word(word: &str) -> Option<Family> {
@@ -16,14 +17,33 @@ pub(crate) fn vec_key_from_word(word: &str) -> Option<VecKey> {
   VecKey::ALL.into_iter().find(|key| key.key() == word)
 }
 
-/// Looks up a struct `skip(...)` argument: any of the 16 field families or any of the 14
-/// non-overlapping `vec` keys (`with` resolves to `Family::With`; `take` resolves to
-/// `Family::Take`).
-pub(crate) fn skip_family_from_word(word: &str) -> Option<Family> {
+/// Looks up one of the 10 rows of the `map` table by its key spelling. The 11th key, `take`, maps
+/// to `Family::Take`, as the `vec` table's does.
+pub(crate) fn map_row_from_word(word: &str) -> Option<MapRow> {
+  MapRow::ALL.iter().copied().find(|row| row.key() == word)
+}
+
+/// Looks up one of the 8 rows of the `members` table by its key spelling. The 9th key, `take`,
+/// maps to `Family::Take`.
+pub(crate) fn set_row_from_word(word: &str) -> Option<SetRow> {
+  SetRow::ALL.iter().copied().find(|row| row.key() == word)
+}
+
+/// Looks up a struct `skip(...)` argument: one of the 16 field families, or the row of each table
+/// that has the key. A family wins where a key shares its spelling: `with` is `Family::With`, `get`
+/// is `Family::Get` and `take` is `Family::Take`. A key that several tables share, such as `insert`,
+/// names the row of each of them, and a field reaches the row of its own table. An unknown word
+/// gives no family.
+pub(crate) fn skip_families_from_word(word: &str) -> Vec<Family> {
   if let Some(family) = family_from_word(word) {
-    return Some(family);
+    return vec![family];
   }
-  vec_key_from_word(word).map(Family::Vec)
+  vec_key_from_word(word)
+    .map(Family::Vec)
+    .into_iter()
+    .chain(map_row_from_word(word).map(Family::Map))
+    .chain(set_row_from_word(word).map(Family::Members))
+    .collect()
 }
 
 /// Looks up one of the 3 enum variant method families (`is`, `unwrap`, `try_unwrap`).
@@ -57,6 +77,8 @@ pub(crate) fn is_struct_only_word(word: &str) -> Option<&'static str> {
   match word {
     "option" => Some("option"),
     "vec" => Some("vec"),
+    "map" => Some("map"),
+    "members" => Some("members"),
     "new" => Some("new"),
     "try_new" => Some("try_new"),
     "default" => Some("default"),

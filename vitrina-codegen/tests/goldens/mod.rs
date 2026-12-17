@@ -4426,3 +4426,271 @@ mod deprecated_grouped_imports_and_initializer_helpers {
     assert_eq!(def.converted(), 7);
   }
 }
+
+mod map_and_members_tables_with_stated_types {
+  type F = ::std::collections::HashMap<String, u32>;
+  type G = ::std::collections::BTreeSet<String>;
+
+  include!("map_and_members_tables_with_stated_types.rs");
+
+  #[test]
+  fn every_row_of_both_tables() {
+    let s = S {
+      scores: F::new(),
+      tags: G::new(),
+    };
+    let mut s = s
+      .with_score(String::from("a"), 1)
+      .with_tag(String::from("t"));
+    assert_eq!(s.insert_score(String::from("b"), 2), None);
+    assert_eq!(s.insert_score(String::from("b"), 3), Some(2));
+    assert!(s.insert_tag(String::from("u")));
+    assert!(!s.insert_tag(String::from("u")));
+    assert_eq!((s.scores_len(), s.tags_len()), (2, 2));
+    assert!(!s.scores_is_empty());
+    assert!(!s.tags_is_empty());
+
+    // A lookup takes any form the key borrows as.
+    let owned = String::from("a");
+    assert_eq!(s.get_score("a"), Some(&1));
+    assert_eq!(s.get_score(&owned), Some(&1));
+    if let Some(score) = s.get_score_mut("a") {
+      *score += 10;
+    }
+    assert!(s.contains_score("a"));
+    assert!(!s.contains_score("z"));
+    assert!(s.contains_tag("t"));
+    assert!(!s.contains_tag("z"));
+
+    s.scores_extend([(String::from("c"), 4)])
+      .scores_retain(|key, value| {
+        *value += 1;
+        key != "b"
+      });
+    s.tags_extend([String::from("v")])
+      .tags_retain(|tag| tag != "u");
+    assert_eq!(s.remove_score("a"), Some(12));
+    assert_eq!(s.remove_score("a"), None);
+    assert!(s.remove_tag("t"));
+    assert!(!s.remove_tag("t"));
+    assert_eq!(s.get_score("c"), Some(&5));
+    assert_eq!(s.take_scores().len(), 1);
+    assert_eq!(s.take_tags().len(), 1);
+
+    s.insert_score(String::from("d"), 6);
+    s.insert_tag(String::from("d"));
+    s.clear_scores().clear_tags();
+    assert!(s.scores_is_empty());
+    assert!(s.tags_is_empty());
+    let s = s
+      .with_score(String::from("e"), 7)
+      .with_tag(String::from("e"))
+      .without_scores()
+      .without_tags();
+    assert!(s.scores.is_empty());
+    assert!(s.tags.is_empty());
+  }
+}
+
+mod map_and_members_tables_without_stated_types {
+  type F = ::std::collections::HashMap<String, u32>;
+  type G = ::std::collections::BTreeSet<String>;
+
+  include!("map_and_members_tables_without_stated_types.rs");
+
+  #[test]
+  fn every_row_names_the_shape_traits_aliases() {
+    let mut s = S {
+      scores: F::new(),
+      tags: G::new(),
+    }
+    .with_score(String::from("a"), 1)
+    .with_tag(String::from("t"));
+    let key: ::vitrina::Key<F> = String::from("b");
+    let value: ::vitrina::Value<F> = 2;
+    assert_eq!(s.insert_score(key, value), None);
+    let member: ::vitrina::Member<G> = String::from("u");
+    assert!(s.insert_tag(member));
+    assert_eq!((s.scores_len(), s.tags_len()), (2, 2));
+    assert!(!s.scores_is_empty());
+    assert!(!s.tags_is_empty());
+    assert_eq!(s.get_score("a"), Some(&1));
+    *s.get_score_mut("b").unwrap() += 1;
+    assert!(s.contains_score("b"));
+    assert!(s.contains_tag("u"));
+    s.scores_extend([(String::from("c"), 3)])
+      .scores_retain(|key, _| key != "a");
+    s.tags_extend([String::from("v")])
+      .tags_retain(|tag| tag != "t");
+    assert_eq!(s.remove_score("b"), Some(3));
+    assert!(s.remove_tag("u"));
+    assert_eq!(s.take_scores().len(), 1);
+    assert_eq!(s.take_tags().len(), 1);
+    s.clear_scores().clear_tags();
+    let s = s.without_scores().without_tags();
+    assert!(s.scores.is_empty());
+    assert!(s.tags.is_empty());
+  }
+}
+
+mod map_and_members_tables_without_item {
+  type F = ::std::collections::HashMap<String, u32>;
+  type G = ::std::collections::BTreeSet<String>;
+
+  include!("map_and_members_tables_without_item.rs");
+
+  #[test]
+  fn every_row_is_named_after_the_field() {
+    let mut s = S {
+      scores: F::new(),
+      tags: G::new(),
+    };
+    assert!(s.scores_is_empty());
+    assert!(s.tags_is_empty());
+    assert_eq!(s.scores_insert(String::from("a"), 1), None);
+    assert!(s.tags_insert(String::from("t")));
+    s.scores_extend([(String::from("b"), 2)])
+      .scores_retain(|_, value| *value > 0);
+    s.tags_extend([String::from("u")])
+      .tags_retain(|tag| !tag.is_empty());
+    assert_eq!((s.scores_len(), s.tags_len()), (2, 2));
+    assert_eq!(s.scores_get("a"), Some(&1));
+    *s.scores_get_mut("a").unwrap() += 1;
+    assert!(s.scores_contains_key("a"));
+    assert!(s.tags_contains("t"));
+    assert_eq!(s.scores_remove("a"), Some(2));
+    assert!(s.tags_remove("t"));
+    assert_eq!(s.take_scores().len(), 1);
+    assert_eq!(s.take_tags().len(), 1);
+  }
+}
+
+mod map_and_members_rows_bind_their_stated_types {
+  use std::collections::{BTreeSet, HashMap};
+
+  include!("map_and_members_rows_bind_their_stated_types.rs");
+
+  // A key with none of its maps' bounds: the rows exist where the bounds hold, and the item is a
+  // type for any key.
+  struct NoHash;
+
+  fn any_key(_: &S<NoHash, u32>) {}
+
+  #[test]
+  fn the_item_is_a_type_for_any_key() {
+    let s: S<NoHash, u32> = S {
+      m: HashMap::new(),
+      s: BTreeSet::new(),
+    };
+    let _key = NoHash;
+    any_key(&s);
+  }
+
+  #[test]
+  fn every_row_binds_the_types_it_states() {
+    let s: S<String, u32> = S {
+      m: HashMap::new(),
+      s: BTreeSet::new(),
+    };
+    let mut s = s
+      .with_entry(String::from("a"), 1)
+      .with_member(String::from("a"));
+    assert_eq!(s.insert_entry(String::from("b"), 2), None);
+    assert!(s.insert_member(String::from("b")));
+    assert_eq!((s.m_len(), s.s_len()), (2, 2));
+    assert!(!s.m_is_empty());
+    assert!(!s.s_is_empty());
+    assert_eq!(s.get_entry("a"), Some(&1));
+    if let Some(value) = s.get_entry_mut("b") {
+      *value += 1;
+    }
+    assert!(s.contains_entry("b"));
+    assert!(s.contains_member("b"));
+    s.m_extend([(String::from("c"), 4)])
+      .m_retain(|key, _| key != "a");
+    s.s_extend([String::from("c")])
+      .s_retain(|member| member != "a");
+    assert_eq!(s.remove_entry("b"), Some(3));
+    assert!(s.remove_member("b"));
+    assert_eq!(s.take_m().len(), 1);
+    assert_eq!(s.take_s().len(), 1);
+    s.insert_entry(String::from("d"), 5);
+    s.clear_m().clear_s();
+    let s = s.without_m().without_s();
+    assert!(s.m.is_empty());
+    assert!(s.s.is_empty());
+  }
+}
+
+mod map_and_members_rows_on_a_non_null_key {
+  use std::collections::{BTreeSet, HashMap};
+
+  pub enum Scope {}
+
+  impl ::vitrina::Nullness<Scope> for String {
+    type NonNull = Self;
+  }
+
+  include!("map_and_members_rows_on_a_non_null_key.rs");
+
+  fn exercise<K: ::vitrina::Nullness<Scope, NonNull = String>>() {
+    let s: S<K, u32> = S {
+      m: HashMap::new(),
+      s: BTreeSet::new(),
+      __phantom: ::core::marker::PhantomData,
+    };
+    let mut s = s
+      .with_entry(String::from("a"), 1)
+      .with_member(String::from("a"));
+    assert_eq!(s.insert_entry(String::from("b"), 2), None);
+    assert!(s.insert_member(String::from("b")));
+    assert_eq!((s.m_len(), s.s_len()), (2, 2));
+    assert!(!s.m_is_empty());
+    assert!(!s.s_is_empty());
+    assert_eq!(s.get_entry("a"), Some(&1));
+    *s.get_entry_mut("a").unwrap() += 1;
+    assert!(s.contains_entry("a"));
+    assert!(s.contains_member("a"));
+    s.m_extend([(String::from("c"), 3)])
+      .m_retain(|key, _| key != "b");
+    s.s_extend([String::from("c")])
+      .s_retain(|member| member != "b");
+    assert_eq!(s.remove_entry("a"), Some(2));
+    assert!(s.remove_member("a"));
+    assert_eq!(s.take_m().len(), 1);
+    assert_eq!(s.take_s().len(), 1);
+  }
+
+  #[test]
+  fn a_nullable_and_a_non_null_argument_take_the_non_null_key() {
+    // `S<String>` in the schema, and `S<String!>`: the key is a `String` in both.
+    exercise::<Option<String>>();
+    exercise::<String>();
+  }
+}
+
+mod a_map_on_a_field_that_names_only_a_lifetime {
+  use std::collections::HashMap;
+
+  include!("a_map_on_a_field_that_names_only_a_lifetime.rs");
+
+  #[test]
+  fn every_row_binds_its_borrowed_key() {
+    let text = String::from("one two");
+    let (one, two) = text.split_at(3);
+    let mut s = S {
+      words: HashMap::new(),
+    }
+    .with_word(one, 1);
+    assert_eq!(s.insert_word(two.trim(), 2), None);
+    assert_eq!(s.words_len(), 2);
+    assert!(!s.words_is_empty());
+    assert_eq!(s.get_word("one"), Some(&1));
+    *s.get_word_mut("two").unwrap() += 1;
+    assert!(s.contains_word("two"));
+    s.words_extend([("three", 3)])
+      .words_retain(|word, _| *word != "one");
+    assert_eq!(s.remove_word("two"), Some(3));
+    assert_eq!(s.take_words().len(), 1);
+  }
+}

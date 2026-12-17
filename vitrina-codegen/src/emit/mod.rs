@@ -14,9 +14,10 @@
 //!
 //! # Layout
 //!
-//! One module per family of methods, each consuming a merged field. `names` holds the method
-//! names and the registry that refuses two methods with one name, `method` assembles one method,
-//! `item` writes the item, and `views` writes the impls of the view traits for the item itself.
+//! One module per family of methods, each consuming a merged field; `tables` holds the rows of the
+//! `map` and `members` tables. `names` holds the method names and the registry that refuses two
+//! methods with one name, `method` assembles one method, `item` writes the item, and `views` writes
+//! the impls of the view traits for the item itself.
 
 mod ctors;
 mod debug;
@@ -30,6 +31,7 @@ mod method;
 mod names;
 mod options;
 mod setters;
+mod tables;
 mod views;
 
 use proc_macro2::{Delimiter, Ident, Span, TokenStream, TokenTree};
@@ -189,6 +191,7 @@ impl StructModel {
     for cx in fields {
       getters::emit(cx, registry, &mut methods)?;
       setters::emit(cx, registry, &mut methods)?;
+      tables::emit(cx, registry, &mut methods)?;
     }
     let inherent = (!methods.is_empty()).then(|| {
       emit_impl_item(ImplItem {

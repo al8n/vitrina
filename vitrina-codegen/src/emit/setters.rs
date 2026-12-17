@@ -1,5 +1,6 @@
 //! The mutator families (`set`, `with`, `clear`, `update`, `maybe_set`, `maybe_with`, `without`,
-//! `take`, `toggle`, `set_if`, `with_if`) and the `vec` table.
+//! `take`, `toggle`, `set_if`, `with_if`) and the `vec` table. The `map` and `members` tables are
+//! `tables`', which assemble their methods through `finish` here.
 //!
 //! Every mutator's return type follows its receiver.
 //!
@@ -940,7 +941,7 @@ fn entry_name(
 /// Adds `#[must_use]` where the entry gives none of its own: nowhere when one of its attributes is
 /// `must_use`, and under `not(…)` of their conditions when each one sits in a `cfg_attr`, nested
 /// ones included, since rustc warns of a second `must_use` and ignores its message.
-fn push_must_use(common: &CommonOptions, attrs: &mut Vec<TokenStream>) {
+pub(super) fn push_must_use(common: &CommonOptions, attrs: &mut Vec<TokenStream>) {
   match presence(common.attrs(), &|meta| is_builtin(meta.path(), "must_use")) {
     Presence::Always => {}
     Presence::Never => attrs.push(quote!(#[must_use])),
@@ -952,22 +953,22 @@ fn push_must_use(common: &CommonOptions, attrs: &mut Vec<TokenStream>) {
 }
 
 /// A method, before the field's attributes and docs are put on it.
-struct Built<'a> {
-  common: &'a CommonOptions,
-  name: Ident,
-  summary: String,
-  constness: bool,
-  generics: TokenStream,
-  receiver: Receiver,
-  params: TokenStream,
-  ret: TokenStream,
-  predicates: Vec<TokenStream>,
-  attrs: Vec<TokenStream>,
-  body: TokenStream,
+pub(super) struct Built<'a> {
+  pub(super) common: &'a CommonOptions,
+  pub(super) name: Ident,
+  pub(super) summary: String,
+  pub(super) constness: bool,
+  pub(super) generics: TokenStream,
+  pub(super) receiver: Receiver,
+  pub(super) params: TokenStream,
+  pub(super) ret: TokenStream,
+  pub(super) predicates: Vec<TokenStream>,
+  pub(super) attrs: Vec<TokenStream>,
+  pub(super) body: TokenStream,
 }
 
 /// Takes the method's name, puts the field's docs, `cfg`s and `deprecated` on it, and adds it.
-fn finish(
+pub(super) fn finish(
   cx: &FieldCx<'_>,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,

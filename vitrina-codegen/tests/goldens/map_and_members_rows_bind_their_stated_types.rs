@@ -86,6 +86,8 @@ impl<K, V> S<K, V> {
     ) -> ::core::option::Option<V>
     where
         HashMap<K, V>: ::vitrina::Mapping<Key = K, Value = V>,
+        K: ::core::marker::Sized,
+        V: ::core::marker::Sized,
     {
         <HashMap<
             K,
@@ -97,6 +99,8 @@ impl<K, V> S<K, V> {
     pub fn with_entry(mut self, __vitrina_key: K, __vitrina_value: V) -> Self
     where
         HashMap<K, V>: ::vitrina::Mapping<Key = K, Value = V>,
+        K: ::core::marker::Sized,
+        V: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <HashMap<
@@ -112,6 +116,7 @@ impl<K, V> S<K, V> {
     ) -> &mut Self
     where
         HashMap<K, V>: ::vitrina::Mapping<Key = K, Value = V>,
+        K: ::core::marker::Sized,
     {
         <HashMap<K, V> as ::vitrina::Mapping>::extend_from(&mut self.m, __vitrina_iter);
         self
@@ -123,6 +128,7 @@ impl<K, V> S<K, V> {
     ) -> ::core::option::Option<V>
     where
         HashMap<K, V>: ::vitrina::MapLookup<__VitrinaI, Value = V>,
+        V: ::core::marker::Sized,
     {
         <HashMap<
             K,
@@ -195,6 +201,7 @@ impl<K, V> S<K, V> {
     pub fn insert_member(&mut self, __vitrina_member: K) -> ::core::primitive::bool
     where
         BTreeSet<K>: ::vitrina::Set<Member = K>,
+        K: ::core::marker::Sized,
     {
         <BTreeSet<K> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member)
     }
@@ -203,6 +210,7 @@ impl<K, V> S<K, V> {
     pub fn with_member(mut self, __vitrina_member: K) -> Self
     where
         BTreeSet<K>: ::vitrina::Set<Member = K>,
+        K: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <BTreeSet<K> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);

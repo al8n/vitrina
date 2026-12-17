@@ -27,10 +27,31 @@ model API for code generators, which build the model directly and ask for the co
 `viewit`. A field sits behind the glass: anyone can see it, and nobody touches it without opening
 the case.
 
-The `vitrina` runtime holds the view traits and viewers, the shape traits `Optional` and
-`Sequence`, `viewable!`, and the impls for the types of `core`, `alloc`, `std` and seven ecosystem
-crates, two versions of one of them. The derive documents every family and option, and what it
-supports; the codegen model documents the same surface for code generators.
+The `vitrina` runtime holds the view traits and viewers, the shape traits `Optional`, `Sequence`,
+`Mapping` and `Set`, the non-null projection `Nullness`, `viewable!`, and the impls for the types
+of `core`, `alloc`, `std` and eight ecosystem crates, two versions of one of them. The derive
+documents every family and option, and what it supports; the codegen model documents the same
+surface for code generators.
+
+A field states its shape with a word, since a type's spelling does not tell it for sure:
+`option`, `vec`, `map` for a map and `members` for a set. A map field gets the methods of its
+table, and a lookup takes any form the key borrows as.
+
+```rust,ignore
+use std::collections::HashMap;
+
+#[derive(vitrina::View, Default)]
+struct Scoreboard {
+    #[view(map(item = score, get))]
+    scores: HashMap<String, u32>,
+}
+
+let board = Scoreboard::default().with_score(String::from("ada"), 3);
+assert_eq!(board.get_score("ada"), Some(&3));
+```
+
+`Nullness<S>` is the non-null form of a type argument, which GraphQL writes `T!`: generated code
+reads `T::NonNull` under `T: Nullness<Scope>`, and vitrina implements it for `Option<T>` alone.
 
 A field can declare bounds for its generated methods, constructors and `Default` without constraining
 the type itself or the methods of other fields. This cache exposes a copying getter when `T: Copy`.
@@ -75,6 +96,7 @@ to this file.
 | `alloc` | no | the heap types, without the standard library |
 | `derive` | yes | the `View` derive macro, re-exported from `vitrina-derive` |
 | `debug` | no | enables pretty-printing of requested derive debug output when `derive` is enabled |
+| `indexmap_2` | no | `Mapping` and `Set` for indexmap 2's `IndexMap` and `IndexSet`, and their views; indexmap 2.15 needs Rust 1.85 |
 
 With neither `std` nor `alloc` the crate is `no_std` and allocates nothing. The two are independent:
 `std` does not imply `alloc`, and all four combinations are valid builds, with and without `derive`.
@@ -87,8 +109,9 @@ the emitted tokens cannot be parsed as a file.
 
 Rust 1.87, on edition 2024. It is the first release in which `String::as_str` and `Vec::as_slice`
 are `const`. `ci.yml` builds every tier at the declared floor, which is read from
-`rust-version` in the workspace `Cargo.toml`. The ecosystem features marked above with a newer
-Rust (`smol_str_0_3` and `uuid_1`, 1.89, and `hipstr_0_9`, 1.100) are the exception.
+`rust-version` in the workspace `Cargo.toml`, with the ecosystem features that build there,
+`indexmap_2` among them. The ecosystem features with a newer Rust (`smol_str_0_3` and `uuid_1`,
+1.89, and `hipstr_0_9`, 1.100) are the exception.
 
 ## Development
 

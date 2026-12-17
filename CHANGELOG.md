@@ -9,6 +9,45 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+- `Nullness<S>`, the non-null form of a type argument that a schema passes, which GraphQL writes
+  `T!`, as the associated type `NonNull`, in the scope `S` that a generated tree defines. vitrina
+  implements it for `Option<T>`, stripping one layer, and for nothing else, in every release: a
+  tree implements the identity for each type it passes, in its own scope, which the orphan rule
+  admits for a foreign type too. It needs no feature.
+- The map shape, `Mapping` with `Key<F>` and `Value<F>`, and `MapLookup<Q>` for a lookup by a
+  borrowed form of the key; the set shape, `Set` with `Member<F>`, and `SetLookup<Q>`. Each
+  method of each impl forwards to the collection's own: `HashMap` and `HashSet` under `std`,
+  `BTreeMap` and `BTreeSet` under `std` or `alloc`. The modules holding the impls deny
+  `unconditional_recursion`, and each method of each impl has a test.
+- The ecosystem feature `indexmap_2`, which implements the two shapes for indexmap 2's `IndexMap`
+  and `IndexSet`, and their views, `&Self` with every role `const`. `remove` is `shift_remove`,
+  which keeps the order of the rest; `swap_remove` stays one call away on the storage. indexmap
+  2.15 needs Rust 1.85, so the `msrv` job builds the feature at the floor.
+- The `map` and `members` shape words, in the model, the grammar and the emitters:
+  `FieldShape::Map` and `FieldShape::Members`, `Family::Map(MapRow)` and
+  `Family::Members(SetRow)`, `ShapeWord::Map` and `ShapeWord::Members`, the tables `MapTable` and
+  `SetTable` with `MapMethodSpec` and `SetMethodSpec`, and `Families`' parts `map` and `members`.
+  The set shape's word is `members`, since `set` is the setter family's. `MapRow::ALL` and
+  `SetRow::ALL` are slices, and neither enum has a `COUNT`.
+- A `map` or `members` row on a field whose type names a parameter of the item, a lifetime
+  included, carries a clause on the field type that binds each type the row states, as
+  `HashMap<K, V>: Mapping<Key = K, Value = V>`. On a concrete field only a lookup carries one, on
+  its own parameter, so a form the key does not borrow as refuses the call and not the struct.
+- `ShapeWord::WORDS` lists every shape word. `ShapeWord::ALL` keeps 0.1.0's type and value, the
+  two words `option` and `vec`, and is deprecated.
+- The rules `TwoShapeWords`, `NeedsShape`, `UnknownTableKey`, `TableOptionAtTypeLevel` and
+  `ConstTableMethod`. The message of `AppendWithoutItem` names every table, since a `map` or
+  `members` field breaks it too, and on those fields its site names the word.
+- In `skip(...)`, a key that several tables share, such as `insert`, names the row of each of
+  them, and a field reaches the row of its own table: `Families::skips()` of a parsed 0.1.0 input
+  lists more rows, and what is emitted for it is unchanged. The families `get` and `with` win
+  where a key shares their spelling. An enum refuses `map` and `members` as words of a struct.
+- Inside the workspace, `vitrina-grammar` requires `vitrina-codegen` 0.1.1, `vitrina-derive`
+  requires both, and `vitrina` requires `vitrina-derive` 0.1.1, so that a lockfile cannot pair a
+  grammar that parses `map` with a model that lacks it.
+
+## 0.1.0 (2026-12-14)
+
 - Rust checks caller-authored types, expressions, paths and lint settings in generated code.
   Under strict deprecation lints, use `Self` for an equivalent self-reference or add an explicit
   allowance at the relevant item, method or expression. Arbitrary lint combinations may produce

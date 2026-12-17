@@ -69,12 +69,14 @@ impl VisitMut for LifetimeSyntax {
   }
 
   fn visit_macro_mut(&mut self, _: &mut syn::Macro) {}
+
+  fn visit_attribute_mut(&mut self, _: &mut syn::Attribute) {}
 }
 
-/// Remove expression groups without attributes while retaining the AST's precedence.
-struct LengthSyntax;
+/// Normalize expression paths and remove attribute-free groups while retaining the AST's shape.
+struct ConstSyntax;
 
-impl VisitMut for LengthSyntax {
+impl VisitMut for ConstSyntax {
   fn visit_expr_mut(&mut self, expr: &mut Expr) {
     loop {
       let inner = match expr {
@@ -87,7 +89,58 @@ impl VisitMut for LengthSyntax {
     visit_mut::visit_expr_mut(self, expr);
   }
 
+  fn visit_path_mut(&mut self, path: &mut Path) {
+    canonicalize_path(path);
+  }
+
+  fn visit_type_mut(&mut self, ty: &mut Type) {
+    canonicalize(ty);
+  }
+
+  fn visit_angle_bracketed_generic_arguments_mut(
+    &mut self,
+    arguments: &mut AngleBracketedGenericArguments,
+  ) {
+    canonicalize_arguments(arguments);
+  }
+
   fn visit_macro_mut(&mut self, _: &mut syn::Macro) {}
+
+  fn visit_attribute_mut(&mut self, _: &mut syn::Attribute) {}
+}
+
+/// A lone literal in an unlabelled, attribute-free const-argument block is that same literal.
+/// An integer's single negation is read as the signed literal syn gives a bare argument. Other
+/// blocks stay intact, including those which name a const parameter or contain a statement.
+fn canonicalize_const_argument(expr: &mut Expr) {
+  ConstSyntax.visit_expr_mut(expr);
+  let literal = match expr {
+    Expr::Block(block) if block.attrs.is_empty() && block.label.is_none() => {
+      match block.block.stmts.as_slice() {
+        [syn::Stmt::Expr(Expr::Lit(literal), None)] if literal.attrs.is_empty() => {
+          Some(literal.clone())
+        }
+        [syn::Stmt::Expr(Expr::Unary(unary), None)]
+          if unary.attrs.is_empty()
+            && matches!(unary.op, syn::UnOp::Neg(_))
+            && matches!(&*unary.expr, Expr::Lit(literal)
+              if literal.attrs.is_empty() && matches!(literal.lit, syn::Lit::Int(_))) =>
+        {
+          syn::parse2::<syn::LitInt>(unary.to_token_stream())
+            .ok()
+            .map(|integer| syn::ExprLit {
+              attrs: Vec::new(),
+              lit: syn::Lit::Int(integer),
+            })
+        }
+        _ => None,
+      }
+    }
+    _ => None,
+  };
+  if let Some(literal) = literal {
+    *expr = Expr::Lit(literal);
+  }
 }
 
 fn canonicalize(ty: &mut Type) {
@@ -108,7 +161,7 @@ fn canonicalize(ty: &mut Type) {
     }
     Type::Array(array) => {
       canonicalize(&mut array.elem);
-      LengthSyntax.visit_expr_mut(&mut array.len);
+      ConstSyntax.visit_expr_mut(&mut array.len);
     }
     Type::Ptr(ptr) => canonicalize(&mut ptr.elem),
     Type::Reference(reference) => canonicalize(&mut reference.elem),
@@ -193,10 +246,16 @@ fn canonicalize_arguments(arguments: &mut AngleBracketedGenericArguments) {
   for argument in &mut arguments.args {
     match argument {
       GenericArgument::Type(ty) => canonicalize(ty),
+      GenericArgument::Const(expr) => canonicalize_const_argument(expr),
       GenericArgument::AssocType(assoc) => {
         assoc.ident = assoc.ident.unraw();
         canonicalize_generics(&mut assoc.generics);
         canonicalize(&mut assoc.ty);
+      }
+      GenericArgument::AssocConst(assoc) => {
+        assoc.ident = assoc.ident.unraw();
+        canonicalize_generics(&mut assoc.generics);
+        canonicalize_const_argument(&mut assoc.value);
       }
       GenericArgument::Constraint(constraint) => {
         constraint.ident = constraint.ident.unraw();

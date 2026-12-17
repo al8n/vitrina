@@ -5198,6 +5198,33 @@ mod projections_match_grouped_lengths_raw_and_elided_lifetimes {
   }
 }
 
+mod const_spellings_match_own_map_and_set_projections {
+  #![allow(unused_braces, unused_parens)]
+
+  use std::collections::{BTreeMap, BTreeSet};
+
+  const N: usize = 2;
+
+  #[derive(Debug, PartialEq, Eq)]
+  pub struct Tag<const LENGTH: usize>(u8);
+
+  include!("const_spellings_match_own_map_and_set_projections.rs");
+
+  #[test]
+  fn both_rows_accept_values_with_equivalent_const_syntax() {
+    let _: Option<S<str>> = None;
+    let mut s: S<Tag<2>> = S {
+      s: BTreeSet::new(),
+      m: BTreeMap::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_member([1, 2]));
+    assert!(!s.insert_member([1, 2]));
+    assert_eq!(s.insert_entry(1, Tag(3)), None);
+    assert_eq!(s.insert_entry(1, Tag(4)), Some(Tag(3)));
+  }
+}
+
 mod a_bound_of_the_field_or_the_row_equates_concrete_storage {
   use std::collections::{BTreeMap, BTreeSet};
 

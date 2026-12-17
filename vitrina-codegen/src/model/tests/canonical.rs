@@ -10,6 +10,82 @@ fn ty(text: &str) -> Type {
 }
 
 #[test]
+fn raw_const_identifier_in_array_length_is_the_same_name() {
+  assert!(same_type(&ty("[T; r#N]"), &ty("[T; N]")));
+}
+
+#[test]
+fn grouped_const_generic_expression_is_the_same_expression() {
+  assert!(same_type(&ty("Tag<{(2)}>"), &ty("Tag<{2}>")));
+}
+
+#[test]
+fn const_expression_paths_and_literal_arguments_are_normalized() {
+  for (a, b) in [
+    ("[T; ::m::r#N]", "[T; ::m::N]"),
+    (
+      "[T; <r#Tag<{(2)}> as r#Info>::r#SIZE]",
+      "[T; <Tag<{2}> as Info>::SIZE]",
+    ),
+    (
+      "[T; ::core::mem::size_of::<r#Tag<{(2)}>>() ]",
+      "[T; ::core::mem::size_of::<Tag<{2}>>() ]",
+    ),
+    ("Tag<{(r#N)}>", "Tag<{N}>"),
+    ("Tag<2>", "Tag<{2}>"),
+    ("Tag<2>", "Tag<{(2)}>"),
+    ("[u8; X.n::<{(2)}>()]", "[u8; X.n::<2>()]"),
+    ("Tag<-1>", "Tag<{-1}>"),
+    ("Tag<-1i8>", "Tag<{-(1i8)}>"),
+    ("Tag<-0x10i8>", "Tag<{-0x10i8}>"),
+    ("Trait<r#CAP = {(2)}>", "Trait<CAP = 2>"),
+    ("Trait<r#CAP<{(2)}> = {(3)}>", "Trait<CAP<2> = 3>"),
+  ] {
+    let lhs = ty(a);
+    let rhs = ty(b);
+    assert!(same_type(&lhs, &rhs), "`{a}` and `{b}` are one type");
+    for input in [&lhs, &rhs] {
+      let once = canonical(input);
+      assert_eq!(canonical(&once), once, "`{input:?}` is canonical once");
+    }
+  }
+}
+
+#[test]
+fn const_expression_distinctions_stay_apart() {
+  for (a, b) in [
+    ("[T; m::N]", "[T; ::m::N]"),
+    ("Tag<N>", "Tag<{N}>"),
+    ("Tag<{r#true}>", "Tag<{true}>"),
+    ("Tag<{m!(r#N)}>", "Tag<{m!(N)}>"),
+    ("Tag<{#[allow(x)] (2)}>", "Tag<2>"),
+    ("Tag<{#[allow(x)] 2}>", "Tag<2>"),
+    ("Tag<{2;}>", "Tag<2>"),
+    ("Tag<{1 + 1}>", "Tag<2>"),
+    ("[T; {2}]", "[T; 2]"),
+    ("Tag<{-1i8}>", "Tag<1i8>"),
+    ("Tag<{-N}>", "Tag<-1>"),
+    ("Tag<{--1}>", "Tag<-1>"),
+    ("Tag<{!true}>", "Tag<true>"),
+    ("Tag<{-(1 as i8)}>", "Tag<-1i8>"),
+    ("Tag<{{2}}>", "Tag<2>"),
+    ("Tag<{'label: {2}}>", "Tag<2>"),
+    ("Tag<{let r#x = 2; r#x}>", "Tag<{let x = 2; x}>"),
+    ("Tag<{obj.r#field}>", "Tag<{obj.field}>"),
+    ("[u8; X.r#method::<2>()]", "[u8; X.method::<2>()]"),
+    ("[T; (1 + 2) * 3]", "[T; 1 + 2 * 3]"),
+  ] {
+    let lhs = ty(a);
+    let rhs = ty(b);
+    assert!(!same_type(&lhs, &rhs), "`{a}` and `{b}` are two types");
+    for input in [&lhs, &rhs] {
+      let once = canonical(input);
+      assert_eq!(canonical(&once), once, "`{input:?}` is canonical once");
+    }
+  }
+}
+
+#[test]
 fn equivalent_spellings_canonicalise_equally() {
   for (a, b) in [
     // The optional `::` before a list of type arguments.

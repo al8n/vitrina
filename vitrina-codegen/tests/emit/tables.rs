@@ -1,9 +1,9 @@
 //! The `map` and `members` tables: each test builds a model, checks its golden, and says what the
 //! text must show. `tests/compiled.rs` compiles the same files and calls every method they define.
 
-use syn::{Generics, parse_quote};
+use syn::{Generics, WherePredicate, parse_quote};
 use vitrina_codegen::{
-  ClearSpec, Families, Family, FieldModel, FieldShape, MapRow, MapShape, SetRow, SetShape,
+  ClearSpec, Families, Family, FieldModel, FieldShape, MapRow, MapShape, Rule, SetRow, SetShape,
   WithoutSpec,
 };
 
@@ -852,6 +852,221 @@ fn an_equivalent_spelling_of_an_own_projection_is_left_out() {
       .count(),
     4
   );
+}
+
+#[test]
+fn raw_const_array_length_matches_the_own_projection() {
+  let field = members_field(
+    named("s", "BTreeSet<[T; r#N]>"),
+    SetShape::new().with_member(ty("::vitrina::Member<BTreeSet<[T; N]>>")),
+    &[SetRow::Insert],
+    false,
+  );
+  let item = model(vec![field])
+    .with_generics(parse_quote!(<T, const N: usize>))
+    .emit_item()
+    .unwrap();
+  let text = super::common::pretty(item);
+  assert!(!text.contains("Member ="), "{text}");
+}
+
+#[test]
+fn grouped_const_generic_crossed_projection_is_refused() {
+  let field = map_field(
+    named("m", "BTreeMap<u8, Tag<{(2)}>>"),
+    MapShape::new().with_key(ty("::vitrina::Value<BTreeMap<u8, Tag<{2}>>>")),
+    &[MapRow::Insert],
+    false,
+  );
+  let err = model(vec![field]).emit_item().unwrap_err();
+  assert_eq!(err.rule(), &Rule::CrossedProjection("key"));
+
+  let field = map_field(
+    named("m", "BTreeMap<u8, Tag<{(2)}>>"),
+    MapShape::new().with_value(ty("::vitrina::Key<BTreeMap<u8, Tag<2>>>")),
+    &[MapRow::Insert],
+    false,
+  );
+  let err = model(vec![field]).emit_item().unwrap_err();
+  assert_eq!(err.rule(), &Rule::CrossedProjection("value"));
+}
+
+/// Concrete subjects with an equivalent, differently spelled equality in the selected scope.
+fn const_equality_model(kind: &str, scope: &str, binder: bool) -> vitrina_codegen::StructModel {
+  let mut field = if kind == "map" {
+    let mut field = map_field(
+      named("m", "BTreeMap<u8, Tag<{(2)}>>"),
+      MapShape::new(),
+      &[],
+      false,
+    );
+    for &row in MapRow::ALL {
+      field
+        .families_mut()
+        .map_mut()
+        .row_mut(row)
+        .set_enabled(row == MapRow::Insert);
+    }
+    field
+  } else {
+    let mut field = members_field(
+      named("s", "BTreeSet<[u8; r#N]>"),
+      SetShape::new(),
+      &[],
+      false,
+    );
+    for &row in SetRow::ALL {
+      field
+        .families_mut()
+        .members_mut()
+        .row_mut(row)
+        .set_enabled(row == SetRow::Insert);
+    }
+    field
+  };
+  let subject = if kind == "map" {
+    "BTreeMap<u8, Tag<2>>"
+  } else {
+    "BTreeSet<[u8; N]>"
+  };
+  let (shape, slot) = if kind == "map" {
+    ("Mapping", "Value")
+  } else {
+    ("Set", "Member")
+  };
+  let predicate = if binder {
+    format!("{subject}: for<'a> ::vitrina::{shape}<{slot} = Id<'a, T>>")
+  } else {
+    format!("{subject}: ::vitrina::{shape}<{slot} = T>")
+  };
+  let predicate: WherePredicate = syn::parse_str(&predicate).unwrap();
+  let mut generics: Generics = parse_quote!(<T: ?Sized>);
+  match scope {
+    "item" => generics.make_where_clause().predicates.push(predicate),
+    "field" => {
+      field.set_bounds(vec![predicate]);
+    }
+    "row" if kind == "map" => {
+      field
+        .families_mut()
+        .map_mut()
+        .row_mut(MapRow::Insert)
+        .common_mut()
+        .set_bounds(vec![predicate]);
+    }
+    "row" => {
+      field
+        .families_mut()
+        .members_mut()
+        .row_mut(SetRow::Insert)
+        .common_mut()
+        .set_bounds(vec![predicate]);
+    }
+    _ => unreachable!(),
+  }
+  model(vec![field]).with_generics(generics)
+}
+
+#[test]
+fn const_subject_equalities_are_read_in_each_scope() {
+  for kind in ["map", "set"] {
+    for scope in ["item", "field", "row"] {
+      let item = const_equality_model(kind, scope, false)
+        .emit_item()
+        .unwrap();
+      let text = super::common::pretty(item);
+      assert!(
+        text.contains("T: ::core::marker::Sized"),
+        "{kind} {scope}: {text}"
+      );
+      if kind == "map" {
+        assert!(text.contains("Tag<{ (2) }>"), "original syntax: {text}");
+      } else {
+        assert!(text.contains("r#N"), "original syntax: {text}");
+      }
+    }
+  }
+}
+
+#[test]
+fn const_subjects_refuse_only_equalities_with_a_read_binder() {
+  for kind in ["map", "set"] {
+    for scope in ["item", "field", "row"] {
+      let err = const_equality_model(kind, scope, true)
+        .emit_item()
+        .unwrap_err();
+      let (word, item) = if kind == "map" {
+        (vitrina_codegen::ShapeWord::Map, "value")
+      } else {
+        (vitrina_codegen::ShapeWord::Members, "member")
+      };
+      assert_eq!(
+        err.rule(),
+        &Rule::ExplicitBinderInShape(word, item),
+        "{kind} {scope}"
+      );
+    }
+  }
+
+  let field = members_field(
+    named("s", "BTreeSet<[u8; ::m::N]>").with_bounds(vec![
+      parse_quote!(BTreeSet<[u8; m::N]>: for<'a> ::vitrina::Set<Member = Id<'a, T>>),
+    ]),
+    SetShape::new(),
+    &[SetRow::Insert],
+    false,
+  );
+  let item = model(vec![field])
+    .with_generics(parse_quote!(<T: ?Sized>))
+    .emit_item()
+    .unwrap();
+  assert!(!super::common::pretty(item).contains("T: ::core::marker::Sized"));
+}
+
+#[test]
+fn const_spellings_match_own_map_and_set_projections() {
+  let mut s = members_field(
+    named("s", "BTreeSet<[u8; r#N]>"),
+    SetShape::new()
+      .with_singular(ident("member"))
+      .with_member(ty("::vitrina::Member<BTreeSet<[u8; N]>>")),
+    &[],
+    false,
+  );
+  for &row in SetRow::ALL {
+    s.families_mut()
+      .members_mut()
+      .row_mut(row)
+      .set_enabled(row == SetRow::Insert);
+  }
+  let mut m = map_field(
+    named("m", "BTreeMap<u8, Tag<{(2)}>>").with_bounds(vec![
+      parse_quote!(BTreeMap<u8, Tag<2>>: ::vitrina::Mapping<Value = T>),
+    ]),
+    MapShape::new()
+      .with_singular(ident("entry"))
+      .with_value(ty("::vitrina::Value<BTreeMap<u8, Tag<2>>>")),
+    &[],
+    false,
+  );
+  for &row in MapRow::ALL {
+    m.families_mut()
+      .map_mut()
+      .row_mut(row)
+      .set_enabled(row == MapRow::Insert);
+  }
+  let marker = with_families(
+    named("marker", "::core::marker::PhantomData<fn(&T)>"),
+    |f| f.with_skip_all(true),
+  );
+  let mut tree = model(vec![s, m, marker]).with_generics(parse_quote!(<T: ?Sized>));
+  tree.defaults_mut().map_mut().set_take(false);
+  tree.defaults_mut().members_mut().set_take(false);
+  let text = golden("const_spellings_match_own_map_and_set_projections", &tree);
+  assert!(!text.contains("Member ="));
+  assert!(!text.contains("Value = ::vitrina::"));
+  assert!(text.contains("T: ::core::marker::Sized"));
+  assert!(text.contains("r#N"));
 }
 
 #[test]

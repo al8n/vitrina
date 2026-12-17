@@ -1188,6 +1188,70 @@ fn a_table_row_takes_no_name() {
   );
 }
 
+#[test]
+fn elided_lifetime_in_stated_type() {
+  // A stated key, value or member is bound in the clause of each row that names it, and a
+  // where-clause cannot elide a lifetime (E0637).
+  let map = |shape: MapShape| {
+    model(vec![
+      field("words", parse_quote!(HashMap<&'static str, &'static str>))
+        .with_shape(FieldShape::Map(shape)),
+    ])
+  };
+  let (site, rule) = refusal(map(MapShape::new().with_key(parse_quote!(&str))).check());
+  assert_eq!(
+    rule,
+    Rule::ElidedLifetimeInStatedType(ShapeWord::Map, "key")
+  );
+  assert_eq!(
+    site.entry(),
+    Some(&EntrySite::new("map", 0).with_option("key"))
+  );
+  assert_eq!(
+    rule.to_string(),
+    "the stated `key` type of a `map` field elides a lifetime, and the rows that name it bind it \
+     in a where-clause, which cannot elide one: name it, as in `&'a str` with a lifetime of the \
+     item or `&'static str`"
+  );
+  // `'_` elides one as a bare `&` does.
+  assert_eq!(
+    rule_of(map(MapShape::new().with_value(parse_quote!(Cow<'_, str>))).check()),
+    Rule::ElidedLifetimeInStatedType(ShapeWord::Map, "value")
+  );
+  let members = model(vec![
+    field("tags", parse_quote!(BTreeSet<&'static str>)).with_shape(FieldShape::Members(
+      SetShape::new().with_member(parse_quote!(&str)),
+    )),
+  ]);
+  let (site, rule) = refusal(members.check());
+  assert_eq!(
+    rule,
+    Rule::ElidedLifetimeInStatedType(ShapeWord::Members, "member")
+  );
+  assert_eq!(
+    site.entry(),
+    Some(&EntrySite::new("members", 0).with_option("member"))
+  );
+
+  // A named lifetime, and one elided inside a function pointer, which a clause takes as written.
+  let named = map(
+    MapShape::new()
+      .with_key(parse_quote!(&'static str))
+      .with_value(parse_quote!(fn(&str) -> &str)),
+  );
+  assert!(named.check().is_ok());
+  // No row that is on names the key: `insert`, `extend` and `retain` are off, `with` has no
+  // singular, and `remove` names the value only.
+  let mut off = map(MapShape::new().with_key(parse_quote!(&str)));
+  for row in [MapRow::Insert, MapRow::Extend, MapRow::Retain] {
+    off.fields_mut()[0]
+      .families_mut()
+      .map_mut()
+      .set_row(row, MapMethodSpec::new().with_enabled(false));
+  }
+  assert!(off.check().is_ok());
+}
+
 // ---- constructors and `Default` ----
 
 #[test]

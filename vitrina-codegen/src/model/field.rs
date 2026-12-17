@@ -251,6 +251,16 @@ impl Default for VecShape {
 /// exactly, and a row whose stated type names a parameter of the item exists where they do. The
 /// field's own projection, `vitrina::Key<F>`, `F::Key` or `<F as vitrina::Mapping>::Key`, binds
 /// nothing, as an unstated type does.
+///
+/// - **A stated type names every lifetime it carries,** as `&'a str` with a lifetime of the item
+///   or `&'static str`, since a where-clause cannot elide one. A stated type that elides one,
+///   `&str` or `'_`, is refused with `Rule::ElidedLifetimeInStatedType` where a row names it. A
+///   lifetime that a path hides, `Cow<str>` for `Cow<'a, str>`, cannot be seen in the tokens, and
+///   rustc refuses the clause (E0106).
+/// - **An alias that hides the projection is a limitation.** With
+///   `type MyValue<M> = <M as vitrina::Mapping>::Value`, a stated `MyValue<M>` is bound as any
+///   other type, and the binding equates the projection with itself (E0275). State the
+///   projection directly, in one of the spellings above, or state no type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapShape {
   singular: Option<Ident>,
@@ -300,6 +310,15 @@ impl Default for MapShape {
 /// on the field type, `F: vitrina::Set<Member = M>`, on any field, as [`MapShape`] binds its key
 /// and value. The field's own projection, `vitrina::Member<F>`, `F::Member` or
 /// `<F as vitrina::Set>::Member`, binds nothing, as an unstated type does.
+///
+/// - **A stated member names every lifetime it carries,** as `&'a str` or `&'static str`, since a
+///   where-clause cannot elide one. A member that elides one, `&str` or `'_`, is refused with
+///   `Rule::ElidedLifetimeInStatedType` where a row names it. A lifetime that a path hides,
+///   `Cow<str>`, cannot be seen in the tokens, and rustc refuses the clause (E0106).
+/// - **An alias that hides the projection is a limitation.** With
+///   `type MyMember<S> = <S as vitrina::Set>::Member`, a stated `MyMember<S>` is bound as any other
+///   type, and the binding equates the projection with itself (E0275). State the projection
+///   directly, in one of the spellings above, or state no type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetShape {
   singular: Option<Ident>,

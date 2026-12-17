@@ -337,6 +337,10 @@ pub enum Rule {
   TableOptionAtTypeLevel(ShapeWord, &'static str),
   /// `const` on a row of the `map` or `members` table.
   ConstTableMethod(ShapeWord, &'static str),
+  /// A stated key, value or member of a `map` or `members` field, named by its option, that
+  /// elides a lifetime, as `&str` and `'_` do, where a row names it: the row binds it in a
+  /// where-clause, which cannot elide one (E0637).
+  ElidedLifetimeInStatedType(ShapeWord, &'static str),
 
   // ---- constructors and `Default` ----
   /// `try_new` without `error = E` (grammar).
@@ -547,6 +551,13 @@ impl fmt::Display for Rule {
         f,
         "the `{}` methods are never const, and `{key}` asks for `const`: the const reads are \
          `x()` and `x_mut()`",
+        word.word()
+      ),
+      Self::ElidedLifetimeInStatedType(word, option) => write!(
+        f,
+        "the stated `{option}` type of a `{}` field elides a lifetime, and the rows that name it \
+         bind it in a where-clause, which cannot elide one: name it, as in `&'a str` with a \
+         lifetime of the item or `&'static str`",
         word.word()
       ),
       Self::TryNewWithoutError => f.write_str("`try_new` needs `error = E`"),

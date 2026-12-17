@@ -854,6 +854,13 @@ fn predicate_subject(ty: &Type) -> TokenStream {
   }
 }
 
+/// Whether `ty` elides a lifetime that a where-clause would have to name: `&T` or `'_`, outside a
+/// function pointer, an `Fn(…)` bound, an `impl Trait` and a `for<…>` binder, as Rust counts
+/// them. A lifetime that a path hides, `Cow<str>` for `Cow<'a, str>`, is not seen.
+pub(crate) fn elides_lifetime(ty: &Type) -> bool {
+  lifetimes::Elision::of(ty).elided > 0
+}
+
 /// `Ty: Sized` bounds for a stored or by-value input type when a bare type parameter (`T`) or an
 /// associated type through one or through `Self` (`A::Tail`, `<T as Tr>::Out`) appears at the
 /// top level or inline inside a tuple or array (`(T,)`, `(T, U)`, `[T; N]`). Other types are

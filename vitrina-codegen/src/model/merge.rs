@@ -1358,6 +1358,29 @@ fn merge_map(
     merged.set_enabled(enabled);
     table.set_row(row, merged);
   }
+  if let FieldShape::Map(shape) = field.shape() {
+    // The rows whose signatures name the key, and the value.
+    let named = |rows: &[MapRow]| {
+      rows
+        .iter()
+        .any(|&row| table.row(row).enabled() == Some(true))
+    };
+    let key = named(&[MapRow::Insert, MapRow::With, MapRow::Extend, MapRow::Retain]);
+    let value = named(&[
+      MapRow::Get,
+      MapRow::GetMut,
+      MapRow::Insert,
+      MapRow::With,
+      MapRow::Extend,
+      MapRow::Remove,
+      MapRow::Retain,
+    ]);
+    check_stated_lifetimes(
+      ShapeWord::Map,
+      &[("key", shape.key(), key), ("value", shape.value(), value)],
+      cx.site,
+    )?;
+  }
   Ok(table)
 }
 
@@ -1394,7 +1417,38 @@ fn merge_members(
     merged.set_enabled(enabled);
     table.set_row(row, merged);
   }
+  if let FieldShape::Members(shape) = field.shape() {
+    // The rows whose signatures name the member.
+    let named = [SetRow::Insert, SetRow::With, SetRow::Extend, SetRow::Retain]
+      .iter()
+      .any(|&row| table.row(row).enabled() == Some(true));
+    check_stated_lifetimes(
+      ShapeWord::Members,
+      &[("member", shape.member(), named)],
+      cx.site,
+    )?;
+  }
   Ok(table)
+}
+
+/// Refuses a stated key, value or member that elides a lifetime, `&str` or `'_`, where an enabled
+/// row names it: each such row binds it in a where-clause, which cannot elide one (E0637). Each
+/// entry is the type's option, the type, and whether a row names it.
+fn check_stated_lifetimes(
+  word: ShapeWord,
+  stated: &[(&'static str, Option<&Type>, bool)],
+  site: &Site,
+) -> Result<(), ModelError> {
+  for &(option, ty, named) in stated {
+    if named && ty.is_some_and(crate::emit::elides_lifetime) {
+      return Err(refuse(
+        site,
+        EntrySite::new(word.word(), 0).with_option(option),
+        Rule::ElidedLifetimeInStatedType(word, option),
+      ));
+    }
+  }
+  Ok(())
 }
 
 /// One row of a field's `map` or `members` table, as its merge reads it.

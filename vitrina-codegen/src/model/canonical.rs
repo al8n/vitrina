@@ -4,8 +4,11 @@
 
 use quote::ToTokens;
 use syn::{
-  AngleBracketedGenericArguments, GenericArgument, LitStr, Path, PathArguments, ReturnType, Token,
-  Type, TypeParamBound, ext::IdentExt, punctuated::Punctuated,
+  AngleBracketedGenericArguments, Expr, GenericArgument, LitStr, Path, PathArguments, ReturnType,
+  Token, Type, TypeParamBound,
+  ext::IdentExt,
+  punctuated::Punctuated,
+  visit_mut::{self, VisitMut},
 };
 
 /// Whether `a` and `b` are one type, up to the syntax [`canonical`] removes.
@@ -20,15 +23,71 @@ pub(crate) fn same_type(a: &Type, b: &Type) -> bool {
 /// bounds. A path's leading `::` stays, since it chooses where the path starts.
 pub(crate) fn canonical(ty: &Type) -> Type {
   let mut ty = ty.clone();
+  LifetimeSyntax::default().visit_type_mut(&mut ty);
   canonicalize(&mut ty);
   ty
 }
 
-/// `path` as [`canonical`] writes the paths of a type.
-pub(crate) fn canonical_path(path: &Path) -> Path {
-  let mut path = path.clone();
-  canonicalize_path(&mut path);
-  path
+/// Raw lifetime names denote the same lifetime, and `&'_ T` in a signature is `&T`.
+#[derive(Default)]
+struct LifetimeSyntax {
+  in_signature: bool,
+}
+
+impl VisitMut for LifetimeSyntax {
+  fn visit_lifetime_mut(&mut self, lifetime: &mut syn::Lifetime) {
+    lifetime.ident = lifetime.ident.unraw();
+  }
+
+  fn visit_type_reference_mut(&mut self, reference: &mut syn::TypeReference) {
+    if self.in_signature
+      && reference
+        .lifetime
+        .as_ref()
+        .is_some_and(|lt| lt.ident == "_")
+    {
+      reference.lifetime = None;
+    }
+    visit_mut::visit_type_reference_mut(self, reference);
+  }
+
+  fn visit_type_fn_ptr_mut(&mut self, signature: &mut syn::TypeFnPtr) {
+    let previous = self.in_signature;
+    self.in_signature = true;
+    visit_mut::visit_type_fn_ptr_mut(self, signature);
+    self.in_signature = previous;
+  }
+
+  fn visit_parenthesized_generic_arguments_mut(
+    &mut self,
+    signature: &mut syn::ParenthesizedGenericArguments,
+  ) {
+    let previous = self.in_signature;
+    self.in_signature = true;
+    visit_mut::visit_parenthesized_generic_arguments_mut(self, signature);
+    self.in_signature = previous;
+  }
+
+  fn visit_macro_mut(&mut self, _: &mut syn::Macro) {}
+}
+
+/// Remove expression groups without attributes while retaining the AST's precedence.
+struct LengthSyntax;
+
+impl VisitMut for LengthSyntax {
+  fn visit_expr_mut(&mut self, expr: &mut Expr) {
+    loop {
+      let inner = match expr {
+        Expr::Group(group) if group.attrs.is_empty() => (*group.expr).clone(),
+        Expr::Paren(paren) if paren.attrs.is_empty() => (*paren.expr).clone(),
+        _ => break,
+      };
+      *expr = inner;
+    }
+    visit_mut::visit_expr_mut(self, expr);
+  }
+
+  fn visit_macro_mut(&mut self, _: &mut syn::Macro) {}
 }
 
 fn canonicalize(ty: &mut Type) {
@@ -47,7 +106,10 @@ fn canonicalize(ty: &mut Type) {
       }
       canonicalize_path(&mut path.path);
     }
-    Type::Array(array) => canonicalize(&mut array.elem),
+    Type::Array(array) => {
+      canonicalize(&mut array.elem);
+      LengthSyntax.visit_expr_mut(&mut array.len);
+    }
     Type::Ptr(ptr) => canonicalize(&mut ptr.elem),
     Type::Reference(reference) => canonicalize(&mut reference.elem),
     Type::Slice(slice) => canonicalize(&mut slice.elem),

@@ -3046,14 +3046,14 @@ fn map_and_members_words_and_row_switches() {
     scores.families().takes()[0].common().rename(),
     Some(&parse_quote!(drain_scores))
   );
-  // A field has one table: the others' rows are off.
+  // A field has one table: the old vec rows are off and the members rows remain unset.
   assert_eq!(
     scores.families().vec().row(VecKey::Insert).enabled(),
     Some(false)
   );
   assert_eq!(
     scores.families().members().row(SetRow::Insert).enabled(),
-    Some(false)
+    None
   );
 
   let tags = model.merge_field(1).unwrap();
@@ -3097,14 +3097,8 @@ fn a_type_level_table_reaches_its_words_fields_only() {
     "#,
   );
   let merged = model.merge_fields().unwrap();
-  assert_eq!(
-    merged[0].families().map().row(MapRow::Len).enabled(),
-    Some(false)
-  );
-  assert_eq!(
-    merged[1].families().map().row(MapRow::Len).enabled(),
-    Some(false)
-  );
+  assert_eq!(merged[0].families().map().row(MapRow::Len).enabled(), None);
+  assert_eq!(merged[1].families().map().row(MapRow::Len).enabled(), None);
   assert_eq!(merged[1].families().takes().len(), 1, "the `vec` field");
   assert_eq!(
     merged[2].families().map().row(MapRow::Len).enabled(),
@@ -3112,6 +3106,107 @@ fn a_type_level_table_reaches_its_words_fields_only() {
   );
   assert!(merged[2].families().takes().is_empty());
   assert!(merged[3].families().takes().is_empty());
+}
+
+#[test]
+fn higher_ranked_equality_is_refused_only_when_a_row_reads_it() {
+  let bound = "BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>";
+  let read =
+    format!("pub struct S<T: ?Sized> {{ #[view(members, bound = \"{bound}\")] s: BTreeSet<u8> }}");
+  let err = parse_err(&read);
+  assert!(
+    err.to_string().contains("explicit `for<...>` binder"),
+    "{err}"
+  );
+
+  let unread = format!(
+    "pub struct S<T: ?Sized> {{ #[view(members(len, is_empty = false, contains = false, \
+     insert = false, extend = false, remove = false, retain = false), bound = \"{bound}\")] \
+     s: BTreeSet<u8> }}"
+  );
+  let model = parse_struct(&unread);
+  assert!(model.check().is_ok());
+
+  let row = format!(
+    "pub struct S<T: ?Sized> {{ #[view(members(insert(bound = \"{bound}\")))] s: BTreeSet<u8> }}"
+  );
+  let err = parse_err(&row);
+  assert!(
+    err.to_string().contains("explicit `for<...>` binder"),
+    "{err}"
+  );
+}
+
+#[test]
+fn higher_ranked_equality_points_to_its_actual_origin() {
+  let set_bound = "BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>";
+  let expected = "the `member` of a `members` field contains an explicit `for<...>` binder or is \
+    read from an equality under one: omit the stated type or write the equality without the binder";
+  let item = format!(
+    "pub struct S<T: ?Sized> where T: Clone, {set_bound} {{ #[view(members)] s: BTreeSet<u8> }}"
+  );
+  let err = parse_err(&item);
+  assert_eq!(err.to_string(), expected);
+  assert_eq!(span_text(&item, &err), set_bound);
+
+  let field = format!(
+    "pub struct S<T: ?Sized> {{ #[view(members, bound = \"T: Clone\", r#bound = \"{set_bound}\")] \
+     s: BTreeSet<u8> }}"
+  );
+  let err = parse_err(&field);
+  assert_eq!(err.to_string(), expected);
+  assert_eq!(span_text(&field, &err), "r#bound");
+
+  for row in ["get", "with"] {
+    let map_bound = "BTreeMap<u8, u8>: for<'a> ::vitrina::Mapping<Value = Id<'a, T>>";
+    let src = format!(
+      "pub struct S<T: ?Sized> {{ #[view({row}(bound = \"T: Clone\"), \
+       map(item = entry, {row}(bound = \"{map_bound}\")))] m: BTreeMap<u8, u8> }}"
+    );
+    let err = parse_err(&src);
+    assert_eq!(
+      err.to_string(),
+      "the `value` of a `map` field contains an explicit `for<...>` binder or is read from an \
+       equality under one: omit the stated type or write the equality without the binder"
+    );
+    assert_eq!(span_text(&src, &err), "bound");
+    assert_eq!(err.span().start().column, src.rfind("bound").unwrap());
+  }
+}
+
+#[test]
+fn higher_ranked_equality_tracks_each_bound_option_and_list_element() {
+  let equality = "BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>";
+  let cases = [
+    (
+      format!("bound = \"{equality}\", r#bound = \"T: Clone\""),
+      format!("bound = \"{equality}\""),
+      "bound",
+    ),
+    (
+      format!("bound = \"T: Clone, {equality}\", r#bound = \"T: Copy\""),
+      format!("bound = \"T: Clone, {equality}\""),
+      "bound",
+    ),
+    (
+      format!("bound = \"T: Clone\", r#bound = \"T: Copy, {equality}\""),
+      format!("r#bound = \"T: Copy, {equality}\""),
+      "r#bound",
+    ),
+  ];
+  for (options, marker, expected) in cases {
+    let row =
+      format!("pub struct S<T: ?Sized> {{ #[view(members(insert({options})))] s: BTreeSet<u8> }}");
+    let err = parse_err(&row);
+    assert_eq!(span_text(&row, &err), expected);
+    assert_eq!(err.span().start().column, row.find(&marker).unwrap());
+
+    let field =
+      format!("pub struct S<T: ?Sized> {{ #[view(members, {options})] s: BTreeSet<u8> }}");
+    let err = parse_err(&field);
+    assert_eq!(span_text(&field, &err), expected);
+    assert_eq!(err.span().start().column, field.find(&marker).unwrap());
+  }
 }
 
 #[test]

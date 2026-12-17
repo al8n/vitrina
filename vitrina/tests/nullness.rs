@@ -45,6 +45,10 @@ impl<A0, A1> Nullness<Scope> for HashMap<A0, A1> {
 pub struct Page<T: Nullness<Scope>> {
   first: T::NonNull,
   maybe: T,
+  #[allow(
+    clippy::type_complexity,
+    reason = "the marker's original form is part of the derive test"
+  )]
   __phantom: PhantomData<fn() -> (T, T::NonNull)>,
 }
 
@@ -63,6 +67,10 @@ impl<T: Nullness<Scope>> Page<T> {
 #[derive(Debug, Clone)]
 pub struct Shelf<U: Nullness<Scope>> {
   page: Page<U>,
+  #[allow(
+    clippy::type_complexity,
+    reason = "the marker's original form is part of the derive test"
+  )]
   __phantom: PhantomData<fn() -> (U, U::NonNull)>,
 }
 
@@ -70,6 +78,10 @@ pub struct Shelf<U: Nullness<Scope>> {
 #[derive(Debug, Clone)]
 pub struct NonNullShelf<U: Nullness<Scope>> {
   page: Page<U::NonNull>,
+  #[allow(
+    clippy::type_complexity,
+    reason = "the marker's original form is part of the derive test"
+  )]
   __phantom: PhantomData<fn() -> (U, U::NonNull)>,
 }
 

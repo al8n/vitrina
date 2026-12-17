@@ -1978,8 +1978,14 @@ fn parse_vec_row_options_inner(
     if opt_name == "name" {
       return Err(syn::Error::new(opt_span, Rule::OptionNotAllowed("name")));
     }
+    let prior_bounds = common.bounds().len();
     if !try_parse_common_option(&opt_name, opt_span, content, &mut common, spans, ctx)? {
       return Err(unexpected_entry_option(&opt_name, opt_span, false));
+    }
+    if opt_name == "bound" {
+      for index in prior_bounds..common.bounds().len() {
+        spans.record_row_bound(ctx.target, ctx.word, index, opt_span);
+      }
     }
     value::consume_comma_if_more(content)?;
   }

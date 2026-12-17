@@ -729,8 +729,8 @@ fn lifetime_only_storage_bounds_its_projection_sized() {
 fn a_nested_element_is_bound_sized() {
   // An element nested in a stated type needs `Sized` as much as one at the top: `Box<[T]>` and
   // `fn([T; 2]) -> u8` each need `T: Sized`, which a bound on the whole type does not give
-  // (E0277). An element that names a lifetime its signature's binder binds is not checked by
-  // rustc, and a bound on it would name the lifetime outside the binder: it is left alone.
+  // (E0277). An element that names a lifetime its signature elides is not checked by rustc, and
+  // a bound on it would name the lifetime outside the signature: it is left alone.
   let m = map_field(
     named("m", "M"),
     MapShape::new()
@@ -751,7 +751,7 @@ fn a_nested_element_is_bound_sized() {
     named("n", "N"),
     MapShape::new()
       .with_singular(ident("pair"))
-      .with_value(ty("for<'a> fn(&'a u8, [W<'a, T>; 2])")),
+      .with_value(ty("fn([W<'_, T>; 2])")),
     MapRow::ALL,
     false,
   );
@@ -767,15 +767,12 @@ fn a_nested_element_is_bound_sized() {
   for (part, count) in [
     ("        Box<[T]>: ::core::marker::Sized,", 7),
     ("        fn([T; 2]) -> u8: ::core::marker::Sized,", 4),
-    (
-      "        (for<'a> fn(&'a u8, [W<'a, T>; 2])): ::core::marker::Sized,",
-      7,
-    ),
+    ("        fn([W<'_, T>; 2]): ::core::marker::Sized,", 7),
     ("        T: ::core::marker::Sized,", 11),
   ] {
     assert_eq!(text.matches(part).count(), count, "{part}");
   }
-  assert!(!text.contains("W<'a, T>: ::core::marker::Sized"));
+  assert!(!text.contains("W<'_, T>: ::core::marker::Sized"));
 }
 
 #[test]
@@ -855,4 +852,245 @@ fn an_equivalent_spelling_of_an_own_projection_is_left_out() {
       .count(),
     4
   );
+}
+
+#[test]
+fn parenthesized_trait_arguments_bound_nonfinal_elements() {
+  let cases = [
+    ("first", "A", "Fn(T, u8)"),
+    ("middle", "B", "FnMut(u8, T, u16)"),
+    ("once", "C", "FnOnce(T, u8)"),
+    ("alias", "D", "Callback(T, u8)"),
+    ("last", "E", "Fn(u8, T)"),
+    ("nested", "F", "Fn(u8, [T; 2]) -> [T; 2]"),
+  ];
+  let mut fields = Vec::new();
+  for (name, storage, signature) in cases {
+    let stated = ty(&format!("Box<dyn {signature}>"));
+    let mut field = map_field(
+      named(name, storage),
+      MapShape::new()
+        .with_singular(ident(name))
+        .with_value(stated),
+      &[],
+      false,
+    );
+    for &row in MapRow::ALL {
+      field
+        .families_mut()
+        .map_mut()
+        .row_mut(row)
+        .set_enabled(row == MapRow::Insert);
+    }
+    fields.push(field);
+  }
+  let mut bare = map_field(
+    named("bare", "G"),
+    MapShape::new()
+      .with_singular(ident("bare"))
+      .with_value(ty("fn(T, u8)")),
+    &[],
+    false,
+  );
+  for &row in MapRow::ALL {
+    bare
+      .families_mut()
+      .map_mut()
+      .row_mut(row)
+      .set_enabled(row == MapRow::Insert);
+  }
+  fields.push(bare);
+  fields.push(with_families(
+    named("marker", "::core::marker::PhantomData<fn(&T)>"),
+    |f| f.with_skip_all(true),
+  ));
+  let generics: Generics = parse_quote!(<T: ?Sized, A, B, C, D, E, F, G>);
+  let text = golden(
+    "parenthesized_trait_arguments_bound_nonfinal_elements",
+    &model(fields).with_generics(generics),
+  );
+  // Four non-final parameters and the nested array need `T: Sized`; the final argument and the
+  // bare function pointer do not.
+  assert_eq!(text.matches("        T: ::core::marker::Sized,").count(), 5);
+}
+
+#[test]
+fn equality_bounds_keep_the_original_types_and_closed_binders() {
+  let mut m = map_field(
+    named("m", "BTreeMap<u8, Box<dyn Fn(u8)>>").with_bounds(vec![
+      parse_quote!(BTreeMap<u8, Box<dyn Fn(u8)>>: ::vitrina::Mapping<Value = Box<dyn Fn(T)>>),
+    ]),
+    MapShape::new().with_singular(ident("entry")),
+    &[],
+    false,
+  );
+  for &row in MapRow::ALL {
+    m.families_mut()
+      .map_mut()
+      .row_mut(row)
+      .set_enabled(row == MapRow::Insert);
+  }
+  let mut s = members_field(
+    named("s", "BTreeSet<u8>"),
+    SetShape::new().with_singular(ident("member")),
+    &[],
+    false,
+  );
+  for &row in SetRow::ALL {
+    s.families_mut()
+      .members_mut()
+      .row_mut(row)
+      .set_enabled(row == SetRow::Insert);
+  }
+  s.families_mut()
+    .members_mut()
+    .row_mut(SetRow::Insert)
+    .common_mut()
+    .set_bounds(vec![
+      parse_quote!(BTreeSet<u8>: ::vitrina::Set<Member = r#type>),
+    ]);
+  let mut n = members_field(
+    named("n", "BTreeSet<for<'a> fn([W<'a, u8>; 2])>")
+      .with_bounds(vec![parse_quote!(BTreeSet<for<'a> fn([W<'a, u8>; 2])>:
+        ::vitrina::Set<Member = for<'a> fn([W<'r#a, T>; 2])>)]),
+    SetShape::new().with_singular(ident("function")),
+    &[],
+    false,
+  );
+  for &row in SetRow::ALL {
+    n.families_mut()
+      .members_mut()
+      .row_mut(row)
+      .set_enabled(row == SetRow::Insert);
+  }
+  let marker = with_families(
+    named("marker", "::core::marker::PhantomData<fn(&T, &r#type)>"),
+    |f| f.with_skip_all(true),
+  );
+  let generics: Generics = parse_quote!(<T: ?Sized, r#type: ?Sized>);
+  let text = golden(
+    "equality_bounds_keep_the_original_types_and_closed_binders",
+    &model(vec![m, s, n, marker]).with_generics(generics),
+  );
+  assert!(text.contains("Box<dyn Fn(T)>: ::core::marker::Sized"));
+  assert!(text.contains("r#type: ::core::marker::Sized"));
+  assert!(text.contains("(for<'a> fn([W<'r#a, T>; 2])): ::core::marker::Sized"));
+  assert!(!text.contains("W<'r#a, T>: ::core::marker::Sized"));
+}
+
+#[test]
+fn equalities_keep_original_rhs_at_every_scope_and_for_lookup_traits() {
+  for (kind, predicate) in [
+    (
+      "map",
+      "BTreeMap<u8, u8>: ::vitrina::Mapping<Value = Box<dyn Fn(T)>>",
+    ),
+    (
+      "map",
+      "BTreeMap<u8, u8>: ::vitrina::MapLookup<str, Value = Box<dyn Fn(T)>>",
+    ),
+    ("set", "BTreeSet<u8>: ::vitrina::Set<Member = r#type>"),
+    (
+      "set",
+      "BTreeSet<u8>: ::vitrina::SetLookup<str, Member = r#type>",
+    ),
+  ] {
+    let predicate: syn::WherePredicate = syn::parse_str(predicate).unwrap();
+    for scope in ["item", "field", "row"] {
+      let mut field = if kind == "map" {
+        let mut field = map_field(named("m", "BTreeMap<u8, u8>"), MapShape::new(), &[], false);
+        for &row in MapRow::ALL {
+          field
+            .families_mut()
+            .map_mut()
+            .row_mut(row)
+            .set_enabled(row == MapRow::Get);
+        }
+        field
+      } else {
+        let mut field = members_field(named("s", "BTreeSet<u8>"), SetShape::new(), &[], false);
+        for &row in SetRow::ALL {
+          field
+            .families_mut()
+            .members_mut()
+            .row_mut(row)
+            .set_enabled(row == SetRow::Insert);
+        }
+        field
+      };
+      let mut generics: Generics = parse_quote!(<T: ?Sized, r#type: ?Sized>);
+      match scope {
+        "item" => generics
+          .make_where_clause()
+          .predicates
+          .push(predicate.clone()),
+        "field" => {
+          field.set_bounds(vec![predicate.clone()]);
+        }
+        "row" if kind == "map" => {
+          field
+            .families_mut()
+            .map_mut()
+            .row_mut(MapRow::Get)
+            .common_mut()
+            .set_bounds(vec![predicate.clone()]);
+        }
+        "row" => {
+          field
+            .families_mut()
+            .members_mut()
+            .row_mut(SetRow::Insert)
+            .common_mut()
+            .set_bounds(vec![predicate.clone()]);
+        }
+        _ => unreachable!(),
+      }
+      let item = model(vec![field])
+        .with_generics(generics)
+        .emit_item()
+        .unwrap();
+      let text = super::common::pretty(item);
+      let expected = if kind == "map" {
+        "Box<dyn Fn(T)>: ::core::marker::Sized"
+      } else {
+        "r#type: ::core::marker::Sized"
+      };
+      assert!(text.contains(expected), "{scope}: {text}");
+    }
+  }
+}
+
+#[test]
+fn projections_match_grouped_lengths_raw_and_elided_lifetimes() {
+  let s = members_field(
+    named("s", "BTreeSet<[T; (2)]>"),
+    SetShape::new()
+      .with_singular(ident("member"))
+      .with_member(ty("::vitrina::Member<BTreeSet<[T; 2]>>")),
+    SetRow::ALL,
+    false,
+  );
+  let words = map_field(
+    named("words", "BTreeMap<&'r#a str, u8>"),
+    MapShape::new()
+      .with_singular(ident("word"))
+      .with_value(ty("::vitrina::Value<BTreeMap<&'a str, u8>>")),
+    MapRow::ALL,
+    false,
+  );
+  let functions = members_field(
+    named("functions", "BTreeSet<fn(&str)>"),
+    SetShape::new()
+      .with_singular(ident("function"))
+      .with_member(ty("::vitrina::Member<BTreeSet<fn(&'_ str)>>")),
+    SetRow::ALL,
+    false,
+  );
+  let generics: Generics = parse_quote!(<'a, T>);
+  let text = golden(
+    "projections_match_grouped_lengths_raw_and_elided_lifetimes",
+    &model(vec![s, words, functions]).with_generics(generics),
+  );
+  assert!(!text.contains("Member ="));
+  assert!(!text.contains("Value ="));
 }

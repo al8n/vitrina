@@ -4,8 +4,8 @@ use super::{field, ident, model, refusal, rule_of};
 use crate::{
   CommonOptions, Conversion, EntrySite, EnumModel, Families, Family, FieldShape, FnConversion,
   GetterSpec, IsSpec, MapMethodSpec, MapRow, MapShape, MaybeSetSpec, OptionShape, RefSpec, Rule,
-  SetMethodSpec, SetRow, SetShape, SetterSpec, Site, TakeSpec, UnwrapSpec, VariantFamilies,
-  VariantModel, VecKey, VecMethodSpec, VecShape, ViewSpec, WithSpec,
+  SetMethodSpec, SetRow, SetShape, SetterSpec, ShapeWord, Site, TakeSpec, UnwrapSpec,
+  VariantFamilies, VariantModel, VecKey, VecMethodSpec, VecShape, ViewSpec, WithSpec,
 };
 
 fn constness(value: bool) -> CommonOptions {
@@ -775,6 +775,62 @@ fn members_field(name: &str, singular: Option<&str>) -> crate::FieldModel {
 }
 
 #[test]
+fn inapplicable_new_tables_remain_unset_on_merge() {
+  let original = model(vec![
+    field("plain", parse_quote!(u8)),
+    field("maybe", parse_quote!(Option<u8>)).with_shape(FieldShape::Option(OptionShape::new())),
+    field("items", parse_quote!(Vec<u8>)).with_shape(FieldShape::Vec(VecShape::new())),
+  ]);
+  let merged = original.merge_fields().unwrap();
+  for field in &merged {
+    for &row in MapRow::ALL {
+      assert_eq!(field.families().map().row(row).enabled(), None);
+    }
+    for &row in SetRow::ALL {
+      assert_eq!(field.families().members().row(row).enabled(), None);
+    }
+  }
+
+  let vec_only = model(vec![
+    field("items", parse_quote!(Vec<u8>)).with_shape(FieldShape::Vec(VecShape::new())),
+  ]);
+  let first = vec_only.emit_item().unwrap().to_string();
+  let fields = vec_only.merge_fields().unwrap();
+  let second = vec_only
+    .with_fields(fields)
+    .emit_item()
+    .unwrap()
+    .to_string();
+  assert_eq!(first, second);
+}
+
+#[test]
+fn authored_false_and_options_of_an_inapplicable_table_are_refused() {
+  let mut plain = field("plain", parse_quote!(u8));
+  plain
+    .families_mut()
+    .map_mut()
+    .row_mut(MapRow::Len)
+    .set_enabled(false);
+  assert_eq!(
+    rule_of(model(vec![plain]).merge_fields()),
+    Rule::NeedsShape(ShapeWord::Map, "len")
+  );
+
+  let mut plain = field("plain", parse_quote!(u8));
+  plain
+    .families_mut()
+    .members_mut()
+    .row_mut(SetRow::Len)
+    .common_mut()
+    .set_doc("authored".into());
+  assert_eq!(
+    rule_of(model(vec![plain]).merge_fields()),
+    Rule::NeedsShape(ShapeWord::Members, "len")
+  );
+}
+
+#[test]
 fn merge_map_and_members_switch_their_default_rows_on() {
   let model = model(vec![
     map_field("scores", None),
@@ -820,14 +876,14 @@ fn merge_map_and_members_switch_their_default_rows_on() {
       assert_eq!(field.families().vec().row(key).enabled(), Some(false));
     }
   }
-  // A field has one table: the other's rows are off.
+  // A field has one table: the other new table's rows stay unset.
   assert_eq!(
     merged[0].families().members().row(SetRow::Insert).enabled(),
-    Some(false)
+    None
   );
   assert_eq!(
     merged[2].families().map().row(MapRow::Insert).enabled(),
-    Some(false)
+    None
   );
 }
 
@@ -836,10 +892,10 @@ fn merge_a_plain_field_has_every_map_and_members_row_off() {
   let model = model(vec![field("port", parse_quote!(u16))]);
   let merged = model.merge_field(0).unwrap();
   for &row in MapRow::ALL {
-    assert_eq!(merged.families().map().row(row).enabled(), Some(false));
+    assert_eq!(merged.families().map().row(row).enabled(), None);
   }
   for &row in SetRow::ALL {
-    assert_eq!(merged.families().members().row(row).enabled(), Some(false));
+    assert_eq!(merged.families().members().row(row).enabled(), None);
   }
   assert!(merged.families().takes().is_empty());
 }
@@ -890,7 +946,7 @@ fn merge_type_level_map_and_members_give_switch_defaults_only() {
   );
   assert_eq!(
     merged[2].families().map().row(MapRow::Len).enabled(),
-    Some(false),
+    None,
     "the defaults reach `map` fields only"
   );
 

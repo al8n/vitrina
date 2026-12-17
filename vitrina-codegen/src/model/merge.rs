@@ -32,8 +32,9 @@ impl StructModel {
   /// methods to generate.
   ///
   /// In the result each family's list holds exactly the methods to generate, the default one
-  /// first, and `skip` is spent. Each row of the `vec`, `map` and `members` tables is switched on
-  /// or off. Each `set` and `with` states whether it wraps the value in `Some`.
+  /// first, and `skip` is spent. Each row of an applicable table is switched on or off; rows of
+  /// an inapplicable `map` or `members` table remain unset. Each `set` and `with` states whether
+  /// it wraps the value in `Some`.
   ///
   /// # Errors
   ///
@@ -1092,7 +1093,9 @@ fn merge_field(
     .set_vec(vec)
     .set_map(map)
     .set_members(members);
-  Ok(field.clone().with_families(families))
+  let merged = field.clone().with_families(families);
+  crate::emit::check_shape_binders(generics, crate_path, &merged, site)?;
+  Ok(merged)
 }
 
 /// Merges the entries of one family: the field's own, and the type's at most one.
@@ -1359,7 +1362,9 @@ fn merge_map(
       cx.site,
     )?;
     let mut merged = spec.clone();
-    merged.set_enabled(enabled);
+    if let Some(enabled) = enabled {
+      merged.set_enabled(enabled);
+    }
     table.set_row(row, merged);
   }
   if let FieldShape::Map(shape) = field.shape() {
@@ -1440,7 +1445,9 @@ fn merge_members(
       cx.site,
     )?;
     let mut merged = spec.clone();
-    merged.set_enabled(enabled);
+    if let Some(enabled) = enabled {
+      merged.set_enabled(enabled);
+    }
     table.set_row(row, merged);
   }
   if let FieldShape::Members(shape) = field.shape() {
@@ -1466,6 +1473,13 @@ fn check_stated_lifetimes(
   site: &Site,
 ) -> Result<(), ModelError> {
   for &(option, ty, named) in stated {
+    if ty.is_some_and(contains_explicit_binder) {
+      return Err(refuse(
+        site,
+        EntrySite::new(word.word(), 0).with_option(option),
+        Rule::ExplicitBinderInShape(word, option),
+      ));
+    }
     if named && ty.is_some_and(crate::emit::elides_lifetime) {
       return Err(refuse(
         site,
@@ -1475,6 +1489,25 @@ fn check_stated_lifetimes(
     }
   }
   Ok(())
+}
+
+/// A type's actual AST binders, including nested ones; macro tokens have no visible AST.
+fn contains_explicit_binder(ty: &Type) -> bool {
+  use syn::visit::{self, Visit};
+
+  struct FindBinder(bool);
+  impl<'ast> Visit<'ast> for FindBinder {
+    fn visit_bound_lifetimes(&mut self, binder: &'ast syn::BoundLifetimes) {
+      self.0 |= !binder.lifetimes.is_empty();
+      visit::visit_bound_lifetimes(self, binder);
+    }
+
+    fn visit_macro(&mut self, _: &'ast syn::Macro) {}
+  }
+
+  let mut finder = FindBinder(false);
+  finder.visit_type(ty);
+  finder.0
 }
 
 /// One row of a field's `map` or `members` table, as its merge reads it.
@@ -1505,13 +1538,13 @@ fn merge_table_row(
   own: &Families,
   row: TableRow<'_>,
   site: &Site,
-) -> Result<bool, ModelError> {
+) -> Result<Option<bool>, ModelError> {
   let at = EntrySite::new(row.key, 0);
   if !row.has_word {
     if row.enabled.is_some() || !row.common.is_empty() {
       return Err(refuse(site, at, Rule::NeedsShape(row.word, row.key)));
     }
-    return Ok(false);
+    return Ok(None);
   }
   if row.common.name().is_some() {
     return Err(refuse(
@@ -1550,7 +1583,7 @@ fn merge_table_row(
     }
     enabled = false;
   }
-  Ok(enabled)
+  Ok(Some(enabled))
 }
 
 fn merge_variant(

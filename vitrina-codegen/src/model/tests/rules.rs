@@ -1253,6 +1253,204 @@ fn elided_lifetime_in_stated_type() {
 }
 
 #[test]
+fn explicit_binders_in_stated_shapes_are_refused_even_when_rows_are_off() {
+  let cases = [
+    (
+      FieldShape::Map(MapShape::new().with_key(parse_quote!(Box<dyn for<'a> Fn(&'a u8)>))),
+      ShapeWord::Map,
+      "key",
+    ),
+    (
+      FieldShape::Map(MapShape::new().with_value(parse_quote!(Option<fn(for<'a> fn(&'a u8))>))),
+      ShapeWord::Map,
+      "value",
+    ),
+    (
+      FieldShape::Members(SetShape::new().with_member(parse_quote!((u8, for<'a> fn(&'a u8))))),
+      ShapeWord::Members,
+      "member",
+    ),
+  ];
+  for (shape, word, option) in cases {
+    let mut f = field("storage", parse_quote!(u8)).with_shape(shape);
+    for &row in MapRow::ALL {
+      f.families_mut().map_mut().row_mut(row).set_enabled(false);
+    }
+    for &row in SetRow::ALL {
+      f.families_mut()
+        .members_mut()
+        .row_mut(row)
+        .set_enabled(false);
+    }
+    // The other table must remain unauthored on the field.
+    match word {
+      ShapeWord::Map => f.families_mut().set_members(crate::SetTable::new()),
+      ShapeWord::Members => f.families_mut().set_map(crate::MapTable::new()),
+      _ => unreachable!(),
+    };
+    let m = model(vec![f]);
+    let expected = Rule::ExplicitBinderInShape(word, option);
+    let (site, rule) = refusal(m.merge_fields());
+    assert_eq!(rule, expected);
+    assert_eq!(
+      site,
+      Site::field(0, Some(ident("storage")))
+        .with_entry(EntrySite::new(word.word(), 0).with_option(option))
+    );
+    assert_eq!(rule_of(m.check()), expected);
+    assert_eq!(m.emit_item().unwrap_err().rule(), &expected);
+  }
+
+  for ty in [
+    "fn(&str) -> &str",
+    "Box<dyn Fn(&str) -> &str>",
+    "for<> fn(&str) -> &str",
+    "opaque!(for<'a> fn(&'a u8))",
+  ] {
+    let ty: syn::Type = syn::parse_str(ty).unwrap();
+    let m =
+      model(vec![field("s", parse_quote!(BTreeSet<u8>)).with_shape(
+        FieldShape::Members(SetShape::new().with_member(ty)),
+      )]);
+    assert!(m.check().is_ok());
+  }
+}
+
+#[test]
+fn explicit_binders_in_read_equalities_are_refused() {
+  let predicate: syn::WherePredicate =
+    parse_quote!(BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>);
+  for scope in ["item", "field", "row"] {
+    let mut f = members_field("s");
+    *f.ty_mut() = parse_quote!(BTreeSet<u8>);
+    for &row in SetRow::ALL {
+      f.families_mut()
+        .members_mut()
+        .row_mut(row)
+        .set_enabled(row == SetRow::Insert);
+    }
+    let mut generics: syn::Generics = parse_quote!(<T: ?Sized>);
+    match scope {
+      "item" => {
+        generics
+          .make_where_clause()
+          .predicates
+          .push(parse_quote!(T: ::core::fmt::Debug));
+        generics
+          .make_where_clause()
+          .predicates
+          .push(predicate.clone());
+      }
+      "field" => {
+        f.set_bounds(vec![parse_quote!(T: ::core::fmt::Debug), predicate.clone()]);
+      }
+      "row" => {
+        f.families_mut()
+          .members_mut()
+          .row_mut(SetRow::Insert)
+          .common_mut()
+          .set_bounds(vec![parse_quote!(T: ::core::fmt::Debug), predicate.clone()]);
+      }
+      _ => unreachable!(),
+    };
+    let m = model(vec![f]).with_generics(generics);
+    let expected = Rule::ExplicitBinderInShape(ShapeWord::Members, "member");
+    let (site, rule) = refusal(m.merge_fields());
+    assert_eq!(rule, expected, "{scope}");
+    let expected_site = match scope {
+      "item" => Site::item().with_entry(EntrySite::new("where", 1)),
+      "field" => Site::field(0, Some(ident("s"))).with_entry(EntrySite::new("bound", 1)),
+      "row" => Site::field(0, Some(ident("s")))
+        .with_entry(EntrySite::new("insert", 1).with_option("bound")),
+      _ => unreachable!(),
+    };
+    assert_eq!(site, expected_site, "{scope}");
+    assert_eq!(
+      rule.to_string(),
+      "the `member` of a `members` field contains an explicit `for<...>` binder or is read from \
+       an equality under one: omit the stated type or write the equality without the binder"
+    );
+    assert_eq!(rule_of(m.check()), expected, "{scope}");
+    assert_eq!(m.emit_impls().unwrap_err().rule(), &expected, "{scope}");
+  }
+
+  // A predicate's own binder is checked too, including on a lookup equality.
+  let mut f = map_field("m");
+  *f.ty_mut() = parse_quote!(BTreeMap<u8, u8>);
+  for &row in MapRow::ALL {
+    f.families_mut()
+      .map_mut()
+      .row_mut(row)
+      .set_enabled(row == MapRow::Get);
+  }
+  f.families_mut()
+    .map_mut()
+    .row_mut(MapRow::Get)
+    .common_mut()
+    .set_bounds(vec![
+      parse_quote!(for<'a> BTreeMap<u8, u8>: ::vitrina::MapLookup<str, Value = T>),
+    ]);
+  let m = model(vec![f]).with_generics(parse_quote!(<T: ?Sized>));
+  let (site, rule) = refusal(m.check());
+  assert_eq!(rule, Rule::ExplicitBinderInShape(ShapeWord::Map, "value"));
+  assert_eq!(
+    site,
+    Site::field(0, Some(ident("m"))).with_entry(EntrySite::new("get", 0).with_option("bound"))
+  );
+}
+
+#[test]
+fn binders_outside_a_read_equality_do_not_trigger_the_rule() {
+  let bound: syn::WherePredicate = parse_quote!(BTreeSet<u8>: for<'a> ::vitrina::Set<Member = T>);
+  let mut f = members_field("s");
+  *f.ty_mut() = parse_quote!(BTreeSet<u8>);
+  for &row in SetRow::ALL {
+    f.families_mut()
+      .members_mut()
+      .row_mut(row)
+      .set_enabled(row == SetRow::Len);
+  }
+  f.set_bounds(vec![bound.clone()]);
+  let m = model(vec![f.clone()]).with_generics(parse_quote!(<T: ?Sized>));
+  assert!(m.check().is_ok(), "len reads no associated type");
+
+  f.families_mut()
+    .members_mut()
+    .row_mut(SetRow::Insert)
+    .set_enabled(true);
+  f.set_shape(FieldShape::Members(
+    SetShape::new().with_member(parse_quote!(T)),
+  ));
+  let m = model(vec![f.clone()]).with_generics(parse_quote!(<T: ?Sized>));
+  assert!(
+    m.check().is_ok(),
+    "a stated generic type does not read equalities"
+  );
+
+  f.set_shape(FieldShape::Members(SetShape::new()));
+  f.set_bounds(vec![
+    parse_quote!(BTreeSet<u16>: for<'a> ::vitrina::Set<Member = T>),
+  ]);
+  let m = model(vec![f.clone()]).with_generics(parse_quote!(<T: ?Sized>));
+  assert!(m.check().is_ok(), "a different subject is not read");
+  f.set_bounds(vec![
+    parse_quote!(BTreeSet<u8>: for<'a> vitrina::Set<Member = T>),
+  ]);
+  let m = model(vec![f.clone()]).with_generics(parse_quote!(<T: ?Sized>));
+  assert!(m.check().is_ok(), "a different trait path is not read");
+  f.set_bounds(vec![
+    parse_quote!(BTreeSet<u8>: ::vitrina::Set<Member = for<'a> fn(&'a T)>),
+  ]);
+  let m = model(vec![f.clone()]).with_generics(parse_quote!(<T: ?Sized>));
+  assert!(m.check().is_ok(), "a binder closed in the RHS stays there");
+  f.set_bounds(vec![
+    parse_quote!(BTreeSet<u8>: for<> ::vitrina::Set<Member = T>),
+  ]);
+  let m = model(vec![f]).with_generics(parse_quote!(<T: ?Sized>));
+  assert!(m.check().is_ok(), "an empty binder binds nothing");
+}
+
+#[test]
 fn crossed_projection() {
   // A key stated as the field's own `Value`, or a value as its own `Key`, read through the
   // runtime's path as the emitter reads a projection: both together overflow rustc (E0275), and

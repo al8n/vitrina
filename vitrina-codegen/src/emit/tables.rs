@@ -52,8 +52,8 @@ use super::{
 use crate::{
   EntrySite, ModelError, Rule,
   model::{
-    CommonOptions, FieldShape, GeneratedParam, MapRow, MapShape, SetRow, SetShape, canonical,
-    canonical_path, mentions_generic, same_type,
+    CommonOptions, FieldModel, FieldShape, GeneratedParam, MapRow, MapShape, SetRow, SetShape,
+    ShapeWord, canonical, mentions_generic, same_type,
   },
 };
 
@@ -90,6 +90,76 @@ impl ShapeTrait {
   }
 }
 
+/// The associated types whose `Sized` bounds a row reads.
+#[derive(Clone, Copy)]
+enum SlotName {
+  Key,
+  Value,
+  Member,
+}
+
+impl SlotName {
+  fn item(self) -> &'static str {
+    match self {
+      Self::Key => "Key",
+      Self::Value => "Value",
+      Self::Member => "Member",
+    }
+  }
+
+  fn option(self) -> &'static str {
+    match self {
+      Self::Key => "key",
+      Self::Value => "value",
+      Self::Member => "member",
+    }
+  }
+
+  fn index(self) -> usize {
+    match self {
+      Self::Key => 0,
+      Self::Value => 1,
+      Self::Member => 2,
+    }
+  }
+}
+
+fn map_slots(row: MapRow) -> &'static [SlotName] {
+  match row {
+    MapRow::Get | MapRow::GetMut | MapRow::Remove => &[SlotName::Value],
+    MapRow::Insert | MapRow::With | MapRow::Extend | MapRow::Retain => {
+      &[SlotName::Key, SlotName::Value]
+    }
+    MapRow::Len | MapRow::IsEmpty | MapRow::ContainsKey => &[],
+  }
+}
+
+fn set_slots(row: SetRow) -> &'static [SlotName] {
+  match row {
+    SetRow::Insert | SetRow::With | SetRow::Extend | SetRow::Retain => &[SlotName::Member],
+    SetRow::Len | SetRow::IsEmpty | SetRow::Contains | SetRow::Remove => &[],
+  }
+}
+
+/// Whether this slot reads the equalities of concrete storage, as opposed to binding a stated
+/// type or bounding a projection of generic storage directly.
+fn slot_reads_equalities(
+  stated: Option<&Type>,
+  field: &FieldModel,
+  generics: &Generics,
+  crate_path: &Path,
+  shape: ShapeTrait,
+  item: &str,
+) -> bool {
+  match stated {
+    None => !field.mentions_generic(generics),
+    Some(stated) => {
+      !mentions_generic(stated, generics)
+        && own_projection(stated, field.ty(), crate_path, shape) == Some(item)
+    }
+  }
+}
+
 /// One associated type of a field's shape, as the rows write it: the type the model states, or the
 /// runtime's alias for the field's own, `vitrina::Key<F>`.
 struct Slot {
@@ -115,14 +185,15 @@ impl Slot {
     let generics = cx.item.generics;
     let alias = Ident::new(item, Span::call_site());
     let mut sized = Vec::new();
+    let reads_equalities = slot_reads_equalities(stated, cx.field, generics, c, shape, item);
     let Some(stated) = stated else {
       let ty = quote!(#c::#alias<#field>);
-      let equated = if cx.field.mentions_generic(generics) {
-        sized.push(quote!(#ty: ::core::marker::Sized));
-        None
-      } else {
+      let equated = if reads_equalities {
         item_equalities(cx, shape, item, &mut sized);
         Some((shape, item))
+      } else {
+        sized.push(quote!(#ty: ::core::marker::Sized));
+        None
       };
       return Self {
         by_ref: ty.clone(),
@@ -136,7 +207,7 @@ impl Slot {
     let mut equated = None;
     if mentions_generic(stated, generics) {
       sized_and_well_formed(stated, generics, &mut sized);
-    } else if own {
+    } else if reads_equalities {
       item_equalities(cx, shape, item, &mut sized);
       equated = Some((shape, item));
     }
@@ -159,7 +230,7 @@ fn sized_of(cx: &FieldCx<'_>, slots: &[&Slot], row: &[WherePredicate]) -> Vec<To
       push_unique_tokens(&mut out, bound.clone());
     }
     if let Some((shape, item)) = slot.equated {
-      bound_equalities(cx, row, shape, item, &mut out);
+      bound_equalities(cx, row.iter(), shape, item, &mut out);
     }
   }
   out
@@ -204,7 +275,7 @@ impl Scope<'_> {
     if let Some(binder) = binder {
       for param in &binder.lifetimes {
         if let syn::GenericParam::Lifetime(param) = param {
-          self.bound.push(param.lifetime.ident.clone());
+          self.bound.push(param.lifetime.ident.unraw());
         }
       }
     }
@@ -212,10 +283,10 @@ impl Scope<'_> {
 }
 
 /// The `Sized` bounds the well-formedness of `ty` needs, wherever it nests: an array's or a
-/// slice's element, and each element of a tuple but the last. rustc refuses an unsized one even
-/// where the type is only borrowed, or inside a function pointer, and `[T; 2]: Sized` does not
-/// bound `T`. Nothing else asks for `Sized`: a type argument, a function's parameter or return
-/// type, or an associated type's binding.
+/// slice's element, each element of a tuple but the last, and each parenthesized trait argument but
+/// the last. rustc refuses an unsized one even where the type is only borrowed, or inside a
+/// function pointer, and `[T; 2]: Sized` does not bound `T`. Bare function-pointer arguments and
+/// returns, other type arguments, and associated type bindings do not themselves ask for `Sized`.
 fn well_formed(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
   match ty {
     Type::Group(group) => well_formed(&group.elem, scope, out),
@@ -262,8 +333,13 @@ fn path_well_formed(path: &Path, scope: &Scope<'_>, out: &mut Vec<TokenStream>) 
       PathArguments::AngleBracketed(arguments) => arguments_well_formed(arguments, scope, out),
       PathArguments::Parenthesized(arguments) => {
         let inner = scope.signature(None);
-        for input in &arguments.inputs {
-          well_formed(&input.ty, &inner, out);
+        let last = arguments.inputs.len().saturating_sub(1);
+        for (index, input) in arguments.inputs.iter().enumerate() {
+          if index < last {
+            element(&input.ty, &inner, out);
+          } else {
+            well_formed(&input.ty, &inner, out);
+          }
         }
         if let ReturnType::Type(_, output) = &arguments.output {
           well_formed(output, &inner, out);
@@ -383,7 +459,7 @@ fn names_bound_lifetime(ty: &Type, bound: &[Ident], elided: bool) -> bool {
 }
 
 fn is_bound(lifetime: &syn::Lifetime, bound: &[Ident], elided: bool) -> bool {
-  bound.contains(&lifetime.ident) || (elided && lifetime.ident == "_")
+  bound.contains(&lifetime.ident.unraw()) || (elided && lifetime.ident == "_")
 }
 
 fn path_names_bound_lifetime(path: &Path, bound: &[Ident], elided: bool) -> bool {
@@ -450,7 +526,7 @@ fn tokens_name_bound_lifetime(tokens: TokenStream, bound: &[Ident]) -> bool {
   while let Some(token) = iter.next() {
     match token {
       TokenTree::Punct(punct) if punct.as_char() == '\'' => {
-        if matches!(iter.peek(), Some(TokenTree::Ident(ident)) if bound.contains(ident)) {
+        if matches!(iter.peek(), Some(TokenTree::Ident(ident)) if bound.contains(&ident.unraw())) {
           return true;
         }
       }
@@ -465,10 +541,9 @@ fn tokens_name_bound_lifetime(tokens: TokenStream, bound: &[Ident]) -> bool {
 /// field's `item` with, for a projection of a field whose type names no parameter of the item.
 fn item_equalities(cx: &FieldCx<'_>, shape: ShapeTrait, item: &str, out: &mut Vec<TokenStream>) {
   if let Some(where_clause) = &cx.item.generics.where_clause {
-    let predicates: Vec<WherePredicate> = where_clause.predicates.iter().cloned().collect();
-    bound_equalities(cx, &predicates, shape, item, out);
+    bound_equalities(cx, where_clause.predicates.iter(), shape, item, out);
   }
-  bound_equalities(cx, cx.field.bounds(), shape, item, out);
+  bound_equalities(cx, cx.field.bounds().iter(), shape, item, out);
 }
 
 /// The `Sized` bounds of the types `predicates` equate the field's `item` with: a bound on the
@@ -476,31 +551,54 @@ fn item_equalities(cx: &FieldCx<'_>, shape: ShapeTrait, item: &str, out: &mut Ve
 /// [`own_projection`] reads a projection. A bound on the projection itself would name no parameter
 /// of the item, and rustc checks such a bound where it is written, through that same equality,
 /// refusing it for every `T`.
-fn bound_equalities(
-  cx: &FieldCx<'_>,
-  predicates: &[WherePredicate],
+fn bound_equalities<'a>(
+  cx: &'a FieldCx<'_>,
+  predicates: impl IntoIterator<Item = &'a WherePredicate>,
   shape: ShapeTrait,
   item: &str,
   out: &mut Vec<TokenStream>,
 ) {
-  for predicate in predicates {
+  for_each_equality(
+    cx.ty(),
+    cx.item.crate_path,
+    predicates,
+    shape,
+    item,
+    |ty, _, _| {
+      sized_and_well_formed(ty, cx.item.generics, out);
+    },
+  );
+}
+
+/// Visits the original RHS of each equality the emitter reads, and says whether the predicate or
+/// the trait bound itself has an explicit binder. Equivalent subject and path spellings match
+/// without transforming the RHS.
+fn for_each_equality<'a>(
+  field: &Type,
+  crate_path: &Path,
+  predicates: impl IntoIterator<Item = &'a WherePredicate>,
+  shape: ShapeTrait,
+  item: &str,
+  mut visit: impl FnMut(&'a Type, bool, usize),
+) {
+  for (index, predicate) in predicates.into_iter().enumerate() {
     let WherePredicate::Type(predicate) = predicate else {
       continue;
     };
-    if !same_type(&predicate.bounded_ty, cx.ty()) {
+    if !same_type(&predicate.bounded_ty, field) {
       continue;
     }
     for bound in &predicate.bounds {
       let syn::TypeParamBound::Trait(bound) = bound else {
         continue;
       };
-      let path = canonical_path(&bound.path);
+      let path = &bound.path;
       let segments = &path.segments;
       let Some(last) = segments.last() else {
         continue;
       };
-      let named = last.ident == shape.name() || last.ident == shape.lookup();
-      let through_crate = is_crate_path(&path, segments.len() - 1, cx.item.crate_path);
+      let named = last.ident.unraw() == shape.name() || last.ident.unraw() == shape.lookup();
+      let through_crate = is_crate_path(path, segments.len() - 1, crate_path);
       let PathArguments::AngleBracketed(arguments) = &last.arguments else {
         continue;
       };
@@ -509,14 +607,148 @@ fn bound_equalities(
       }
       for argument in &arguments.args {
         match argument {
-          GenericArgument::AssocType(assoc) if assoc.ident == item && assoc.generics.is_none() => {
-            sized_and_well_formed(&assoc.ty, cx.item.generics, out);
+          GenericArgument::AssocType(assoc)
+            if assoc.ident.unraw() == item
+              && assoc
+                .generics
+                .as_ref()
+                .is_none_or(|generics| generics.args.is_empty()) =>
+          {
+            let has_binder = [predicate.lifetimes.as_ref(), bound.lifetimes.as_ref()]
+              .into_iter()
+              .flatten()
+              .any(|binder| !binder.lifetimes.is_empty());
+            visit(&assoc.ty, has_binder, index);
           }
           _ => {}
         }
       }
     }
   }
+}
+
+/// Refuses an explicitly bound equality only when an enabled row reads that equality through the
+/// same slot and matching logic that the emitter uses. Binders inside the RHS remain closed there.
+pub(crate) fn check_shape_binders(
+  generics: &Generics,
+  crate_path: &Path,
+  field: &FieldModel,
+  site: &crate::Site,
+) -> Result<(), ModelError> {
+  let mut shared_checked = [false; 3];
+  let mut reads_equalities = [None; 3];
+  let mut check = |shape: ShapeTrait,
+                   word: ShapeWord,
+                   slot: SlotName,
+                   stated: Option<&Type>,
+                   row_key: &'static str,
+                   row_bounds: &[WherePredicate]| {
+    let reads = reads_equalities[slot.index()].get_or_insert_with(|| {
+      slot_reads_equalities(stated, field, generics, crate_path, shape, slot.item())
+    });
+    if !*reads {
+      return Ok(());
+    }
+    let mut origin = None;
+    if !shared_checked[slot.index()] {
+      if let Some(where_clause) = &generics.where_clause {
+        for_each_equality(
+          field.ty(),
+          crate_path,
+          where_clause.predicates.iter(),
+          shape,
+          slot.item(),
+          |_, bound, index| {
+            if bound && origin.is_none() {
+              origin = Some(crate::Site::item().with_entry(EntrySite::new("where", index)));
+            }
+          },
+        );
+      }
+      for_each_equality(
+        field.ty(),
+        crate_path,
+        field.bounds().iter(),
+        shape,
+        slot.item(),
+        |_, bound, index| {
+          if bound && origin.is_none() {
+            origin = Some(site.clone().with_entry(EntrySite::new("bound", index)));
+          }
+        },
+      );
+      shared_checked[slot.index()] = true;
+    }
+    for_each_equality(
+      field.ty(),
+      crate_path,
+      row_bounds.iter(),
+      shape,
+      slot.item(),
+      |_, bound, index| {
+        if bound && origin.is_none() {
+          origin = Some(
+            site
+              .clone()
+              .with_entry(EntrySite::new(row_key, index).with_option("bound")),
+          );
+        }
+      },
+    );
+    if let Some(origin) = origin {
+      Err(ModelError::new(
+        origin,
+        Rule::ExplicitBinderInShape(word, slot.option()),
+      ))
+    } else {
+      Ok(())
+    }
+  };
+
+  match field.shape() {
+    FieldShape::Map(shape) => {
+      for &row in MapRow::ALL {
+        let spec = field.families().map().row(row);
+        if spec.enabled() != Some(true) {
+          continue;
+        }
+        for &slot in map_slots(row) {
+          let stated = match slot {
+            SlotName::Key => shape.key(),
+            SlotName::Value => shape.value(),
+            SlotName::Member => unreachable!("a map has no member slot"),
+          };
+          check(
+            ShapeTrait::Mapping,
+            ShapeWord::Map,
+            slot,
+            stated,
+            row.key(),
+            spec.common().bounds(),
+          )?;
+        }
+      }
+    }
+    FieldShape::Members(shape) => {
+      for &row in SetRow::ALL {
+        let spec = field.families().members().row(row);
+        if spec.enabled() == Some(true) {
+          for &slot in set_slots(row) {
+            check(
+              ShapeTrait::Set,
+              ShapeWord::Members,
+              slot,
+              shape.member(),
+              row.key(),
+              spec.common().bounds(),
+            )?;
+          }
+        }
+      }
+    }
+    FieldShape::Plain | FieldShape::Option(_) | FieldShape::Vec(_) => {}
+  }
+  Ok(())
 }
 
 /// Which of the field's own associated types `stated` is, written exactly through the runtime's
@@ -584,8 +816,9 @@ fn is_crate_path(path: &Path, len: usize, crate_path: &Path) -> bool {
       .take(len)
       .zip(&crate_path.segments)
       .all(|(segment, root)| {
-        segment.ident == root.ident.unraw()
-          && segment.arguments.is_none()
+        segment.ident.unraw() == root.ident.unraw()
+          && (segment.arguments.is_none()
+            || matches!(&segment.arguments, PathArguments::AngleBracketed(args) if args.args.is_empty()))
           && root.arguments.is_none()
       })
 }
@@ -688,7 +921,6 @@ fn map_rows(
       MapRow::Get => {
         generics = quote!(<#item: ?::core::marker::Sized>);
         predicates.push(quote!(#subject: #value_lookup));
-        predicates.extend(sized_of(cx, &[&value_slot], common.bounds()));
         (
           Receiver::Ref,
           quote!(__vitrina_key: &#item),
@@ -703,7 +935,6 @@ fn map_rows(
       MapRow::GetMut => {
         generics = quote!(<#item: ?::core::marker::Sized>);
         predicates.push(quote!(#subject: #value_lookup));
-        predicates.extend(sized_of(cx, &[&value_slot], common.bounds()));
         (
           Receiver::Mut,
           quote!(__vitrina_key: &#item),
@@ -731,7 +962,6 @@ fn map_rows(
       }
       MapRow::Insert => {
         predicates.extend(mapping.clone());
-        predicates.extend(sized_of(cx, &[&key_slot, &value_slot], common.bounds()));
         (
           Receiver::Mut,
           quote!(__vitrina_key: #key, __vitrina_value: #value),
@@ -749,7 +979,6 @@ fn map_rows(
       MapRow::With => {
         push_must_use(common, &mut extra_attrs);
         predicates.extend(mapping.clone());
-        predicates.extend(sized_of(cx, &[&key_slot, &value_slot], common.bounds()));
         let call = cx.mutate_stmt(
           |place| quote!(<#ty as #c::Mapping>::insert(#place, __vitrina_key, __vitrina_value);),
         );
@@ -769,7 +998,6 @@ fn map_rows(
       }
       MapRow::Extend => {
         predicates.extend(mapping.clone());
-        predicates.extend(sized_of(cx, &[&key_slot, &value_slot], common.bounds()));
         let call = cx
           .mutate_stmt(|place| quote!(<#ty as #c::Mapping>::extend_from(#place, __vitrina_iter);));
         (
@@ -786,7 +1014,6 @@ fn map_rows(
       MapRow::Remove => {
         generics = quote!(<#item: ?::core::marker::Sized>);
         predicates.push(quote!(#subject: #value_lookup));
-        predicates.extend(sized_of(cx, &[&value_slot], common.bounds()));
         (
           Receiver::Mut,
           quote!(__vitrina_key: &#item),
@@ -800,7 +1027,6 @@ fn map_rows(
       }
       MapRow::Retain => {
         predicates.extend(mapping.clone());
-        predicates.extend(sized_of(cx, &[&key_slot, &value_slot], common.bounds()));
         let call =
           cx.mutate_stmt(|place| quote!(<#ty as #c::Mapping>::retain(#place, __vitrina_f);));
         (
@@ -818,6 +1044,16 @@ fn map_rows(
         )
       }
     };
+
+    let slots: Vec<&Slot> = map_slots(row)
+      .iter()
+      .map(|slot| match slot {
+        SlotName::Key => &key_slot,
+        SlotName::Value => &value_slot,
+        SlotName::Member => unreachable!("a map has no member slot"),
+      })
+      .collect();
+    predicates.extend(sized_of(cx, &slots, common.bounds()));
 
     finish(
       cx,
@@ -922,7 +1158,6 @@ fn members_rows(
       }
       SetRow::Insert => {
         predicates.extend(set.clone());
-        predicates.extend(sized_of(cx, &[&member_slot], common.bounds()));
         (
           Receiver::Mut,
           quote!(__vitrina_member: #member),
@@ -937,7 +1172,6 @@ fn members_rows(
       SetRow::With => {
         push_must_use(common, &mut extra_attrs);
         predicates.extend(set.clone());
-        predicates.extend(sized_of(cx, &[&member_slot], common.bounds()));
         let call =
           cx.mutate_stmt(|place| quote!(<#ty as #c::Set>::insert(#place, __vitrina_member);));
         (
@@ -953,7 +1187,6 @@ fn members_rows(
       }
       SetRow::Extend => {
         predicates.extend(set.clone());
-        predicates.extend(sized_of(cx, &[&member_slot], common.bounds()));
         let call =
           cx.mutate_stmt(|place| quote!(<#ty as #c::Set>::extend_from(#place, __vitrina_iter);));
         (
@@ -983,7 +1216,6 @@ fn members_rows(
       }
       SetRow::Retain => {
         predicates.extend(set.clone());
-        predicates.extend(sized_of(cx, &[&member_slot], common.bounds()));
         let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Set>::retain(#place, __vitrina_f);));
         (
           Receiver::Mut,
@@ -997,6 +1229,9 @@ fn members_rows(
         )
       }
     };
+
+    let slots: Vec<&Slot> = set_slots(row).iter().map(|_| &member_slot).collect();
+    predicates.extend(sized_of(cx, &slots, common.bounds()));
 
     finish(
       cx,

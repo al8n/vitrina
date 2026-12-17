@@ -12,9 +12,6 @@
 //! No method carries a where-clause on the field type for `Optional` or `Sequence`: a signature
 //! that names `Inner<F>` or `Item<F>` carries the check itself, and a method whose signature names
 //! neither asserts in its body through `__private::__assert_optional` or calls `Sequence` by path.
-//! A `vec` row that slices the items or moves one bounds the item instead, `Item<F>: Sized`, on a
-//! field whose type names a type parameter: `Item<F>` may then be a `?Sized` parameter, through
-//! `V: Sequence<Item = T>`.
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote};
@@ -31,7 +28,6 @@ use super::{
     take_name, toggle_name, unraw, update_name, with_if_name, with_name, without_name,
   },
   predicate_subject, presence, push_unique_tokens, sized_bounds_of,
-  tables::{ShapeTrait, Slot},
 };
 use crate::{
   ModelError, Rule,
@@ -675,12 +671,20 @@ fn vec_rows(
 ) -> Result<(), ModelError> {
   let c = cx.item.crate_path;
   let ty = cx.ty();
-  let FieldShape::Vec(shape) = cx.field.shape() else {
-    return Ok(());
+  let (singular, elem_ty, elem_ref) = match cx.field.shape() {
+    FieldShape::Vec(shape) => (
+      shape.singular().map(unraw),
+      shape
+        .element()
+        .map(ToTokens::to_token_stream)
+        .unwrap_or_else(|| quote!(#c::Item<#ty>)),
+      shape
+        .element()
+        .map(|elem| borrow_target(c, elem))
+        .unwrap_or_else(|| quote!(#c::Item<#ty>)),
+    ),
+    _ => return Ok(()),
   };
-  let singular = shape.singular().map(unraw);
-  let elem = Slot::new(cx, shape.element(), ShapeTrait::Sequence, "Item");
-  let (elem_ty, elem_ref) = (&elem.ty, &elem.by_ref);
 
   let label = cx.stem.as_deref().unwrap_or("this field");
   let table = cx.field.families().vec();
@@ -886,15 +890,6 @@ fn vec_rows(
         )
       }
     };
-    // A row that slices the items, `[Item<F>]`, or moves one bounds it `Sized`: on a field that
-    // names a parameter, `Item<F>` may be a `?Sized` parameter of the item, through
-    // `V: Sequence<Item = T>`.
-    if !matches!(
-      key,
-      VecKey::Contains | VecKey::Extend | VecKey::Retain | VecKey::Truncate
-    ) {
-      predicates.extend(elem.sized.iter().cloned());
-    }
 
     finish(
       cx,

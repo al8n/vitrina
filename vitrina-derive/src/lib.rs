@@ -552,12 +552,11 @@ use vitrina_codegen::ItemModel;
 ///     limit);
 ///   - a map or set whose key or member lacks its collection's bound, `Eq` and `Hash` or `Ord`:
 ///     no code can fill it, and rustc names the missing trait at its rows, lookups included;
+///   - a user-written table bound with a nested unsized parameter, such as
+///     `F: Set<Member = [T; 2]>` with `T: ?Sized`: add `T: Sized` to the same field or row, since
+///     generated bounds do not inspect user-written equalities;
 ///   - `take` on a map or set whose hasher has no `Default` (E0277): write `map(take = false)` or
 ///     `members(take = false)`;
-///   - a map or set of a type that names no parameter of the item, which a where-clause equates
-///     with a `?Sized` parameter through a path other than the runtime's, as `Set<Member = T>`
-///     for `::vitrina::Set<Member = T>` (E0277): write the bound through the runtime's path, or
-///     drop the `?Sized`;
 ///   - a `const` getter through the view traits on a field whose type is a projection,
 ///     `T::NonNull`, which does not normalise there: pin the view with `get(by = ref)`.
 #[proc_macro_derive(View, attributes(view))]

@@ -5,91 +5,32 @@
 //! and carries `F: MapLookup<__VitrinaI>` or `F: SetLookup<__VitrinaI>` on every field, so that a
 //! form the key does not borrow as refuses the call and never the struct.
 //!
-//! Any other row carries a clause on the field type where the field's type names a parameter of
-//! the item, a lifetime included, since the impls are bounded; and where the row's signature names
-//! a type the model states. On a concrete field with nothing stated, the impl answers for the type.
+//! A non-lookup row carries the field's shape trait when the field mentions an item parameter;
+//! lookup rows always carry the lookup trait. A stated type is equated to the associated type
+//! through a context-dependent identity witness. This leaves name and projection resolution to
+//! rustc, while requiring an exact match instead of a coercion. Signatures use the associated type
+//! aliases whether the model states a type or not.
 //!
-//! - **The clause binds each type the model states that the row's signature names,**
-//!   `F: Mapping<Key = K, Value = V>`, on any field. A bare clause answers for `Key` and `Value`
-//!   itself, so a stated `K` would not meet `<F as Mapping>::Key` (E0308). Without a clause, the
-//!   impl's `Key` would have to match a stated type that names a parameter, which it never does,
-//!   and a by-value argument could coerce to it instead of agreeing.
-//! - **A type the model does not state** is written `Key<F>`, `Value<F>` or `Member<F>`, and is
-//!   left out of the clause. So is a stated type that is exactly the field's own projection,
-//!   through the runtime's path: `<F as vitrina::Mapping>::Value` or `vitrina::Value<F>`. An
-//!   equality of the projection with itself overflows (E0275). Any other spelling is an ordinary
-//!   type, and is bound; the model refuses a key stated as the value's own projection, or the
-//!   reverse. Every comparison of two types here, these and the equalities below, reads both in
-//!   one canonical form, `model::canonical`, which drops the syntax that does not change a type and
-//!   keeps a path's leading `::`.
-//! - **A row bounds `Sized` each key, value or member type it names,** whether it moves, borrows or
-//!   iterates it, and each element its well-formedness needs `Sized`, wherever the element nests:
-//!   an array's or a slice's, and each of a tuple's but the last, in a path's arguments, behind a
-//!   reference, in a function pointer or in a trait object alike. An element that names a lifetime
-//!   a `for<…>` or a signature binds is one rustc does not check, and a bound on it would name the
-//!   lifetime outside its binder: it has none, and the elements nested in it have theirs.
-//! - **A projection of a field whose type names no parameter of the item** may be a `?Sized`
-//!   parameter all the same, through an equality `S: vitrina::Set<Member = T>`. A bound on the
-//!   projection would name no parameter, and rustc checks such a bound where it is written, against
-//!   that equality, refusing it for every `T`: the row bounds the type the equality gives instead.
-//!   An equality is read where it is in scope: the item's where-clause and the field's own bounds in
-//!   every row of the field, and a row's own bounds in that row.
+//! Each row bounds its named associated types `Sized` through that witness. For stated types it
+//! also bounds the nested elements whose well-formedness requires `Sized`, except where the bound
+//! would let a signature-local lifetime escape.
 
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::{ToTokens, quote};
-use syn::{
-  GenericArgument, Generics, Path, PathArguments, ReturnType, Type, WherePredicate, ext::IdentExt,
-};
+use syn::{GenericArgument, Generics, Path, PathArguments, ReturnType, Type, ext::IdentExt};
 
 use super::{
-  FieldCx, borrow_target,
+  FieldCx,
   lifetimes::may_hide_lifetime,
   method::Receiver,
   names::{Registry, method_ident, unraw},
   predicate_subject, push_unique_tokens,
   setters::{Built, finish, push_must_use},
-  table_generics,
 };
 use crate::{
   EntrySite, ModelError, Rule,
-  model::{
-    CommonOptions, FieldModel, FieldShape, GeneratedParam, MapRow, MapShape, SetRow, SetShape,
-    ShapeWord, canonical, same_type,
-  },
+  model::{CommonOptions, FieldShape, GeneratedParam, MapRow, MapShape, SetRow, SetShape},
 };
-
-/// A shape trait, by what its associated types are called.
-#[derive(Clone, Copy)]
-pub(crate) enum ShapeTrait {
-  Mapping,
-  Set,
-}
-
-impl ShapeTrait {
-  /// The trait's name.
-  fn name(self) -> &'static str {
-    match self {
-      Self::Mapping => "Mapping",
-      Self::Set => "Set",
-    }
-  }
-
-  /// The lookup trait, whose bounds can bind the trait's associated types too.
-  fn lookup(self) -> &'static str {
-    match self {
-      Self::Mapping => "MapLookup",
-      Self::Set => "SetLookup",
-    }
-  }
-
-  /// The trait's associated types.
-  fn items(self) -> &'static [&'static str] {
-    match self {
-      Self::Mapping => &["Key", "Value"],
-      Self::Set => &["Member"],
-    }
-  }
-}
 
 /// The associated types whose `Sized` bounds a row reads.
 #[derive(Clone, Copy)]
@@ -105,22 +46,6 @@ impl SlotName {
       Self::Key => "Key",
       Self::Value => "Value",
       Self::Member => "Member",
-    }
-  }
-
-  fn option(self) -> &'static str {
-    match self {
-      Self::Key => "key",
-      Self::Value => "value",
-      Self::Member => "member",
-    }
-  }
-
-  fn index(self) -> usize {
-    match self {
-      Self::Key => 0,
-      Self::Value => 1,
-      Self::Member => 2,
     }
   }
 }
@@ -142,123 +67,50 @@ fn set_slots(row: SetRow) -> &'static [SlotName] {
   }
 }
 
-/// A stated ordinary type, or the field's projection classified by the field's dependencies.
-#[derive(Clone, Copy)]
-enum SlotKind {
-  Ordinary,
-  ConcreteProjection,
-  GenericProjection,
-}
-
-fn slot_kind(
-  stated: Option<&Type>,
-  field: &FieldModel,
-  generics: &Generics,
-  crate_path: &Path,
-  shape: ShapeTrait,
-  item: &str,
-) -> SlotKind {
-  if stated.is_some_and(|ty| own_projection(ty, field.ty(), crate_path, shape) != Some(item)) {
-    SlotKind::Ordinary
-  } else if table_generics::mentions(field.ty(), generics) {
-    SlotKind::GenericProjection
-  } else {
-    SlotKind::ConcreteProjection
-  }
-}
-
-/// One associated type of a field's shape, as the rows write it: the type the model states, or the
-/// runtime's alias for the field's own, `vitrina::Key<F>`.
+/// One associated type of a field's shape, with the predicates of each row that names it.
 struct Slot {
-  /// The type a signature names.
   ty: TokenStream,
-  /// The type a signature names behind `&`.
-  by_ref: TokenStream,
-  /// `Key = K`, for a clause on the field type, where the model states a type other than the
-  /// field's own projection.
-  binding: Option<TokenStream>,
-  /// The `Sized` bounds of a row that names the type, but for those a row's own bounds give.
-  sized: Vec<TokenStream>,
-  /// For a projection of a field whose type names no parameter of the item: the trait and the
-  /// associated type, which a row's own bounds may equate with a type as well.
-  equated: Option<(ShapeTrait, &'static str)>,
+  predicates: Vec<TokenStream>,
 }
 
 impl Slot {
-  /// The slot `item` of the field's `shape`, with the type the model states, if any.
-  fn new(cx: &FieldCx<'_>, stated: Option<&Type>, shape: ShapeTrait, item: &'static str) -> Self {
+  fn new(cx: &FieldCx<'_>, stated: Option<&Type>, item: SlotName) -> Self {
     let c = cx.item.crate_path;
     let field = cx.ty();
-    let generics = cx.item.generics;
-    let alias = Ident::new(item, Span::call_site());
-    let mut sized = Vec::new();
-    let kind = slot_kind(stated, cx.field, generics, c, shape, item);
-    let Some(stated) = stated else {
-      let ty = quote!(#c::#alias<#field>);
-      let equated = if matches!(kind, SlotKind::ConcreteProjection) {
-        item_equalities(cx, shape, item, &mut sized);
-        Some((shape, item))
-      } else {
-        sized.push(quote!(#ty: ::core::marker::Sized));
-        None
-      };
-      return Self {
-        by_ref: ty.clone(),
-        ty,
-        binding: None,
-        sized,
-        equated,
-      };
+    let alias = Ident::new(item.item(), Span::call_site());
+    let projection = quote!(#c::#alias<#field>);
+    let context = match item {
+      SlotName::Key => quote!(#c::__private::KeyCtx<Self>),
+      SlotName::Value => quote!(#c::__private::ValueCtx<Self>),
+      SlotName::Member => quote!(Self),
     };
-    let mut equated = None;
-    match kind {
-      SlotKind::ConcreteProjection => {
-        item_equalities(cx, shape, item, &mut sized);
-        equated = Some((shape, item));
-      }
-      SlotKind::Ordinary | SlotKind::GenericProjection => {
-        sized_and_well_formed(stated, generics, &mut sized);
-      }
+    let mut predicates =
+      vec![quote!(#c::__private::Via<#projection, #context>: ::core::marker::Sized)];
+    if let Some(stated) = stated {
+      predicates.push(quote!(#context: #c::__private::Witness<#stated, Out = #projection>));
+      let scope = Scope {
+        generics: cx.item.generics,
+        bound: Vec::new(),
+        in_signature: false,
+      };
+      well_formed(stated, &scope, &mut predicates);
     }
     Self {
-      ty: stated.to_token_stream(),
-      by_ref: borrow_target(c, stated),
-      binding: matches!(kind, SlotKind::Ordinary).then(|| quote!(#alias = #stated)),
-      sized,
-      equated,
+      ty: projection,
+      predicates,
     }
   }
 }
 
-/// The `Sized` bounds of a row that names each of `slots`, with the predicates the row itself
-/// carries, `row`.
-fn sized_of(cx: &FieldCx<'_>, slots: &[&Slot], row: &[WherePredicate]) -> Vec<TokenStream> {
+/// Predicates for the associated types named by a row.
+fn slot_predicates(slots: &[&Slot]) -> Vec<TokenStream> {
   let mut out = Vec::new();
   for slot in slots {
-    for bound in &slot.sized {
+    for bound in &slot.predicates {
       push_unique_tokens(&mut out, bound.clone());
-    }
-    if let Some((shape, item)) = slot.equated {
-      bound_equalities(cx, row.iter(), shape, item, &mut out);
     }
   }
   out
-}
-
-/// `ty: Sized`, and the `Sized` bounds its well-formedness needs, each where the type names a
-/// parameter of the item.
-fn sized_and_well_formed(ty: &Type, generics: &Generics, out: &mut Vec<TokenStream>) {
-  if !table_generics::mentions(ty, generics) {
-    return;
-  }
-  let subject = predicate_subject(ty);
-  push_unique_tokens(out, quote!(#subject: ::core::marker::Sized));
-  let scope = Scope {
-    generics,
-    bound: Vec::new(),
-    in_signature: false,
-  };
-  well_formed(ty, &scope, out);
 }
 
 /// Where a well-formedness walk is: the item's generics, the lifetimes the `for<…>` binders around
@@ -402,14 +254,10 @@ fn bounds_well_formed<P>(
 }
 
 /// `ty` in a place that needs it `Sized`, an array's element or a tuple's but the last, and well
-/// formed. An element that names no parameter of the item needs no bound of the row's. Nor does
-/// one that names a lifetime a binder around it binds, or one that may hide such a lifetime in a
-/// path in a signature: rustc does not check those, and a bound on one would name a lifetime
-/// outside its binder. The elements nested in it still need theirs.
+/// formed. An element that names a lifetime a binder around it binds, or one that may hide such a
+/// lifetime in a path in a signature, is not bounded outside that binder. The elements nested in
+/// it still need their bounds.
 fn element(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
-  if !table_generics::mentions(ty, scope.generics) {
-    return;
-  }
   let escapes = names_bound_lifetime(ty, &scope.bound, scope.in_signature)
     || (scope.in_signature && may_hide_lifetime(ty, scope.generics));
   if !escapes {
@@ -546,295 +394,6 @@ fn tokens_name_bound_lifetime(tokens: TokenStream, bound: &[Ident]) -> bool {
   false
 }
 
-/// The `Sized` bounds of the types the item's where-clause and the field's own bounds equate the
-/// field's `item` with, for a projection of a field whose type names no parameter of the item.
-fn item_equalities(cx: &FieldCx<'_>, shape: ShapeTrait, item: &str, out: &mut Vec<TokenStream>) {
-  if let Some(where_clause) = &cx.item.generics.where_clause {
-    bound_equalities(cx, where_clause.predicates.iter(), shape, item, out);
-  }
-  bound_equalities(cx, cx.field.bounds().iter(), shape, item, out);
-}
-
-/// The `Sized` bounds of the types `predicates` equate the field's `item` with: a bound on the
-/// field's type, `F: vitrina::Set<Member = T>` or the lookup trait's, read exactly as
-/// [`own_projection`] reads a projection. A bound on the projection itself would name no parameter
-/// of the item, and rustc checks such a bound where it is written, through that same equality,
-/// refusing it for every `T`.
-fn bound_equalities<'a>(
-  cx: &'a FieldCx<'_>,
-  predicates: impl IntoIterator<Item = &'a WherePredicate>,
-  shape: ShapeTrait,
-  item: &str,
-  out: &mut Vec<TokenStream>,
-) {
-  for_each_equality(
-    cx.ty(),
-    cx.item.crate_path,
-    predicates,
-    shape,
-    item,
-    |ty, _, _| {
-      sized_and_well_formed(ty, cx.item.generics, out);
-    },
-  );
-}
-
-/// Visits the original RHS of each equality the emitter reads, and says whether the predicate or
-/// the trait bound itself has an explicit binder. Equivalent subject and path spellings match
-/// without transforming the RHS.
-fn for_each_equality<'a>(
-  field: &Type,
-  crate_path: &Path,
-  predicates: impl IntoIterator<Item = &'a WherePredicate>,
-  shape: ShapeTrait,
-  item: &str,
-  mut visit: impl FnMut(&'a Type, bool, usize),
-) {
-  for (index, predicate) in predicates.into_iter().enumerate() {
-    let WherePredicate::Type(predicate) = predicate else {
-      continue;
-    };
-    if !same_type(&predicate.bounded_ty, field) {
-      continue;
-    }
-    for bound in &predicate.bounds {
-      let syn::TypeParamBound::Trait(bound) = bound else {
-        continue;
-      };
-      let path = &bound.path;
-      let segments = &path.segments;
-      let Some(last) = segments.last() else {
-        continue;
-      };
-      let named = last.ident.unraw() == shape.name() || last.ident.unraw() == shape.lookup();
-      let through_crate = is_crate_path(path, segments.len() - 1, crate_path);
-      let PathArguments::AngleBracketed(arguments) = &last.arguments else {
-        continue;
-      };
-      if !(named && through_crate) {
-        continue;
-      }
-      for argument in &arguments.args {
-        match argument {
-          GenericArgument::AssocType(assoc)
-            if assoc.ident.unraw() == item
-              && assoc
-                .generics
-                .as_ref()
-                .is_none_or(|generics| generics.args.is_empty()) =>
-          {
-            let has_binder = [predicate.lifetimes.as_ref(), bound.lifetimes.as_ref()]
-              .into_iter()
-              .flatten()
-              .any(|binder| !binder.lifetimes.is_empty());
-            visit(&assoc.ty, has_binder, index);
-          }
-          _ => {}
-        }
-      }
-    }
-  }
-}
-
-/// Refuses an explicitly bound equality only when an enabled row reads that equality through the
-/// same slot and matching logic that the emitter uses. Binders inside the RHS remain closed there.
-pub(crate) fn check_shape_binders(
-  generics: &Generics,
-  crate_path: &Path,
-  field: &FieldModel,
-  site: &crate::Site,
-) -> Result<(), ModelError> {
-  let mut shared_checked = [false; 3];
-  let mut reads_equalities = [None; 3];
-  let mut check = |shape: ShapeTrait,
-                   word: ShapeWord,
-                   slot: SlotName,
-                   stated: Option<&Type>,
-                   row_key: &'static str,
-                   row_bounds: &[WherePredicate]| {
-    let reads = reads_equalities[slot.index()].get_or_insert_with(|| {
-      matches!(
-        slot_kind(stated, field, generics, crate_path, shape, slot.item()),
-        SlotKind::ConcreteProjection
-      )
-    });
-    if !*reads {
-      return Ok(());
-    }
-    let mut origin = None;
-    if !shared_checked[slot.index()] {
-      if let Some(where_clause) = &generics.where_clause {
-        for_each_equality(
-          field.ty(),
-          crate_path,
-          where_clause.predicates.iter(),
-          shape,
-          slot.item(),
-          |_, bound, index| {
-            if bound && origin.is_none() {
-              origin = Some(crate::Site::item().with_entry(EntrySite::new("where", index)));
-            }
-          },
-        );
-      }
-      for_each_equality(
-        field.ty(),
-        crate_path,
-        field.bounds().iter(),
-        shape,
-        slot.item(),
-        |_, bound, index| {
-          if bound && origin.is_none() {
-            origin = Some(site.clone().with_entry(EntrySite::new("bound", index)));
-          }
-        },
-      );
-      shared_checked[slot.index()] = true;
-    }
-    for_each_equality(
-      field.ty(),
-      crate_path,
-      row_bounds.iter(),
-      shape,
-      slot.item(),
-      |_, bound, index| {
-        if bound && origin.is_none() {
-          origin = Some(
-            site
-              .clone()
-              .with_entry(EntrySite::new(row_key, index).with_option("bound")),
-          );
-        }
-      },
-    );
-    if let Some(origin) = origin {
-      Err(ModelError::new(
-        origin,
-        Rule::ExplicitBinderInShape(word, slot.option()),
-      ))
-    } else {
-      Ok(())
-    }
-  };
-
-  match field.shape() {
-    FieldShape::Map(shape) => {
-      for &row in MapRow::ALL {
-        let spec = field.families().map().row(row);
-        if spec.enabled() != Some(true) {
-          continue;
-        }
-        for &slot in map_slots(row) {
-          let stated = match slot {
-            SlotName::Key => shape.key(),
-            SlotName::Value => shape.value(),
-            SlotName::Member => unreachable!("a map has no member slot"),
-          };
-          check(
-            ShapeTrait::Mapping,
-            ShapeWord::Map,
-            slot,
-            stated,
-            row.key(),
-            spec.common().bounds(),
-          )?;
-        }
-      }
-    }
-    FieldShape::Members(shape) => {
-      for &row in SetRow::ALL {
-        let spec = field.families().members().row(row);
-        if spec.enabled() == Some(true) {
-          for &slot in set_slots(row) {
-            check(
-              ShapeTrait::Set,
-              ShapeWord::Members,
-              slot,
-              shape.member(),
-              row.key(),
-              spec.common().bounds(),
-            )?;
-          }
-        }
-      }
-    }
-    FieldShape::Plain | FieldShape::Option(_) | FieldShape::Vec(_) => {}
-  }
-  Ok(())
-}
-
-/// Which of the field's own associated types `stated` is, written exactly through the runtime's
-/// path: `<F as vitrina::Mapping>::Value` or `vitrina::Value<F>`, with `F` the field's type, both
-/// read in their canonical form. Any other spelling is an ordinary type: `F::Value`, an imported
-/// `Value<F>`, another crate's `Mapping`, or a type of the user's that is called `Value`.
-pub(crate) fn own_projection(
-  stated: &Type,
-  field: &Type,
-  crate_path: &Path,
-  shape: ShapeTrait,
-) -> Option<&'static str> {
-  let stated = canonical(stated);
-  let field = canonical(field);
-  let Type::Path(path) = &stated else {
-    return None;
-  };
-  let segments = &path.path.segments;
-  let last = segments.last()?;
-  let item = shape
-    .items()
-    .iter()
-    .copied()
-    .find(|item| last.ident == item)?;
-  let matched = match &path.qself {
-    // `<F as vitrina::Mapping>::Value`: the trait names the crate's path, and it is the last of
-    // the segments but one.
-    Some(qself) => {
-      let position = qself.position;
-      last.arguments.is_none()
-        && position >= 1
-        && position + 1 == segments.len()
-        && segments
-          .iter()
-          .nth(position - 1)
-          .is_some_and(|tr| tr.ident == shape.name() && tr.arguments.is_none())
-        && is_crate_path(&path.path, position - 1, crate_path)
-        && *qself.ty == field
-    }
-    // `vitrina::Value<F>`.
-    None => {
-      is_crate_path(&path.path, segments.len() - 1, crate_path)
-        && matches!(
-          &last.arguments,
-          PathArguments::AngleBracketed(arguments)
-            if arguments.args.len() == 1
-              && matches!(
-                arguments.args.first(),
-                Some(GenericArgument::Type(argument)) if *argument == field
-              )
-        )
-    }
-  };
-  matched.then_some(item)
-}
-
-/// Whether the first `len` segments of `path`, with its leading `::` or without, are the crate's
-/// path as configured.
-fn is_crate_path(path: &Path, len: usize, crate_path: &Path) -> bool {
-  path.leading_colon.is_some() == crate_path.leading_colon.is_some()
-    && len == crate_path.segments.len()
-    && path
-      .segments
-      .iter()
-      .take(len)
-      .zip(&crate_path.segments)
-      .all(|(segment, root)| {
-        segment.ident.unraw() == root.ident.unraw()
-          && (segment.arguments.is_none()
-            || matches!(&segment.arguments, PathArguments::AngleBracketed(args) if args.args.is_empty()))
-          && root.arguments.is_none()
-      })
-}
-
 /// Emits every enabled row of a merged field's `map` or `members` table.
 pub(super) fn emit(
   cx: &FieldCx<'_>,
@@ -858,34 +417,17 @@ fn map_rows(
   let c = cx.item.crate_path;
   let ty = cx.ty();
   let subject = predicate_subject(ty);
-  let generic = table_generics::mentions(ty, cx.item.generics);
+  let generic = cx.field.mentions_generic(cx.item.generics);
   let item = Ident::new(GeneratedParam::Item.name(), Span::call_site());
   let singular = shape.singular().map(unraw);
 
-  let key_slot = Slot::new(cx, shape.key(), ShapeTrait::Mapping, "Key");
-  let value_slot = Slot::new(cx, shape.value(), ShapeTrait::Mapping, "Value");
-  let (key, key_ref) = (&key_slot.ty, &key_slot.by_ref);
-  let (value, value_ref) = (&value_slot.ty, &value_slot.by_ref);
+  let key_slot = Slot::new(cx, shape.key(), SlotName::Key);
+  let value_slot = Slot::new(cx, shape.value(), SlotName::Value);
+  let key = &key_slot.ty;
+  let value = &value_slot.ty;
 
-  // The clause of a row that names the key and the value: `Mapping`, with each stated type bound.
-  // It is there on a field that names a parameter, and wherever it binds a type.
-  let bindings: Vec<&TokenStream> = [&key_slot.binding, &value_slot.binding]
-    .into_iter()
-    .flatten()
-    .collect();
-  let mapping = (generic || !bindings.is_empty()).then(|| {
-    if bindings.is_empty() {
-      quote!(#subject: #c::Mapping)
-    } else {
-      quote!(#subject: #c::Mapping<#(#bindings),*>)
-    }
-  });
-  // The trait the lookups call, and the clause of a lookup that names the value.
+  let mapping = generic.then(|| quote!(#subject: #c::Mapping));
   let map_lookup = quote!(#c::MapLookup<#item>);
-  let value_lookup = match &value_slot.binding {
-    Some(binding) => quote!(#c::MapLookup<#item, #binding>),
-    None => map_lookup.clone(),
-  };
 
   let label = cx.stem.as_deref().unwrap_or("this field");
   let table = cx.field.families().map();
@@ -904,9 +446,7 @@ fn map_rows(
     let mut extra_attrs = Vec::new();
     let (receiver, params, ret, body, summary) = match row {
       MapRow::Len => {
-        if generic {
-          predicates.push(quote!(#subject: #c::Mapping));
-        }
+        predicates.extend(mapping.clone());
         (
           Receiver::Ref,
           TokenStream::new(),
@@ -916,9 +456,7 @@ fn map_rows(
         )
       }
       MapRow::IsEmpty => {
-        if generic {
-          predicates.push(quote!(#subject: #c::Mapping));
-        }
+        predicates.extend(mapping.clone());
         (
           Receiver::Ref,
           TokenStream::new(),
@@ -932,11 +470,11 @@ fn map_rows(
       }
       MapRow::Get => {
         generics = quote!(<#item: ?::core::marker::Sized>);
-        predicates.push(quote!(#subject: #value_lookup));
+        predicates.push(quote!(#subject: #map_lookup));
         (
           Receiver::Ref,
           quote!(__vitrina_key: &#item),
-          quote!(-> ::core::option::Option<&#value_ref>),
+          quote!(-> ::core::option::Option<&#value>),
           cx.ref_body(
             false,
             |place| quote!(<#ty as #map_lookup>::get(#place, __vitrina_key)),
@@ -946,11 +484,11 @@ fn map_rows(
       }
       MapRow::GetMut => {
         generics = quote!(<#item: ?::core::marker::Sized>);
-        predicates.push(quote!(#subject: #value_lookup));
+        predicates.push(quote!(#subject: #map_lookup));
         (
           Receiver::Mut,
           quote!(__vitrina_key: &#item),
-          quote!(-> ::core::option::Option<&mut #value_ref>),
+          quote!(-> ::core::option::Option<&mut #value>),
           cx.ref_body(
             true,
             |place| quote!(<#ty as #map_lookup>::get_mut(#place, __vitrina_key)),
@@ -1025,7 +563,7 @@ fn map_rows(
       }
       MapRow::Remove => {
         generics = quote!(<#item: ?::core::marker::Sized>);
-        predicates.push(quote!(#subject: #value_lookup));
+        predicates.push(quote!(#subject: #map_lookup));
         (
           Receiver::Mut,
           quote!(__vitrina_key: &#item),
@@ -1044,7 +582,7 @@ fn map_rows(
         (
           Receiver::Mut,
           quote!(
-            __vitrina_f: impl ::core::ops::FnMut(&#key_ref, &mut #value_ref)
+            __vitrina_f: impl ::core::ops::FnMut(&#key, &mut #value)
               -> ::core::primitive::bool
           ),
           quote!(-> &mut Self),
@@ -1065,7 +603,7 @@ fn map_rows(
         SlotName::Member => unreachable!("a map has no member slot"),
       })
       .collect();
-    predicates.extend(sized_of(cx, &slots, common.bounds()));
+    predicates.extend(slot_predicates(&slots));
 
     finish(
       cx,
@@ -1099,19 +637,14 @@ fn members_rows(
   let c = cx.item.crate_path;
   let ty = cx.ty();
   let subject = predicate_subject(ty);
-  let generic = table_generics::mentions(ty, cx.item.generics);
+  let generic = cx.field.mentions_generic(cx.item.generics);
   let item = Ident::new(GeneratedParam::Item.name(), Span::call_site());
   let singular = shape.singular().map(unraw);
 
-  let member_slot = Slot::new(cx, shape.member(), ShapeTrait::Set, "Member");
-  let (member, member_ref) = (&member_slot.ty, &member_slot.by_ref);
+  let member_slot = Slot::new(cx, shape.member(), SlotName::Member);
+  let member = &member_slot.ty;
 
-  // The clause of a row that names the member: `Set`, with the stated type bound. It is there on
-  // a field that names a parameter, and wherever it binds a type.
-  let set = (generic || member_slot.binding.is_some()).then(|| match &member_slot.binding {
-    Some(binding) => quote!(#subject: #c::Set<#binding>),
-    None => quote!(#subject: #c::Set),
-  });
+  let set = generic.then(|| quote!(#subject: #c::Set));
   let set_lookup = quote!(#c::SetLookup<#item>);
 
   let label = cx.stem.as_deref().unwrap_or("this field");
@@ -1131,9 +664,7 @@ fn members_rows(
     let mut extra_attrs = Vec::new();
     let (receiver, params, ret, body, summary) = match row {
       SetRow::Len => {
-        if generic {
-          predicates.push(quote!(#subject: #c::Set));
-        }
+        predicates.extend(set.clone());
         (
           Receiver::Ref,
           TokenStream::new(),
@@ -1143,9 +674,7 @@ fn members_rows(
         )
       }
       SetRow::IsEmpty => {
-        if generic {
-          predicates.push(quote!(#subject: #c::Set));
-        }
+        predicates.extend(set.clone());
         (
           Receiver::Ref,
           TokenStream::new(),
@@ -1231,7 +760,7 @@ fn members_rows(
         let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Set>::retain(#place, __vitrina_f);));
         (
           Receiver::Mut,
-          quote!(__vitrina_f: impl ::core::ops::FnMut(&#member_ref) -> ::core::primitive::bool),
+          quote!(__vitrina_f: impl ::core::ops::FnMut(&#member) -> ::core::primitive::bool),
           quote!(-> &mut Self),
           quote! {
             #call
@@ -1243,7 +772,7 @@ fn members_rows(
     };
 
     let slots: Vec<&Slot> = set_slots(row).iter().map(|_| &member_slot).collect();
-    predicates.extend(sized_of(cx, &slots, common.bounds()));
+    predicates.extend(slot_predicates(&slots));
 
     finish(
       cx,

@@ -161,9 +161,8 @@ where
   }
 }
 
-/// A `map` row on a field whose type names a parameter of the item binds, in its clause, every
-/// type its signature states. A bare clause says nothing of `Key` and `Value`, and a stated `K`
-/// then meets `<BTreeMap<K, V> as Mapping>::Key`:
+/// A bare `Mapping` clause does not relate the types in a signature to the associated types. For
+/// example, this hand-written method cannot prove that `K` is the key of the map:
 ///
 /// ```compile_fail,E0308
 /// use std::collections::BTreeMap;
@@ -182,7 +181,7 @@ where
 /// }
 /// ```
 ///
-/// A lookup row that states the value meets `Value` the same way, through the supertrait:
+/// A bare lookup clause has the same limitation for its value, through the supertrait:
 ///
 /// ```compile_fail,E0308
 /// use std::collections::BTreeMap;
@@ -200,6 +199,9 @@ where
 ///   }
 /// }
 /// ```
+///
+/// Generated rows relate each stated type to the corresponding associated type through a
+/// context-dependent witness, so the required equality is checked by rustc.
 #[cfg(any(feature = "std", feature = "alloc"))]
 #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
 impl<K, V> Mapping for BTreeMap<K, V>

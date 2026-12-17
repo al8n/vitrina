@@ -31,7 +31,10 @@ where
     ) -> ::core::option::Option<&::vitrina::Value<BTreeMap<u8, u8>>>
     where
         BTreeMap<u8, u8>: ::vitrina::MapLookup<__VitrinaI>,
-        V: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u8, u8>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
     {
         <BTreeMap<
             u8,
@@ -45,7 +48,10 @@ where
     ) -> ::core::option::Option<&mut ::vitrina::Value<BTreeMap<u8, u8>>>
     where
         BTreeMap<u8, u8>: ::vitrina::MapLookup<__VitrinaI>,
-        V: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u8, u8>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
     {
         <BTreeMap<
             u8,
@@ -72,7 +78,14 @@ where
         __vitrina_value: ::vitrina::Value<BTreeMap<u8, u8>>,
     ) -> ::core::option::Option<::vitrina::Value<BTreeMap<u8, u8>>>
     where
-        V: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<BTreeMap<u8, u8>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u8, u8>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
     {
         <BTreeMap<
             u8,
@@ -87,7 +100,14 @@ where
         __vitrina_value: ::vitrina::Value<BTreeMap<u8, u8>>,
     ) -> Self
     where
-        V: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<BTreeMap<u8, u8>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u8, u8>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <BTreeMap<
@@ -104,7 +124,14 @@ where
         >,
     ) -> &mut Self
     where
-        V: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<BTreeMap<u8, u8>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u8, u8>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
     {
         <BTreeMap<
             u8,
@@ -119,7 +146,10 @@ where
     ) -> ::core::option::Option<::vitrina::Value<BTreeMap<u8, u8>>>
     where
         BTreeMap<u8, u8>: ::vitrina::MapLookup<__VitrinaI>,
-        V: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u8, u8>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
     {
         <BTreeMap<
             u8,
@@ -135,7 +165,14 @@ where
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        V: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<BTreeMap<u8, u8>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u8, u8>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
     {
         <BTreeMap<u8, u8> as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
         self
@@ -170,7 +207,10 @@ where
         __vitrina_member: ::vitrina::Member<BTreeSet<u8>>,
     ) -> ::core::primitive::bool
     where
-        T: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<u8>>,
+            Self,
+        >: ::core::marker::Sized,
     {
         <BTreeSet<u8> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member)
     }
@@ -178,7 +218,10 @@ where
     #[must_use]
     pub fn with_tag(mut self, __vitrina_member: ::vitrina::Member<BTreeSet<u8>>) -> Self
     where
-        T: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<u8>>,
+            Self,
+        >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <BTreeSet<u8> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
@@ -192,7 +235,10 @@ where
         >,
     ) -> &mut Self
     where
-        T: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<u8>>,
+            Self,
+        >: ::core::marker::Sized,
     {
         <BTreeSet<u8> as ::vitrina::Set>::extend_from(&mut self.s, __vitrina_iter);
         self
@@ -217,7 +263,10 @@ where
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        T: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<u8>>,
+            Self,
+        >: ::core::marker::Sized,
     {
         <BTreeSet<u8> as ::vitrina::Set>::retain(&mut self.s, __vitrina_f);
         self

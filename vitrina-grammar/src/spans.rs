@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use proc_macro2::{Ident, Span};
-use syn::{ext::IdentExt, spanned::Spanned};
+use syn::ext::IdentExt;
 use vitrina_codegen::{
   Conversion, EnumModel, Family, FromStrMode, ModelError, Rule, ShapeWord, Site, StructModel,
   Target, VecKey, ViewSpec,
@@ -87,8 +87,6 @@ pub(crate) struct SpanMap {
   variant_str_spans: HashMap<usize, (String, Span)>,
   variant_alias_spans: HashMap<usize, Vec<(String, Span)>>,
   entries: HashMap<SpanKey, Span>,
-  /// Each predicate in a row's bound options keeps the span of the option that supplied it.
-  row_bound_spans: HashMap<(TargetKey, &'static str, usize), Span>,
   /// Recorded in insertion order so merged unnamed field entries can locate an option span
   /// recorded on a later unnamed entry of the same family.
   unnamed_entries: Vec<(TargetKey, &'static str, usize)>,
@@ -105,7 +103,6 @@ impl SpanMap {
       variant_str_spans: HashMap::new(),
       variant_alias_spans: HashMap::new(),
       entries: HashMap::new(),
-      row_bound_spans: HashMap::new(),
       unnamed_entries: Vec::new(),
     }
   }
@@ -202,17 +199,6 @@ impl SpanMap {
       },
       span,
     );
-  }
-
-  /// Records the source option of a flattened row-bound predicate.
-  pub(crate) fn record_row_bound(
-    &mut self,
-    target: TargetKey,
-    word: &'static str,
-    index: usize,
-    span: Span,
-  ) {
-    self.row_bound_spans.insert((target, word, index), span);
   }
 
   /// Resolves the best token span for `target`, `word`, `index`, and optional `option`.
@@ -380,26 +366,6 @@ impl SpanMap {
       Rule::ConstTake => self.inherited_const_span(err.site(), "take"),
       Rule::ConstClear(word) => self.inherited_const_span(err.site(), word),
       Rule::ConstWithInto => self.const_with_into_span(err.site(), model),
-      Rule::ExplicitBinderInShape(word, _) => match (err.site().target(), err.site().entry()) {
-        (Target::Item, Some(entry)) if entry.word() == "where" => model
-          .generics()
-          .where_clause
-          .as_ref()
-          .and_then(|clause| clause.predicates.iter().nth(entry.index()))
-          .map(Spanned::span)
-          .unwrap_or_else(|| self.span_for_site(err.site())),
-        (Target::Field(_), Some(entry)) if entry.option() == Some("bound") => {
-          let target = target_key_of(err.site().target());
-          let row = table_span_word(*word, entry.word());
-          self
-            .row_bound_spans
-            .get(&(target, row, entry.index()))
-            .copied()
-            .or_else(|| self.lookup(target, row, 0, entry.option()))
-            .unwrap_or_else(|| self.span_for_site(err.site()))
-        }
-        _ => self.span_for_site(err.site()),
-      },
       Rule::AppendWithoutItem
       | Rule::ConstVecMethod("with")
       | Rule::NeedsVec("with")

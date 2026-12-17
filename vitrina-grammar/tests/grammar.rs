@@ -3109,103 +3109,89 @@ fn a_type_level_table_reaches_its_words_fields_only() {
 }
 
 #[test]
-fn higher_ranked_equality_is_refused_only_when_a_row_reads_it() {
+fn higher_ranked_equalities_are_preserved_for_enabled_rows() {
   let bound = "BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>";
-  let read =
-    format!("pub struct S<T: ?Sized> {{ #[view(members, bound = \"{bound}\")] s: BTreeSet<u8> }}");
-  let err = parse_err(&read);
-  assert!(
-    err.to_string().contains("explicit `for<...>` binder"),
-    "{err}"
-  );
-
-  let unread = format!(
-    "pub struct S<T: ?Sized> {{ #[view(members(len, is_empty = false, contains = false, \
-     insert = false, extend = false, remove = false, retain = false), bound = \"{bound}\")] \
-     s: BTreeSet<u8> }}"
-  );
-  let model = parse_struct(&unread);
-  assert!(model.check().is_ok());
-
-  let row = format!(
-    "pub struct S<T: ?Sized> {{ #[view(members(insert(bound = \"{bound}\")))] s: BTreeSet<u8> }}"
-  );
-  let err = parse_err(&row);
-  assert!(
-    err.to_string().contains("explicit `for<...>` binder"),
-    "{err}"
-  );
-}
-
-#[test]
-fn higher_ranked_equality_points_to_its_actual_origin() {
-  let set_bound = "BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>";
-  let expected = "the `member` of a `members` field contains an explicit `for<...>` binder or is \
-    read from an equality under one: omit the stated type or write the equality without the binder";
-  let item = format!(
-    "pub struct S<T: ?Sized> where T: Clone, {set_bound} {{ #[view(members)] s: BTreeSet<u8> }}"
-  );
-  let err = parse_err(&item);
-  assert_eq!(err.to_string(), expected);
-  assert_eq!(span_text(&item, &err), set_bound);
-
-  let field = format!(
-    "pub struct S<T: ?Sized> {{ #[view(members, bound = \"T: Clone\", r#bound = \"{set_bound}\")] \
-     s: BTreeSet<u8> }}"
-  );
-  let err = parse_err(&field);
-  assert_eq!(err.to_string(), expected);
-  assert_eq!(span_text(&field, &err), "r#bound");
-
-  for row in ["get", "with"] {
-    let map_bound = "BTreeMap<u8, u8>: for<'a> ::vitrina::Mapping<Value = Id<'a, T>>";
-    let src = format!(
-      "pub struct S<T: ?Sized> {{ #[view({row}(bound = \"T: Clone\"), \
-       map(item = entry, {row}(bound = \"{map_bound}\")))] m: BTreeMap<u8, u8> }}"
-    );
-    let err = parse_err(&src);
-    assert_eq!(
-      err.to_string(),
-      "the `value` of a `map` field contains an explicit `for<...>` binder or is read from an \
-       equality under one: omit the stated type or write the equality without the binder"
-    );
-    assert_eq!(span_text(&src, &err), "bound");
-    assert_eq!(err.span().start().column, src.rfind("bound").unwrap());
+  for options in [
+    format!("members, bound = \"{bound}\""),
+    format!("members(insert(bound = \"{bound}\"))"),
+    format!(
+      "members(len, is_empty = false, contains = false, insert = false, extend = false, remove = false, retain = false), bound = \"{bound}\""
+    ),
+  ] {
+    let src = format!("pub struct S<T: ?Sized> {{ #[view({options})] s: BTreeSet<u8> }}");
+    let model = parse_struct(&src);
+    assert!(model.check().is_ok());
+    assert!(model.emit_impls().is_ok());
   }
 }
 
 #[test]
-fn higher_ranked_equality_tracks_each_bound_option_and_list_element() {
+fn higher_ranked_equalities_are_kept_at_each_scope() {
+  let equality: syn::WherePredicate =
+    parse_quote!(BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>);
+  let item = parse_struct(
+    "pub struct S<T: ?Sized> where BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>> { #[view(members)] s: BTreeSet<u8> }",
+  );
+  assert_eq!(
+    item.generics().where_clause.as_ref().unwrap().predicates[0],
+    equality
+  );
+  let field = parse_struct(
+    "pub struct S<T: ?Sized> { #[view(members, bound = \"BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>\")] s: BTreeSet<u8> }",
+  );
+  assert_eq!(field.fields()[0].bounds()[0], equality);
+  let row = parse_struct(
+    "pub struct S<T: ?Sized> { #[view(members(insert(bound = \"BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>\")))] s: BTreeSet<u8> }",
+  );
+  assert_eq!(
+    row.fields()[0]
+      .families()
+      .members()
+      .row(SetRow::Insert)
+      .common()
+      .bounds()[0],
+    equality
+  );
+  for model in [item, field, row] {
+    assert!(model.emit_impls().is_ok());
+  }
+}
+
+#[test]
+fn repeated_bound_options_keep_every_predicate() {
   let equality = "BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>";
-  let cases = [
-    (
-      format!("bound = \"{equality}\", r#bound = \"T: Clone\""),
-      format!("bound = \"{equality}\""),
-      "bound",
-    ),
-    (
-      format!("bound = \"T: Clone, {equality}\", r#bound = \"T: Copy\""),
-      format!("bound = \"T: Clone, {equality}\""),
-      "bound",
-    ),
-    (
-      format!("bound = \"T: Clone\", r#bound = \"T: Copy, {equality}\""),
-      format!("r#bound = \"T: Copy, {equality}\""),
-      "r#bound",
-    ),
-  ];
-  for (options, marker, expected) in cases {
+  for options in [
+    format!("bound = \"{equality}\", r#bound = \"T: Clone\""),
+    format!("bound = \"T: Clone, {equality}\", r#bound = \"T: Copy\""),
+    format!("bound = \"T: Clone\", r#bound = \"T: Copy, {equality}\""),
+  ] {
     let row =
       format!("pub struct S<T: ?Sized> {{ #[view(members(insert({options})))] s: BTreeSet<u8> }}");
-    let err = parse_err(&row);
-    assert_eq!(span_text(&row, &err), expected);
-    assert_eq!(err.span().start().column, row.find(&marker).unwrap());
-
+    let model = parse_struct(&row);
+    let bounds = model.fields()[0]
+      .families()
+      .members()
+      .row(SetRow::Insert)
+      .common()
+      .bounds();
+    assert_eq!(
+      bounds
+        .iter()
+        .filter(|p| **p == syn::parse_str::<syn::WherePredicate>(equality).unwrap())
+        .count(),
+      1
+    );
     let field =
       format!("pub struct S<T: ?Sized> {{ #[view(members, {options})] s: BTreeSet<u8> }}");
-    let err = parse_err(&field);
-    assert_eq!(span_text(&field, &err), expected);
-    assert_eq!(err.span().start().column, field.find(&marker).unwrap());
+    let model = parse_struct(&field);
+    assert_eq!(
+      model.fields()[0]
+        .bounds()
+        .iter()
+        .filter(|p| **p == syn::parse_str::<syn::WherePredicate>(equality).unwrap())
+        .count(),
+      1
+    );
   }
 }
 

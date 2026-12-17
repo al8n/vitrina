@@ -46,10 +46,16 @@ impl<K, V> S<K, V> {
     pub fn get_entry<__VitrinaI: ?::core::marker::Sized>(
         &self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&V>
+    ) -> ::core::option::Option<&::vitrina::Value<HashMap<K, V>>>
     where
-        HashMap<K, V>: ::vitrina::MapLookup<__VitrinaI, Value = V>,
-        V: ::core::marker::Sized,
+        HashMap<K, V>: ::vitrina::MapLookup<__VitrinaI>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<K, V>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<V, Out = ::vitrina::Value<HashMap<K, V>>>,
     {
         <HashMap<K, V> as ::vitrina::MapLookup<__VitrinaI>>::get(&self.m, __vitrina_key)
     }
@@ -57,10 +63,16 @@ impl<K, V> S<K, V> {
     pub fn get_entry_mut<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&mut V>
+    ) -> ::core::option::Option<&mut ::vitrina::Value<HashMap<K, V>>>
     where
-        HashMap<K, V>: ::vitrina::MapLookup<__VitrinaI, Value = V>,
-        V: ::core::marker::Sized,
+        HashMap<K, V>: ::vitrina::MapLookup<__VitrinaI>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<K, V>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<V, Out = ::vitrina::Value<HashMap<K, V>>>,
     {
         <HashMap<
             K,
@@ -83,13 +95,25 @@ impl<K, V> S<K, V> {
     /// Inserts `value` under `key` in `m`, and returns the value it replaces, if any.
     pub fn insert_entry(
         &mut self,
-        __vitrina_key: K,
-        __vitrina_value: V,
-    ) -> ::core::option::Option<V>
+        __vitrina_key: ::vitrina::Key<HashMap<K, V>>,
+        __vitrina_value: ::vitrina::Value<HashMap<K, V>>,
+    ) -> ::core::option::Option<::vitrina::Value<HashMap<K, V>>>
     where
-        HashMap<K, V>: ::vitrina::Mapping<Key = K, Value = V>,
-        K: ::core::marker::Sized,
-        V: ::core::marker::Sized,
+        HashMap<K, V>: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<HashMap<K, V>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<K, Out = ::vitrina::Key<HashMap<K, V>>>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<K, V>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<V, Out = ::vitrina::Value<HashMap<K, V>>>,
     {
         <HashMap<
             K,
@@ -98,11 +122,27 @@ impl<K, V> S<K, V> {
     }
     /// Inserts `value` under `key` in `m` and returns `self`. A value it replaces is dropped.
     #[must_use]
-    pub fn with_entry(mut self, __vitrina_key: K, __vitrina_value: V) -> Self
+    pub fn with_entry(
+        mut self,
+        __vitrina_key: ::vitrina::Key<HashMap<K, V>>,
+        __vitrina_value: ::vitrina::Value<HashMap<K, V>>,
+    ) -> Self
     where
-        HashMap<K, V>: ::vitrina::Mapping<Key = K, Value = V>,
-        K: ::core::marker::Sized,
-        V: ::core::marker::Sized,
+        HashMap<K, V>: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<HashMap<K, V>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<K, Out = ::vitrina::Key<HashMap<K, V>>>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<K, V>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<V, Out = ::vitrina::Value<HashMap<K, V>>>,
         Self: ::core::marker::Sized,
     {
         <HashMap<
@@ -114,12 +154,26 @@ impl<K, V> S<K, V> {
     /// Inserts every entry of `iter` into `m`.
     pub fn m_extend(
         &mut self,
-        __vitrina_iter: impl ::core::iter::IntoIterator<Item = (K, V)>,
+        __vitrina_iter: impl ::core::iter::IntoIterator<
+            Item = (::vitrina::Key<HashMap<K, V>>, ::vitrina::Value<HashMap<K, V>>),
+        >,
     ) -> &mut Self
     where
-        HashMap<K, V>: ::vitrina::Mapping<Key = K, Value = V>,
-        K: ::core::marker::Sized,
-        V: ::core::marker::Sized,
+        HashMap<K, V>: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<HashMap<K, V>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<K, Out = ::vitrina::Key<HashMap<K, V>>>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<K, V>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<V, Out = ::vitrina::Value<HashMap<K, V>>>,
     {
         <HashMap<K, V> as ::vitrina::Mapping>::extend_from(&mut self.m, __vitrina_iter);
         self
@@ -128,10 +182,16 @@ impl<K, V> S<K, V> {
     pub fn remove_entry<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<V>
+    ) -> ::core::option::Option<::vitrina::Value<HashMap<K, V>>>
     where
-        HashMap<K, V>: ::vitrina::MapLookup<__VitrinaI, Value = V>,
-        V: ::core::marker::Sized,
+        HashMap<K, V>: ::vitrina::MapLookup<__VitrinaI>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<K, V>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<V, Out = ::vitrina::Value<HashMap<K, V>>>,
     {
         <HashMap<
             K,
@@ -141,12 +201,27 @@ impl<K, V> S<K, V> {
     /// Keeps only the entries of `m` for which `f` returns `true`.
     pub fn m_retain(
         &mut self,
-        __vitrina_f: impl ::core::ops::FnMut(&K, &mut V) -> ::core::primitive::bool,
+        __vitrina_f: impl ::core::ops::FnMut(
+            &::vitrina::Key<HashMap<K, V>>,
+            &mut ::vitrina::Value<HashMap<K, V>>,
+        ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        HashMap<K, V>: ::vitrina::Mapping<Key = K, Value = V>,
-        K: ::core::marker::Sized,
-        V: ::core::marker::Sized,
+        HashMap<K, V>: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<HashMap<K, V>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<K, Out = ::vitrina::Key<HashMap<K, V>>>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<K, V>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<V, Out = ::vitrina::Value<HashMap<K, V>>>,
     {
         <HashMap<K, V> as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
         self
@@ -203,19 +278,33 @@ impl<K, V> S<K, V> {
         > as ::vitrina::SetLookup<__VitrinaI>>::contains(&self.s, __vitrina_member)
     }
     /// Adds `member` to `s`, and returns whether it was not there.
-    pub fn insert_member(&mut self, __vitrina_member: K) -> ::core::primitive::bool
+    pub fn insert_member(
+        &mut self,
+        __vitrina_member: ::vitrina::Member<BTreeSet<K>>,
+    ) -> ::core::primitive::bool
     where
-        BTreeSet<K>: ::vitrina::Set<Member = K>,
-        K: ::core::marker::Sized,
+        BTreeSet<K>: ::vitrina::Set,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<K>>,
+            Self,
+        >: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<K, Out = ::vitrina::Member<BTreeSet<K>>>,
     {
         <BTreeSet<K> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member)
     }
     /// Adds `member` to `s` and returns `self`.
     #[must_use]
-    pub fn with_member(mut self, __vitrina_member: K) -> Self
+    pub fn with_member(
+        mut self,
+        __vitrina_member: ::vitrina::Member<BTreeSet<K>>,
+    ) -> Self
     where
-        BTreeSet<K>: ::vitrina::Set<Member = K>,
-        K: ::core::marker::Sized,
+        BTreeSet<K>: ::vitrina::Set,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<K>>,
+            Self,
+        >: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<K, Out = ::vitrina::Member<BTreeSet<K>>>,
         Self: ::core::marker::Sized,
     {
         <BTreeSet<K> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
@@ -224,11 +313,17 @@ impl<K, V> S<K, V> {
     /// Adds every member of `iter` to `s`.
     pub fn s_extend(
         &mut self,
-        __vitrina_iter: impl ::core::iter::IntoIterator<Item = K>,
+        __vitrina_iter: impl ::core::iter::IntoIterator<
+            Item = ::vitrina::Member<BTreeSet<K>>,
+        >,
     ) -> &mut Self
     where
-        BTreeSet<K>: ::vitrina::Set<Member = K>,
-        K: ::core::marker::Sized,
+        BTreeSet<K>: ::vitrina::Set,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<K>>,
+            Self,
+        >: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<K, Out = ::vitrina::Member<BTreeSet<K>>>,
     {
         <BTreeSet<K> as ::vitrina::Set>::extend_from(&mut self.s, __vitrina_iter);
         self
@@ -248,11 +343,17 @@ impl<K, V> S<K, V> {
     /// Keeps only the members of `s` for which `f` returns `true`.
     pub fn s_retain(
         &mut self,
-        __vitrina_f: impl ::core::ops::FnMut(&K) -> ::core::primitive::bool,
+        __vitrina_f: impl ::core::ops::FnMut(
+            &::vitrina::Member<BTreeSet<K>>,
+        ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        BTreeSet<K>: ::vitrina::Set<Member = K>,
-        K: ::core::marker::Sized,
+        BTreeSet<K>: ::vitrina::Set,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<K>>,
+            Self,
+        >: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<K, Out = ::vitrina::Member<BTreeSet<K>>>,
     {
         <BTreeSet<K> as ::vitrina::Set>::retain(&mut self.s, __vitrina_f);
         self

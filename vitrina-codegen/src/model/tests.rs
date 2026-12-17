@@ -7,7 +7,6 @@ use super::{FieldIdent, FieldModel, StructModel, StructShape};
 use crate::{ModelError, Rule, Site};
 
 mod accessors;
-mod canonical;
 mod generics;
 mod merge;
 mod rules;

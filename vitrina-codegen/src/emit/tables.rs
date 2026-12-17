@@ -16,23 +16,34 @@
 //!   and a by-value argument could coerce to it instead of agreeing.
 //! - **A type the model does not state** is written `Key<F>`, `Value<F>` or `Member<F>`, and is
 //!   left out of the clause. So is a stated type that is exactly the field's own projection,
-//!   through the runtime's path: `<F as vitrina::Mapping>::Value` or `vitrina::Value<F>`, `F` up to
-//!   equivalent syntax. An equality of the projection with itself overflows (E0275). Any other
-//!   spelling is an ordinary type, and is bound; the model refuses a key stated as the value's own
-//!   projection, or the reverse.
+//!   through the runtime's path: `<F as vitrina::Mapping>::Value` or `vitrina::Value<F>`. An
+//!   equality of the projection with itself overflows (E0275). Any other spelling is an ordinary
+//!   type, and is bound; the model refuses a key stated as the value's own projection, or the
+//!   reverse. Every comparison of two types here, these and the equalities below, reads both in
+//!   one canonical form, `model::canonical`, which drops the syntax that does not change a type and
+//!   keeps a path's leading `::`.
 //! - **A row bounds `Sized` each key, value or member type it names,** whether it moves, borrows or
-//!   iterates it, and the elements that type's well-formedness needs. A projection of the field may
-//!   be a `?Sized` parameter of the item, through `S: Set<Member = T>`. A bound that names no
-//!   parameter of the item is one rustc checks where it is written, against the item's own
-//!   equalities: for a projection of a concrete field, the row bounds the type such an equality
-//!   gives it instead.
+//!   iterates it, and each element its well-formedness needs `Sized`, wherever the element nests:
+//!   an array's or a slice's, and each of a tuple's but the last, in a path's arguments, behind a
+//!   reference, in a function pointer or in a trait object alike. An element that names a lifetime
+//!   a `for<…>` or a signature binds is one rustc does not check, and a bound on it would name the
+//!   lifetime outside its binder: it has none, and the elements nested in it have theirs.
+//! - **A projection of a field whose type names no parameter of the item** may be a `?Sized`
+//!   parameter all the same, through an equality `S: vitrina::Set<Member = T>`. A bound on the
+//!   projection would name no parameter, and rustc checks such a bound where it is written, against
+//!   that equality, refusing it for every `T`: the row bounds the type the equality gives instead.
+//!   An equality is read where it is in scope: the item's where-clause and the field's own bounds in
+//!   every row of the field, and a row's own bounds in that row.
 
-use proc_macro2::{Ident, Span, TokenStream};
+use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::{ToTokens, quote};
-use syn::{GenericArgument, Generics, Path, PathArguments, ReturnType, Type, WherePredicate};
+use syn::{
+  GenericArgument, Generics, Path, PathArguments, ReturnType, Type, WherePredicate, ext::IdentExt,
+};
 
 use super::{
   FieldCx, borrow_target,
+  lifetimes::may_hide_lifetime,
   method::Receiver,
   names::{Registry, method_ident, unraw},
   predicate_subject, push_unique_tokens,
@@ -41,7 +52,8 @@ use super::{
 use crate::{
   EntrySite, ModelError, Rule,
   model::{
-    CommonOptions, FieldShape, GeneratedParam, MapRow, MapShape, SetRow, SetShape, mentions_generic,
+    CommonOptions, FieldShape, GeneratedParam, MapRow, MapShape, SetRow, SetShape, canonical,
+    canonical_path, mentions_generic, same_type,
   },
 };
 
@@ -88,8 +100,11 @@ struct Slot {
   /// `Key = K`, for a clause on the field type, where the model states a type other than the
   /// field's own projection.
   binding: Option<TokenStream>,
-  /// The `Sized` bounds of a row that names the type.
+  /// The `Sized` bounds of a row that names the type, but for those a row's own bounds give.
   sized: Vec<TokenStream>,
+  /// For a projection of a field whose type names no parameter of the item: the trait and the
+  /// associated type, which a row's own bounds may equate with a type as well.
+  equated: Option<(ShapeTrait, &'static str)>,
 }
 
 impl Slot {
@@ -102,39 +117,49 @@ impl Slot {
     let mut sized = Vec::new();
     let Some(stated) = stated else {
       let ty = quote!(#c::#alias<#field>);
-      if cx.field.mentions_generic(generics) {
+      let equated = if cx.field.mentions_generic(generics) {
         sized.push(quote!(#ty: ::core::marker::Sized));
+        None
       } else {
-        bound_equalities(generics, field, c, shape, item, &mut sized);
-      }
+        item_equalities(cx, shape, item, &mut sized);
+        Some((shape, item))
+      };
       return Self {
         by_ref: ty.clone(),
         ty,
         binding: None,
         sized,
+        equated,
       };
     };
     let own = own_projection(stated, field, c, shape) == Some(item);
+    let mut equated = None;
     if mentions_generic(stated, generics) {
       sized_and_well_formed(stated, generics, &mut sized);
     } else if own {
-      bound_equalities(generics, field, c, shape, item, &mut sized);
+      item_equalities(cx, shape, item, &mut sized);
+      equated = Some((shape, item));
     }
     Self {
       ty: stated.to_token_stream(),
       by_ref: borrow_target(c, stated),
       binding: (!own).then(|| quote!(#alias = #stated)),
       sized,
+      equated,
     }
   }
 }
 
-/// The `Sized` bounds of a row that names each of `slots`.
-fn sized_of(slots: &[&Slot]) -> Vec<TokenStream> {
+/// The `Sized` bounds of a row that names each of `slots`, with the predicates the row itself
+/// carries, `row`.
+fn sized_of(cx: &FieldCx<'_>, slots: &[&Slot], row: &[WherePredicate]) -> Vec<TokenStream> {
   let mut out = Vec::new();
   for slot in slots {
     for bound in &slot.sized {
       push_unique_tokens(&mut out, bound.clone());
+    }
+    if let Some((shape, item)) = slot.equated {
+      bound_equalities(cx, row, shape, item, &mut out);
     }
   }
   out
@@ -148,71 +173,334 @@ fn sized_and_well_formed(ty: &Type, generics: &Generics, out: &mut Vec<TokenStre
   }
   let subject = predicate_subject(ty);
   push_unique_tokens(out, quote!(#subject: ::core::marker::Sized));
-  well_formed(ty, generics, out);
+  let scope = Scope {
+    generics,
+    bound: Vec::new(),
+    in_signature: false,
+  };
+  well_formed(ty, &scope, out);
 }
 
-/// The `Sized` bounds the well-formedness of `ty` needs: an array's or a slice's element, and
-/// each element of a tuple but the last, through references and pointers. rustc refuses an
-/// unsized one even where the type is only borrowed, and `[T; 2]: Sized` does not bound `T`.
-fn well_formed(ty: &Type, generics: &Generics, out: &mut Vec<TokenStream>) {
+/// Where a well-formedness walk is: the item's generics, the lifetimes the `for<…>` binders around
+/// it bind, and whether it is in a function's signature, where an elided lifetime is one the
+/// signature binds.
+#[derive(Clone)]
+struct Scope<'a> {
+  generics: &'a Generics,
+  bound: Vec<Ident>,
+  in_signature: bool,
+}
+
+impl Scope<'_> {
+  /// The scope of a signature, `fn(…)` or `Fn(…)`, with the lifetimes of its binder.
+  fn signature(&self, binder: Option<&syn::BoundLifetimes>) -> Self {
+    let mut inner = self.clone();
+    inner.in_signature = true;
+    inner.bind(binder);
+    inner
+  }
+
+  fn bind(&mut self, binder: Option<&syn::BoundLifetimes>) {
+    if let Some(binder) = binder {
+      for param in &binder.lifetimes {
+        if let syn::GenericParam::Lifetime(param) = param {
+          self.bound.push(param.lifetime.ident.clone());
+        }
+      }
+    }
+  }
+}
+
+/// The `Sized` bounds the well-formedness of `ty` needs, wherever it nests: an array's or a
+/// slice's element, and each element of a tuple but the last. rustc refuses an unsized one even
+/// where the type is only borrowed, or inside a function pointer, and `[T; 2]: Sized` does not
+/// bound `T`. Nothing else asks for `Sized`: a type argument, a function's parameter or return
+/// type, or an associated type's binding.
+fn well_formed(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
   match ty {
-    Type::Group(group) => well_formed(&group.elem, generics, out),
-    Type::Paren(paren) => well_formed(&paren.elem, generics, out),
-    Type::Array(array) => sized_and_well_formed(&array.elem, generics, out),
-    Type::Slice(slice) => sized_and_well_formed(&slice.elem, generics, out),
-    Type::Reference(reference) => well_formed(&reference.elem, generics, out),
-    Type::Ptr(ptr) => well_formed(&ptr.elem, generics, out),
+    Type::Group(group) => well_formed(&group.elem, scope, out),
+    Type::Paren(paren) => well_formed(&paren.elem, scope, out),
+    Type::Array(array) => element(&array.elem, scope, out),
+    Type::Slice(slice) => element(&slice.elem, scope, out),
+    Type::Reference(reference) => well_formed(&reference.elem, scope, out),
+    Type::Ptr(ptr) => well_formed(&ptr.elem, scope, out),
     Type::Tuple(tuple) => {
       let last = tuple.elems.len().saturating_sub(1);
       for (index, elem) in tuple.elems.iter().enumerate() {
         if index < last {
-          sized_and_well_formed(elem, generics, out);
+          element(elem, scope, out);
         } else {
-          well_formed(elem, generics, out);
+          well_formed(elem, scope, out);
         }
       }
     }
+    Type::Path(path) => {
+      if let Some(qself) = &path.qself {
+        well_formed(&qself.ty, scope, out);
+      }
+      path_well_formed(&path.path, scope, out);
+    }
+    Type::FnPtr(fn_ptr) => {
+      let inner = scope.signature(fn_ptr.lifetimes.as_ref());
+      for input in &fn_ptr.inputs {
+        well_formed(&input.ty, &inner, out);
+      }
+      if let ReturnType::Type(_, output) = &fn_ptr.output {
+        well_formed(output, &inner, out);
+      }
+    }
+    Type::ImplTrait(impl_trait) => bounds_well_formed(&impl_trait.bounds, scope, out),
+    Type::TraitObject(object) => bounds_well_formed(&object.bounds, scope, out),
     _ => {}
   }
 }
 
-/// For a projection of a field whose type names no parameter of the item, the `Sized` bounds of
-/// the types the item's own where-clause equates it with: `F: vitrina::Set<Member = T>`, read
-/// exactly as [`own_projection`] reads a projection, or through the lookup trait. Bounding the
-/// projection itself would be a bound that names no parameter, which rustc checks where it is
-/// written, through that same equality, and refuses for every `T`.
+/// [`well_formed`] over a path's type arguments, associated types' bindings and `Fn(…)` sugar.
+fn path_well_formed(path: &Path, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
+  for segment in &path.segments {
+    match &segment.arguments {
+      PathArguments::AngleBracketed(arguments) => arguments_well_formed(arguments, scope, out),
+      PathArguments::Parenthesized(arguments) => {
+        let inner = scope.signature(None);
+        for input in &arguments.inputs {
+          well_formed(&input.ty, &inner, out);
+        }
+        if let ReturnType::Type(_, output) = &arguments.output {
+          well_formed(output, &inner, out);
+        }
+      }
+      PathArguments::None => {}
+    }
+  }
+}
+
+/// [`well_formed`] over a list of type arguments, `<…>`.
+fn arguments_well_formed(
+  arguments: &syn::AngleBracketedGenericArguments,
+  scope: &Scope<'_>,
+  out: &mut Vec<TokenStream>,
+) {
+  for argument in &arguments.args {
+    match argument {
+      GenericArgument::Type(ty) => well_formed(ty, scope, out),
+      GenericArgument::AssocType(assoc) => {
+        if let Some(generics) = &assoc.generics {
+          arguments_well_formed(generics, scope, out);
+        }
+        well_formed(&assoc.ty, scope, out);
+      }
+      GenericArgument::Constraint(constraint) => {
+        if let Some(generics) = &constraint.generics {
+          arguments_well_formed(generics, scope, out);
+        }
+        bounds_well_formed(&constraint.bounds, scope, out);
+      }
+      _ => {}
+    }
+  }
+}
+
+/// [`well_formed`] over the trait bounds of a trait object or an `impl Trait`, each with its own
+/// `for<…>` binder.
+fn bounds_well_formed<P>(
+  bounds: &syn::punctuated::Punctuated<syn::TypeParamBound, P>,
+  scope: &Scope<'_>,
+  out: &mut Vec<TokenStream>,
+) {
+  for bound in bounds {
+    if let syn::TypeParamBound::Trait(bound) = bound {
+      let mut inner = scope.clone();
+      inner.bind(bound.lifetimes.as_ref());
+      path_well_formed(&bound.path, &inner, out);
+    }
+  }
+}
+
+/// `ty` in a place that needs it `Sized`, an array's element or a tuple's but the last, and well
+/// formed. An element that names no parameter of the item needs no bound of the row's. Nor does
+/// one that names a lifetime a binder around it binds, or one that may hide such a lifetime in a
+/// path in a signature: rustc does not check those, and a bound on one would name a lifetime
+/// outside its binder. The elements nested in it still need theirs.
+fn element(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
+  if !mentions_generic(ty, scope.generics) {
+    return;
+  }
+  let escapes = names_bound_lifetime(ty, &scope.bound, scope.in_signature)
+    || (scope.in_signature && may_hide_lifetime(ty, scope.generics));
+  if !escapes {
+    let subject = predicate_subject(ty);
+    push_unique_tokens(out, quote!(#subject: ::core::marker::Sized));
+  }
+  well_formed(ty, scope, out);
+}
+
+/// Whether `ty` names a lifetime that a binder around it binds: one of `bound`, or, where `elided`
+/// says `ty` is in a function's signature, an elided one, `'_` or a `&` without a lifetime. A
+/// signature nested in `ty` binds the lifetimes it elides itself.
+fn names_bound_lifetime(ty: &Type, bound: &[Ident], elided: bool) -> bool {
+  match ty {
+    Type::Group(group) => names_bound_lifetime(&group.elem, bound, elided),
+    Type::Paren(paren) => names_bound_lifetime(&paren.elem, bound, elided),
+    Type::Array(array) => names_bound_lifetime(&array.elem, bound, elided),
+    Type::Slice(slice) => names_bound_lifetime(&slice.elem, bound, elided),
+    Type::Ptr(ptr) => names_bound_lifetime(&ptr.elem, bound, elided),
+    Type::Reference(reference) => {
+      reference
+        .lifetime
+        .as_ref()
+        .map_or(elided, |lifetime| is_bound(lifetime, bound, elided))
+        || names_bound_lifetime(&reference.elem, bound, elided)
+    }
+    Type::Tuple(tuple) => tuple
+      .elems
+      .iter()
+      .any(|elem| names_bound_lifetime(elem, bound, elided)),
+    Type::Path(path) => {
+      path
+        .qself
+        .as_ref()
+        .is_some_and(|qself| names_bound_lifetime(&qself.ty, bound, elided))
+        || path_names_bound_lifetime(&path.path, bound, elided)
+    }
+    Type::FnPtr(fn_ptr) => {
+      fn_ptr
+        .inputs
+        .iter()
+        .any(|input| names_bound_lifetime(&input.ty, bound, false))
+        || matches!(
+          &fn_ptr.output,
+          ReturnType::Type(_, output) if names_bound_lifetime(output, bound, false)
+        )
+    }
+    Type::ImplTrait(impl_trait) => bounds_name_bound_lifetime(&impl_trait.bounds, bound, elided),
+    Type::TraitObject(object) => bounds_name_bound_lifetime(&object.bounds, bound, elided),
+    // A macro's expansion is not known: any lifetime it may name counts.
+    Type::Macro(_) | Type::Verbatim(_) => {
+      elided || tokens_name_bound_lifetime(ty.to_token_stream(), bound)
+    }
+    _ => false,
+  }
+}
+
+fn is_bound(lifetime: &syn::Lifetime, bound: &[Ident], elided: bool) -> bool {
+  bound.contains(&lifetime.ident) || (elided && lifetime.ident == "_")
+}
+
+fn path_names_bound_lifetime(path: &Path, bound: &[Ident], elided: bool) -> bool {
+  path
+    .segments
+    .iter()
+    .any(|segment| match &segment.arguments {
+      PathArguments::AngleBracketed(arguments) => {
+        arguments_name_bound_lifetime(arguments, bound, elided)
+      }
+      PathArguments::Parenthesized(arguments) => {
+        arguments
+          .inputs
+          .iter()
+          .any(|input| names_bound_lifetime(&input.ty, bound, false))
+          || matches!(
+            &arguments.output,
+            ReturnType::Type(_, output) if names_bound_lifetime(output, bound, false)
+          )
+      }
+      PathArguments::None => false,
+    })
+}
+
+fn arguments_name_bound_lifetime(
+  arguments: &syn::AngleBracketedGenericArguments,
+  bound: &[Ident],
+  elided: bool,
+) -> bool {
+  let generics = |generics: &Option<syn::AngleBracketedGenericArguments>| {
+    generics
+      .as_ref()
+      .is_some_and(|generics| arguments_name_bound_lifetime(generics, bound, elided))
+  };
+  arguments.args.iter().any(|argument| match argument {
+    GenericArgument::Lifetime(lifetime) => is_bound(lifetime, bound, elided),
+    GenericArgument::Type(ty) => names_bound_lifetime(ty, bound, elided),
+    GenericArgument::AssocType(assoc) => {
+      generics(&assoc.generics) || names_bound_lifetime(&assoc.ty, bound, elided)
+    }
+    GenericArgument::Constraint(constraint) => {
+      generics(&constraint.generics)
+        || bounds_name_bound_lifetime(&constraint.bounds, bound, elided)
+    }
+    _ => false,
+  })
+}
+
+fn bounds_name_bound_lifetime<P>(
+  bounds: &syn::punctuated::Punctuated<syn::TypeParamBound, P>,
+  bound: &[Ident],
+  elided: bool,
+) -> bool {
+  bounds.iter().any(|item| match item {
+    syn::TypeParamBound::Trait(item) => path_names_bound_lifetime(&item.path, bound, elided),
+    syn::TypeParamBound::Lifetime(lifetime) => is_bound(lifetime, bound, elided),
+    other => tokens_name_bound_lifetime(other.to_token_stream(), bound),
+  })
+}
+
+/// Whether `tokens` name a lifetime of `bound`.
+fn tokens_name_bound_lifetime(tokens: TokenStream, bound: &[Ident]) -> bool {
+  let mut iter = tokens.into_iter().peekable();
+  while let Some(token) = iter.next() {
+    match token {
+      TokenTree::Punct(punct) if punct.as_char() == '\'' => {
+        if matches!(iter.peek(), Some(TokenTree::Ident(ident)) if bound.contains(ident)) {
+          return true;
+        }
+      }
+      TokenTree::Group(group) if tokens_name_bound_lifetime(group.stream(), bound) => return true,
+      _ => {}
+    }
+  }
+  false
+}
+
+/// The `Sized` bounds of the types the item's where-clause and the field's own bounds equate the
+/// field's `item` with, for a projection of a field whose type names no parameter of the item.
+fn item_equalities(cx: &FieldCx<'_>, shape: ShapeTrait, item: &str, out: &mut Vec<TokenStream>) {
+  if let Some(where_clause) = &cx.item.generics.where_clause {
+    let predicates: Vec<WherePredicate> = where_clause.predicates.iter().cloned().collect();
+    bound_equalities(cx, &predicates, shape, item, out);
+  }
+  bound_equalities(cx, cx.field.bounds(), shape, item, out);
+}
+
+/// The `Sized` bounds of the types `predicates` equate the field's `item` with: a bound on the
+/// field's type, `F: vitrina::Set<Member = T>` or the lookup trait's, read exactly as
+/// [`own_projection`] reads a projection. A bound on the projection itself would name no parameter
+/// of the item, and rustc checks such a bound where it is written, through that same equality,
+/// refusing it for every `T`.
 fn bound_equalities(
-  generics: &Generics,
-  field: &Type,
-  crate_path: &Path,
+  cx: &FieldCx<'_>,
+  predicates: &[WherePredicate],
   shape: ShapeTrait,
   item: &str,
   out: &mut Vec<TokenStream>,
 ) {
-  let Some(where_clause) = &generics.where_clause else {
-    return;
-  };
-  for predicate in &where_clause.predicates {
+  for predicate in predicates {
     let WherePredicate::Type(predicate) = predicate else {
       continue;
     };
-    if !same_type(&predicate.bounded_ty, field) {
+    if !same_type(&predicate.bounded_ty, cx.ty()) {
       continue;
     }
     for bound in &predicate.bounds {
       let syn::TypeParamBound::Trait(bound) = bound else {
         continue;
       };
-      let segments = &bound.path.segments;
+      let path = canonical_path(&bound.path);
+      let segments = &path.segments;
       let Some(last) = segments.last() else {
         continue;
       };
       let named = last.ident == shape.name() || last.ident == shape.lookup();
-      let through_crate = is_crate_path(
-        bound.path.leading_colon.is_some(),
-        segments.iter().take(segments.len() - 1),
-        crate_path,
-      );
+      let through_crate = is_crate_path(&path, segments.len() - 1, cx.item.crate_path);
       let PathArguments::AngleBracketed(arguments) = &last.arguments else {
         continue;
       };
@@ -222,7 +510,7 @@ fn bound_equalities(
       for argument in &arguments.args {
         match argument {
           GenericArgument::AssocType(assoc) if assoc.ident == item && assoc.generics.is_none() => {
-            sized_and_well_formed(&assoc.ty, generics, out);
+            sized_and_well_formed(&assoc.ty, cx.item.generics, out);
           }
           _ => {}
         }
@@ -232,16 +520,18 @@ fn bound_equalities(
 }
 
 /// Which of the field's own associated types `stated` is, written exactly through the runtime's
-/// path: `<F as vitrina::Mapping>::Value` or `vitrina::Value<F>`, with `F` the field's type up to
-/// equivalent syntax. Any other spelling is an ordinary type: `F::Value`, an imported `Value<F>`,
-/// another crate's `Mapping`, or a type of the user's that is called `Value`.
+/// path: `<F as vitrina::Mapping>::Value` or `vitrina::Value<F>`, with `F` the field's type, both
+/// read in their canonical form. Any other spelling is an ordinary type: `F::Value`, an imported
+/// `Value<F>`, another crate's `Mapping`, or a type of the user's that is called `Value`.
 pub(crate) fn own_projection(
   stated: &Type,
   field: &Type,
   crate_path: &Path,
   shape: ShapeTrait,
 ) -> Option<&'static str> {
-  let Type::Path(path) = peel(stated) else {
+  let stated = canonical(stated);
+  let field = canonical(field);
+  let Type::Path(path) = &stated else {
     return None;
   };
   let segments = &path.path.segments;
@@ -251,7 +541,6 @@ pub(crate) fn own_projection(
     .iter()
     .copied()
     .find(|item| last.ident == item)?;
-  let leading = path.path.leading_colon.is_some();
   let matched = match &path.qself {
     // `<F as vitrina::Mapping>::Value`: the trait names the crate's path, and it is the last of
     // the segments but one.
@@ -264,145 +553,41 @@ pub(crate) fn own_projection(
           .iter()
           .nth(position - 1)
           .is_some_and(|tr| tr.ident == shape.name() && tr.arguments.is_none())
-        && is_crate_path(leading, segments.iter().take(position - 1), crate_path)
-        && same_type(&qself.ty, field)
+        && is_crate_path(&path.path, position - 1, crate_path)
+        && *qself.ty == field
     }
     // `vitrina::Value<F>`.
     None => {
-      is_crate_path(
-        leading,
-        segments.iter().take(segments.len() - 1),
-        crate_path,
-      ) && matches!(
-        &last.arguments,
-        PathArguments::AngleBracketed(arguments)
-          if arguments.args.len() == 1
-            && matches!(
-              arguments.args.first(),
-              Some(GenericArgument::Type(argument)) if same_type(argument, field)
-            )
-      )
+      is_crate_path(&path.path, segments.len() - 1, crate_path)
+        && matches!(
+          &last.arguments,
+          PathArguments::AngleBracketed(arguments)
+            if arguments.args.len() == 1
+              && matches!(
+                arguments.args.first(),
+                Some(GenericArgument::Type(argument)) if *argument == field
+              )
+        )
     }
   };
   matched.then_some(item)
 }
 
-/// Whether `segments`, after a leading `::` if `leading`, are the crate's path as configured.
-fn is_crate_path<'a>(
-  leading: bool,
-  segments: impl ExactSizeIterator<Item = &'a syn::PathSegment>,
-  crate_path: &Path,
-) -> bool {
-  leading == crate_path.leading_colon.is_some()
-    && segments.len() == crate_path.segments.len()
-    && segments.zip(&crate_path.segments).all(|(segment, root)| {
-      segment.ident == root.ident && segment.arguments.is_none() && root.arguments.is_none()
-    })
-}
-
-/// Whether `a` and `b` are one type, up to equivalent syntax: parentheses and invisible groups,
-/// `F<>` for `F`, and a trailing comma in a list of type arguments or of a tuple's elements.
-fn same_type(a: &Type, b: &Type) -> bool {
-  let (mut a, mut b) = (a.clone(), b.clone());
-  canonical(&mut a);
-  canonical(&mut b);
-  a == b
-}
-
-/// `ty` through invisible groups and parentheses.
-fn peel(ty: &Type) -> &Type {
-  match ty {
-    Type::Group(group) => peel(&group.elem),
-    Type::Paren(paren) => peel(&paren.elem),
-    _ => ty,
-  }
-}
-
-/// Rewrites `ty` to one spelling of the syntax [`same_type`] treats as equivalent.
-fn canonical(ty: &mut Type) {
-  loop {
-    let inner = match ty {
-      Type::Group(group) => (*group.elem).clone(),
-      Type::Paren(paren) => (*paren.elem).clone(),
-      _ => break,
-    };
-    *ty = inner;
-  }
-  match ty {
-    Type::Path(path) => {
-      if let Some(qself) = &mut path.qself {
-        canonical(&mut qself.ty);
-      }
-      canonical_path(&mut path.path);
-    }
-    Type::Array(array) => canonical(&mut array.elem),
-    Type::Ptr(ptr) => canonical(&mut ptr.elem),
-    Type::Reference(reference) => canonical(&mut reference.elem),
-    Type::Slice(slice) => canonical(&mut slice.elem),
-    Type::Tuple(tuple) => {
-      if tuple.elems.len() > 1 && tuple.elems.trailing_punct() {
-        tuple.elems.pop_punct();
-      }
-      for elem in &mut tuple.elems {
-        canonical(elem);
-      }
-    }
-    Type::FnPtr(fn_ptr) => {
-      for input in &mut fn_ptr.inputs {
-        canonical(&mut input.ty);
-      }
-      if let ReturnType::Type(_, output) = &mut fn_ptr.output {
-        canonical(output);
-      }
-    }
-    Type::ImplTrait(impl_trait) => {
-      for bound in &mut impl_trait.bounds {
-        if let syn::TypeParamBound::Trait(bound) = bound {
-          canonical_path(&mut bound.path);
-        }
-      }
-    }
-    Type::TraitObject(object) => {
-      for bound in &mut object.bounds {
-        if let syn::TypeParamBound::Trait(bound) = bound {
-          canonical_path(&mut bound.path);
-        }
-      }
-    }
-    _ => {}
-  }
-}
-
-/// [`canonical`] over the arguments of each segment of `path`.
-fn canonical_path(path: &mut Path) {
-  for segment in &mut path.segments {
-    match &mut segment.arguments {
-      PathArguments::AngleBracketed(arguments) if arguments.args.is_empty() => {
-        segment.arguments = PathArguments::None;
-      }
-      PathArguments::AngleBracketed(arguments) => {
-        if arguments.args.trailing_punct() {
-          arguments.args.pop_punct();
-        }
-        for argument in &mut arguments.args {
-          match argument {
-            GenericArgument::Type(ty) => canonical(ty),
-            GenericArgument::AssocType(assoc) => canonical(&mut assoc.ty),
-            _ => {}
-          }
-        }
-      }
-      PathArguments::Parenthesized(arguments) => {
-        for input in &mut arguments.inputs {
-          canonical(&mut input.ty);
-        }
-        if let ReturnType::Type(_, output) = &mut arguments.output {
-          canonical(output);
-        }
-      }
-      PathArguments::None => {}
-    }
-  }
+/// Whether the first `len` segments of `path`, with its leading `::` or without, are the crate's
+/// path as configured.
+fn is_crate_path(path: &Path, len: usize, crate_path: &Path) -> bool {
+  path.leading_colon.is_some() == crate_path.leading_colon.is_some()
+    && len == crate_path.segments.len()
+    && path
+      .segments
+      .iter()
+      .take(len)
+      .zip(&crate_path.segments)
+      .all(|(segment, root)| {
+        segment.ident == root.ident.unraw()
+          && segment.arguments.is_none()
+          && root.arguments.is_none()
+      })
 }
 
 /// Emits every enabled row of a merged field's `map` or `members` table.
@@ -503,7 +688,7 @@ fn map_rows(
       MapRow::Get => {
         generics = quote!(<#item: ?::core::marker::Sized>);
         predicates.push(quote!(#subject: #value_lookup));
-        predicates.extend(sized_of(&[&value_slot]));
+        predicates.extend(sized_of(cx, &[&value_slot], common.bounds()));
         (
           Receiver::Ref,
           quote!(__vitrina_key: &#item),
@@ -518,7 +703,7 @@ fn map_rows(
       MapRow::GetMut => {
         generics = quote!(<#item: ?::core::marker::Sized>);
         predicates.push(quote!(#subject: #value_lookup));
-        predicates.extend(sized_of(&[&value_slot]));
+        predicates.extend(sized_of(cx, &[&value_slot], common.bounds()));
         (
           Receiver::Mut,
           quote!(__vitrina_key: &#item),
@@ -546,7 +731,7 @@ fn map_rows(
       }
       MapRow::Insert => {
         predicates.extend(mapping.clone());
-        predicates.extend(sized_of(&[&key_slot, &value_slot]));
+        predicates.extend(sized_of(cx, &[&key_slot, &value_slot], common.bounds()));
         (
           Receiver::Mut,
           quote!(__vitrina_key: #key, __vitrina_value: #value),
@@ -564,7 +749,7 @@ fn map_rows(
       MapRow::With => {
         push_must_use(common, &mut extra_attrs);
         predicates.extend(mapping.clone());
-        predicates.extend(sized_of(&[&key_slot, &value_slot]));
+        predicates.extend(sized_of(cx, &[&key_slot, &value_slot], common.bounds()));
         let call = cx.mutate_stmt(
           |place| quote!(<#ty as #c::Mapping>::insert(#place, __vitrina_key, __vitrina_value);),
         );
@@ -584,7 +769,7 @@ fn map_rows(
       }
       MapRow::Extend => {
         predicates.extend(mapping.clone());
-        predicates.extend(sized_of(&[&key_slot, &value_slot]));
+        predicates.extend(sized_of(cx, &[&key_slot, &value_slot], common.bounds()));
         let call = cx
           .mutate_stmt(|place| quote!(<#ty as #c::Mapping>::extend_from(#place, __vitrina_iter);));
         (
@@ -601,7 +786,7 @@ fn map_rows(
       MapRow::Remove => {
         generics = quote!(<#item: ?::core::marker::Sized>);
         predicates.push(quote!(#subject: #value_lookup));
-        predicates.extend(sized_of(&[&value_slot]));
+        predicates.extend(sized_of(cx, &[&value_slot], common.bounds()));
         (
           Receiver::Mut,
           quote!(__vitrina_key: &#item),
@@ -615,7 +800,7 @@ fn map_rows(
       }
       MapRow::Retain => {
         predicates.extend(mapping.clone());
-        predicates.extend(sized_of(&[&key_slot, &value_slot]));
+        predicates.extend(sized_of(cx, &[&key_slot, &value_slot], common.bounds()));
         let call =
           cx.mutate_stmt(|place| quote!(<#ty as #c::Mapping>::retain(#place, __vitrina_f);));
         (
@@ -737,7 +922,7 @@ fn members_rows(
       }
       SetRow::Insert => {
         predicates.extend(set.clone());
-        predicates.extend(sized_of(&[&member_slot]));
+        predicates.extend(sized_of(cx, &[&member_slot], common.bounds()));
         (
           Receiver::Mut,
           quote!(__vitrina_member: #member),
@@ -752,7 +937,7 @@ fn members_rows(
       SetRow::With => {
         push_must_use(common, &mut extra_attrs);
         predicates.extend(set.clone());
-        predicates.extend(sized_of(&[&member_slot]));
+        predicates.extend(sized_of(cx, &[&member_slot], common.bounds()));
         let call =
           cx.mutate_stmt(|place| quote!(<#ty as #c::Set>::insert(#place, __vitrina_member);));
         (
@@ -768,7 +953,7 @@ fn members_rows(
       }
       SetRow::Extend => {
         predicates.extend(set.clone());
-        predicates.extend(sized_of(&[&member_slot]));
+        predicates.extend(sized_of(cx, &[&member_slot], common.bounds()));
         let call =
           cx.mutate_stmt(|place| quote!(<#ty as #c::Set>::extend_from(#place, __vitrina_iter);));
         (
@@ -798,7 +983,7 @@ fn members_rows(
       }
       SetRow::Retain => {
         predicates.extend(set.clone());
-        predicates.extend(sized_of(&[&member_slot]));
+        predicates.extend(sized_of(cx, &[&member_slot], common.bounds()));
         let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Set>::retain(#place, __vitrina_f);));
         (
           Receiver::Mut,

@@ -15,3 +15,4 @@ mod model_accessors;
 mod options;
 mod rules;
 mod setters;
+mod tables;

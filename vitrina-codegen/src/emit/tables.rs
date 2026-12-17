@@ -48,12 +48,13 @@ use super::{
   names::{Registry, method_ident, unraw},
   predicate_subject, push_unique_tokens,
   setters::{Built, finish, push_must_use},
+  table_generics,
 };
 use crate::{
   EntrySite, ModelError, Rule,
   model::{
     CommonOptions, FieldModel, FieldShape, GeneratedParam, MapRow, MapShape, SetRow, SetShape,
-    ShapeWord, canonical, mentions_generic, same_type,
+    ShapeWord, canonical, same_type,
   },
 };
 
@@ -141,22 +142,28 @@ fn set_slots(row: SetRow) -> &'static [SlotName] {
   }
 }
 
-/// Whether this slot reads the equalities of concrete storage, as opposed to binding a stated
-/// type or bounding a projection of generic storage directly.
-fn slot_reads_equalities(
+/// A stated ordinary type, or the field's projection classified by the field's dependencies.
+#[derive(Clone, Copy)]
+enum SlotKind {
+  Ordinary,
+  ConcreteProjection,
+  GenericProjection,
+}
+
+fn slot_kind(
   stated: Option<&Type>,
   field: &FieldModel,
   generics: &Generics,
   crate_path: &Path,
   shape: ShapeTrait,
   item: &str,
-) -> bool {
-  match stated {
-    None => !field.mentions_generic(generics),
-    Some(stated) => {
-      !mentions_generic(stated, generics)
-        && own_projection(stated, field.ty(), crate_path, shape) == Some(item)
-    }
+) -> SlotKind {
+  if stated.is_some_and(|ty| own_projection(ty, field.ty(), crate_path, shape) != Some(item)) {
+    SlotKind::Ordinary
+  } else if table_generics::mentions(field.ty(), generics) {
+    SlotKind::GenericProjection
+  } else {
+    SlotKind::ConcreteProjection
   }
 }
 
@@ -185,10 +192,10 @@ impl Slot {
     let generics = cx.item.generics;
     let alias = Ident::new(item, Span::call_site());
     let mut sized = Vec::new();
-    let reads_equalities = slot_reads_equalities(stated, cx.field, generics, c, shape, item);
+    let kind = slot_kind(stated, cx.field, generics, c, shape, item);
     let Some(stated) = stated else {
       let ty = quote!(#c::#alias<#field>);
-      let equated = if reads_equalities {
+      let equated = if matches!(kind, SlotKind::ConcreteProjection) {
         item_equalities(cx, shape, item, &mut sized);
         Some((shape, item))
       } else {
@@ -203,18 +210,20 @@ impl Slot {
         equated,
       };
     };
-    let own = own_projection(stated, field, c, shape) == Some(item);
     let mut equated = None;
-    if mentions_generic(stated, generics) {
-      sized_and_well_formed(stated, generics, &mut sized);
-    } else if reads_equalities {
-      item_equalities(cx, shape, item, &mut sized);
-      equated = Some((shape, item));
+    match kind {
+      SlotKind::ConcreteProjection => {
+        item_equalities(cx, shape, item, &mut sized);
+        equated = Some((shape, item));
+      }
+      SlotKind::Ordinary | SlotKind::GenericProjection => {
+        sized_and_well_formed(stated, generics, &mut sized);
+      }
     }
     Self {
       ty: stated.to_token_stream(),
       by_ref: borrow_target(c, stated),
-      binding: (!own).then(|| quote!(#alias = #stated)),
+      binding: matches!(kind, SlotKind::Ordinary).then(|| quote!(#alias = #stated)),
       sized,
       equated,
     }
@@ -239,7 +248,7 @@ fn sized_of(cx: &FieldCx<'_>, slots: &[&Slot], row: &[WherePredicate]) -> Vec<To
 /// `ty: Sized`, and the `Sized` bounds its well-formedness needs, each where the type names a
 /// parameter of the item.
 fn sized_and_well_formed(ty: &Type, generics: &Generics, out: &mut Vec<TokenStream>) {
-  if !mentions_generic(ty, generics) {
+  if !table_generics::mentions(ty, generics) {
     return;
   }
   let subject = predicate_subject(ty);
@@ -398,7 +407,7 @@ fn bounds_well_formed<P>(
 /// path in a signature: rustc does not check those, and a bound on one would name a lifetime
 /// outside its binder. The elements nested in it still need theirs.
 fn element(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
-  if !mentions_generic(ty, scope.generics) {
+  if !table_generics::mentions(ty, scope.generics) {
     return;
   }
   let escapes = names_bound_lifetime(ty, &scope.bound, scope.in_signature)
@@ -644,7 +653,10 @@ pub(crate) fn check_shape_binders(
                    row_key: &'static str,
                    row_bounds: &[WherePredicate]| {
     let reads = reads_equalities[slot.index()].get_or_insert_with(|| {
-      slot_reads_equalities(stated, field, generics, crate_path, shape, slot.item())
+      matches!(
+        slot_kind(stated, field, generics, crate_path, shape, slot.item()),
+        SlotKind::ConcreteProjection
+      )
     });
     if !*reads {
       return Ok(());
@@ -846,7 +858,7 @@ fn map_rows(
   let c = cx.item.crate_path;
   let ty = cx.ty();
   let subject = predicate_subject(ty);
-  let generic = cx.field.mentions_generic(cx.item.generics);
+  let generic = table_generics::mentions(ty, cx.item.generics);
   let item = Ident::new(GeneratedParam::Item.name(), Span::call_site());
   let singular = shape.singular().map(unraw);
 
@@ -1087,7 +1099,7 @@ fn members_rows(
   let c = cx.item.crate_path;
   let ty = cx.ty();
   let subject = predicate_subject(ty);
-  let generic = cx.field.mentions_generic(cx.item.generics);
+  let generic = table_generics::mentions(ty, cx.item.generics);
   let item = Ident::new(GeneratedParam::Item.name(), Span::call_site());
   let singular = shape.singular().map(unraw);
 

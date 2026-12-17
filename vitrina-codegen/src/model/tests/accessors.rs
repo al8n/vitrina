@@ -4,8 +4,9 @@ use syn::{Attribute, ExprPath, Path, Type, Visibility, WherePredicate, parse_quo
 
 use super::{field, ident};
 use crate::{
-  CommonOptions, CtorModel, DebugOut, Family, FieldShape, PinnedView, StructModel, StructShape,
-  VecKey, VecMethodSpec, VecShape, VecTable, ViewImpl, ViewSpec,
+  CommonOptions, CtorModel, DebugOut, Families, Family, FieldShape, MapMethodSpec, MapRow,
+  MapShape, MapTable, PinnedView, SetMethodSpec, SetRow, SetShape, SetTable, StructModel,
+  StructShape, VecKey, VecMethodSpec, VecShape, VecTable, ViewImpl, ViewSpec,
 };
 
 #[test]
@@ -194,4 +195,76 @@ fn a_pinned_view() {
   let view = ViewSpec::Pinned(pinned);
   let ty: Type = parse_quote!(&[u8]);
   assert!(matches!(view, ViewSpec::Pinned(ref pinned) if *pinned.ty() == ty));
+}
+
+#[test]
+fn the_map_and_members_tables_by_row() {
+  let mut table = MapTable::new();
+  for &row in MapRow::ALL {
+    assert_eq!(table.row(row), &MapMethodSpec::new());
+  }
+  assert!(table.take());
+  table.row_mut(MapRow::Len).set_enabled(true);
+  table.set_row(MapRow::Remove, MapMethodSpec::new().with_enabled(false));
+  let table = table
+    .with_row(
+      MapRow::Get,
+      MapMethodSpec::new().with_common(CommonOptions::new().with_rename(ident("score_of"))),
+    )
+    .with_take(false);
+  assert_eq!(table.row(MapRow::Len).enabled(), Some(true));
+  assert_eq!(table.row(MapRow::Remove).enabled(), Some(false));
+  assert_eq!(
+    table.row(MapRow::Get).common().rename(),
+    Some(&ident("score_of"))
+  );
+  assert_eq!(
+    table.row(MapRow::GetMut).enabled(),
+    None,
+    "rows are distinct"
+  );
+  assert!(!table.take());
+
+  let mut table = SetTable::new();
+  for &row in SetRow::ALL {
+    assert_eq!(table.row(row), &SetMethodSpec::new());
+  }
+  table
+    .set_take(false)
+    .row_mut(SetRow::Contains)
+    .set_enabled(true);
+  assert_eq!(table.row(SetRow::Contains).enabled(), Some(true));
+  assert_eq!(
+    table.row(SetRow::Insert).enabled(),
+    None,
+    "rows are distinct"
+  );
+  assert!(!table.take());
+}
+
+#[test]
+fn the_map_and_members_shapes_and_families_parts() {
+  let key: Type = parse_quote!(String);
+  let value: Type = parse_quote!(u32);
+  let mut shape = MapShape::new()
+    .with_singular(ident("score"))
+    .with_key(key.clone());
+  shape.set_value(value.clone());
+  assert_eq!(shape.singular(), Some(&ident("score")));
+  assert_eq!((shape.key(), shape.value()), (Some(&key), Some(&value)));
+  assert_eq!(shape.take_key(), Some(key.clone()));
+  assert_eq!(shape.key(), None);
+
+  let shape = SetShape::new()
+    .with_singular(ident("tag"))
+    .with_member(key.clone());
+  assert_eq!(shape.singular(), Some(&ident("tag")));
+  assert_eq!(shape.member(), Some(&key));
+
+  let mut families = Families::new();
+  families.map_mut().row_mut(MapRow::Len).set_enabled(true);
+  let families = families.with_members(SetTable::new().with_take(false));
+  assert_eq!(families.map().row(MapRow::Len).enabled(), Some(true));
+  assert!(!families.members().take());
+  assert!(families.vec().take(), "the parts are distinct");
 }

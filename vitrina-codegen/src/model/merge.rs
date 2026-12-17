@@ -9,7 +9,7 @@
 //!   view as a whole;
 //! - an extra method, an entry with a `name`, inherits only the visibility of the type-level
 //!   entry;
-//! - a type-level `vec(...)` gives the rows' switch defaults only;
+//! - a type-level `vec(...)`, `map(...)` or `members(...)` gives the rows' switch defaults only;
 //! - a family that a shape word switches on merges like any other, so a type-level `skip(...)`
 //!   reaches it.
 
@@ -19,8 +19,9 @@ use syn::{Attribute, Generics, Meta, Path, Type, Visibility, ext::IdentExt, pars
 
 use super::{
   CommonOptions, Conversion, CtorModel, CtorRole, DefaultMode, DefaultSource, EnumModel, Families,
-  Family, FieldIdent, FieldModel, FieldShape, Init, SetterSpec, StructModel, StructShape,
-  VariantFamilies, VariantFamily, VariantModel, VariantShape, VecKey, VecTable, ViewSpec, WithSpec,
+  Family, FieldIdent, FieldModel, FieldShape, Init, MapRow, MapTable, SetRow, SetTable, SetterSpec,
+  ShapeWord, StructModel, StructShape, VariantFamilies, VariantFamily, VariantModel, VariantShape,
+  VecKey, VecTable, ViewSpec, WithSpec,
   spec::{FamilySpec, ViewRole},
   strings,
 };
@@ -31,8 +32,8 @@ impl StructModel {
   /// methods to generate.
   ///
   /// In the result each family's list holds exactly the methods to generate, the default one
-  /// first, and `skip` is spent. Each row of the `vec` table is switched on or off. Each `set`
-  /// and `with` states whether it wraps the value in `Some`.
+  /// first, and `skip` is spent. Each row of the `vec`, `map` and `members` tables is switched on
+  /// or off. Each `set` and `with` states whether it wraps the value in `Some`.
   ///
   /// # Errors
   ///
@@ -199,6 +200,16 @@ impl StructModel {
             push_syntax(&mut out, site.clone(), element);
           }
         }
+        FieldShape::Map(shape) => {
+          for ty in [shape.key(), shape.value()].into_iter().flatten() {
+            push_syntax(&mut out, site.clone(), ty);
+          }
+        }
+        FieldShape::Members(shape) => {
+          if let Some(member) = shape.member() {
+            push_syntax(&mut out, site.clone(), member);
+          }
+        }
         FieldShape::Plain => {}
       }
       families_syntax(field.families(), &site, &mut out);
@@ -280,10 +291,8 @@ impl StructModel {
       if let Some(rename) = field.rename() {
         names.push((site.clone(), rename));
       }
-      if let FieldShape::Vec(shape) = field.shape() {
-        if let Some(singular) = shape.singular() {
-          names.push((site.clone(), singular));
-        }
+      if let Some(singular) = table_singular(field.shape()) {
+        names.push((site.clone(), singular));
       }
       for (at, name) in family_names(field.families()) {
         names.push((site.clone().with_entry(at), name));
@@ -925,6 +934,8 @@ struct FieldCx<'a> {
   site: &'a Site,
   is_option: bool,
   is_vec: bool,
+  is_map: bool,
+  is_members: bool,
   bare_generic: bool,
 }
 
@@ -951,6 +962,8 @@ fn merge_field(
     site,
     is_option: matches!(field.shape(), FieldShape::Option(_)),
     is_vec: matches!(field.shape(), FieldShape::Vec(_)),
+    is_map: matches!(field.shape(), FieldShape::Map(_)),
+    is_members: matches!(field.shape(), FieldShape::Members(_)),
     bare_generic: field.is_bare_generic(generics),
   };
   let skips = |family: Family| (defaults.skips_family(family), own.skips_family(family));
@@ -1013,21 +1026,29 @@ fn merge_field(
   let mut maybe_sets = family!(Family::MaybeSet, maybe_sets, false);
   let mut maybe_withs = family!(Family::MaybeWith, maybe_withs, false);
   let withouts = family!(Family::Without, withouts, false);
-  if cx.is_vec
-    && !defaults.vec().take()
-    && !defaults.takes().is_empty()
-    && !own.skips_family(Family::Take)
-    && !own
-      .takes()
-      .iter()
-      .any(|spec| spec.common().name().is_none())
-  {
-    return Err(ModelError::new(
-      Site::item().with_entry(EntrySite::new("vec", 0).with_option("take")),
-      Rule::SkipWithEntry("take"),
-    ));
+  // The table's word switches `take` on, unless the type-level table switches that default off.
+  // Beside a type-level `take` entry, that switch is a conflict for the field to settle.
+  let table_take = match field.shape() {
+    FieldShape::Vec(_) => Some((ShapeWord::Vec, defaults.vec().take())),
+    FieldShape::Map(_) => Some((ShapeWord::Map, defaults.map().take())),
+    FieldShape::Members(_) => Some((ShapeWord::Members, defaults.members().take())),
+    FieldShape::Plain | FieldShape::Option(_) => None,
+  };
+  if let Some((word, false)) = table_take {
+    if !defaults.takes().is_empty()
+      && !own.skips_family(Family::Take)
+      && !own
+        .takes()
+        .iter()
+        .any(|spec| spec.common().name().is_none())
+    {
+      return Err(ModelError::new(
+        Site::item().with_entry(EntrySite::new(word.word(), 0).with_option("take")),
+        Rule::SkipWithEntry("take"),
+      ));
+    }
   }
-  let takes = family!(Family::Take, takes, cx.is_vec && defaults.vec().take());
+  let takes = family!(Family::Take, takes, matches!(table_take, Some((_, true))));
   let toggles = family!(Family::Toggle, toggles, false);
   let set_ifs = family!(Family::SetIf, set_ifs, false);
   let with_ifs = family!(Family::WithIf, with_ifs, false);
@@ -1044,6 +1065,8 @@ fn merge_field(
   }
 
   let vec = merge_vec(defaults, field, &cx)?;
+  let map = merge_map(defaults, field, &cx)?;
+  let members = merge_members(defaults, field, &cx)?;
 
   let mut families = Families::new();
   families
@@ -1063,7 +1086,9 @@ fn merge_field(
     .set_toggles(specs(toggles))
     .set_set_ifs(specs(set_ifs))
     .set_with_ifs(specs(with_ifs))
-    .set_vec(vec);
+    .set_vec(vec)
+    .set_map(map)
+    .set_members(members);
   Ok(field.clone().with_families(families))
 }
 
@@ -1301,6 +1326,153 @@ fn merge_vec(
   Ok(table)
 }
 
+/// Merges the `map` table: each row's switch.
+fn merge_map(
+  defaults: &Families,
+  field: &FieldModel,
+  cx: &FieldCx<'_>,
+) -> Result<MapTable, ModelError> {
+  let own = field.families();
+  let has_singular = matches!(field.shape(), FieldShape::Map(shape) if shape.singular().is_some());
+  let mut table = MapTable::new();
+  for &row in MapRow::ALL {
+    let spec = own.map().row(row);
+    let enabled = merge_table_row(
+      defaults,
+      own,
+      TableRow {
+        word: ShapeWord::Map,
+        has_word: cx.is_map,
+        key: row.key(),
+        family: Family::Map(row),
+        enabled: spec.enabled(),
+        common: spec.common(),
+        inherited: defaults.map().row(row).enabled(),
+        on_by_default: row.on_by_default(),
+        needs_singular: row.needs_singular(),
+        has_singular,
+      },
+      cx.site,
+    )?;
+    let mut merged = spec.clone();
+    merged.set_enabled(enabled);
+    table.set_row(row, merged);
+  }
+  Ok(table)
+}
+
+/// Merges the `members` table: each row's switch.
+fn merge_members(
+  defaults: &Families,
+  field: &FieldModel,
+  cx: &FieldCx<'_>,
+) -> Result<SetTable, ModelError> {
+  let own = field.families();
+  let has_singular =
+    matches!(field.shape(), FieldShape::Members(shape) if shape.singular().is_some());
+  let mut table = SetTable::new();
+  for &row in SetRow::ALL {
+    let spec = own.members().row(row);
+    let enabled = merge_table_row(
+      defaults,
+      own,
+      TableRow {
+        word: ShapeWord::Members,
+        has_word: cx.is_members,
+        key: row.key(),
+        family: Family::Members(row),
+        enabled: spec.enabled(),
+        common: spec.common(),
+        inherited: defaults.members().row(row).enabled(),
+        on_by_default: row.on_by_default(),
+        needs_singular: row.needs_singular(),
+        has_singular,
+      },
+      cx.site,
+    )?;
+    let mut merged = spec.clone();
+    merged.set_enabled(enabled);
+    table.set_row(row, merged);
+  }
+  Ok(table)
+}
+
+/// One row of a field's `map` or `members` table, as its merge reads it.
+struct TableRow<'a> {
+  /// The table's word, and whether the field has it.
+  word: ShapeWord,
+  has_word: bool,
+  /// The row's key, and its family.
+  key: &'static str,
+  family: Family,
+  /// The field's own entry of the row: its switch and its options.
+  enabled: Option<bool>,
+  common: &'a CommonOptions,
+  /// The type-level switch of the row.
+  inherited: Option<bool>,
+  on_by_default: bool,
+  /// Whether the row exists only with a singular, and whether the field has one.
+  needs_singular: bool,
+  has_singular: bool,
+}
+
+/// The switch of one row of a `map` or `members` table: the field's own entry, then its `skip`,
+/// the type's `skip`, the type-level switch and the row's default. An entry of the row is refused
+/// on a field without the word, with a `name` or with `const`, beside a `skip` of it, and, for the
+/// append builder, on a field without a singular.
+fn merge_table_row(
+  defaults: &Families,
+  own: &Families,
+  row: TableRow<'_>,
+  site: &Site,
+) -> Result<bool, ModelError> {
+  let at = EntrySite::new(row.key, 0);
+  if !row.has_word {
+    if row.enabled.is_some() || !row.common.is_empty() {
+      return Err(refuse(site, at, Rule::NeedsShape(row.word, row.key)));
+    }
+    return Ok(false);
+  }
+  if row.common.name().is_some() {
+    return Err(refuse(
+      site,
+      at.with_option("name"),
+      Rule::OptionNotAllowed("name"),
+    ));
+  }
+  if row.common.constness() == Some(true) {
+    return Err(refuse(
+      site,
+      at.with_option("const"),
+      Rule::ConstTableMethod(row.word, row.key),
+    ));
+  }
+  let field_skips = own.skips_family(row.family);
+  if field_skips && row.enabled == Some(true) {
+    return Err(refuse(site, at, Rule::SkipWithEntry(row.key)));
+  }
+  let mut enabled = if field_skips {
+    false
+  } else if let Some(enabled) = row.enabled {
+    enabled
+  } else if defaults.skips_family(row.family) {
+    false
+  } else if let Some(enabled) = row.inherited {
+    enabled
+  } else {
+    row.on_by_default
+  };
+  if row.needs_singular && !row.has_singular {
+    if row.enabled == Some(true) {
+      // The rule cannot name the table, so its site does.
+      let at = EntrySite::new(row.word.word(), 0).with_option(row.key);
+      return Err(refuse(site, at, Rule::AppendWithoutItem));
+    }
+    enabled = false;
+  }
+  Ok(enabled)
+}
+
 fn merge_variant(
   defaults: &VariantFamilies,
   variant: &VariantModel,
@@ -1368,7 +1540,8 @@ fn needs_payload<S: FamilySpec>(
 }
 
 /// The type-level entries of a struct: at most one per family, no option that belongs to one
-/// field, no family both skipped and asked for, and switches only in `vec(...)`.
+/// field, no family both skipped and asked for, and switches only in `vec(...)`, `map(...)` and
+/// `members(...)`.
 fn check_type_level(defaults: &Families) -> Result<(), ModelError> {
   type_level_family(defaults.getters(), defaults.skips_family(Family::Get))?;
   type_level_family(defaults.muts(), defaults.skips_family(Family::Mut))?;
@@ -1408,6 +1581,53 @@ fn check_type_level(defaults: &Families) -> Result<(), ModelError> {
         Rule::SkipWithEntry(key.key()),
       ));
     }
+  }
+  for &row in MapRow::ALL {
+    let spec = defaults.map().row(row);
+    type_level_table_row(
+      defaults,
+      ShapeWord::Map,
+      row.key(),
+      Family::Map(row),
+      spec.enabled(),
+      spec.common(),
+    )?;
+  }
+  for &row in SetRow::ALL {
+    let spec = defaults.members().row(row);
+    type_level_table_row(
+      defaults,
+      ShapeWord::Members,
+      row.key(),
+      Family::Members(row),
+      spec.enabled(),
+      spec.common(),
+    )?;
+  }
+  Ok(())
+}
+
+/// A type-level row of the `map` or `members` table: a switch, and no option.
+fn type_level_table_row(
+  defaults: &Families,
+  word: ShapeWord,
+  key: &'static str,
+  family: Family,
+  enabled: Option<bool>,
+  common: &CommonOptions,
+) -> Result<(), ModelError> {
+  let at = EntrySite::new(key, 0);
+  if let Some(option) = common.first_set() {
+    return Err(ModelError::new(
+      Site::item().with_entry(at.with_option(option)),
+      Rule::TableOptionAtTypeLevel(word, option),
+    ));
+  }
+  if enabled == Some(true) && defaults.skips_family(family) {
+    return Err(ModelError::new(
+      Site::item().with_entry(at),
+      Rule::SkipWithEntry(key),
+    ));
   }
   Ok(())
 }
@@ -2021,7 +2241,7 @@ fn conversions_syntax<S: FamilySpec>(
   }
 }
 
-/// Everything a field's families hold, the rows of its `vec` table included.
+/// Everything a field's families hold, the rows of its tables included.
 fn families_syntax(families: &Families, site: &Site, out: &mut Vec<CheckedSyntax>) {
   roles_syntax(families.getters(), site, out);
   roles_syntax(families.muts(), site, out);
@@ -2042,6 +2262,14 @@ fn families_syntax(families: &Families, site: &Site, out: &mut Vec<CheckedSyntax
   for key in VecKey::ALL {
     let at = EntrySite::new(key.key(), 0);
     common_syntax(families.vec().row(key).common(), site, at, out);
+  }
+  for &row in MapRow::ALL {
+    let at = EntrySite::new(row.key(), 0);
+    common_syntax(families.map().row(row).common(), site, at, out);
+  }
+  for &row in SetRow::ALL {
+    let at = EntrySite::new(row.key(), 0);
+    common_syntax(families.members().row(row).common(), site, at, out);
   }
 }
 
@@ -2094,8 +2322,7 @@ fn entry_names<S: FamilySpec>(specs: &[S]) -> impl Iterator<Item = (EntrySite, &
   })
 }
 
-/// The `name` and `rename` of every entry of a field's families, the rows of its `vec` table
-/// included.
+/// The `name` and `rename` of every entry of a field's families, the rows of its tables included.
 fn family_names(families: &Families) -> Vec<(EntrySite, &Ident)> {
   let mut names: Vec<(EntrySite, &Ident)> = entry_names(families.getters())
     .chain(entry_names(families.muts()))
@@ -2114,11 +2341,23 @@ fn family_names(families: &Families) -> Vec<(EntrySite, &Ident)> {
     .chain(entry_names(families.set_ifs()))
     .chain(entry_names(families.with_ifs()))
     .collect();
-  for key in VecKey::ALL {
-    let common = families.vec().row(key).common();
+  let rows = VecKey::ALL
+    .into_iter()
+    .map(|key| (key.key(), families.vec().row(key).common()))
+    .chain(
+      MapRow::ALL
+        .iter()
+        .map(|&row| (row.key(), families.map().row(row).common())),
+    )
+    .chain(
+      SetRow::ALL
+        .iter()
+        .map(|&row| (row.key(), families.members().row(row).common())),
+    );
+  for (key, common) in rows {
     for (option, name) in [("name", common.name()), ("rename", common.rename())] {
       if let Some(name) = name {
-        names.push((EntrySite::new(key.key(), 0).with_option(option), name));
+        names.push((EntrySite::new(key, 0).with_option(option), name));
       }
     }
   }
@@ -2268,10 +2507,16 @@ fn generates_any(families: &Families) -> bool {
     || VecKey::ALL
       .into_iter()
       .any(|key| families.vec().row(key).enabled() == Some(true))
+    || MapRow::ALL
+      .iter()
+      .any(|&row| families.map().row(row).enabled() == Some(true))
+    || SetRow::ALL
+      .iter()
+      .any(|&row| families.members().row(row).enabled() == Some(true))
 }
 
 /// The word of the first family that a set of type-level entries asks for: an entry, or a row of
-/// the `vec` table.
+/// a table.
 fn first_written_family(defaults: &Families) -> Option<&'static str> {
   let written = [
     (!defaults.getters().is_empty(), Family::Get),
@@ -2295,6 +2540,18 @@ fn first_written_family(defaults: &Families) -> Option<&'static str> {
     .into_iter()
     .find_map(|(written, family)| written.then_some(family.word()))
     .or_else(|| defaults.vec().is_written().then_some("vec"))
+    .or_else(|| defaults.map().is_written().then_some("map"))
+    .or_else(|| defaults.members().is_written().then_some("members"))
+}
+
+/// The singular of a field's table, `item = …`, if the field has a table and the table one.
+fn table_singular(shape: &FieldShape) -> Option<&Ident> {
+  match shape {
+    FieldShape::Vec(shape) => shape.singular(),
+    FieldShape::Map(shape) => shape.singular(),
+    FieldShape::Members(shape) => shape.singular(),
+    FieldShape::Plain | FieldShape::Option(_) => None,
+  }
 }
 
 /// The `name` or the `rename` of an entry whose method has a name of its own.

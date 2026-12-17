@@ -15,7 +15,9 @@ mod default;
 mod field;
 mod generics;
 mod item;
+mod map;
 pub(crate) mod merge;
+mod set;
 mod spec;
 pub(crate) mod strings;
 mod variant;
@@ -28,10 +30,14 @@ pub use default::{
   DefaultConstSpec, DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, DefaultSources,
   FieldDefault,
 };
-pub use field::{Families, FieldIdent, FieldModel, FieldShape, OptionShape, VecShape};
+pub use field::{
+  Families, FieldIdent, FieldModel, FieldShape, MapShape, OptionShape, SetShape, VecShape,
+};
 pub use generics::GeneratedParam;
 pub(crate) use generics::{is_bare_param, mentions_generic};
 pub use item::{DebugOut, EnumModel, ItemModel, StructModel, StructShape, ViewImpl};
+pub use map::{MapMethodSpec, MapTable};
+pub use set::{SetMethodSpec, SetTable};
 pub use spec::{
   ClearSpec, Conversion, FnConversion, GetterSpec, IntoSpec, MaybeSetSpec, MaybeWithSpec, MutSpec,
   PinnedView, RefMutSpec, RefSpec, SetIfSpec, SetterSpec, TakeSpec, ToggleSpec, TryIntoConversion,
@@ -40,7 +46,7 @@ pub use spec::{
 pub use strings::{AsStrSpec, FromStrMode, FromStrSpec, RenameRule};
 pub use variant::{IsSpec, TryUnwrapSpec, UnwrapSpec, VariantFamilies, VariantModel, VariantShape};
 pub use vec::{VecMethodSpec, VecTable};
-pub use words::{Family, ShapeWord, VariantFamily, VecKey};
+pub use words::{Family, MapRow, SetRow, ShapeWord, VariantFamily, VecKey};
 
 #[cfg(test)]
 mod tests;

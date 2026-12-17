@@ -1,6 +1,9 @@
-//! Tests for the shape words and the `vec` table.
+//! Tests for the shape words and the rows of the `vec`, `map` and `members` tables.
 
-use crate::{Family, FieldShape, OptionShape, ShapeWord, VariantFamily, VecKey, VecShape};
+use crate::{
+  Family, FieldShape, MapRow, MapShape, OptionShape, SetRow, SetShape, ShapeWord, VariantFamily,
+  VecKey, VecShape,
+};
 
 #[test]
 fn option_needs_changes_and_switches_on() {
@@ -47,18 +50,85 @@ fn vec_needs_changes_and_switches_on() {
 }
 
 #[test]
+fn map_needs_changes_and_switches_on() {
+  let word = ShapeWord::Map;
+  assert_eq!(word.word(), "map");
+
+  let rows: Vec<Family> = MapRow::ALL.iter().copied().map(Family::Map).collect();
+  assert_eq!(
+    word.needed_by(),
+    rows,
+    "every row of the table, and not `take`"
+  );
+  assert_eq!(word.changes(), [Family::Clear, Family::Without]);
+  let on: Vec<Family> = [
+    MapRow::Insert,
+    MapRow::With,
+    MapRow::Extend,
+    MapRow::Remove,
+    MapRow::Retain,
+  ]
+  .into_iter()
+  .map(Family::Map)
+  .chain([Family::Take])
+  .collect();
+  assert_eq!(word.switches_on(), on);
+}
+
+#[test]
+fn members_needs_changes_and_switches_on() {
+  let word = ShapeWord::Members;
+  assert_eq!(word.word(), "members");
+
+  let rows: Vec<Family> = SetRow::ALL.iter().copied().map(Family::Members).collect();
+  assert_eq!(
+    word.needed_by(),
+    rows,
+    "every row of the table, and not `take`"
+  );
+  assert_eq!(word.changes(), [Family::Clear, Family::Without]);
+  let on: Vec<Family> = [
+    SetRow::Insert,
+    SetRow::With,
+    SetRow::Extend,
+    SetRow::Remove,
+    SetRow::Retain,
+  ]
+  .into_iter()
+  .map(Family::Members)
+  .chain([Family::Take])
+  .collect();
+  assert_eq!(word.switches_on(), on);
+}
+
+#[test]
 fn every_family_names_the_word_it_needs() {
-  for word in ShapeWord::ALL {
+  for &word in ShapeWord::WORDS {
     for family in word.needed_by() {
       assert_eq!(family.needs(), Some(word), "{family:?}");
     }
   }
-  for family in Family::WORDS {
-    let needed = ShapeWord::ALL
+  let rows = VecKey::ALL
+    .into_iter()
+    .map(Family::Vec)
+    .chain(MapRow::ALL.iter().copied().map(Family::Map))
+    .chain(SetRow::ALL.iter().copied().map(Family::Members));
+  for family in Family::WORDS.into_iter().chain(rows) {
+    let needed = ShapeWord::WORDS
       .iter()
       .any(|word| word.needed_by().contains(&family));
     assert_eq!(family.needs().is_some(), needed, "{family:?}");
   }
+}
+
+#[test]
+fn the_shape_words() {
+  let words: Vec<&str> = ShapeWord::WORDS.iter().map(|word| word.word()).collect();
+  assert_eq!(words, ["option", "vec", "map", "members"]);
+  // `ALL` keeps 0.1.0's type and value: an array of the two words that 0.1.0 had.
+  #[allow(deprecated)]
+  let [first, second] = ShapeWord::ALL;
+  assert_eq!((first, second), (ShapeWord::Option, ShapeWord::Vec));
 }
 
 #[test]
@@ -71,6 +141,14 @@ fn a_shape_has_its_word() {
   assert_eq!(
     FieldShape::Vec(VecShape::new()).word(),
     Some(ShapeWord::Vec)
+  );
+  assert_eq!(
+    FieldShape::Map(MapShape::new()).word(),
+    Some(ShapeWord::Map)
+  );
+  assert_eq!(
+    FieldShape::Members(SetShape::new()).word(),
+    Some(ShapeWord::Members)
   );
 }
 
@@ -215,4 +293,192 @@ fn the_family_words() {
     .map(VariantFamily::word)
     .collect();
   assert_eq!(words, ["is", "unwrap", "try_unwrap"]);
+}
+
+#[test]
+fn the_map_keys_with_take_are_the_designs_eleven() {
+  let keys: Vec<&str> = MapRow::ALL
+    .iter()
+    .map(|row| row.key())
+    .chain([Family::Take.word()])
+    .collect();
+  assert_eq!(
+    keys,
+    [
+      "len",
+      "is_empty",
+      "get",
+      "get_mut",
+      "contains_key",
+      "insert",
+      "with",
+      "extend",
+      "remove",
+      "retain",
+      "take",
+    ]
+  );
+  for (index, &row) in MapRow::ALL.iter().enumerate() {
+    assert_eq!(row.index(), index);
+    assert_eq!(Family::Map(row).word(), row.key());
+  }
+}
+
+#[test]
+fn the_members_keys_with_take_are_the_designs_nine() {
+  let keys: Vec<&str> = SetRow::ALL
+    .iter()
+    .map(|row| row.key())
+    .chain([Family::Take.word()])
+    .collect();
+  assert_eq!(
+    keys,
+    [
+      "len", "is_empty", "contains", "insert", "with", "extend", "remove", "retain", "take",
+    ]
+  );
+  for (index, &row) in SetRow::ALL.iter().enumerate() {
+    assert_eq!(row.index(), index);
+    assert_eq!(Family::Members(row).word(), row.key());
+  }
+}
+
+#[test]
+fn the_map_and_members_defaults() {
+  let on: Vec<MapRow> = MapRow::ALL
+    .iter()
+    .copied()
+    .filter(|row| row.on_by_default())
+    .collect();
+  assert_eq!(
+    on,
+    [
+      MapRow::Insert,
+      MapRow::With,
+      MapRow::Extend,
+      MapRow::Remove,
+      MapRow::Retain
+    ]
+  );
+  let on: Vec<SetRow> = SetRow::ALL
+    .iter()
+    .copied()
+    .filter(|row| row.on_by_default())
+    .collect();
+  assert_eq!(
+    on,
+    [
+      SetRow::Insert,
+      SetRow::With,
+      SetRow::Extend,
+      SetRow::Remove,
+      SetRow::Retain
+    ]
+  );
+
+  let needs_singular: Vec<MapRow> = MapRow::ALL
+    .iter()
+    .copied()
+    .filter(|row| row.needs_singular())
+    .collect();
+  assert_eq!(needs_singular, [MapRow::With]);
+  let needs_singular: Vec<SetRow> = SetRow::ALL
+    .iter()
+    .copied()
+    .filter(|row| row.needs_singular())
+    .collect();
+  assert_eq!(needs_singular, [SetRow::With]);
+
+  let mut_self: Vec<MapRow> = MapRow::ALL
+    .iter()
+    .copied()
+    .filter(|row| row.returns_mut_self())
+    .collect();
+  assert_eq!(mut_self, [MapRow::Extend, MapRow::Retain]);
+  let mut_self: Vec<SetRow> = SetRow::ALL
+    .iter()
+    .copied()
+    .filter(|row| row.returns_mut_self())
+    .collect();
+  assert_eq!(mut_self, [SetRow::Extend, SetRow::Retain]);
+}
+
+#[test]
+fn the_map_method_names() {
+  let names = |singular: Option<&str>| -> Vec<Option<String>> {
+    MapRow::ALL
+      .iter()
+      .map(|row| row.method_name("scores", singular))
+      .collect()
+  };
+  let some = |name: &str| Some(name.to_owned());
+
+  assert_eq!(
+    names(None),
+    [
+      some("scores_len"),
+      some("scores_is_empty"),
+      some("scores_get"),
+      some("scores_get_mut"),
+      some("scores_contains_key"),
+      some("scores_insert"),
+      None,
+      some("scores_extend"),
+      some("scores_remove"),
+      some("scores_retain"),
+    ]
+  );
+  assert_eq!(
+    names(Some("score")),
+    [
+      some("scores_len"),
+      some("scores_is_empty"),
+      some("get_score"),
+      some("get_score_mut"),
+      some("contains_score"),
+      some("insert_score"),
+      some("with_score"),
+      some("scores_extend"),
+      some("remove_score"),
+      some("scores_retain"),
+    ]
+  );
+}
+
+#[test]
+fn the_members_method_names() {
+  let names = |singular: Option<&str>| -> Vec<Option<String>> {
+    SetRow::ALL
+      .iter()
+      .map(|row| row.method_name("tags", singular))
+      .collect()
+  };
+  let some = |name: &str| Some(name.to_owned());
+
+  assert_eq!(
+    names(None),
+    [
+      some("tags_len"),
+      some("tags_is_empty"),
+      some("tags_contains"),
+      some("tags_insert"),
+      None,
+      some("tags_extend"),
+      some("tags_remove"),
+      some("tags_retain"),
+    ]
+  );
+  assert_eq!(
+    names(Some("tag")),
+    [
+      some("tags_len"),
+      some("tags_is_empty"),
+      some("contains_tag"),
+      some("insert_tag"),
+      some("with_tag"),
+      some("tags_extend"),
+      some("remove_tag"),
+      some("tags_retain"),
+    ]
+  );
 }

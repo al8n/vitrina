@@ -8,8 +8,9 @@ use crate::{
   AsStrSpec, ClearSpec, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultConstSpec,
   DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, EntrySite, EnumModel, Family,
   FieldDefault, FieldIdent, FieldModel, FieldShape, FnConversion, FromStrMode, FromStrSpec,
-  GetterSpec, Init, MaybeSetSpec, MaybeWithSpec, MutSpec, NameCollision, OptionShape, PinnedView,
-  RefSpec, RenameRule, Rule, SetterSpec, Site, StringCollision, StructModel, StructShape, TakeSpec,
+  GetterSpec, Init, MapMethodSpec, MapRow, MapShape, MaybeSetSpec, MaybeWithSpec, MutSpec,
+  NameCollision, OptionShape, PinnedView, RefSpec, RenameRule, Rule, SetMethodSpec, SetRow,
+  SetShape, SetterSpec, ShapeWord, Site, StringCollision, StructModel, StructShape, TakeSpec,
   TryIntoConversion, TryUnwrapSpec, UnwrapSpec, UpdateSpec, VariantModel, VariantShape, VecKey,
   VecMethodSpec, VecShape, ViewSpec, WithSpec, WithoutSpec,
 };
@@ -24,6 +25,14 @@ fn vec_field(name: &str) -> FieldModel {
 
 fn option_field(name: &str) -> FieldModel {
   field(name, parse_quote!(Option<u32>)).with_shape(FieldShape::Option(OptionShape::new()))
+}
+
+fn map_field(name: &str) -> FieldModel {
+  field(name, parse_quote!(HashMap<String, u32>)).with_shape(FieldShape::Map(MapShape::new()))
+}
+
+fn members_field(name: &str) -> FieldModel {
+  field(name, parse_quote!(BTreeSet<String>)).with_shape(FieldShape::Members(SetShape::new()))
 }
 
 fn fallible(error: bool) -> Conversion {
@@ -1041,12 +1050,142 @@ fn append_without_item() {
     site,
     Site::field(0, Some(ident("items"))).with_entry(EntrySite::new("with", 0))
   );
+  // The message names every table, since the rule cannot name the field's.
+  assert_eq!(
+    rule.to_string(),
+    "the append builder `with_<item>` needs a singular name: write `item = ...` in the field's \
+     table, as `vec(item = ...)`, `map(item = ...)` or `members(item = ...)`"
+  );
 
   // With a singular it is on.
   model.fields_mut()[0].set_shape(FieldShape::Vec(
     VecShape::new().with_singular(ident("item")),
   ));
   assert!(model.check().is_ok());
+}
+
+#[test]
+fn append_without_item_in_a_map_or_members_table_names_the_word_at_its_site() {
+  let mut model = model(vec![map_field("scores"), members_field("tags")]);
+  model.fields_mut()[0]
+    .families_mut()
+    .map_mut()
+    .set_row(MapRow::With, MapMethodSpec::new().with_enabled(true));
+  let (site, rule) = refusal(model.check());
+  assert_eq!(rule, Rule::AppendWithoutItem);
+  assert_eq!(
+    site,
+    Site::field(0, Some(ident("scores"))).with_entry(EntrySite::new("map", 0).with_option("with"))
+  );
+
+  model.fields_mut()[0].set_shape(FieldShape::Map(
+    MapShape::new().with_singular(ident("score")),
+  ));
+  model.fields_mut()[1]
+    .families_mut()
+    .members_mut()
+    .set_row(SetRow::With, SetMethodSpec::new().with_enabled(true));
+  let (site, rule) = refusal(model.check());
+  assert_eq!(rule, Rule::AppendWithoutItem);
+  assert_eq!(
+    site,
+    Site::field(1, Some(ident("tags")))
+      .with_entry(EntrySite::new("members", 0).with_option("with"))
+  );
+
+  model.fields_mut()[1].set_shape(FieldShape::Members(
+    SetShape::new().with_singular(ident("tag")),
+  ));
+  assert!(model.check().is_ok());
+}
+
+#[test]
+fn needs_shape() {
+  let mut model = model(vec![field("a", parse_quote!(HashMap<String, u32>))]);
+  model.fields_mut()[0]
+    .families_mut()
+    .map_mut()
+    .set_row(MapRow::Remove, MapMethodSpec::new().with_enabled(false));
+  let (site, rule) = refusal(model.check());
+  assert_eq!(rule, Rule::NeedsShape(ShapeWord::Map, "remove"));
+  assert_eq!(site.entry(), Some(&EntrySite::new("remove", 0)));
+  assert_eq!(
+    rule.to_string(),
+    "`remove` is a row of the `map` table: write `map` on the field"
+  );
+
+  // A `map` field is no `members` field.
+  let mut model = super::model(vec![map_field("scores")]);
+  model.fields_mut()[0]
+    .families_mut()
+    .members_mut()
+    .set_row(SetRow::Contains, SetMethodSpec::new().with_enabled(true));
+  assert_eq!(
+    rule_of(model.check()),
+    Rule::NeedsShape(ShapeWord::Members, "contains")
+  );
+}
+
+#[test]
+fn table_option_at_type_level() {
+  let mut model = model(vec![map_field("scores")]);
+  model.defaults_mut().map_mut().set_row(
+    MapRow::Get,
+    MapMethodSpec::new().with_common(CommonOptions::new().with_doc("d".into())),
+  );
+  let (site, rule) = refusal(model.check());
+  assert_eq!(rule, Rule::TableOptionAtTypeLevel(ShapeWord::Map, "doc"));
+  assert_eq!(
+    site,
+    Site::item().with_entry(EntrySite::new("get", 0).with_option("doc"))
+  );
+  assert_eq!(
+    rule.to_string(),
+    "at type level `map(...)` takes switches only, such as `len` or `remove = false`: `doc` \
+     belongs on a field"
+  );
+
+  // `item` at type level has no place in the model; a grammar refuses it with this rule.
+  assert!(
+    Rule::TableOptionAtTypeLevel(ShapeWord::Members, "item")
+      .to_string()
+      .contains("at type level `members(...)` takes switches only")
+  );
+}
+
+#[test]
+fn const_table_method() {
+  let mut model = model(vec![members_field("tags")]);
+  model.fields_mut()[0].families_mut().members_mut().set_row(
+    SetRow::Insert,
+    SetMethodSpec::new().with_common(constness()),
+  );
+  let (site, rule) = refusal(model.check());
+  assert_eq!(rule, Rule::ConstTableMethod(ShapeWord::Members, "insert"));
+  assert_eq!(
+    site.entry(),
+    Some(&EntrySite::new("insert", 0).with_option("const"))
+  );
+  assert_eq!(
+    rule.to_string(),
+    "the `members` methods are never const, and `insert` asks for `const`: the const reads are \
+     `x()` and `x_mut()`"
+  );
+}
+
+#[test]
+fn a_table_row_takes_no_name() {
+  let mut model = model(vec![map_field("scores")]);
+  model.fields_mut()[0].families_mut().map_mut().set_row(
+    MapRow::Insert,
+    MapMethodSpec::new().with_common(CommonOptions::new().with_name(ident("put"))),
+  );
+  let (site, rule) = refusal(model.check());
+  assert_eq!(rule, Rule::OptionNotAllowed("name"));
+  assert_eq!(
+    site.entry(),
+    Some(&EntrySite::new("insert", 0).with_option("name"))
+  );
 }
 
 // ---- constructors and `Default` ----
@@ -2081,6 +2220,23 @@ fn grammar_rules_name_their_cause() {
     (Rule::FnWithoutType, "needs `type`"),
     (Rule::TypeWithoutFn, "needs `fn`"),
     (Rule::OptionWithVec, "a nullable list is `option`-shaped"),
+    (
+      Rule::TwoShapeWords(ShapeWord::Option, ShapeWord::Map),
+      "`option` and `map` on one field: a field has one shape, and a nullable map or set takes \
+       `option` alone",
+    ),
+    (
+      Rule::UnknownTableKey(ShapeWord::Map, "push".into()),
+      "`push` is not a key of `map(...)`",
+    ),
+    (
+      Rule::UnknownTableKey(ShapeWord::Members, "get".into()),
+      "`get` is not a key of `members(...)`",
+    ),
+    (
+      Rule::TableOptionAtTypeLevel(ShapeWord::Map, "item"),
+      "`item` belongs on a field",
+    ),
     (
       Rule::UnknownVecKey("push_all".into()),
       "`push_all` is not a `vec` key",

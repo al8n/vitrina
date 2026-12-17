@@ -24,7 +24,9 @@ pub enum GeneratedParam {
   Value,
   /// `__VitrinaI`: the element of the `vec` row `contains`,
   /// `fn items_contains<__VitrinaI>(&self, v: &__VitrinaI) -> bool where F: Sequence<Item =
-  /// __VitrinaI>`.
+  /// __VitrinaI>`, and the borrowed key or member of a `map` or `members` lookup (`get`,
+  /// `get_mut`, `contains_key`, `contains`, `remove`),
+  /// `fn scores_get<__VitrinaI: ?Sized>(&self, key: &__VitrinaI) where F: MapLookup<__VitrinaI>`.
   Item,
   /// `'__vitrina`: the input lifetime of an enum's `try_from_str`,
   /// `const fn try_from_str<'__vitrina>(s: &'__vitrina str) -> Result<Self, ParseError<'__vitrina>>`.

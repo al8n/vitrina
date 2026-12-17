@@ -5,6 +5,8 @@ use core::fmt;
 use proc_macro2::Ident;
 use syn::ext::IdentExt;
 
+use crate::ShapeWord;
+
 /// A refusal: the rule a model breaks, and the site where it breaks it.
 ///
 /// It carries no span. A grammar maps the site back to the attribute it parsed and puts the caret
@@ -231,8 +233,8 @@ impl EntrySite {
 /// A rule of the model, the grammar or the emitters: each refusal has one name and one message.
 ///
 /// Some rules can only be broken in a grammar because the model cannot represent what they
-/// refuse, such as an unknown word or `option` beside `vec`. They are here so that a grammar
-/// reports them with the same names and messages.
+/// refuse, such as an unknown word or two shape words on one field. They are here so that a
+/// grammar reports them with the same names and messages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Rule {
@@ -320,8 +322,21 @@ pub enum Rule {
   VecOptionAtTypeLevel(&'static str),
   /// `const` on a row of the `vec` table.
   ConstVecMethod(&'static str),
-  /// The append builder on a field whose `vec` has no `item`.
+  /// The append builder on a field whose table has no `item`: `vec`, `map` or `members`. On a
+  /// `map` or `members` field the site's entry is the word, with the option `with`.
   AppendWithoutItem,
+  /// Two shape words on one field, other than `option` with `vec`, which is
+  /// [`OptionWithVec`](Rule::OptionWithVec) (grammar): a field has one shape.
+  TwoShapeWords(ShapeWord, ShapeWord),
+  /// A row of the `map` or `members` table, named by its key, on a field without that word.
+  NeedsShape(ShapeWord, &'static str),
+  /// A key that the `map` or `members` table does not have (grammar).
+  UnknownTableKey(ShapeWord, String),
+  /// An option of `map(...)` or `members(...)` at type level, which takes switches only; `item`
+  /// among them.
+  TableOptionAtTypeLevel(ShapeWord, &'static str),
+  /// `const` on a row of the `map` or `members` table.
+  ConstTableMethod(ShapeWord, &'static str),
 
   // ---- constructors and `Default` ----
   /// `try_new` without `error = E` (grammar).
@@ -502,7 +517,37 @@ impl fmt::Display for Rule {
          `x()` and `x_mut()`"
       ),
       Self::AppendWithoutItem => f.write_str(
-        "the append builder `with_<item>` needs a singular name: write `vec(item = ...)`",
+        "the append builder `with_<item>` needs a singular name: write `item = ...` in the \
+         field's table, as `vec(item = ...)`, `map(item = ...)` or `members(item = ...)`",
+      ),
+      Self::TwoShapeWords(first, second) => write!(
+        f,
+        "`{}` and `{}` on one field: a field has one shape, and a nullable map or set takes \
+         `option` alone",
+        first.word(),
+        second.word()
+      ),
+      Self::NeedsShape(word, row) => {
+        let word = word.word();
+        write!(
+          f,
+          "`{row}` is a row of the `{word}` table: write `{word}` on the field"
+        )
+      }
+      Self::UnknownTableKey(word, key) => {
+        write!(f, "`{key}` is not a key of `{}(...)`", word.word())
+      }
+      Self::TableOptionAtTypeLevel(word, option) => write!(
+        f,
+        "at type level `{}(...)` takes switches only, such as `len` or `remove = false`: \
+         `{option}` belongs on a field",
+        word.word()
+      ),
+      Self::ConstTableMethod(word, key) => write!(
+        f,
+        "the `{}` methods are never const, and `{key}` asks for `const`: the const reads are \
+         `x()` and `x_mut()`",
+        word.word()
       ),
       Self::TryNewWithoutError => f.write_str("`try_new` needs `error = E`"),
       Self::OpaqueCtorError(name) => write!(

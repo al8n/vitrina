@@ -3,8 +3,9 @@ use syn::{Attribute, Visibility, WherePredicate, parse_quote};
 use super::{field, ident, model, refusal, rule_of};
 use crate::{
   CommonOptions, Conversion, EntrySite, EnumModel, Families, Family, FieldShape, FnConversion,
-  GetterSpec, IsSpec, MaybeSetSpec, OptionShape, RefSpec, Rule, SetterSpec, Site, TakeSpec,
-  UnwrapSpec, VariantFamilies, VariantModel, VecKey, VecMethodSpec, VecShape, ViewSpec, WithSpec,
+  GetterSpec, IsSpec, MapMethodSpec, MapRow, MapShape, MaybeSetSpec, OptionShape, RefSpec, Rule,
+  SetMethodSpec, SetRow, SetShape, SetterSpec, Site, TakeSpec, UnwrapSpec, VariantFamilies,
+  VariantModel, VecKey, VecMethodSpec, VecShape, ViewSpec, WithSpec,
 };
 
 fn constness(value: bool) -> CommonOptions {
@@ -755,4 +756,271 @@ fn merge_reports_the_field_and_its_entry() {
     Site::field(1, Some(ident("b"))).with_entry(EntrySite::new("update", 0).with_option("const"))
   );
   assert_eq!(rule_of(model.merge_field(1)), Rule::ConstUpdate);
+}
+
+fn map_field(name: &str, singular: Option<&str>) -> crate::FieldModel {
+  let mut shape = MapShape::new();
+  if let Some(singular) = singular {
+    shape.set_singular(ident(singular));
+  }
+  field(name, parse_quote!(HashMap<String, u32>)).with_shape(FieldShape::Map(shape))
+}
+
+fn members_field(name: &str, singular: Option<&str>) -> crate::FieldModel {
+  let mut shape = SetShape::new();
+  if let Some(singular) = singular {
+    shape.set_singular(ident(singular));
+  }
+  field(name, parse_quote!(BTreeSet<String>)).with_shape(FieldShape::Members(shape))
+}
+
+#[test]
+fn merge_map_and_members_switch_their_default_rows_on() {
+  let model = model(vec![
+    map_field("scores", None),
+    map_field("ranks", Some("rank")),
+    members_field("tags", None),
+    members_field("labels", Some("label")),
+  ]);
+
+  let merged = model.merge_fields().unwrap();
+  for &row in MapRow::ALL {
+    let expected = row.on_by_default();
+    assert_eq!(
+      merged[1].families().map().row(row).enabled(),
+      Some(expected),
+      "{row:?} with `item`"
+    );
+    assert_eq!(
+      merged[0].families().map().row(row).enabled(),
+      Some(expected && row != MapRow::With),
+      "{row:?} without `item`"
+    );
+  }
+  for &row in SetRow::ALL {
+    let expected = row.on_by_default();
+    assert_eq!(
+      merged[3].families().members().row(row).enabled(),
+      Some(expected),
+      "{row:?} with `item`"
+    );
+    assert_eq!(
+      merged[2].families().members().row(row).enabled(),
+      Some(expected && row != SetRow::With),
+      "{row:?} without `item`"
+    );
+  }
+  for field in &merged {
+    assert_eq!(
+      field.families().takes().len(),
+      1,
+      "the word switches `take` on"
+    );
+    for key in VecKey::ALL {
+      assert_eq!(field.families().vec().row(key).enabled(), Some(false));
+    }
+  }
+  // A field has one table: the other's rows are off.
+  assert_eq!(
+    merged[0].families().members().row(SetRow::Insert).enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    merged[2].families().map().row(MapRow::Insert).enabled(),
+    Some(false)
+  );
+}
+
+#[test]
+fn merge_a_plain_field_has_every_map_and_members_row_off() {
+  let model = model(vec![field("port", parse_quote!(u16))]);
+  let merged = model.merge_field(0).unwrap();
+  for &row in MapRow::ALL {
+    assert_eq!(merged.families().map().row(row).enabled(), Some(false));
+  }
+  for &row in SetRow::ALL {
+    assert_eq!(merged.families().members().row(row).enabled(), Some(false));
+  }
+  assert!(merged.families().takes().is_empty());
+}
+
+#[test]
+fn merge_type_level_map_and_members_give_switch_defaults_only() {
+  let mut model = model(vec![
+    map_field("scores", None),
+    members_field("tags", None),
+    field("port", parse_quote!(u16)),
+  ]);
+  model
+    .defaults_mut()
+    .map_mut()
+    .row_mut(MapRow::Len)
+    .set_enabled(true);
+  model
+    .defaults_mut()
+    .map_mut()
+    .row_mut(MapRow::Remove)
+    .set_enabled(false);
+  model
+    .defaults_mut()
+    .members_mut()
+    .row_mut(SetRow::Contains)
+    .set_enabled(true);
+
+  let merged = model.merge_fields().unwrap();
+  assert_eq!(
+    merged[0].families().map().row(MapRow::Len).enabled(),
+    Some(true)
+  );
+  assert_eq!(
+    merged[0].families().map().row(MapRow::Remove).enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    merged[0].families().map().row(MapRow::Insert).enabled(),
+    Some(true)
+  );
+  assert_eq!(
+    merged[1]
+      .families()
+      .members()
+      .row(SetRow::Contains)
+      .enabled(),
+    Some(true)
+  );
+  assert_eq!(
+    merged[2].families().map().row(MapRow::Len).enabled(),
+    Some(false),
+    "the defaults reach `map` fields only"
+  );
+
+  // An option of a row is not a switch.
+  model
+    .defaults_mut()
+    .members_mut()
+    .row_mut(SetRow::Insert)
+    .set_common(CommonOptions::new().with_vis(parse_quote!(pub(crate))));
+  let (site, rule) = refusal(model.merge_fields());
+  assert_eq!(
+    rule,
+    Rule::TableOptionAtTypeLevel(crate::ShapeWord::Members, "vis")
+  );
+  assert_eq!(
+    site,
+    Site::item().with_entry(EntrySite::new("insert", 0).with_option("vis"))
+  );
+}
+
+#[test]
+fn merge_a_field_row_overrides_the_type_level_map_switch() {
+  let mut scores = map_field("scores", None);
+  scores
+    .families_mut()
+    .map_mut()
+    .set_row(MapRow::Remove, MapMethodSpec::new().with_enabled(true));
+  let mut tags = members_field("tags", None);
+  tags
+    .families_mut()
+    .members_mut()
+    .set_row(SetRow::Len, SetMethodSpec::new().with_enabled(true));
+  let mut model = model(vec![scores, tags]);
+  model
+    .defaults_mut()
+    .map_mut()
+    .row_mut(MapRow::Remove)
+    .set_enabled(false);
+
+  let merged = model.merge_fields().unwrap();
+  assert_eq!(
+    merged[0].families().map().row(MapRow::Remove).enabled(),
+    Some(true)
+  );
+  assert_eq!(
+    merged[1].families().members().row(SetRow::Len).enabled(),
+    Some(true)
+  );
+}
+
+#[test]
+fn a_skip_of_a_shared_key_reaches_the_row_of_each_table() {
+  // `skip(insert)` in the grammar lists the row of each table with the key.
+  let mut model = model(vec![
+    map_field("scores", None),
+    members_field("tags", None),
+    field("items", parse_quote!(Vec<u32>)).with_shape(FieldShape::Vec(VecShape::new())),
+  ]);
+  model.defaults_mut().skips_extend([
+    Family::Vec(VecKey::Insert),
+    Family::Map(MapRow::Insert),
+    Family::Members(SetRow::Insert),
+  ]);
+
+  let merged = model.merge_fields().unwrap();
+  assert_eq!(
+    merged[0].families().map().row(MapRow::Insert).enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    merged[1].families().members().row(SetRow::Insert).enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    merged[2].families().vec().row(VecKey::Insert).enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    merged[0].families().map().row(MapRow::Remove).enabled(),
+    Some(true)
+  );
+
+  // A field's own entry of a row it skips is refused.
+  let mut scores = map_field("scores", None);
+  scores.families_mut().push_skip(Family::Map(MapRow::Insert));
+  scores
+    .families_mut()
+    .map_mut()
+    .set_row(MapRow::Insert, MapMethodSpec::new().with_enabled(true));
+  let model = super::model(vec![scores]);
+  let (site, rule) = refusal(model.merge_fields());
+  assert_eq!(rule, Rule::SkipWithEntry("insert"));
+  assert_eq!(
+    site,
+    Site::field(0, Some(ident("scores"))).with_entry(EntrySite::new("insert", 0))
+  );
+}
+
+#[test]
+fn a_type_level_take_false_switches_off_each_tables_take() {
+  let mut model = model(vec![map_field("scores", None), members_field("tags", None)]);
+  model.defaults_mut().map_mut().set_take(false);
+
+  let merged = model.merge_fields().unwrap();
+  assert!(merged[0].families().takes().is_empty());
+  assert_eq!(
+    merged[1].families().takes().len(),
+    1,
+    "only the `map` fields"
+  );
+
+  // Beside a type-level `take` entry the switch is a conflict, which the field settles.
+  model.defaults_mut().push_take(TakeSpec::new());
+  model.defaults_mut().members_mut().set_take(false);
+  let (site, rule) = refusal(model.merge_fields());
+  assert_eq!(rule, Rule::SkipWithEntry("take"));
+  assert_eq!(
+    site,
+    Site::item().with_entry(EntrySite::new("map", 0).with_option("take"))
+  );
+  model.fields_mut()[0].families_mut().push_skip(Family::Take);
+  let (site, _) = refusal(model.merge_fields());
+  assert_eq!(
+    site,
+    Site::item().with_entry(EntrySite::new("members", 0).with_option("take"))
+  );
+  model.fields_mut()[1]
+    .families_mut()
+    .push_take(TakeSpec::new());
+  let merged = model.merge_fields().unwrap();
+  assert!(merged[0].families().takes().is_empty());
+  assert_eq!(merged[1].families().takes().len(), 1);
 }

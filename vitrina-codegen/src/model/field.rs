@@ -4,9 +4,9 @@ use proc_macro2::Ident;
 use syn::{Attribute, Generics, Type, WherePredicate};
 
 use super::{
-  ClearSpec, CtorRole, Family, FieldDefault, GetterSpec, IntoSpec, MaybeSetSpec, MaybeWithSpec,
-  MutSpec, RefMutSpec, RefSpec, SetIfSpec, SetterSpec, ShapeWord, TakeSpec, ToggleSpec, UpdateSpec,
-  VecTable, WithIfSpec, WithSpec, WithoutSpec, generics,
+  ClearSpec, CtorRole, Family, FieldDefault, GetterSpec, IntoSpec, MapTable, MaybeSetSpec,
+  MaybeWithSpec, MutSpec, RefMutSpec, RefSpec, SetIfSpec, SetTable, SetterSpec, ShapeWord,
+  TakeSpec, ToggleSpec, UpdateSpec, VecTable, WithIfSpec, WithSpec, WithoutSpec, generics,
 };
 
 /// A field: what identifies it, its type and shape, what the generated item keeps on it, and the
@@ -148,9 +148,11 @@ pub enum FieldIdent {
 
 /// What a field states about its type, through a shape word.
 ///
-/// The macro cannot tell an `Option` or a list from a type's spelling, so a field says it. A
-/// stated inner or element type is written in the signatures; the body stays the path call, and
-/// the compiler checks that the two agree.
+/// The macro cannot tell an `Option`, a list, a map or a set from a type's spelling, so a field
+/// says it. A stated inner, element, key, value or member type is written in the signatures; the
+/// body stays the path call, and the compiler checks that the two agree. On a field whose type
+/// names a parameter of the item, the clause of each `map` and `members` row binds the types it
+/// states.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FieldShape {
@@ -160,6 +162,11 @@ pub enum FieldShape {
   Option(OptionShape),
   /// `vec`, or `vec(item = …)`: the field is a `vitrina::Sequence`.
   Vec(VecShape),
+  /// `map`, or `map(item = …)`: the field is a `vitrina::Mapping`.
+  Map(MapShape),
+  /// `members`, or `members(item = …)`: the field is a `vitrina::Set`. The variant is named after
+  /// its word, as the others are.
+  Members(SetShape),
 }
 
 impl FieldShape {
@@ -169,6 +176,8 @@ impl FieldShape {
       Self::Plain => None,
       Self::Option(_) => Some(ShapeWord::Option),
       Self::Vec(_) => Some(ShapeWord::Vec),
+      Self::Map(_) => Some(ShapeWord::Map),
+      Self::Members(_) => Some(ShapeWord::Members),
     }
   }
 }
@@ -235,6 +244,86 @@ impl Default for VecShape {
   }
 }
 
+/// The `map` shape.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MapShape {
+  singular: Option<Ident>,
+  key: Option<Type>,
+  value: Option<Type>,
+}
+
+impl MapShape {
+  /// Creates the shape, with no singular and the key and value types left to `vitrina::Key<F>`
+  /// and `vitrina::Value<F>`.
+  pub const fn new() -> Self {
+    Self {
+      singular: None,
+      key: None,
+      value: None,
+    }
+  }
+
+  accessors! {
+    /// `item = score`: the singular slots are named after it (`get_score`, `insert_score`), and
+    /// the append builder `with_score` exists only with it.
+    option singular: Ident, "the singular name of an entry" =>
+      singular_mut, set_singular, with_singular,
+      maybe_set_singular, maybe_with_singular, clear_singular, without_singular, take_singular;
+
+    /// Without it, signatures name `vitrina::Key<F>`.
+    option key: Type, "the key type" =>
+      key_mut, set_key, with_key,
+      maybe_set_key, maybe_with_key, clear_key, without_key, take_key;
+
+    /// Without it, signatures name `vitrina::Value<F>`.
+    option value: Type, "the value type" =>
+      value_mut, set_value, with_value,
+      maybe_set_value, maybe_with_value, clear_value, without_value, take_value;
+  }
+}
+
+impl Default for MapShape {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
+/// The `members` shape: the set shape.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SetShape {
+  singular: Option<Ident>,
+  member: Option<Type>,
+}
+
+impl SetShape {
+  /// Creates the shape, with no singular and the member type left to `vitrina::Member<F>`.
+  pub const fn new() -> Self {
+    Self {
+      singular: None,
+      member: None,
+    }
+  }
+
+  accessors! {
+    /// `item = tag`: the singular slots are named after it (`contains_tag`, `insert_tag`), and
+    /// the append builder `with_tag` exists only with it.
+    option singular: Ident, "the singular name of a member" =>
+      singular_mut, set_singular, with_singular,
+      maybe_set_singular, maybe_with_singular, clear_singular, without_singular, take_singular;
+
+    /// Without it, signatures name `vitrina::Member<F>`.
+    option member: Type, "the member type" =>
+      member_mut, set_member, with_member,
+      maybe_set_member, maybe_with_member, clear_member, without_member, take_member;
+  }
+}
+
+impl Default for SetShape {
+  fn default() -> Self {
+    Self::new()
+  }
+}
+
 /// The method families a field asks for, or, at type level, the defaults every field inherits.
 ///
 /// Each list holds a family's entries: the one without a `name` configures the family's default
@@ -243,11 +332,11 @@ impl Default for VecShape {
 ///
 /// A family is on for a field when the field has an unnamed entry of it. Otherwise it is on when
 /// the type has an entry of it and does not skip it, or, failing both, when it is on by default:
-/// `get` always, the storage roles under `option`, and `take` under `vec`. `skip` on the field
-/// switches a family off, and an entry of a family the field skips is refused. A family that needs
-/// a shape word (`maybe_set`, `maybe_with` and the rows of the `vec` table) is refused on a field
-/// without the word when the field asks for it, and a type-level entry of it reaches only the
-/// fields with the word.
+/// `get` always, the storage roles under `option`, and `take` under `vec`, `map` and `members`.
+/// `skip` on the field switches a family off, and an entry of a family the field skips is refused.
+/// A family that needs a shape word (`maybe_set`, `maybe_with` and the rows of the `vec`, `map`
+/// and `members` tables) is refused on a field without the word when the field asks for it, and a
+/// type-level entry of it reaches only the fields with the word.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Families {
   skip_all: bool,
@@ -269,6 +358,8 @@ pub struct Families {
   set_ifs: Vec<SetIfSpec>,
   with_ifs: Vec<WithIfSpec>,
   vec: VecTable,
+  map: MapTable,
+  members: SetTable,
 }
 
 impl Families {
@@ -294,6 +385,8 @@ impl Families {
       set_ifs: Vec::new(),
       with_ifs: Vec::new(),
       vec: VecTable::new(),
+      map: MapTable::new(),
+      members: SetTable::new(),
     }
   }
 
@@ -396,6 +489,13 @@ impl Families {
 
     /// It applies to a field with the `vec` word; at type level it holds switch defaults only.
     ref vec: VecTable, "the `vec` table" => vec_mut, set_vec, with_vec;
+
+    /// It applies to a field with the `map` word; at type level it holds switch defaults only.
+    ref map: MapTable, "the `map` table" => map_mut, set_map, with_map;
+
+    /// It applies to a field with the `members` word; at type level it holds switch defaults only.
+    /// The part is not named `set`, whose setter would read `set_set`.
+    ref members: SetTable, "the `members` table" => members_mut, set_members, with_members;
   }
 }
 

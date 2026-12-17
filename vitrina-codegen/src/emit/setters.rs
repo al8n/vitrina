@@ -356,6 +356,24 @@ fn clear(
         self
       }
     }
+    // The impls of `Mapping` and `Set` are bounded, so a field whose type names a parameter of the
+    // item carries the trait as its clause. The method states no type for it to bind.
+    FieldShape::Map(_) | FieldShape::Members(_) => {
+      let shape_trait = if matches!(cx.field.shape(), FieldShape::Map(_)) {
+        quote!(#c::Mapping)
+      } else {
+        quote!(#c::Set)
+      };
+      if cx.field.mentions_generic(cx.item.generics) {
+        let subject = predicate_subject(ty);
+        predicates.push(quote!(#subject: #shape_trait));
+      }
+      let call = cx.mutate_stmt(|place| quote!(<#ty as #shape_trait>::clear(#place);));
+      quote! {
+        #call
+        self
+      }
+    }
     FieldShape::Plain => {
       if cx.field.mentions_generic(cx.item.generics) {
         let subject = predicate_subject(ty);

@@ -1,8 +1,8 @@
-//! The method families, the rows of the `vec` table and the shape words, with what each word does
-//! as data.
+//! The method families, the rows of the `vec`, `map` and `members` tables and the shape words,
+//! with what each word does as data.
 
-/// A method family of a field: a word of the attribute, such as `set`, or a row of the `vec`
-/// table.
+/// A method family of a field: a word of the attribute, such as `set`, or a row of a table: the
+/// `vec`, `map` or `members` table.
 ///
 /// `skip(...)` names families, and a type-level `skip(...)` reaches a family that a shape word
 /// switched on, as it reaches any other.
@@ -43,10 +43,15 @@ pub enum Family {
   WithIf,
   /// A row of the `vec` table.
   Vec(VecKey),
+  /// A row of the `map` table.
+  Map(MapRow),
+  /// A row of the `members` table. The variant is named after its word, as every other is: `Set`
+  /// is the setter family.
+  Members(SetRow),
 }
 
 impl Family {
-  /// The families that are not rows of the `vec` table, in the order of the attribute's words.
+  /// The families that are not rows of a table, in the order of the attribute's words.
   pub const WORDS: [Self; 16] = [
     Self::Get,
     Self::Mut,
@@ -66,8 +71,8 @@ impl Family {
     Self::WithIf,
   ];
 
-  /// Returns the word of the family, as the attribute spells it; a row of the `vec` table is
-  /// spelled by its key.
+  /// Returns the word of the family, as the attribute spells it; a row of a table is spelled by
+  /// its key.
   pub const fn word(self) -> &'static str {
     match self {
       Self::Get => "get",
@@ -87,6 +92,8 @@ impl Family {
       Self::SetIf => "set_if",
       Self::WithIf => "with_if",
       Self::Vec(key) => key.key(),
+      Self::Map(row) => row.key(),
+      Self::Members(row) => row.key(),
     }
   }
 
@@ -95,6 +102,8 @@ impl Family {
     match self {
       Self::MaybeSet | Self::MaybeWith => Some(ShapeWord::Option),
       Self::Vec(_) => Some(ShapeWord::Vec),
+      Self::Map(_) => Some(ShapeWord::Map),
+      Self::Members(_) => Some(ShapeWord::Members),
       _ => None,
     }
   }
@@ -283,12 +292,246 @@ impl VecKey {
   }
 }
 
+/// A row of the `map` table: the methods that a `map` field gets beside its ordinary families.
+///
+/// The table has eleven keys. Ten are here; the eleventh, `take`, is the type-blind `take` family
+/// ([`Family::Take`]), which the `map` word switches on. On a field `map(take = false)` is
+/// `skip(take)`; at type level it switches that default off for the `map` fields
+/// ([`MapTable::take`](crate::MapTable::take)).
+///
+/// It is a row, and not a key, since a map has keys of its own. The names below are those of a
+/// field `scores`, with the singular `score` where given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MapRow {
+  /// `len`: `scores_len(&self) -> usize`.
+  Len,
+  /// `is_empty`: `scores_is_empty(&self) -> bool`.
+  IsEmpty,
+  /// `get`: `scores_get(&self, key)`, or `get_score` with a singular.
+  Get,
+  /// `get_mut`: `scores_get_mut(&mut self, key)`, or `get_score_mut`.
+  GetMut,
+  /// `contains_key`: `scores_contains_key(&self, key)`, or `contains_score`.
+  ContainsKey,
+  /// `insert`: `scores_insert(&mut self, key, value)`, or `insert_score`.
+  Insert,
+  /// `with`: the append builder `with_score(self, key, value)`, which exists only with a singular.
+  With,
+  /// `extend`: `scores_extend(&mut self, iter)`.
+  Extend,
+  /// `remove`: `scores_remove(&mut self, key)`, or `remove_score`.
+  Remove,
+  /// `retain`: `scores_retain(&mut self, f)`.
+  Retain,
+}
+
+impl MapRow {
+  /// Every row, in the order of the table.
+  ///
+  /// It is a slice, so that a row added later changes no type.
+  pub const ALL: &'static [Self] = &[
+    Self::Len,
+    Self::IsEmpty,
+    Self::Get,
+    Self::GetMut,
+    Self::ContainsKey,
+    Self::Insert,
+    Self::With,
+    Self::Extend,
+    Self::Remove,
+    Self::Retain,
+  ];
+
+  /// Returns the key, as `map(...)` spells it.
+  pub const fn key(self) -> &'static str {
+    match self {
+      Self::Len => "len",
+      Self::IsEmpty => "is_empty",
+      Self::Get => "get",
+      Self::GetMut => "get_mut",
+      Self::ContainsKey => "contains_key",
+      Self::Insert => "insert",
+      Self::With => "with",
+      Self::Extend => "extend",
+      Self::Remove => "remove",
+      Self::Retain => "retain",
+    }
+  }
+
+  /// Returns the position of the row in [`MapRow::ALL`].
+  pub const fn index(self) -> usize {
+    self as usize
+  }
+
+  /// Returns whether the `map` word switches the row on.
+  ///
+  /// The mutators are on: `insert`, `with`, `extend`, `remove` and `retain`. The five reads
+  /// (`len`, `is_empty`, `get`, `get_mut` and `contains_key`) are opt-in, since they repeat what
+  /// `x()` and `x_ref_mut()` give.
+  pub const fn on_by_default(self) -> bool {
+    matches!(
+      self,
+      Self::Insert | Self::With | Self::Extend | Self::Remove | Self::Retain
+    )
+  }
+
+  /// Returns whether the row exists only with a singular, `map(item = …)`: the append builder.
+  pub const fn needs_singular(self) -> bool {
+    matches!(self, Self::With)
+  }
+
+  /// Returns whether the row's method is named after the singular when the field has one.
+  pub const fn named_by_singular(self) -> bool {
+    matches!(
+      self,
+      Self::Get | Self::GetMut | Self::ContainsKey | Self::Insert | Self::With | Self::Remove
+    )
+  }
+
+  /// Returns whether the row's method returns `&mut Self`: `extend` and `retain`. `insert` and
+  /// `remove` return the value they take out, as the map's own methods do.
+  pub const fn returns_mut_self(self) -> bool {
+    matches!(self, Self::Extend | Self::Retain)
+  }
+
+  /// Returns the name of the row's method for a field whose stem is `stem`, with the singular
+  /// `singular` if `map(item = …)` gives one.
+  ///
+  /// Without a singular every row is `<stem>_<key>`, as in `scores_insert`. With one, the singular
+  /// slots take it: `get_score`, `get_score_mut`, `contains_score`, `insert_score`,
+  /// `remove_score` and the append builder `with_score`; the other rows stay `<stem>_<key>`. The
+  /// append builder has no name without a singular, so it returns `None`.
+  pub fn method_name(self, stem: &str, singular: Option<&str>) -> Option<String> {
+    match singular {
+      Some(one) if self.named_by_singular() => Some(match self {
+        Self::GetMut => format!("get_{one}_mut"),
+        Self::ContainsKey => format!("contains_{one}"),
+        _ => format!("{}_{one}", self.key()),
+      }),
+      None if self.needs_singular() => None,
+      _ => Some(format!("{stem}_{}", self.key())),
+    }
+  }
+}
+
+/// A row of the `members` table: the methods that a `members` field gets beside its ordinary
+/// families.
+///
+/// The table has nine keys. Eight are here; the ninth, `take`, is the type-blind `take` family
+/// ([`Family::Take`]), which the `members` word switches on. On a field `members(take = false)`
+/// is `skip(take)`; at type level it switches that default off for the `members` fields
+/// ([`SetTable::take`](crate::SetTable::take)).
+///
+/// The names below are those of a field `tags`, with the singular `tag` where given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum SetRow {
+  /// `len`: `tags_len(&self) -> usize`.
+  Len,
+  /// `is_empty`: `tags_is_empty(&self) -> bool`.
+  IsEmpty,
+  /// `contains`: `tags_contains(&self, member)`, or `contains_tag` with a singular.
+  Contains,
+  /// `insert`: `tags_insert(&mut self, member)`, or `insert_tag`.
+  Insert,
+  /// `with`: the append builder `with_tag(self, member)`, which exists only with a singular.
+  With,
+  /// `extend`: `tags_extend(&mut self, iter)`.
+  Extend,
+  /// `remove`: `tags_remove(&mut self, member)`, or `remove_tag`.
+  Remove,
+  /// `retain`: `tags_retain(&mut self, f)`.
+  Retain,
+}
+
+impl SetRow {
+  /// Every row, in the order of the table.
+  ///
+  /// It is a slice, so that a row added later changes no type.
+  pub const ALL: &'static [Self] = &[
+    Self::Len,
+    Self::IsEmpty,
+    Self::Contains,
+    Self::Insert,
+    Self::With,
+    Self::Extend,
+    Self::Remove,
+    Self::Retain,
+  ];
+
+  /// Returns the key, as `members(...)` spells it.
+  pub const fn key(self) -> &'static str {
+    match self {
+      Self::Len => "len",
+      Self::IsEmpty => "is_empty",
+      Self::Contains => "contains",
+      Self::Insert => "insert",
+      Self::With => "with",
+      Self::Extend => "extend",
+      Self::Remove => "remove",
+      Self::Retain => "retain",
+    }
+  }
+
+  /// Returns the position of the row in [`SetRow::ALL`].
+  pub const fn index(self) -> usize {
+    self as usize
+  }
+
+  /// Returns whether the `members` word switches the row on.
+  ///
+  /// The mutators are on: `insert`, `with`, `extend`, `remove` and `retain`. The three reads
+  /// (`len`, `is_empty` and `contains`) are opt-in, since they repeat what `x()` gives.
+  pub const fn on_by_default(self) -> bool {
+    matches!(
+      self,
+      Self::Insert | Self::With | Self::Extend | Self::Remove | Self::Retain
+    )
+  }
+
+  /// Returns whether the row exists only with a singular, `members(item = …)`: the append
+  /// builder.
+  pub const fn needs_singular(self) -> bool {
+    matches!(self, Self::With)
+  }
+
+  /// Returns whether the row's method is named after the singular when the field has one.
+  pub const fn named_by_singular(self) -> bool {
+    matches!(
+      self,
+      Self::Contains | Self::Insert | Self::With | Self::Remove
+    )
+  }
+
+  /// Returns whether the row's method returns `&mut Self`: `extend` and `retain`. `insert` and
+  /// `remove` return whether they changed the set, as the set's own methods do.
+  pub const fn returns_mut_self(self) -> bool {
+    matches!(self, Self::Extend | Self::Retain)
+  }
+
+  /// Returns the name of the row's method for a field whose stem is `stem`, with the singular
+  /// `singular` if `members(item = …)` gives one.
+  ///
+  /// Without a singular every row is `<stem>_<key>`, as in `tags_insert`. With one, the singular
+  /// slots take it: `contains_tag`, `insert_tag`, `remove_tag` and the append builder `with_tag`;
+  /// the other rows stay `<stem>_<key>`. The append builder has no name without a singular, so it
+  /// returns `None`.
+  pub fn method_name(self, stem: &str, singular: Option<&str>) -> Option<String> {
+    match singular {
+      Some(one) if self.named_by_singular() => Some(format!("{}_{one}", self.key())),
+      None if self.needs_singular() => None,
+      _ => Some(format!("{stem}_{}", self.key())),
+    }
+  }
+}
+
 /// A shape word: what a field states about its type, since nothing is read from its spelling.
 ///
 /// The three columns of what a word does are [`needed_by`](ShapeWord::needed_by),
 /// [`changes`](ShapeWord::changes) and [`switches_on`](ShapeWord::switches_on). A family that a
-/// word switches on merges like any other, so a type-level `skip(...)` reaches it. The two words
-/// are refused together on one field: a nullable list is `option`-shaped.
+/// word switches on merges like any other, so a type-level `skip(...)` reaches it. A field has one
+/// shape, so two words on one field are refused: a nullable list, map or set is `option`-shaped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ShapeWord {
@@ -296,10 +539,23 @@ pub enum ShapeWord {
   Option,
   /// `vec`: the field is a `vitrina::Sequence`, whose element type comes from that trait.
   Vec,
+  /// `map`: the field is a `vitrina::Mapping`, whose key and value types come from that trait.
+  Map,
+  /// `members`: the field is a `vitrina::Set`, whose member type comes from that trait. The set
+  /// shape takes this word because `set` is the setter family's.
+  Members,
 }
 
 impl ShapeWord {
-  /// Both shape words.
+  /// Every shape word.
+  ///
+  /// It is a slice, so that a word added later changes no type.
+  pub const WORDS: &'static [Self] = &[Self::Option, Self::Vec, Self::Map, Self::Members];
+
+  /// The two shape words of 0.1.0.
+  ///
+  /// Its type cannot grow, so it no longer lists every word: [`WORDS`](ShapeWord::WORDS) does.
+  #[deprecated(since = "0.1.1", note = "`ShapeWord::WORDS` lists every shape word")]
   pub const ALL: [Self; 2] = [Self::Option, Self::Vec];
 
   /// Returns the word, as the attribute spells it.
@@ -307,6 +563,8 @@ impl ShapeWord {
     match self {
       Self::Option => "option",
       Self::Vec => "vec",
+      Self::Map => "map",
+      Self::Members => "members",
     }
   }
 
@@ -314,7 +572,8 @@ impl ShapeWord {
   /// refused.
   ///
   /// `option`: `maybe_set` and `maybe_with`. `vec`: the fifteen rows of the `vec` table; `take`,
-  /// its sixteenth key, is type-blind and needs no word.
+  /// its sixteenth key, is type-blind and needs no word. `map` and `members`: the rows of their
+  /// tables, and not `take`, likewise.
   pub const fn needed_by(self) -> &'static [Family] {
     match self {
       Self::Option => &[Family::MaybeSet, Family::MaybeWith],
@@ -335,6 +594,28 @@ impl ShapeWord {
         Family::Vec(VecKey::Retain),
         Family::Vec(VecKey::Truncate),
       ],
+      Self::Map => &[
+        Family::Map(MapRow::Len),
+        Family::Map(MapRow::IsEmpty),
+        Family::Map(MapRow::Get),
+        Family::Map(MapRow::GetMut),
+        Family::Map(MapRow::ContainsKey),
+        Family::Map(MapRow::Insert),
+        Family::Map(MapRow::With),
+        Family::Map(MapRow::Extend),
+        Family::Map(MapRow::Remove),
+        Family::Map(MapRow::Retain),
+      ],
+      Self::Members => &[
+        Family::Members(SetRow::Len),
+        Family::Members(SetRow::IsEmpty),
+        Family::Members(SetRow::Contains),
+        Family::Members(SetRow::Insert),
+        Family::Members(SetRow::With),
+        Family::Members(SetRow::Extend),
+        Family::Members(SetRow::Remove),
+        Family::Members(SetRow::Retain),
+      ],
     }
   }
 
@@ -342,19 +623,20 @@ impl ShapeWord {
   ///
   /// `option`: `set` and `with` take the inner type and wrap it in `Some`, and `clear` and
   /// `without` assign `None`, const where the old value has no drop glue. `vec`: `clear` and
-  /// `without` truncate the list to length 0.
+  /// `without` truncate the list to length 0. `map` and `members`: `clear` and `without` call
+  /// `Mapping::clear` and `Set::clear`.
   pub const fn changes(self) -> &'static [Family] {
     match self {
       Self::Option => &[Family::Set, Family::With, Family::Clear, Family::Without],
-      Self::Vec => &[Family::Clear, Family::Without],
+      Self::Vec | Self::Map | Self::Members => &[Family::Clear, Family::Without],
     }
   }
 
   /// Returns the families that the word switches on, each of which can be switched off.
   ///
   /// `option`: the const storage roles `x_ref()` and `x_ref_mut()`, through `Option::as_ref`
-  /// and `Option::as_mut`, and nothing else. `vec`: the rows of the table that are on by default
-  /// (the append builder only with a singular) and `take`.
+  /// and `Option::as_mut`, and nothing else. `vec`, `map` and `members`: the rows of the word's
+  /// table that are on by default (the append builder only with a singular) and `take`.
   pub const fn switches_on(self) -> &'static [Family] {
     match self {
       Self::Option => &[Family::Ref, Family::RefMut],
@@ -367,6 +649,22 @@ impl ShapeWord {
         Family::Vec(VecKey::Pop),
         Family::Vec(VecKey::Retain),
         Family::Vec(VecKey::Truncate),
+        Family::Take,
+      ],
+      Self::Map => &[
+        Family::Map(MapRow::Insert),
+        Family::Map(MapRow::With),
+        Family::Map(MapRow::Extend),
+        Family::Map(MapRow::Remove),
+        Family::Map(MapRow::Retain),
+        Family::Take,
+      ],
+      Self::Members => &[
+        Family::Members(SetRow::Insert),
+        Family::Members(SetRow::With),
+        Family::Members(SetRow::Extend),
+        Family::Members(SetRow::Remove),
+        Family::Members(SetRow::Retain),
         Family::Take,
       ],
     }

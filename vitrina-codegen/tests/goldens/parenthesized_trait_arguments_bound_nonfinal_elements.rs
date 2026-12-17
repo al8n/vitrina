@@ -20,12 +20,21 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     pub fn insert_first(
         &mut self,
         __vitrina_key: ::vitrina::Key<A>,
-        __vitrina_value: Box<dyn Fn(T, u8)>,
-    ) -> ::core::option::Option<Box<dyn Fn(T, u8)>>
+        __vitrina_value: ::vitrina::Value<A>,
+    ) -> ::core::option::Option<::vitrina::Value<A>>
     where
-        A: ::vitrina::Mapping<Value = Box<dyn Fn(T, u8)>>,
-        ::vitrina::Key<A>: ::core::marker::Sized,
-        Box<dyn Fn(T, u8)>: ::core::marker::Sized,
+        A: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<A>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<A>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<Box<dyn Fn(T, u8)>, Out = ::vitrina::Value<A>>,
         T: ::core::marker::Sized,
     {
         <A as ::vitrina::Mapping>::insert(
@@ -45,12 +54,24 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     pub fn insert_middle(
         &mut self,
         __vitrina_key: ::vitrina::Key<B>,
-        __vitrina_value: Box<dyn FnMut(u8, T, u16)>,
-    ) -> ::core::option::Option<Box<dyn FnMut(u8, T, u16)>>
+        __vitrina_value: ::vitrina::Value<B>,
+    ) -> ::core::option::Option<::vitrina::Value<B>>
     where
-        B: ::vitrina::Mapping<Value = Box<dyn FnMut(u8, T, u16)>>,
-        ::vitrina::Key<B>: ::core::marker::Sized,
-        Box<dyn FnMut(u8, T, u16)>: ::core::marker::Sized,
+        B: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<B>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<B>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            Box<dyn FnMut(u8, T, u16)>,
+            Out = ::vitrina::Value<B>,
+        >,
         T: ::core::marker::Sized,
     {
         <B as ::vitrina::Mapping>::insert(
@@ -70,12 +91,24 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     pub fn insert_once(
         &mut self,
         __vitrina_key: ::vitrina::Key<C>,
-        __vitrina_value: Box<dyn FnOnce(T, u8)>,
-    ) -> ::core::option::Option<Box<dyn FnOnce(T, u8)>>
+        __vitrina_value: ::vitrina::Value<C>,
+    ) -> ::core::option::Option<::vitrina::Value<C>>
     where
-        C: ::vitrina::Mapping<Value = Box<dyn FnOnce(T, u8)>>,
-        ::vitrina::Key<C>: ::core::marker::Sized,
-        Box<dyn FnOnce(T, u8)>: ::core::marker::Sized,
+        C: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<C>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<C>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            Box<dyn FnOnce(T, u8)>,
+            Out = ::vitrina::Value<C>,
+        >,
         T: ::core::marker::Sized,
     {
         <C as ::vitrina::Mapping>::insert(&mut self.once, __vitrina_key, __vitrina_value)
@@ -91,12 +124,24 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     pub fn insert_alias(
         &mut self,
         __vitrina_key: ::vitrina::Key<D>,
-        __vitrina_value: Box<dyn Callback(T, u8)>,
-    ) -> ::core::option::Option<Box<dyn Callback(T, u8)>>
+        __vitrina_value: ::vitrina::Value<D>,
+    ) -> ::core::option::Option<::vitrina::Value<D>>
     where
-        D: ::vitrina::Mapping<Value = Box<dyn Callback(T, u8)>>,
-        ::vitrina::Key<D>: ::core::marker::Sized,
-        Box<dyn Callback(T, u8)>: ::core::marker::Sized,
+        D: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<D>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<D>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            Box<dyn Callback(T, u8)>,
+            Out = ::vitrina::Value<D>,
+        >,
         T: ::core::marker::Sized,
     {
         <D as ::vitrina::Mapping>::insert(
@@ -116,12 +161,21 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     pub fn insert_last(
         &mut self,
         __vitrina_key: ::vitrina::Key<E>,
-        __vitrina_value: Box<dyn Fn(u8, T)>,
-    ) -> ::core::option::Option<Box<dyn Fn(u8, T)>>
+        __vitrina_value: ::vitrina::Value<E>,
+    ) -> ::core::option::Option<::vitrina::Value<E>>
     where
-        E: ::vitrina::Mapping<Value = Box<dyn Fn(u8, T)>>,
-        ::vitrina::Key<E>: ::core::marker::Sized,
-        Box<dyn Fn(u8, T)>: ::core::marker::Sized,
+        E: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<E>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<E>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<Box<dyn Fn(u8, T)>, Out = ::vitrina::Value<E>>,
     {
         <E as ::vitrina::Mapping>::insert(&mut self.last, __vitrina_key, __vitrina_value)
     }
@@ -136,12 +190,24 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     pub fn insert_nested(
         &mut self,
         __vitrina_key: ::vitrina::Key<F>,
-        __vitrina_value: Box<dyn Fn(u8, [T; 2]) -> [T; 2]>,
-    ) -> ::core::option::Option<Box<dyn Fn(u8, [T; 2]) -> [T; 2]>>
+        __vitrina_value: ::vitrina::Value<F>,
+    ) -> ::core::option::Option<::vitrina::Value<F>>
     where
-        F: ::vitrina::Mapping<Value = Box<dyn Fn(u8, [T; 2]) -> [T; 2]>>,
-        ::vitrina::Key<F>: ::core::marker::Sized,
-        Box<dyn Fn(u8, [T; 2]) -> [T; 2]>: ::core::marker::Sized,
+        F: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<F>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<F>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            Box<dyn Fn(u8, [T; 2]) -> [T; 2]>,
+            Out = ::vitrina::Value<F>,
+        >,
         T: ::core::marker::Sized,
     {
         <F as ::vitrina::Mapping>::insert(
@@ -161,12 +227,21 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     pub fn insert_bare(
         &mut self,
         __vitrina_key: ::vitrina::Key<G>,
-        __vitrina_value: fn(T, u8),
-    ) -> ::core::option::Option<fn(T, u8)>
+        __vitrina_value: ::vitrina::Value<G>,
+    ) -> ::core::option::Option<::vitrina::Value<G>>
     where
-        G: ::vitrina::Mapping<Value = fn(T, u8)>,
-        ::vitrina::Key<G>: ::core::marker::Sized,
-        fn(T, u8): ::core::marker::Sized,
+        G: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<G>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<G>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<fn(T, u8), Out = ::vitrina::Value<G>>,
     {
         <G as ::vitrina::Mapping>::insert(&mut self.bare, __vitrina_key, __vitrina_value)
     }

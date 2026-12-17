@@ -27,9 +27,19 @@ impl<'a> S<'a> {
     pub fn get_word<__VitrinaI: ?::core::marker::Sized>(
         &self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&u32>
+    ) -> ::core::option::Option<&::vitrina::Value<HashMap<&'a str, u32>>>
     where
-        HashMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
+        HashMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<&'a str, u32>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            u32,
+            Out = ::vitrina::Value<HashMap<&'a str, u32>>,
+        >,
     {
         <HashMap<
             &'a str,
@@ -40,9 +50,19 @@ impl<'a> S<'a> {
     pub fn get_word_mut<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&mut u32>
+    ) -> ::core::option::Option<&mut ::vitrina::Value<HashMap<&'a str, u32>>>
     where
-        HashMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
+        HashMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<&'a str, u32>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            u32,
+            Out = ::vitrina::Value<HashMap<&'a str, u32>>,
+        >,
     {
         <HashMap<
             &'a str,
@@ -65,12 +85,31 @@ impl<'a> S<'a> {
     /// Inserts `value` under `key` in `words`, and returns the value it replaces, if any.
     pub fn insert_word(
         &mut self,
-        __vitrina_key: &'a str,
-        __vitrina_value: u32,
-    ) -> ::core::option::Option<u32>
+        __vitrina_key: ::vitrina::Key<HashMap<&'a str, u32>>,
+        __vitrina_value: ::vitrina::Value<HashMap<&'a str, u32>>,
+    ) -> ::core::option::Option<::vitrina::Value<HashMap<&'a str, u32>>>
     where
-        HashMap<&'a str, u32>: ::vitrina::Mapping<Key = &'a str, Value = u32>,
-        &'a str: ::core::marker::Sized,
+        HashMap<&'a str, u32>: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<HashMap<&'a str, u32>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            &'a str,
+            Out = ::vitrina::Key<HashMap<&'a str, u32>>,
+        >,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<&'a str, u32>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            u32,
+            Out = ::vitrina::Value<HashMap<&'a str, u32>>,
+        >,
     {
         <HashMap<
             &'a str,
@@ -79,10 +118,33 @@ impl<'a> S<'a> {
     }
     /// Inserts `value` under `key` in `words` and returns `self`. A value it replaces is dropped.
     #[must_use]
-    pub fn with_word(mut self, __vitrina_key: &'a str, __vitrina_value: u32) -> Self
+    pub fn with_word(
+        mut self,
+        __vitrina_key: ::vitrina::Key<HashMap<&'a str, u32>>,
+        __vitrina_value: ::vitrina::Value<HashMap<&'a str, u32>>,
+    ) -> Self
     where
-        HashMap<&'a str, u32>: ::vitrina::Mapping<Key = &'a str, Value = u32>,
-        &'a str: ::core::marker::Sized,
+        HashMap<&'a str, u32>: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<HashMap<&'a str, u32>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            &'a str,
+            Out = ::vitrina::Key<HashMap<&'a str, u32>>,
+        >,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<&'a str, u32>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            u32,
+            Out = ::vitrina::Value<HashMap<&'a str, u32>>,
+        >,
         Self: ::core::marker::Sized,
     {
         <HashMap<
@@ -98,11 +160,35 @@ impl<'a> S<'a> {
     /// Inserts every entry of `iter` into `words`.
     pub fn words_extend(
         &mut self,
-        __vitrina_iter: impl ::core::iter::IntoIterator<Item = (&'a str, u32)>,
+        __vitrina_iter: impl ::core::iter::IntoIterator<
+            Item = (
+                ::vitrina::Key<HashMap<&'a str, u32>>,
+                ::vitrina::Value<HashMap<&'a str, u32>>,
+            ),
+        >,
     ) -> &mut Self
     where
-        HashMap<&'a str, u32>: ::vitrina::Mapping<Key = &'a str, Value = u32>,
-        &'a str: ::core::marker::Sized,
+        HashMap<&'a str, u32>: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<HashMap<&'a str, u32>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            &'a str,
+            Out = ::vitrina::Key<HashMap<&'a str, u32>>,
+        >,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<&'a str, u32>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            u32,
+            Out = ::vitrina::Value<HashMap<&'a str, u32>>,
+        >,
     {
         <HashMap<
             &'a str,
@@ -114,9 +200,19 @@ impl<'a> S<'a> {
     pub fn remove_word<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<u32>
+    ) -> ::core::option::Option<::vitrina::Value<HashMap<&'a str, u32>>>
     where
-        HashMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
+        HashMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<&'a str, u32>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            u32,
+            Out = ::vitrina::Value<HashMap<&'a str, u32>>,
+        >,
     {
         <HashMap<
             &'a str,
@@ -127,13 +223,32 @@ impl<'a> S<'a> {
     pub fn words_retain(
         &mut self,
         __vitrina_f: impl ::core::ops::FnMut(
-            &&'a str,
-            &mut u32,
+            &::vitrina::Key<HashMap<&'a str, u32>>,
+            &mut ::vitrina::Value<HashMap<&'a str, u32>>,
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        HashMap<&'a str, u32>: ::vitrina::Mapping<Key = &'a str, Value = u32>,
-        &'a str: ::core::marker::Sized,
+        HashMap<&'a str, u32>: ::vitrina::Mapping,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<HashMap<&'a str, u32>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            &'a str,
+            Out = ::vitrina::Key<HashMap<&'a str, u32>>,
+        >,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<HashMap<&'a str, u32>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            u32,
+            Out = ::vitrina::Value<HashMap<&'a str, u32>>,
+        >,
     {
         <HashMap<
             &'a str,

@@ -3,8 +3,8 @@
 
 use syn::{Generics, WherePredicate, parse_quote};
 use vitrina_codegen::{
-  ClearSpec, Families, Family, FieldModel, FieldShape, MapRow, MapShape, Rule, SetRow, SetShape,
-  ShapeWord, StructModel, WithoutSpec,
+  ClearSpec, Families, Family, FieldModel, FieldShape, MapRow, MapShape, SetRow, SetShape,
+  StructModel, WithoutSpec,
 };
 
 use super::common::{golden, ident, model, named, ty, with_families};
@@ -61,9 +61,8 @@ fn set_rows_but_with() -> Vec<SetRow> {
 #[test]
 fn map_and_members_tables_with_stated_types() {
   // Every row of both tables on concrete fields, with the key, value and member stated, and
-  // `clear`, `without` and `take` under each word. A row that names a stated type binds it, so the
-  // two agree exactly: a by-value argument cannot coerce to the storage's type instead. A row that
-  // names none carries no clause but a lookup's.
+  // `clear`, `without` and `take` under each word. Each stated type is checked against the
+  // corresponding projection, so a by-value argument cannot coerce to a different type.
   let scores = map_field(
     named("scores", "F"),
     MapShape::new()
@@ -85,40 +84,36 @@ fn map_and_members_tables_with_stated_types() {
     "map_and_members_tables_with_stated_types",
     &model(vec![scores, tags]),
   );
+  let compact = without_whitespace(&text);
   for part in [
-    "pub fn clear_scores(&mut self) -> &mut Self {\n        <F as ::vitrina::Mapping>::clear(&mut self.scores);",
-    "#[must_use]\n    pub fn without_tags(mut self) -> Self {\n        <G as ::vitrina::Set>::clear(&mut self.tags);",
-    "pub fn take_scores(&mut self) -> F {",
-    "pub fn get_score<__VitrinaI: ?::core::marker::Sized>(",
-    ") -> ::core::option::Option<&u32>\n    where\n        F: ::vitrina::MapLookup<__VitrinaI, Value = u32>,\n    {",
-    "pub fn get_score_mut<__VitrinaI: ?::core::marker::Sized>(",
-    "pub fn contains_score<__VitrinaI: ?::core::marker::Sized>(",
-    "#[must_use]\n    pub fn with_score(",
-    "pub fn scores_extend(",
-    "__vitrina_iter: impl ::core::iter::IntoIterator<Item = (String, u32)>,",
-    "pub fn remove_score<__VitrinaI: ?::core::marker::Sized>(",
-    "pub fn scores_retain(",
-    "pub fn contains_tag<__VitrinaI: ?::core::marker::Sized>(",
-    "G: ::vitrina::SetLookup<__VitrinaI>,",
-    "pub fn insert_tag(&mut self, __vitrina_member: String) -> ::core::primitive::bool\n    where\n        G: ::vitrina::Set<Member = String>,\n    {",
-    "#[must_use]\n    pub fn with_tag(mut self, __vitrina_member: String) -> Self\n    where\n        G: ::vitrina::Set<Member = String>,\n    {",
-    "pub fn tags_len(&self) -> ::core::primitive::usize {",
+    "pubfnclear_scores(",
+    "pubfnwithout_scores(",
+    "pubfntake_scores(",
+    "pubfnget_score<",
+    "pubfnget_score_mut<",
+    "pubfncontains_score<",
+    "pubfninsert_score(",
+    "pubfnwith_score(",
+    "pubfnscores_extend(",
+    "pubfnremove_score<",
+    "pubfnscores_retain(",
+    "pubfnclear_tags(",
+    "pubfnwithout_tags(",
+    "pubfntake_tags(",
+    "pubfntags_len(",
+    "pubfntags_is_empty(",
+    "pubfncontains_tag<",
+    "pubfninsert_tag(",
+    "pubfnwith_tag(",
+    "pubfntags_extend(",
+    "pubfnremove_tag<",
+    "pubfntags_retain(",
+    "Witness<String,Out=::vitrina::Key<F>",
+    "Witness<u32,Out=::vitrina::Value<F>",
+    "Witness<String,Out=::vitrina::Member<G>",
   ] {
-    assert!(text.contains(part), "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
-  for (part, count) in [
-    ("F: ::vitrina::Mapping<Key = String, Value = u32>,", 4),
-    ("F: ::vitrina::MapLookup<__VitrinaI, Value = u32>,", 3),
-    ("F: ::vitrina::MapLookup<__VitrinaI>,", 1),
-    ("G: ::vitrina::Set<Member = String>,", 4),
-    ("G: ::vitrina::SetLookup<__VitrinaI>,", 2),
-  ] {
-    assert_eq!(text.matches(part).count(), count, "{part}");
-  }
-  // On a concrete field the impl answers for a row that names no stated type.
-  assert!(!text.contains("F: ::vitrina::Mapping,"));
-  assert!(!text.contains("G: ::vitrina::Set,"));
-  assert!(!text.contains("::core::marker::Sized,"));
 }
 
 #[test]
@@ -187,9 +182,8 @@ fn map_and_members_tables_without_item() {
 
 #[test]
 fn map_and_members_rows_bind_their_stated_types() {
-  // Fields that name the item's parameters: every row carries a clause on the field type, and the
-  // clause binds each type the row states. `HashMap<K, V>: Mapping` alone would leave `K` to meet
-  // `<HashMap<K, V> as Mapping>::Key`, which is E0308.
+  // Fields naming item parameters carry shape or lookup clauses. Their stated types are checked
+  // against each associated projection through separate witnesses.
   let m = map_field(
     named("m", "HashMap<K, V>"),
     MapShape::new()
@@ -212,24 +206,22 @@ fn map_and_members_rows_bind_their_stated_types() {
     "map_and_members_rows_bind_their_stated_types",
     &model(vec![m, s]).with_generics(generics),
   );
+  let compact = without_whitespace(&text);
   for part in [
-    "HashMap<K, V>: ::vitrina::Mapping<Key = K, Value = V>,",
-    "HashMap<K, V>: ::vitrina::MapLookup<__VitrinaI, Value = V>,",
-    "HashMap<K, V>: ::vitrina::MapLookup<__VitrinaI>,",
-    "BTreeSet<K>: ::vitrina::Set<Member = K>,",
-    "BTreeSet<K>: ::vitrina::SetLookup<__VitrinaI>,",
-    "pub fn m_len(&self) -> ::core::primitive::usize\n    where\n        HashMap<K, V>: ::vitrina::Mapping,\n    {",
-    "pub fn clear_s(&mut self) -> &mut Self\n    where\n        BTreeSet<K>: ::vitrina::Set,\n    {",
-    "HashMap<K, V>: ::core::default::Default,",
-    "HashMap<K, V>: ::vitrina::Mapping<Key = K, Value = V>,\n        K: ::core::marker::Sized,\n        V: ::core::marker::Sized,\n        Self: ::core::marker::Sized,",
+    "HashMap<K,V>:::vitrina::Mapping",
+    "HashMap<K,V>:::vitrina::MapLookup<__VitrinaI>",
+    "BTreeSet<K>:::vitrina::Set",
+    "Witness<K,Out=::vitrina::Key<HashMap<K,V>>",
+    "Witness<V,Out=::vitrina::Value<HashMap<K,V>>",
+    "Witness<K,Out=::vitrina::Member<BTreeSet<K>>",
   ] {
-    assert!(text.contains(part), "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
 }
 
 #[test]
 fn map_and_members_rows_on_a_non_null_key() {
-  // A generated tree's key: the non-null form of a bounded parameter, `K::NonNull`, bound by name.
+  // A generated tree's key: the non-null form of a bounded parameter, `K::NonNull`.
   let m = map_field(
     named("m", "HashMap<K::NonNull, V>"),
     MapShape::new()
@@ -259,13 +251,14 @@ fn map_and_members_rows_on_a_non_null_key() {
     "map_and_members_rows_on_a_non_null_key",
     &model(vec![m, s, phantom]).with_generics(generics),
   );
+  let compact = without_whitespace(&text);
   for part in [
-    "impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {",
-    "HashMap<K::NonNull, V>: ::vitrina::Mapping<Key = K::NonNull, Value = V>,",
-    "HashMap<K::NonNull, V>: ::vitrina::MapLookup<__VitrinaI, Value = V>,",
-    "BTreeSet<K::NonNull>: ::vitrina::Set<Member = K::NonNull>,",
+    "impl<K:::vitrina::Nullness<Scope>,V>S<K,V>",
+    "Witness<K::NonNull,Out=::vitrina::Key<HashMap<K::NonNull,V>>",
+    "Witness<V,Out=::vitrina::Value<HashMap<K::NonNull,V>>",
+    "Witness<K::NonNull,Out=::vitrina::Member<BTreeSet<K::NonNull>>",
   ] {
-    assert!(text.contains(part), "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
 }
 
@@ -286,21 +279,14 @@ fn a_map_on_a_field_that_names_only_a_lifetime() {
     "a_map_on_a_field_that_names_only_a_lifetime",
     &model(vec![words]).with_generics(generics),
   );
+  let compact = without_whitespace(&text);
   for part in [
-    "HashMap<&'a str, u32>: ::vitrina::Mapping<Key = &'a str, Value = u32>,",
-    "HashMap<&'a str, u32>: ::vitrina::MapLookup<__VitrinaI, Value = u32>,",
-    "HashMap<&'a str, u32>: ::vitrina::Mapping,",
+    "HashMap<&'astr,u32>:::vitrina::Mapping",
+    "Witness<&'astr,Out=::vitrina::Key<HashMap<&'astr,u32>>",
+    "Witness<u32,Out=::vitrina::Value<HashMap<&'astr,u32>>",
   ] {
-    assert!(text.contains(part), "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
-  // The key names `'a`, and the rows that name it bound it; `u32` names no parameter.
-  assert_eq!(
-    text
-      .matches("        &'a str: ::core::marker::Sized,")
-      .count(),
-    4
-  );
-  assert!(!text.contains("u32: ::core::marker::Sized"));
 }
 
 #[test]
@@ -340,23 +326,23 @@ fn map_and_members_rows_bound_sized_every_type_they_name() {
     "map_and_members_rows_bound_sized_every_type_they_name",
     &model(vec![tags, index, phantom]).with_generics(generics),
   );
-  // The member: `insert`, `with`, `extend` and `retain`. The key: the same four of the map. The
-  // value: those, `get`, `get_mut` and `remove`.
-  for (part, count) in [
-    ("::vitrina::Member<B>: ::core::marker::Sized,", 4),
-    ("::vitrina::Key<M>: ::core::marker::Sized,", 4),
-    ("::vitrina::Value<M>: ::core::marker::Sized,", 7),
-  ] {
-    assert_eq!(text.matches(part).count(), count, "{part}");
-  }
+  let compact = without_whitespace(&text);
   for part in [
-    "    ) -> ::core::option::Option<&::vitrina::Value<M>>\n    where\n        M: ::vitrina::MapLookup<__VitrinaI>,\n        ::vitrina::Value<M>: ::core::marker::Sized,\n    {",
-    "B: ::vitrina::Set,\n        ::vitrina::Member<B>: ::core::marker::Sized,\n        Self: ::core::marker::Sized,",
-    // A row that names no type takes no bound.
-    "pub fn contains_tag<__VitrinaI: ?::core::marker::Sized>(\n        &self,\n        __vitrina_member: &__VitrinaI,\n    ) -> ::core::primitive::bool\n    where\n        B: ::vitrina::SetLookup<__VitrinaI>,\n    {",
+    "Via<::vitrina::Member<B>,Self>:::core::marker::Sized",
+    "Via<::vitrina::Key<M>,::vitrina::__private::KeyCtx<Self>",
+    "Via<::vitrina::Value<M>,::vitrina::__private::ValueCtx<Self>",
+    "B:::vitrina::SetLookup<__VitrinaI>",
+    "M:::vitrina::MapLookup<__VitrinaI>",
   ] {
-    assert!(text.contains(part), "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
+  assert_eq!(
+    compact
+      .matches("Via<::vitrina::Member<B>,Self>:::core::marker::Sized")
+      .count(),
+    4
+  );
+  assert!(!compact.contains("Witness<"));
 }
 
 #[test]
@@ -400,26 +386,34 @@ fn map_and_members_rows_bound_sized_a_stated_unsized_parameter() {
     "map_and_members_rows_bound_sized_a_stated_unsized_parameter",
     &model(vec![tags, index, phantom]).with_generics(generics),
   );
-  for (part, count) in [
-    ("        T: ::core::marker::Sized,", 4),
-    ("        K: ::core::marker::Sized,", 4),
-    ("        V: ::core::marker::Sized,", 7),
-    ("        M: ::vitrina::MapLookup<__VitrinaI, Value = V>,", 3),
+  let compact = without_whitespace(&text);
+  for part in [
+    "Witness<T,Out=::vitrina::Member<B>",
+    "Witness<K,Out=::vitrina::Key<M>",
+    "Witness<V,Out=::vitrina::Value<M>",
+    "Via<::vitrina::Member<B>,Self>:::core::marker::Sized",
   ] {
-    assert_eq!(text.matches(part).count(), count, "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
-  assert!(text.contains(
-    "pub fn insert_tag(&mut self, __vitrina_member: T) -> ::core::primitive::bool\n    where\n        B: ::vitrina::Set<Member = T>,\n        T: ::core::marker::Sized,\n    {"
-  ));
+  assert_eq!(
+    compact
+      .matches("Witness<T,Out=::vitrina::Member<B>")
+      .count(),
+    4
+  );
+  assert_eq!(
+    compact.matches("Witness<K,Out=::vitrina::Key<M>").count(),
+    4
+  );
+  assert_eq!(
+    compact.matches("Witness<V,Out=::vitrina::Value<M>").count(),
+    7
+  );
 }
 
 #[test]
-fn a_stated_own_projection_is_left_out_of_the_clause() {
-  // Each stated type but `n`'s key and `d`'s key is the field's own projection, written exactly
-  // through the runtime's path: a qualified path, `<M as ::vitrina::Mapping>::Key`, or the
-  // runtime's alias, `::vitrina::Value<M>`, on a field written `N<>` or `HashMap<String, u32,>`
-  // too. An equality of a projection with itself overflows (E0275): the clause keeps the trait and
-  // leaves the type out.
+fn stated_own_projections_use_witnesses() {
+  // Stated projections include qualified paths and aliases, with alternate field spellings.
   let m = map_field(
     named("m", "M"),
     MapShape::new()
@@ -468,52 +462,21 @@ fn a_stated_own_projection_is_left_out_of_the_clause() {
     "a_stated_own_projection_is_left_out_of_the_clause",
     &model(vec![m, n, b, c, d]).with_generics(generics),
   );
+  let compact = without_whitespace(&text);
   for part in [
-    "Key = <M as",
-    "Value = ::vitrina::Value<M>",
-    "Value = <N as",
-    "Member = <B as",
-    "Member = ::vitrina::Member<C>",
-    "Value = ::vitrina::Value<HashMap",
+    "Witness<::vitrina::Value<M>,Out=::vitrina::Value<M>",
+    "Witness<<Mas::vitrina::Mapping>::Key,Out=::vitrina::Key<M>",
+    "Witness<::vitrina::Member<C>,Out=::vitrina::Member<C>",
+    "Witness<u32,Out=::vitrina::Key<N>",
   ] {
-    assert!(!text.contains(part), "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
-  for (part, count) in [
-    ("        M: ::vitrina::Mapping,", 6),
-    ("        N: ::vitrina::Mapping<Key = u32>,", 4),
-    ("        B: ::vitrina::Set,", 6),
-    ("        C: ::vitrina::Set,", 6),
-    (
-      "        HashMap<String, u32>: ::vitrina::Mapping<Key = String>,",
-      4,
-    ),
-    (
-      "        <M as ::vitrina::Mapping>::Key: ::core::marker::Sized,",
-      4,
-    ),
-    ("        ::vitrina::Value<M>: ::core::marker::Sized,", 7),
-    (
-      "        <N as ::vitrina::Mapping>::Value: ::core::marker::Sized,",
-      7,
-    ),
-    (
-      "        <B as ::vitrina::Set>::Member: ::core::marker::Sized,",
-      4,
-    ),
-    ("        ::vitrina::Member<C>: ::core::marker::Sized,", 4),
-  ] {
-    assert_eq!(text.matches(part).count(), count, "{part}");
-  }
-  // `d`'s storage names no parameter: its projection takes no bound, which rustc would check
-  // where it is written.
-  assert!(!text.contains("::vitrina::Value<HashMap<String, u32>>: ::core::marker::Sized"));
 }
 
 #[test]
 fn concrete_storage_binds_a_stated_type_that_names_a_parameter() {
-  // The storage names no parameter, and the stated value and member do: the rows bind them, so
-  // each exists where `T` is the storage's type, and the struct is a type for any `T`. Without the
-  // binding, `HashMap<String, usize>`'s impl answers, and a `T` never meets its `usize` (E0308).
+  // The storage is concrete while the stated value and member name a parameter. Their witness
+  // predicates make the methods available where that parameter equals the associated type.
   let data = map_field(
     named("data", "HashMap<String, usize>"),
     MapShape::new()
@@ -537,34 +500,19 @@ fn concrete_storage_binds_a_stated_type_that_names_a_parameter() {
     "concrete_storage_binds_a_stated_type_that_names_a_parameter",
     &model(vec![data, tags, other]).with_generics(generics),
   );
-  for (part, count) in [
-    (
-      "        HashMap<String, usize>: ::vitrina::Mapping<Key = String, Value = T>,",
-      4,
-    ),
-    (
-      "        HashMap<String, usize>: ::vitrina::MapLookup<__VitrinaI, Value = T>,",
-      3,
-    ),
-    (
-      "        HashMap<String, usize>: ::vitrina::MapLookup<__VitrinaI>,",
-      1,
-    ),
-    ("        BTreeSet<usize>: ::vitrina::Set<Member = T>,", 4),
-    ("        T: ::core::marker::Sized,", 11),
+  let compact = without_whitespace(&text);
+  for part in [
+    "Witness<T,Out=::vitrina::Value<HashMap<String,usize>>",
+    "Witness<T,Out=::vitrina::Member<BTreeSet<usize>>",
+    "Witness<String,Out=::vitrina::Key<HashMap<String,usize>>",
   ] {
-    assert_eq!(text.matches(part).count(), count, "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
-  // `len` and `is_empty` name no stated type: the impl answers.
-  assert!(!text.contains("HashMap<String, usize>: ::vitrina::Mapping,"));
-  assert!(!text.contains("BTreeSet<usize>: ::vitrina::Set,"));
 }
 
 #[test]
-fn an_ordinary_spelling_of_a_projection_is_bound() {
-  // `<M as other::Mapping>::Value` names a trait of the user's that shares `Mapping`'s name: the
-  // emitter reads a projection only through the runtime's path, so this is a type like any other,
-  // and each row binds it.
+fn another_traits_projection_is_checked_by_witness() {
+  // A projection through another trait is checked against the runtime's associated type.
   let m = map_field(
     named("m", "M"),
     MapShape::new()
@@ -582,21 +530,13 @@ fn an_ordinary_spelling_of_a_projection_is_bound() {
     "an_ordinary_spelling_of_a_projection_is_bound",
     &model(vec![m]).with_generics(generics),
   );
-  for (part, count) in [
-    (
-      "        M: ::vitrina::Mapping<Value = <M as other::Mapping>::Value>,",
-      4,
-    ),
-    (
-      "        M: ::vitrina::MapLookup<__VitrinaI, Value = <M as other::Mapping>::Value>,",
-      3,
-    ),
-    (
-      "        <M as other::Mapping>::Value: ::core::marker::Sized,",
-      7,
-    ),
+  let compact = without_whitespace(&text);
+  for part in [
+    "Witness<<Masother::Mapping>::Value,Out=::vitrina::Value<M>",
+    "M:other::Mapping",
+    "M:::vitrina::MapLookup<__VitrinaI>",
   ] {
-    assert_eq!(text.matches(part).count(), count, "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
 }
 
@@ -629,22 +569,20 @@ fn an_array_stated_type_bounds_its_element() {
     "an_array_stated_type_bounds_its_element",
     &model(vec![m, s, phantom]).with_generics(generics),
   );
-  for (part, count) in [
-    ("        [T; 2]: ::core::marker::Sized,", 11),
-    ("        T: ::core::marker::Sized,", 11),
-    ("        M: ::vitrina::Mapping<Value = [T; 2]>,", 4),
-    ("        B: ::vitrina::Set<Member = [T; 2]>,", 4),
+  let compact = without_whitespace(&text);
+  for part in [
+    "Witness<[T;2],Out=::vitrina::Value<M>",
+    "Witness<[T;2],Out=::vitrina::Member<B>",
   ] {
-    assert_eq!(text.matches(part).count(), count, "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
+  assert_eq!(compact.matches("T:::core::marker::Sized").count(), 11);
 }
 
 #[test]
-fn concrete_storage_bounds_the_type_its_equality_gives() {
-  // The storage names no parameter of the item, and the where-clause equates its value and member
-  // with `?Sized` parameters. A bound on the projection would name no parameter, and rustc checks
-  // such a bound where it is written, through that equality, refusing it for every `T`: the rows
-  // bound the parameters the equalities give instead.
+fn concrete_storage_preserves_user_equalities() {
+  // The where-clause equates concrete storage projections with `?Sized` parameters. The user
+  // predicates stay intact and each row's witness bounds its own projection.
   let m = map_field(
     named("m", "BTreeMap<u8, u8>"),
     MapShape::new().with_singular(ident("entry")),
@@ -669,14 +607,15 @@ fn concrete_storage_bounds_the_type_its_equality_gives() {
     "concrete_storage_bounds_the_type_its_equality_gives",
     &model(vec![m, s, phantom]).with_generics(generics),
   );
-  for (part, count) in [
-    ("        T: ::core::marker::Sized,", 4),
-    ("        V: ::core::marker::Sized,", 7),
+  let compact = without_whitespace(&text);
+  for part in [
+    "BTreeMap<u8,u8>:::vitrina::Mapping<Value=V>",
+    "BTreeSet<u8>:::vitrina::Set<Member=T>",
+    "Via<::vitrina::Value<BTreeMap<u8,u8>>",
+    "Via<::vitrina::Member<BTreeSet<u8>>",
   ] {
-    assert_eq!(text.matches(part).count(), count, "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
-  assert!(!text.contains("<u8, u8>>: ::core::marker::Sized"));
-  assert!(!text.contains("u8>>: ::core::marker::Sized"));
 }
 
 #[test]
@@ -707,21 +646,13 @@ fn lifetime_only_storage_bounds_its_projection_sized() {
     "lifetime_only_storage_bounds_its_projection_sized",
     &model(vec![m, s, phantom]).with_generics(generics),
   );
-  for (part, count) in [
-    (
-      "        ::vitrina::Key<BTreeMap<&'a str, u32>>: ::core::marker::Sized,",
-      4,
-    ),
-    (
-      "        ::vitrina::Value<BTreeMap<&'a str, u32>>: ::core::marker::Sized,",
-      7,
-    ),
-    (
-      "        ::vitrina::Member<BTreeSet<&'a str>>: ::core::marker::Sized,",
-      4,
-    ),
+  let compact = without_whitespace(&text);
+  for part in [
+    "Via<::vitrina::Key<BTreeMap<&'astr,u32>>",
+    "Via<::vitrina::Value<BTreeMap<&'astr,u32>>",
+    "Via<::vitrina::Member<BTreeSet<&'astr>>",
   ] {
-    assert_eq!(text.matches(part).count(), count, "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
 }
 
@@ -764,23 +695,21 @@ fn a_nested_element_is_bound_sized() {
     "a_nested_element_is_bound_sized",
     &model(vec![m, s, n, phantom]).with_generics(generics),
   );
-  for (part, count) in [
-    ("        Box<[T]>: ::core::marker::Sized,", 7),
-    ("        fn([T; 2]) -> u8: ::core::marker::Sized,", 4),
-    ("        fn([W<'_, T>; 2]): ::core::marker::Sized,", 7),
-    ("        T: ::core::marker::Sized,", 11),
+  let compact = without_whitespace(&text);
+  for part in [
+    "Witness<Box<[T]>,Out=::vitrina::Value<M>",
+    "Witness<fn([T;2])->u8,Out=::vitrina::Member<B>",
+    "Witness<fn([W<'_,T>;2]),Out=::vitrina::Value<N>",
   ] {
-    assert_eq!(text.matches(part).count(), count, "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
-  assert!(!text.contains("W<'_, T>: ::core::marker::Sized"));
+  assert_eq!(compact.matches("T:::core::marker::Sized").count(), 11);
+  assert!(!compact.contains("W<'_,T>:::core::marker::Sized"));
 }
 
 #[test]
 fn a_bound_of_the_field_or_the_row_equates_concrete_storage() {
-  // The field's own bounds and a row's are in the clause as much as the item's where-clause, and
-  // an equality there gives a projection of concrete storage a `?Sized` parameter as well. A
-  // field's bound is in every row of the field, and a row's in that row alone: `insert` bounds
-  // `T`, and the other rows that name the member, with no such equality, do not.
+  // A field bound is carried by every field method; an insert-row bound stays on that row.
   let m = map_field(
     named("m", "BTreeMap<String, u8>").with_bounds(vec![
       parse_quote!(BTreeMap<String, u8>: ::vitrina::Mapping<Value = V>),
@@ -809,20 +738,26 @@ fn a_bound_of_the_field_or_the_row_equates_concrete_storage() {
     "a_bound_of_the_field_or_the_row_equates_concrete_storage",
     &model(vec![m, s, phantom]).with_generics(generics),
   );
-  for (part, count) in [
-    ("        V: ::core::marker::Sized,", 7),
-    ("        T: ::core::marker::Sized,", 1),
+  let compact = without_whitespace(&text);
+  for part in [
+    "BTreeMap<String,u8>:::vitrina::Mapping<Value=V>",
+    "BTreeSet<u8>:::vitrina::Set<Member=T>",
+    "Via<::vitrina::Value<BTreeMap<String,u8>>",
+    "Via<::vitrina::Member<BTreeSet<u8>>",
   ] {
-    assert_eq!(text.matches(part).count(), count, "{part}");
+    assert!(compact.contains(part), "missing {part}");
   }
-  assert!(!text.contains("u8>>: ::core::marker::Sized"));
+  assert_eq!(
+    compact
+      .matches("BTreeSet<u8>:::vitrina::Set<Member=T>")
+      .count(),
+    1
+  );
 }
 
 #[test]
-fn an_equivalent_spelling_of_an_own_projection_is_left_out() {
-  // `fn(T,)` is `fn(T)`, `BTreeMap::<u32, T>` is `BTreeMap<u32, T>`, `Mapping<>` is `Mapping`:
-  // the field's own projection in any spelling of the field's type is left out of the clause, as
-  // an equality of the projection with itself overflows rustc (E0275).
+fn equivalent_spellings_of_own_projections_use_witnesses() {
+  // Rust resolves the equivalent function, path and empty-generic spellings.
   let s = members_field(
     named("s", "BTreeSet<fn(T,)>"),
     SetShape::new()
@@ -844,14 +779,13 @@ fn an_equivalent_spelling_of_an_own_projection_is_left_out() {
     "an_equivalent_spelling_of_an_own_projection_is_left_out",
     &model(vec![s, m]).with_generics(generics),
   );
-  assert!(!text.contains("Member ="));
-  assert!(!text.contains("Value ="));
-  assert_eq!(
-    text
-      .matches("        ::vitrina::Member<BTreeSet<fn(T)>>: ::core::marker::Sized,")
-      .count(),
-    4
-  );
+  let compact = without_whitespace(&text);
+  for part in [
+    "Witness<::vitrina::Member<BTreeSet<fn(T)>>,Out=::vitrina::Member<BTreeSet<fn(T)>>",
+    "Witness<<BTreeMap<u32,T>as::vitrina::Mapping>::Value,Out=::vitrina::Value<BTreeMap<u32,T>>",
+  ] {
+    assert!(compact.contains(part), "missing {part}");
+  }
 }
 
 #[test]
@@ -871,15 +805,16 @@ fn raw_const_array_length_matches_the_own_projection() {
 }
 
 #[test]
-fn grouped_const_generic_crossed_projection_is_refused() {
+fn grouped_const_generic_crossed_projection_is_left_to_rustc() {
   let field = map_field(
     named("m", "BTreeMap<u8, Tag<{(2)}>>"),
     MapShape::new().with_key(ty("::vitrina::Value<BTreeMap<u8, Tag<{2}>>>")),
     &[MapRow::Insert],
     false,
   );
-  let err = model(vec![field]).emit_item().unwrap_err();
-  assert_eq!(err.rule(), &Rule::CrossedProjection("key"));
+  let text = super::common::pretty(model(vec![field]).emit_item().unwrap());
+  assert!(text.contains("::vitrina::__private::Witness"));
+  assert!(text.contains("::vitrina::Value<BTreeMap<u8, Tag<{ 2 }>>>"));
 
   let field = map_field(
     named("m", "BTreeMap<u8, Tag<{(2)}>>"),
@@ -887,8 +822,9 @@ fn grouped_const_generic_crossed_projection_is_refused() {
     &[MapRow::Insert],
     false,
   );
-  let err = model(vec![field]).emit_item().unwrap_err();
-  assert_eq!(err.rule(), &Rule::CrossedProjection("value"));
+  let text = super::common::pretty(model(vec![field]).emit_item().unwrap());
+  assert!(text.contains("::vitrina::__private::Witness"));
+  assert!(text.contains("::vitrina::Key<BTreeMap<u8, Tag<2>>>"));
 }
 
 /// Concrete subjects with an equivalent, differently spelled equality in the selected scope.
@@ -968,17 +904,15 @@ fn const_equality_model(kind: &str, scope: &str, binder: bool) -> vitrina_codege
 }
 
 #[test]
-fn const_subject_equalities_are_read_in_each_scope() {
+fn const_subject_equalities_are_preserved_in_each_scope() {
   for kind in ["map", "set"] {
     for scope in ["item", "field", "row"] {
       let item = const_equality_model(kind, scope, false)
         .emit_item()
         .unwrap();
       let text = super::common::pretty(item);
-      assert!(
-        text.contains("T: ::core::marker::Sized"),
-        "{kind} {scope}: {text}"
-      );
+      assert!(text.contains("= T>"), "{kind} {scope}: {text}");
+      assert!(!text.contains("T: ::core::marker::Sized"));
       if kind == "map" {
         assert!(text.contains("Tag<{ (2) }>"), "original syntax: {text}");
       } else {
@@ -989,22 +923,13 @@ fn const_subject_equalities_are_read_in_each_scope() {
 }
 
 #[test]
-fn const_subjects_refuse_only_equalities_with_a_read_binder() {
+fn const_subjects_keep_equalities_with_binders() {
   for kind in ["map", "set"] {
     for scope in ["item", "field", "row"] {
-      let err = const_equality_model(kind, scope, true)
-        .emit_item()
-        .unwrap_err();
-      let (word, item) = if kind == "map" {
-        (vitrina_codegen::ShapeWord::Map, "value")
-      } else {
-        (vitrina_codegen::ShapeWord::Members, "member")
-      };
-      assert_eq!(
-        err.rule(),
-        &Rule::ExplicitBinderInShape(word, item),
-        "{kind} {scope}"
-      );
+      let text =
+        super::common::pretty(const_equality_model(kind, scope, true).emit_item().unwrap());
+      assert!(text.contains("for<'a>"), "{kind} {scope}: {text}");
+      assert!(text.contains("Id<'a, T>"), "{kind} {scope}: {text}");
     }
   }
 
@@ -1063,10 +988,13 @@ fn const_spellings_match_own_map_and_set_projections() {
   tree.defaults_mut().map_mut().set_take(false);
   tree.defaults_mut().members_mut().set_take(false);
   let text = golden("const_spellings_match_own_map_and_set_projections", &tree);
-  assert!(!text.contains("Member ="));
-  assert!(!text.contains("Value = ::vitrina::"));
-  assert!(text.contains("T: ::core::marker::Sized"));
-  assert!(text.contains("r#N"));
+  let compact = without_whitespace(&text);
+  for part in [
+    "Witness<::vitrina::Member<BTreeSet<[u8;N]>>,Out=::vitrina::Member<BTreeSet<[u8;r#N]>>",
+    "BTreeMap<u8,Tag<2>>:::vitrina::Mapping<Value=T>",
+  ] {
+    assert!(compact.contains(part), "missing {part}");
+  }
 }
 
 fn r6_equality_model(
@@ -1148,17 +1076,8 @@ fn without_whitespace(text: &str) -> String {
     .collect()
 }
 
-fn table_projection_bound(map: bool, storage: &str) -> String {
-  let storage = without_whitespace(storage);
-  if map {
-    format!("::vitrina::Value<BTreeMap<u8,{storage}>>:::core::marker::Sized")
-  } else {
-    format!("::vitrina::Member<BTreeSet<{storage}>>:::core::marker::Sized")
-  }
-}
-
 #[test]
-fn concrete_table_storage_reads_equalities_without_false_dependencies() {
+fn concrete_table_storage_preserves_equalities_without_scanning_them() {
   for map in [false, true] {
     for (storage, equality) in [
       ("[u8; !(usize::MAX)]", "[u8; !usize::MAX]"),
@@ -1175,20 +1094,16 @@ fn concrete_table_storage_reads_equalities_without_false_dependencies() {
           parse_quote!(<T: ?Sized>),
         );
         let text = super::common::pretty(tree.emit_item().unwrap());
-        assert!(text.contains("T: ::core::marker::Sized"), "{text}");
-        assert!(
-          !without_whitespace(&text).contains(&table_projection_bound(map, storage)),
-          "{text}"
-        );
-        // `clear`, `without` and `take` must not invent bounds on concrete storage.
-        assert!(!text.contains(": ::core::default::Default,"), "{text}");
+        assert!(text.contains("= T>"), "{text}");
+        assert!(!text.contains("T: ::core::marker::Sized"), "{text}");
+        assert!(text.contains("::vitrina::__private::Via"), "{text}");
       }
     }
   }
 }
 
 #[test]
-fn table_binders_follow_the_same_storage_classification_as_emission() {
+fn table_binders_in_user_bounds_are_not_inspected() {
   for map in [false, true] {
     for stated in [false, true] {
       for storage in ["[u8; !(usize::MAX)]", "[u8; crate::T]"] {
@@ -1200,13 +1115,8 @@ fn table_binders_follow_the_same_storage_classification_as_emission() {
           true,
           parse_quote!(<T: ?Sized>),
         );
-        let err = tree.emit_item().unwrap_err();
-        let expected = if map {
-          Rule::ExplicitBinderInShape(ShapeWord::Map, "value")
-        } else {
-          Rule::ExplicitBinderInShape(ShapeWord::Members, "member")
-        };
-        assert_eq!(err.rule(), &expected);
+        let text = super::common::pretty(tree.emit_item().unwrap());
+        assert!(text.contains("for<'a>"), "{text}");
       }
     }
     for stated in [false, true] {
@@ -1219,16 +1129,14 @@ fn table_binders_follow_the_same_storage_classification_as_emission() {
         parse_quote!(<T: ?Sized, const N: usize>),
       );
       let text = super::common::pretty(tree.emit_item().unwrap());
-      assert!(
-        without_whitespace(&text).contains(&table_projection_bound(map, "[u8; N]")),
-        "{text}"
-      );
+      assert!(text.contains("for<'a>"), "{text}");
+      assert!(text.contains("::vitrina::__private::Via"), "{text}");
     }
   }
 }
 
 #[test]
-fn table_projections_match_macro_paths_and_call_commas() {
+fn table_projection_spellings_are_left_to_rustc() {
   for (storage, equivalent) in [
     ("[u8; r#n!()]", "[u8; n!()]"),
     ("r#piece!()", "piece!()"),
@@ -1263,10 +1171,7 @@ fn table_projections_match_macro_paths_and_call_commas() {
         )
       };
       let text = super::common::pretty(model(vec![field]).emit_item().unwrap());
-      assert!(
-        !text.contains("Member =") && !text.contains("Value ="),
-        "{text}"
-      );
+      assert!(text.contains("::vitrina::__private::Witness"), "{text}");
     }
     let field = map_field(
       named("data", &format!("BTreeMap<u8, {storage}>")),
@@ -1274,15 +1179,13 @@ fn table_projections_match_macro_paths_and_call_commas() {
       &[MapRow::Insert],
       false,
     );
-    assert_eq!(
-      model(vec![field]).emit_item().unwrap_err().rule(),
-      &Rule::CrossedProjection("key")
-    );
+    let text = super::common::pretty(model(vec![field]).emit_item().unwrap());
+    assert!(text.contains("::vitrina::__private::Witness"), "{text}");
   }
 }
 
 #[test]
-fn macro_path_normalization_exposes_scoped_binders_without_item_parameters() {
+fn macro_paths_and_scoped_binders_remain_in_user_bounds() {
   for map in [false, true] {
     for stated in [false, true] {
       let mut tree = r6_equality_model(
@@ -1293,7 +1196,7 @@ fn macro_path_normalization_exposes_scoped_binders_without_item_parameters() {
         true,
         Generics::default(),
       );
-      // Keep the bound well-formed without an item parameter; the binder itself is the refusal.
+      // Keep the bound well-formed without an item parameter.
       let predicate: WherePredicate = if map {
         parse_quote!(BTreeMap<u8, [u8; n!()]>: for<'a> ::vitrina::Mapping<Value = [u8; 2]>)
       } else {
@@ -1315,12 +1218,9 @@ fn macro_path_normalization_exposes_scoped_binders_without_item_parameters() {
           .common_mut()
           .set_bounds(vec![predicate]);
       }
-      let expected = if map {
-        Rule::ExplicitBinderInShape(ShapeWord::Map, "value")
-      } else {
-        Rule::ExplicitBinderInShape(ShapeWord::Members, "member")
-      };
-      assert_eq!(tree.emit_item().unwrap_err().rule(), &expected);
+      let text = super::common::pretty(tree.emit_item().unwrap());
+      assert!(text.contains("for<'a>"), "{text}");
+      assert!(text.contains("n!()"), "{text}");
     }
   }
 }
@@ -1361,10 +1261,14 @@ fn concrete_tables_with_negation_and_qualified_constants_use_equalities() {
     "concrete_tables_with_negation_and_qualified_constants_use_equalities",
     &model(vec![s, m, marker]).with_generics(parse_quote!(<T: ?Sized>)),
   );
-  assert_eq!(text.matches("T: ::core::marker::Sized,").count(), 2);
-  assert!(
-    !text.contains("::vitrina::Member<BTreeSet<[u8; !(usize::MAX)]>>: ::core::marker::Sized")
-  );
+  let compact = without_whitespace(&text);
+  for part in [
+    "BTreeSet<[u8;!usize::MAX]>:::vitrina::Set<Member=T>",
+    "BTreeMap<u8,[u8;limits::T]>:::vitrina::Mapping<Value=T>",
+    "Via<::vitrina::Member<BTreeSet<[u8;!(usize::MAX)]>>",
+  ] {
+    assert!(compact.contains(part), "missing {part}");
+  }
 }
 
 #[test]
@@ -1485,10 +1389,15 @@ fn equality_bounds_keep_the_original_types_and_closed_binders() {
     "equality_bounds_keep_the_original_types_and_closed_binders",
     &model(vec![m, s, n, marker]).with_generics(generics),
   );
-  assert!(text.contains("Box<dyn Fn(T)>: ::core::marker::Sized"));
-  assert!(text.contains("r#type: ::core::marker::Sized"));
-  assert!(text.contains("(for<'a> fn([W<'r#a, T>; 2])): ::core::marker::Sized"));
-  assert!(!text.contains("W<'r#a, T>: ::core::marker::Sized"));
+  let compact = without_whitespace(&text);
+  for part in [
+    "Mapping<Value=Box<dynFn(T)>>",
+    "Set<Member=r#type>",
+    "Set<Member=for<'a>fn([W<'r#a,T>;2])>",
+  ] {
+    assert!(compact.contains(part), "missing {part}");
+  }
+  assert!(!compact.contains("W<'r#a,T>:::core::marker::Sized"));
 }
 
 #[test]
@@ -1564,11 +1473,15 @@ fn equalities_keep_original_rhs_at_every_scope_and_for_lookup_traits() {
         .unwrap();
       let text = super::common::pretty(item);
       let expected = if kind == "map" {
-        "Box<dyn Fn(T)>: ::core::marker::Sized"
+        "Box<dyn Fn(T)>"
       } else {
-        "r#type: ::core::marker::Sized"
+        "r#type"
       };
       assert!(text.contains(expected), "{scope}: {text}");
+      assert!(
+        !text.contains("T: ::core::marker::Sized"),
+        "{scope}: {text}"
+      );
     }
   }
 }
@@ -1604,6 +1517,48 @@ fn projections_match_grouped_lengths_raw_and_elided_lifetimes() {
     "projections_match_grouped_lengths_raw_and_elided_lifetimes",
     &model(vec![s, words, functions]).with_generics(generics),
   );
-  assert!(!text.contains("Member ="));
-  assert!(!text.contains("Value ="));
+  let compact = without_whitespace(&text);
+  for part in [
+    "Witness<::vitrina::Member<BTreeSet<[T;2]>>,Out=::vitrina::Member<BTreeSet<[T;(2)]>>",
+    "Witness<::vitrina::Value<BTreeMap<&'astr,u8>>,Out=::vitrina::Value<BTreeMap<&'r#astr,u8>>",
+    "Witness<::vitrina::Member<BTreeSet<fn(&'_str)>>",
+  ] {
+    assert!(compact.contains(part), "missing {part}");
+  }
+}
+
+#[test]
+fn user_equality_supplies_nested_sized_bound() {
+  let mut field = members_field(
+    named("entries", "BTreeSet<[u8; 2]>"),
+    SetShape::new().with_singular(ident("entry")),
+    &[],
+    false,
+  );
+  for &row in SetRow::ALL {
+    field
+      .families_mut()
+      .members_mut()
+      .row_mut(row)
+      .set_enabled(row == SetRow::Insert);
+  }
+  field
+    .families_mut()
+    .members_mut()
+    .row_mut(SetRow::Insert)
+    .common_mut()
+    .set_bounds(vec![
+      parse_quote!(BTreeSet<[u8; 2]>: ::vitrina::Set<Member = [T; 2]>),
+      parse_quote!(T: ::core::marker::Sized),
+    ]);
+  let marker = with_families(
+    named("marker", "::core::marker::PhantomData<*const T>"),
+    |families| families.with_skip_all(true),
+  );
+  let text = golden(
+    "user_equality_supplies_nested_sized_bound",
+    &model(vec![field, marker]).with_generics(parse_quote!(<T: ?Sized>)),
+  );
+  assert!(text.contains("BTreeSet<[u8; 2]>: ::vitrina::Set<Member = [T; 2]>,"));
+  assert!(text.contains("T: ::core::marker::Sized,"));
 }

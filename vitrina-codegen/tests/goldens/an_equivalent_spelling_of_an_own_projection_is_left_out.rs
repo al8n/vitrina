@@ -43,7 +43,14 @@ impl<T> S<T> {
     ) -> ::core::primitive::bool
     where
         BTreeSet<fn(T)>: ::vitrina::Set,
-        ::vitrina::Member<BTreeSet<fn(T)>>: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<fn(T)>>,
+            Self,
+        >: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<
+            ::vitrina::Member<BTreeSet<fn(T)>>,
+            Out = ::vitrina::Member<BTreeSet<fn(T)>>,
+        >,
     {
         <BTreeSet<fn(T)> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member)
     }
@@ -55,7 +62,14 @@ impl<T> S<T> {
     ) -> Self
     where
         BTreeSet<fn(T)>: ::vitrina::Set,
-        ::vitrina::Member<BTreeSet<fn(T)>>: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<fn(T)>>,
+            Self,
+        >: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<
+            ::vitrina::Member<BTreeSet<fn(T)>>,
+            Out = ::vitrina::Member<BTreeSet<fn(T)>>,
+        >,
         Self: ::core::marker::Sized,
     {
         <BTreeSet<fn(T)> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
@@ -70,7 +84,14 @@ impl<T> S<T> {
     ) -> &mut Self
     where
         BTreeSet<fn(T)>: ::vitrina::Set,
-        ::vitrina::Member<BTreeSet<fn(T)>>: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<fn(T)>>,
+            Self,
+        >: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<
+            ::vitrina::Member<BTreeSet<fn(T)>>,
+            Out = ::vitrina::Member<BTreeSet<fn(T)>>,
+        >,
     {
         <BTreeSet<fn(T)> as ::vitrina::Set>::extend_from(&mut self.s, __vitrina_iter);
         self
@@ -96,7 +117,14 @@ impl<T> S<T> {
     ) -> &mut Self
     where
         BTreeSet<fn(T)>: ::vitrina::Set,
-        ::vitrina::Member<BTreeSet<fn(T)>>: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<fn(T)>>,
+            Self,
+        >: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<
+            ::vitrina::Member<BTreeSet<fn(T)>>,
+            Out = ::vitrina::Member<BTreeSet<fn(T)>>,
+        >,
     {
         <BTreeSet<fn(T)> as ::vitrina::Set>::retain(&mut self.s, __vitrina_f);
         self
@@ -126,10 +154,19 @@ impl<T> S<T> {
     pub fn get_entry<__VitrinaI: ?::core::marker::Sized>(
         &self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&<BTreeMap<u32, T> as ::vitrina::Mapping>::Value>
+    ) -> ::core::option::Option<&::vitrina::Value<BTreeMap<u32, T>>>
     where
         BTreeMap<u32, T>: ::vitrina::MapLookup<__VitrinaI>,
-        <BTreeMap<u32, T> as ::vitrina::Mapping>::Value: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u32, T>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            <BTreeMap<u32, T> as ::vitrina::Mapping>::Value,
+            Out = ::vitrina::Value<BTreeMap<u32, T>>,
+        >,
     {
         <BTreeMap<
             u32,
@@ -140,10 +177,19 @@ impl<T> S<T> {
     pub fn get_entry_mut<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&mut <BTreeMap<u32, T> as ::vitrina::Mapping>::Value>
+    ) -> ::core::option::Option<&mut ::vitrina::Value<BTreeMap<u32, T>>>
     where
         BTreeMap<u32, T>: ::vitrina::MapLookup<__VitrinaI>,
-        <BTreeMap<u32, T> as ::vitrina::Mapping>::Value: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u32, T>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            <BTreeMap<u32, T> as ::vitrina::Mapping>::Value,
+            Out = ::vitrina::Value<BTreeMap<u32, T>>,
+        >,
     {
         <BTreeMap<
             u32,
@@ -167,12 +213,24 @@ impl<T> S<T> {
     pub fn insert_entry(
         &mut self,
         __vitrina_key: ::vitrina::Key<BTreeMap<u32, T>>,
-        __vitrina_value: <BTreeMap<u32, T> as ::vitrina::Mapping>::Value,
-    ) -> ::core::option::Option<<BTreeMap<u32, T> as ::vitrina::Mapping>::Value>
+        __vitrina_value: ::vitrina::Value<BTreeMap<u32, T>>,
+    ) -> ::core::option::Option<::vitrina::Value<BTreeMap<u32, T>>>
     where
         BTreeMap<u32, T>: ::vitrina::Mapping,
-        ::vitrina::Key<BTreeMap<u32, T>>: ::core::marker::Sized,
-        <BTreeMap<u32, T> as ::vitrina::Mapping>::Value: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<BTreeMap<u32, T>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u32, T>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            <BTreeMap<u32, T> as ::vitrina::Mapping>::Value,
+            Out = ::vitrina::Value<BTreeMap<u32, T>>,
+        >,
     {
         <BTreeMap<
             u32,
@@ -184,12 +242,24 @@ impl<T> S<T> {
     pub fn with_entry(
         mut self,
         __vitrina_key: ::vitrina::Key<BTreeMap<u32, T>>,
-        __vitrina_value: <BTreeMap<u32, T> as ::vitrina::Mapping>::Value,
+        __vitrina_value: ::vitrina::Value<BTreeMap<u32, T>>,
     ) -> Self
     where
         BTreeMap<u32, T>: ::vitrina::Mapping,
-        ::vitrina::Key<BTreeMap<u32, T>>: ::core::marker::Sized,
-        <BTreeMap<u32, T> as ::vitrina::Mapping>::Value: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<BTreeMap<u32, T>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u32, T>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            <BTreeMap<u32, T> as ::vitrina::Mapping>::Value,
+            Out = ::vitrina::Value<BTreeMap<u32, T>>,
+        >,
         Self: ::core::marker::Sized,
     {
         <BTreeMap<
@@ -202,16 +272,25 @@ impl<T> S<T> {
     pub fn m_extend(
         &mut self,
         __vitrina_iter: impl ::core::iter::IntoIterator<
-            Item = (
-                ::vitrina::Key<BTreeMap<u32, T>>,
-                <BTreeMap<u32, T> as ::vitrina::Mapping>::Value,
-            ),
+            Item = (::vitrina::Key<BTreeMap<u32, T>>, ::vitrina::Value<BTreeMap<u32, T>>),
         >,
     ) -> &mut Self
     where
         BTreeMap<u32, T>: ::vitrina::Mapping,
-        ::vitrina::Key<BTreeMap<u32, T>>: ::core::marker::Sized,
-        <BTreeMap<u32, T> as ::vitrina::Mapping>::Value: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<BTreeMap<u32, T>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u32, T>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            <BTreeMap<u32, T> as ::vitrina::Mapping>::Value,
+            Out = ::vitrina::Value<BTreeMap<u32, T>>,
+        >,
     {
         <BTreeMap<
             u32,
@@ -223,10 +302,19 @@ impl<T> S<T> {
     pub fn remove_entry<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<<BTreeMap<u32, T> as ::vitrina::Mapping>::Value>
+    ) -> ::core::option::Option<::vitrina::Value<BTreeMap<u32, T>>>
     where
         BTreeMap<u32, T>: ::vitrina::MapLookup<__VitrinaI>,
-        <BTreeMap<u32, T> as ::vitrina::Mapping>::Value: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u32, T>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            <BTreeMap<u32, T> as ::vitrina::Mapping>::Value,
+            Out = ::vitrina::Value<BTreeMap<u32, T>>,
+        >,
     {
         <BTreeMap<
             u32,
@@ -238,13 +326,25 @@ impl<T> S<T> {
         &mut self,
         __vitrina_f: impl ::core::ops::FnMut(
             &::vitrina::Key<BTreeMap<u32, T>>,
-            &mut <BTreeMap<u32, T> as ::vitrina::Mapping>::Value,
+            &mut ::vitrina::Value<BTreeMap<u32, T>>,
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
         BTreeMap<u32, T>: ::vitrina::Mapping,
-        ::vitrina::Key<BTreeMap<u32, T>>: ::core::marker::Sized,
-        <BTreeMap<u32, T> as ::vitrina::Mapping>::Value: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<BTreeMap<u32, T>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u32, T>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<
+            <BTreeMap<u32, T> as ::vitrina::Mapping>::Value,
+            Out = ::vitrina::Value<BTreeMap<u32, T>>,
+        >,
     {
         <BTreeMap<u32, T> as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
         self

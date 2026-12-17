@@ -12,6 +12,25 @@ pub use cower::Cow;
 /// unsized without a `?Sized` that `type_alias_bounds` would reject.
 pub type Identity<T> = T;
 
+/// Keeps a type equality dependent on the context of a generated table method.
+pub trait Witness<X: ?Sized> {
+  /// The original type.
+  type Out: ?Sized;
+}
+
+impl<X: ?Sized, C: ?Sized> Witness<X> for C {
+  type Out = X;
+}
+
+/// `X`, with a context used by generated table methods.
+pub type Via<X, C> = <C as Witness<X>>::Out;
+
+/// Distinguishes a map's key constraints from its value constraints.
+pub struct KeyCtx<C: ?Sized>(core::marker::PhantomData<*const C>);
+
+/// Distinguishes a map's value constraints from its key constraints.
+pub struct ValueCtx<C: ?Sized>(core::marker::PhantomData<*const C>);
+
 /// Keeps the well-formedness of an error type in an isolated helper's return type.
 pub trait ErrorTypeWitness<E: ?Sized> {
   /// The original value type.

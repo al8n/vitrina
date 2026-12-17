@@ -149,10 +149,9 @@ pub enum FieldIdent {
 /// What a field states about its type, through a shape word.
 ///
 /// The macro cannot tell an `Option`, a list, a map or a set from a type's spelling, so a field
-/// says it. A stated inner, element, key, value or member type is written in the signatures; the
-/// body stays the path call, and the compiler checks that the two agree. On a field whose type
-/// names a parameter of the item, the clause of each `map` and `members` row binds the types it
-/// states.
+/// says it. An `option` or `vec` signature writes its stated inner or element type. A `map` or
+/// `members` signature uses associated projections and checks any stated types against them.
+/// Method bodies call the shape trait by path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 #[allow(
@@ -250,47 +249,26 @@ impl Default for VecShape {
 
 /// The `map` shape.
 ///
-/// A stated key or value is written in the signatures, and each row that names it binds it in its
-/// clause on the field type, `F: vitrina::Mapping<Key = K, Value = V>`, on any field: the two agree
-/// exactly, and a row whose stated type names a parameter of the item exists where they do.
+/// A stated key or value must equal the field's associated key or value for each row that names
+/// it. Signatures use the associated types, with distinct contexts for keys and values. Rust
+/// resolves the equalities, even when a type is written as a projection or through an alias;
+/// they do not permit coercion.
 ///
-/// - **The field's own projection, stated, binds nothing,** as an unstated type does, when it is
-///   written exactly through the runtime's path: `<F as vitrina::Mapping>::Key` or
-///   `vitrina::Key<F>`, with the crate's path as the model configures it and `F` the field's type.
-///   The two are compared in one canonical form, which drops the syntax that does not change a
-///   type: parentheses, an empty `<>`, the `::` of `Vec::<T>`, a trailing comma in any list, and
-///   the like. A path's leading `::` stays, since it chooses where the path starts. Every other
-///   spelling is an ordinary type, and is bound: the shorthand `F::Key`, an imported `Key<F>`,
-///   another crate's `Mapping`, or a type of the user's called `Key`. A projection so spelled
-///   binds to itself, which rustc refuses (E0275, or E0391 through the shorthand): state a
-///   projection only in the qualified form, or state no type.
-/// - **A key stated as the field's own `Value`, or a value as its own `Key`,** is refused with
-///   `Rule::CrossedProjection` where a row names it.
-/// - **A stated type names every lifetime it carries,** as `&'a str` with a lifetime of the item
-///   or `&'static str`, since a where-clause cannot elide one. A stated type that elides one,
-///   `&str` or `'_`, is refused with `Rule::ElidedLifetimeInStatedType` where a row names it. A
-///   lifetime that a path hides, `Cow<str>` for `Cow<'a, str>`, cannot be seen in the tokens, and
-///   rustc refuses the clause (E0106).
-/// - **Explicit higher-ranked binders are refused** with `Rule::ExplicitBinderInShape` in a stated
-///   key or value, even inside a nested type. The same rule refuses an equality under a nonempty
-///   `for<…>` on its predicate or trait bound when an enabled row reads it. The model does not
-///   compare bound lifetimes by position. Omit the stated type to use the field's projection.
-///   Elided lifetimes in `fn` and `Fn(…)` signatures and binders closed inside an equality's
-///   right-hand type remain available. A macro's tokens are not inspected.
-/// - **The rows need the key and the value `Sized`.** Each row that names one bounds it, and each
-///   element its well-formedness needs `Sized` wherever it nests: `T` in `[T; 2]`, in `Box<[T]>`
-///   and in `fn([T; 2])`. An element that names a lifetime a `for<…>` binds, or one a signature
-///   elides, is one rustc does not check, and is not bound. The model does not see a declaration:
-///   a nominal type's own requirement, `T: Sized` for `Vec<T>`, is not bound. Nor is an element in
-///   a signature if it contains a path that may hide such a lifetime, including a path inside a
-///   composite element such as `fn([(T, W<U>); 2])`. Even an unqualified `u8` can name an alias;
-///   `::core::primitive::u8` names the primitive. A bound of the field or row states what those
-///   elements need.
-/// - **On a field whose type names no parameter of the item,** the rows bound instead the type an
-///   equality gives the key or the value, `HashMap<String, u8>: vitrina::Mapping<Value = V>`, read
-///   through the runtime's path and in the canonical form as above. An equality in the item's
-///   where-clause or the field's own bounds is in every row of the field; one in a row's own bounds
-///   is in that row alone.
+/// A stated type names every lifetime it carries, such as `&'a str` or `&'static str`. A type
+/// that elides a lifetime is refused with `Rule::ElidedLifetimeInStatedType` when a row names it,
+/// since a where-clause cannot elide one. Rust diagnoses a lifetime hidden inside a path. An
+/// explicit nonempty `for<…>` binder anywhere in a stated type is refused with
+/// `Rule::ExplicitBinderInShape`. Elided lifetimes in function signatures remain available, and
+/// user-provided where-predicates are left to rustc.
+///
+/// Rows require each key or value they name to be `Sized`. For stated types they also bound
+/// nested elements whose well-formedness needs `Sized`, such as `T` in `[T; 2]` or `Box<[T]>`.
+/// A bound cannot carry a lifetime out of its signature. A path within a signature can hide such
+/// a lifetime, including an unqualified `u8` that could be an alias; write
+/// `::core::primitive::u8` or supply a field or row bound when required. Requirements imposed by
+/// a nominal type's own declaration must also be supplied by the caller. User-written bounds are
+/// not inspected for structural requirements: for example, a bound `F: Set<Member = [T; 2]>`
+/// with `T: ?Sized` also needs a field or row bound `T: Sized`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapShape {
   singular: Option<Ident>,
@@ -336,25 +314,9 @@ impl Default for MapShape {
 
 /// The `members` shape: the set shape.
 ///
-/// A stated member is written in the signatures, and each row that names it binds it in its clause
-/// on the field type, `F: vitrina::Set<Member = M>`, on any field, as [`MapShape`] binds its key
-/// and value.
-///
-/// - **The field's own projection, stated, binds nothing** when it is written exactly through the
-///   runtime's path, `<F as vitrina::Set>::Member` or `vitrina::Member<F>`, compared in the
-///   canonical form a map's is. Every other spelling is an ordinary type, and is bound.
-/// - **A stated member names every lifetime it carries,** as `&'a str` or `&'static str`, since a
-///   where-clause cannot elide one. A member that elides one, `&str` or `'_`, is refused with
-///   `Rule::ElidedLifetimeInStatedType` where a row names it. A lifetime that a path hides,
-///   `Cow<str>`, cannot be seen in the tokens, and rustc refuses the clause (E0106).
-/// - **Explicit higher-ranked binders are refused** with `Rule::ExplicitBinderInShape` in a stated
-///   member, or on a predicate or trait bound whose equality an enabled row reads, as for
-///   [`MapShape`]. A binder closed inside the equality's right-hand type is allowed.
-/// - **The rows need the member `Sized`,** and bound it, its nested elements and the type an
-///   equality gives it as a map's rows bound the key and value. An element in a signature that
-///   contains a path which may hide a lifetime is not bound, even when the path is inside a
-///   composite element, as with `fn([(T, W<U>); 2])`. An unqualified `u8` may be an alias; write
-///   `::core::primitive::u8` to name the primitive, or state the needed bound on the field or row.
+/// A stated member must equal the field's associated member for each row that names it. An
+/// unstated member uses the associated type directly. The lifetime, explicit binder and `Sized`
+/// rules are the same as for the key and value of [`MapShape`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetShape {
   singular: Option<Ident>,

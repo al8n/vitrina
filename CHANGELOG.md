@@ -29,37 +29,24 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   `SetTable` with `MapMethodSpec` and `SetMethodSpec`, and `Families`' parts `map` and `members`.
   The set shape's word is `members`, since `set` is the setter family's. `MapRow::ALL` and
   `SetRow::ALL` are slices, and neither enum has a `COUNT`.
-- A `map` or `members` row carries a clause on the field type where the field's type names a
-  parameter of the item, a lifetime included, and where the row's signature names a type the model
-  states. The clause binds each stated type the row names, as
-  `HashMap<K, V>: Mapping<Key = K, Value = V>`, on a concrete field too: the types agree exactly,
-  and a row whose stated type names a parameter exists where they do. A stated type that is
-  exactly the field's own projection through the runtime's path, `<F as vitrina::Mapping>::Value`
-  or `vitrina::Value<F>`, is left out of the clause, and any other spelling is bound as an ordinary
-  type. Types are compared in one canonical form, without the syntax that does not change a type:
-  parentheses, an empty `<>`, the `::` of `Vec::<T>` and a trailing comma in any list among it,
-  and with a path's leading `::` kept. A key stated as the field's own `Value`, or the reverse, and a stated type that elides a
-  lifetime, `&str` or `'_`, are refused where a row names them. On a concrete field with nothing
-  stated only a lookup carries a clause, on its own parameter, so a form the key does not borrow as
-  refuses the call and not the struct.
-- A `map` or `members` row bounds `Sized` each key, value or member type it names, whether it
-  moves, borrows or iterates it, with each element that type's well-formedness needs `Sized`
-  wherever it nests, such as `T` in `[T; 2]`, `Box<[T]>` or `fn([T; 2])`. An element that names a
-  lifetime a `for<…>` or a signature binds is not bound, as rustc does not check it. A projection
-  of the field may be a `?Sized` parameter of the item, through `B: Set<Member = T>`: such a struct
-  is a type for an unsized `T`, and each row exists for a sized one. On a field whose type names no
-  parameter, the rows bound instead the type that an equality gives the projection, read through
-  the runtime's path: one in the item's where-clause or the field's own bounds in every row of the
-  field, and one in a row's own bounds in that row.
+- A `map` or `members` row carries the field's shape trait when the field mentions an item
+  parameter; lookup rows carry the lookup trait. A stated key, value or member must equal the
+  associated type for each row that names it; rustc resolves these equalities and checks
+  user-provided bounds. Signatures use the field's associated types, with separate witness
+  contexts for a map's key and value. Lookup bounds apply to the borrowed form at the call site.
+- A row requires each key, value or member it names to be `Sized`, including nested elements whose
+  well-formedness needs `Sized` in a stated type. Bounds do not move a signature-local lifetime
+  outside its binder. A caller can supply bounds for nominal requirements and paths that may hide
+  a lifetime. User-written equalities are not inspected for structural bounds: a bound
+  `F: Set<Member = [T; 2]>` with `T: ?Sized` needs a field or row bound `T: Sized`.
 - A stated key, value or member containing a nonempty explicit `for<…>` binder is refused with
-  `ExplicitBinderInShape`, as is an equality under such a predicate or trait bound when an enabled
-  row reads it. The model does not compare bound lifetimes by position; omitting the stated type
-  uses the projection. Elided lifetimes in function signatures and binders closed within an
-  equality's right-hand type remain supported.
+  `ExplicitBinderInShape`. A stated type that elides a lifetime is refused where a row names it;
+  elided lifetimes in function signatures remain supported. User-provided higher-ranked bounds
+  are checked by rustc.
 - `ShapeWord::WORDS` lists every shape word. `ShapeWord::ALL` keeps 0.1.0's type and value, the
   two words `option` and `vec`, and is deprecated.
 - The rules `TwoShapeWords`, `NeedsShape`, `UnknownTableKey`, `TableOptionAtTypeLevel`,
-  `ConstTableMethod`, `ElidedLifetimeInStatedType`, `ExplicitBinderInShape` and `CrossedProjection`. The message of
+  `ConstTableMethod`, `ElidedLifetimeInStatedType` and `ExplicitBinderInShape`. The message of
   `AppendWithoutItem` names every table, since a `map` or `members` field breaks it too, and on
   those fields its site names the word.
 - In `skip(...)`, a key that several tables share, such as `insert`, names the row of each of

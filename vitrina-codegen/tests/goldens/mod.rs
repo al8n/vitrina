@@ -4747,6 +4747,14 @@ mod map_and_members_rows_bound_sized_a_stated_unsized_parameter {
 
   include!("map_and_members_rows_bound_sized_a_stated_unsized_parameter.rs");
 
+  fn forward<T: ?Sized, K, V, B, M>(value: &mut S<T, K, V, B, M>, key: K, item: V) -> Option<V>
+  where
+    B: ::vitrina::Set<Member = T>,
+    M: ::vitrina::Mapping<Key = K, Value = V>,
+  {
+    value.insert_entry(key, item)
+  }
+
   #[test]
   fn every_row_binds_and_bounds_its_stated_parameters() {
     let s: S<String, u32, String, HashSet<String>, BTreeMap<u32, String>> = S {
@@ -4774,6 +4782,17 @@ mod map_and_members_rows_bound_sized_a_stated_unsized_parameter {
     assert_eq!(s.remove_entry(&2).as_deref(), Some("b!"));
     assert_eq!(s.take_tags().len(), 1);
     assert_eq!(s.take_index().len(), 1);
+  }
+
+  #[test]
+  fn generic_forwarding_also_works_when_key_and_value_are_equal() {
+    let mut s: S<String, u8, u8, HashSet<String>, BTreeMap<u8, u8>> = S {
+      tags: HashSet::new(),
+      index: BTreeMap::new(),
+      __phantom: ::core::marker::PhantomData,
+    };
+    assert_eq!(forward(&mut s, 1, 2), None);
+    assert_eq!(forward(&mut s, 1, 3), Some(2));
   }
 }
 
@@ -5326,5 +5345,22 @@ mod an_equivalent_spelling_of_an_own_projection_is_left_out {
     s.m_extend([(3, 3)]).m_retain(|key, _| *key != 3);
     assert_eq!(s.remove_entry(&2), Some(3));
     assert_eq!((s.take_s().len(), s.take_m().len()), (1, 1));
+  }
+}
+
+mod user_equality_supplies_nested_sized_bound {
+  use std::collections::BTreeSet;
+
+  include!("user_equality_supplies_nested_sized_bound.rs");
+
+  #[test]
+  fn the_row_accepts_the_explicit_structural_bound() {
+    let mut value = S::<u8> {
+      entries: BTreeSet::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(value.insert_entry([1, 2]));
+    assert!(!value.insert_entry([1, 2]));
+    assert_eq!(value.take_entries().len(), 1);
   }
 }

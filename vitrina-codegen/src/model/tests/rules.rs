@@ -1190,7 +1190,7 @@ fn a_table_row_takes_no_name() {
 
 #[test]
 fn elided_lifetime_in_stated_type() {
-  // A stated key, value or member is bound in the clause of each row that names it, and a
+  // A stated key, value or member is checked in the clause of each row that names it, and a
   // where-clause cannot elide a lifetime (E0637).
   let map = |shape: MapShape| {
     model(vec![
@@ -1317,7 +1317,7 @@ fn explicit_binders_in_stated_shapes_are_refused_even_when_rows_are_off() {
 }
 
 #[test]
-fn explicit_binders_in_read_equalities_are_refused() {
+fn explicit_binders_in_user_equalities_are_left_to_rustc() {
   let predicate: syn::WherePredicate =
     parse_quote!(BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>);
   for scope in ["item", "field", "row"] {
@@ -1331,50 +1331,28 @@ fn explicit_binders_in_read_equalities_are_refused() {
     }
     let mut generics: syn::Generics = parse_quote!(<T: ?Sized>);
     match scope {
-      "item" => {
-        generics
-          .make_where_clause()
-          .predicates
-          .push(parse_quote!(T: ::core::fmt::Debug));
-        generics
-          .make_where_clause()
-          .predicates
-          .push(predicate.clone());
-      }
+      "item" => generics
+        .make_where_clause()
+        .predicates
+        .push(predicate.clone()),
       "field" => {
-        f.set_bounds(vec![parse_quote!(T: ::core::fmt::Debug), predicate.clone()]);
+        f.set_bounds(vec![predicate.clone()]);
       }
       "row" => {
         f.families_mut()
           .members_mut()
           .row_mut(SetRow::Insert)
           .common_mut()
-          .set_bounds(vec![parse_quote!(T: ::core::fmt::Debug), predicate.clone()]);
+          .set_bounds(vec![predicate.clone()]);
       }
       _ => unreachable!(),
     };
     let m = model(vec![f]).with_generics(generics);
-    let expected = Rule::ExplicitBinderInShape(ShapeWord::Members, "member");
-    let (site, rule) = refusal(m.merge_fields());
-    assert_eq!(rule, expected, "{scope}");
-    let expected_site = match scope {
-      "item" => Site::item().with_entry(EntrySite::new("where", 1)),
-      "field" => Site::field(0, Some(ident("s"))).with_entry(EntrySite::new("bound", 1)),
-      "row" => Site::field(0, Some(ident("s")))
-        .with_entry(EntrySite::new("insert", 1).with_option("bound")),
-      _ => unreachable!(),
-    };
-    assert_eq!(site, expected_site, "{scope}");
-    assert_eq!(
-      rule.to_string(),
-      "the `member` of a `members` field contains an explicit `for<...>` binder or is read from \
-       an equality under one: omit the stated type or write the equality without the binder"
-    );
-    assert_eq!(rule_of(m.check()), expected, "{scope}");
-    assert_eq!(m.emit_impls().unwrap_err().rule(), &expected, "{scope}");
+    assert!(m.check().is_ok(), "{scope}");
+    assert!(m.emit_item().is_ok(), "{scope}");
+    assert!(m.emit_impls().is_ok(), "{scope}");
   }
 
-  // A predicate's own binder is checked too, including on a lookup equality.
   let mut f = map_field("m");
   *f.ty_mut() = parse_quote!(BTreeMap<u8, u8>);
   for &row in MapRow::ALL {
@@ -1391,12 +1369,8 @@ fn explicit_binders_in_read_equalities_are_refused() {
       parse_quote!(for<'a> BTreeMap<u8, u8>: ::vitrina::MapLookup<str, Value = T>),
     ]);
   let m = model(vec![f]).with_generics(parse_quote!(<T: ?Sized>));
-  let (site, rule) = refusal(m.check());
-  assert_eq!(rule, Rule::ExplicitBinderInShape(ShapeWord::Map, "value"));
-  assert_eq!(
-    site,
-    Site::field(0, Some(ident("m"))).with_entry(EntrySite::new("get", 0).with_option("bound"))
-  );
+  assert!(m.check().is_ok());
+  assert!(m.emit_impls().is_ok());
 }
 
 #[test]
@@ -1451,68 +1425,34 @@ fn binders_outside_a_read_equality_do_not_trigger_the_rule() {
 }
 
 #[test]
-fn crossed_projection() {
-  // A key stated as the field's own `Value`, or a value as its own `Key`, read through the
-  // runtime's path as the emitter reads a projection: both together overflow rustc (E0275), and
-  // either alone states a map whose key is its value's type, which the type itself says as well.
+fn crossed_and_own_projections_are_left_to_rustc() {
   let map = |shape: MapShape| {
     model(vec![
       field("m", parse_quote!(M)).with_shape(FieldShape::Map(shape)),
     ])
     .with_generics(parse_quote!(<M>))
   };
-  let (site, rule) =
-    refusal(map(MapShape::new().with_key(parse_quote!(<M as ::vitrina::Mapping>::Value))).check());
-  assert_eq!(rule, Rule::CrossedProjection("key"));
-  assert_eq!(
-    site.entry(),
-    Some(&EntrySite::new("map", 0).with_option("key"))
-  );
-  assert_eq!(
-    rule.to_string(),
-    "the stated `key` type of a `map` field is the field's own `Value`, and a key stated as the \
-     value's projection, or a value as the key's, is refused: state the type itself"
-  );
-  assert_eq!(
-    rule_of(map(MapShape::new().with_value(parse_quote!(::vitrina::Key<M>))).check()),
-    Rule::CrossedProjection("value")
-  );
-  // Both crossed: the key is refused first.
-  assert_eq!(
-    rule_of(
-      map(
-        MapShape::new()
-          .with_key(parse_quote!(::vitrina::Value<M>))
-          .with_value(parse_quote!(::vitrina::Key<M>))
-      )
-      .check()
-    ),
-    Rule::CrossedProjection("key")
-  );
-  // Equivalent syntax is read as the type it spells: parentheses, `<>`, `::<…>`, trailing commas.
-  // From a string, which rustfmt does not rewrite as it does a macro's arguments.
-  let spelled: syn::Type = syn::parse_str("<(M) as ::vitrina::Mapping<>>::Key").unwrap();
-  assert_eq!(
-    rule_of(map(MapShape::new().with_value(spelled)).check()),
-    Rule::CrossedProjection("value")
-  );
+  let cases = [
+    MapShape::new().with_key(parse_quote!(<M as ::vitrina::Mapping>::Value)),
+    MapShape::new().with_value(parse_quote!(::vitrina::Key<M>)),
+    MapShape::new()
+      .with_key(parse_quote!(::vitrina::Value<M>))
+      .with_value(parse_quote!(::vitrina::Key<M>)),
+    MapShape::new().with_value(syn::parse_str("<(M) as ::vitrina::Mapping<>>::Key").unwrap()),
+    MapShape::new().with_key(parse_quote!(M::Value)),
+    MapShape::new().with_key(parse_quote!(<M as ::vitrina::Mapping>::Key)),
+  ];
+  for shape in cases {
+    let m = map(shape);
+    assert!(m.check().is_ok());
+    assert!(m.emit_item().is_ok());
+    assert!(m.emit_impls().is_ok());
+  }
   let tree = model(vec![field("m", parse_quote!(BTreeMap<K, V,>)).with_shape(
     FieldShape::Map(MapShape::new().with_key(parse_quote!(::vitrina::Value::<BTreeMap<K, V>>))),
   )])
   .with_generics(parse_quote!(<K, V>));
-  assert_eq!(rule_of(tree.check()), Rule::CrossedProjection("key"));
-  // Another spelling is an ordinary type, which the model does not read: rustc decides it.
-  assert!(
-    map(MapShape::new().with_key(parse_quote!(M::Value)))
-      .check()
-      .is_ok()
-  );
-  // The field's own projection of the same item is left out of the clause, not refused.
-  assert!(
-    map(MapShape::new().with_key(parse_quote!(<M as ::vitrina::Mapping>::Key)))
-      .check()
-      .is_ok()
-  );
+  assert!(tree.check().is_ok());
 }
 
 // ---- constructors and `Default` ----

@@ -19,7 +19,14 @@ impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
         __vitrina_value: ::vitrina::Value<BTreeMap<u8, Box<dyn Fn(u8)>>>,
     ) -> ::core::option::Option<::vitrina::Value<BTreeMap<u8, Box<dyn Fn(u8)>>>>
     where
-        Box<dyn Fn(T)>: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<BTreeMap<u8, Box<dyn Fn(u8)>>>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<BTreeMap<u8, Box<dyn Fn(u8)>>>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
         BTreeMap<u8, Box<dyn Fn(u8)>>: ::vitrina::Mapping<Value = Box<dyn Fn(T)>>,
     {
         <BTreeMap<
@@ -37,7 +44,10 @@ impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
         __vitrina_member: ::vitrina::Member<BTreeSet<u8>>,
     ) -> ::core::primitive::bool
     where
-        r#type: ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<u8>>,
+            Self,
+        >: ::core::marker::Sized,
         BTreeSet<u8>: ::vitrina::Set<Member = r#type>,
     {
         <BTreeSet<u8> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member)
@@ -57,7 +67,10 @@ impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
         __vitrina_member: ::vitrina::Member<BTreeSet<for<'a> fn([W<'a, u8>; 2])>>,
     ) -> ::core::primitive::bool
     where
-        (for<'a> fn([W<'r#a, T>; 2])): ::core::marker::Sized,
+        ::vitrina::__private::Via<
+            ::vitrina::Member<BTreeSet<for<'a> fn([W<'a, u8>; 2])>>,
+            Self,
+        >: ::core::marker::Sized,
         BTreeSet<
             for<'a> fn([W<'a, u8>; 2]),
         >: ::vitrina::Set<Member = for<'a> fn([W<'r#a, T>; 2])>,

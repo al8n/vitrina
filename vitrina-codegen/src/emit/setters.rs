@@ -357,15 +357,14 @@ fn clear(
         self
       }
     }
-    // The impls of `Mapping` and `Set` are bounded, so a field whose type names a parameter of the
-    // item carries the trait as its clause. The method states no type for it to bind.
+    // A shape impl may hold only for some of the item's parameters.
     FieldShape::Map(_) | FieldShape::Members(_) => {
       let shape_trait = if matches!(cx.field.shape(), FieldShape::Map(_)) {
         quote!(#c::Mapping)
       } else {
         quote!(#c::Set)
       };
-      if super::table_generics::mentions(ty, cx.item.generics) {
+      if cx.field.mentions_generic(cx.item.generics) {
         let subject = predicate_subject(ty);
         predicates.push(quote!(#subject: #shape_trait));
       }
@@ -543,14 +542,7 @@ fn take(
 ) -> Result<(), ModelError> {
   let ty = cx.ty();
   let mut predicates = Vec::new();
-  let generic = match cx.field.shape() {
-    FieldShape::Map(_) | FieldShape::Members(_) => {
-      super::table_generics::mentions(ty, cx.item.generics)
-    }
-    FieldShape::Plain | FieldShape::Option(_) | FieldShape::Vec(_) => {
-      cx.field.mentions_generic(cx.item.generics)
-    }
-  };
+  let generic = cx.field.mentions_generic(cx.item.generics);
   if generic {
     let subject = predicate_subject(ty);
     predicates.push(quote!(#subject: ::core::default::Default));

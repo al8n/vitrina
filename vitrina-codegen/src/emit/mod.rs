@@ -31,7 +31,6 @@ mod method;
 mod names;
 mod options;
 mod setters;
-mod table_generics;
 mod tables;
 mod views;
 
@@ -54,7 +53,6 @@ use self::lints::{
   inherited_deprecation, param_lint_attrs, rewrite_expect_in_meta, view_lint_attrs,
 };
 use self::names::{Registry, unraw};
-pub(crate) use self::tables::{ShapeTrait, check_shape_binders, own_projection};
 
 impl StructModel {
   /// Emits the impls of the struct and nothing else: its methods, then the impls of the view

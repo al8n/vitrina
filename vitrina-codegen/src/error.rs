@@ -341,15 +341,9 @@ pub enum Rule {
   /// elides a lifetime, as `&str` and `'_` do, where a row names it: the row binds it in a
   /// where-clause, which cannot elide one (E0637).
   ElidedLifetimeInStatedType(ShapeWord, &'static str),
-  /// A stated key, value or member contains an explicit nonempty `for<…>` binder, or an enabled
-  /// row reads an equality for it under such a binder. The model does not compare bound lifetimes.
-  /// When the equality is in a row's bounds, the site's entry names the row, its `bound` option,
-  /// and the index of the predicate in that row's flattened bounds.
+  /// A stated key, value or member contains an explicit nonempty `for<…>` binder.
   ExplicitBinderInShape(ShapeWord, &'static str),
-  /// A stated key of a `map` field that is the field's own `Value`, or a stated value that is its
-  /// own `Key`, named by its option, as the emitter reads a projection: through the runtime's path.
-  /// A binding of each projection to the other overflows rustc (E0275), and either alone states a
-  /// map whose key is its value's type, which a stated type says as well.
+  /// A formerly emitted diagnostic for crossed map projections, retained for compatibility.
   CrossedProjection(&'static str),
 
   // ---- constructors and `Default` ----
@@ -581,8 +575,8 @@ impl fmt::Display for Rule {
       ),
       Self::ExplicitBinderInShape(word, option) => write!(
         f,
-        "the `{option}` of a `{}` field contains an explicit `for<...>` binder or is read from \
-         an equality under one: omit the stated type or write the equality without the binder",
+        "the `{option}` of a `{}` field contains an explicit `for<...>` binder: omit the stated \
+         type to use the field's projection",
         word.word()
       ),
       Self::TryNewWithoutError => f.write_str("`try_new` needs `error = E`"),

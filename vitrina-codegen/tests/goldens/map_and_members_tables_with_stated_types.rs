@@ -30,9 +30,16 @@ impl S {
     pub fn get_score<__VitrinaI: ?::core::marker::Sized>(
         &self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&u32>
+    ) -> ::core::option::Option<&::vitrina::Value<F>>
     where
-        F: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
+        F: ::vitrina::MapLookup<__VitrinaI>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<F>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<u32, Out = ::vitrina::Value<F>>,
     {
         <F as ::vitrina::MapLookup<__VitrinaI>>::get(&self.scores, __vitrina_key)
     }
@@ -40,9 +47,16 @@ impl S {
     pub fn get_score_mut<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<&mut u32>
+    ) -> ::core::option::Option<&mut ::vitrina::Value<F>>
     where
-        F: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
+        F: ::vitrina::MapLookup<__VitrinaI>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<F>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<u32, Out = ::vitrina::Value<F>>,
     {
         <F as ::vitrina::MapLookup<__VitrinaI>>::get_mut(&mut self.scores, __vitrina_key)
     }
@@ -61,11 +75,24 @@ impl S {
     /// Inserts `value` under `key` in `scores`, and returns the value it replaces, if any.
     pub fn insert_score(
         &mut self,
-        __vitrina_key: String,
-        __vitrina_value: u32,
-    ) -> ::core::option::Option<u32>
+        __vitrina_key: ::vitrina::Key<F>,
+        __vitrina_value: ::vitrina::Value<F>,
+    ) -> ::core::option::Option<::vitrina::Value<F>>
     where
-        F: ::vitrina::Mapping<Key = String, Value = u32>,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<F>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<String, Out = ::vitrina::Key<F>>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<F>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<u32, Out = ::vitrina::Value<F>>,
     {
         <F as ::vitrina::Mapping>::insert(
             &mut self.scores,
@@ -75,9 +102,26 @@ impl S {
     }
     /// Inserts `value` under `key` in `scores` and returns `self`. A value it replaces is dropped.
     #[must_use]
-    pub fn with_score(mut self, __vitrina_key: String, __vitrina_value: u32) -> Self
+    pub fn with_score(
+        mut self,
+        __vitrina_key: ::vitrina::Key<F>,
+        __vitrina_value: ::vitrina::Value<F>,
+    ) -> Self
     where
-        F: ::vitrina::Mapping<Key = String, Value = u32>,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<F>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<String, Out = ::vitrina::Key<F>>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<F>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<u32, Out = ::vitrina::Value<F>>,
     {
         <F as ::vitrina::Mapping>::insert(
             &mut self.scores,
@@ -89,10 +133,25 @@ impl S {
     /// Inserts every entry of `iter` into `scores`.
     pub fn scores_extend(
         &mut self,
-        __vitrina_iter: impl ::core::iter::IntoIterator<Item = (String, u32)>,
+        __vitrina_iter: impl ::core::iter::IntoIterator<
+            Item = (::vitrina::Key<F>, ::vitrina::Value<F>),
+        >,
     ) -> &mut Self
     where
-        F: ::vitrina::Mapping<Key = String, Value = u32>,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<F>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<String, Out = ::vitrina::Key<F>>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<F>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<u32, Out = ::vitrina::Value<F>>,
     {
         <F as ::vitrina::Mapping>::extend_from(&mut self.scores, __vitrina_iter);
         self
@@ -101,9 +160,16 @@ impl S {
     pub fn remove_score<__VitrinaI: ?::core::marker::Sized>(
         &mut self,
         __vitrina_key: &__VitrinaI,
-    ) -> ::core::option::Option<u32>
+    ) -> ::core::option::Option<::vitrina::Value<F>>
     where
-        F: ::vitrina::MapLookup<__VitrinaI, Value = u32>,
+        F: ::vitrina::MapLookup<__VitrinaI>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<F>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<u32, Out = ::vitrina::Value<F>>,
     {
         <F as ::vitrina::MapLookup<__VitrinaI>>::remove(&mut self.scores, __vitrina_key)
     }
@@ -111,12 +177,25 @@ impl S {
     pub fn scores_retain(
         &mut self,
         __vitrina_f: impl ::core::ops::FnMut(
-            &String,
-            &mut u32,
+            &::vitrina::Key<F>,
+            &mut ::vitrina::Value<F>,
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        F: ::vitrina::Mapping<Key = String, Value = u32>,
+        ::vitrina::__private::Via<
+            ::vitrina::Key<F>,
+            ::vitrina::__private::KeyCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::KeyCtx<
+            Self,
+        >: ::vitrina::__private::Witness<String, Out = ::vitrina::Key<F>>,
+        ::vitrina::__private::Via<
+            ::vitrina::Value<F>,
+            ::vitrina::__private::ValueCtx<Self>,
+        >: ::core::marker::Sized,
+        ::vitrina::__private::ValueCtx<
+            Self,
+        >: ::vitrina::__private::Witness<u32, Out = ::vitrina::Value<F>>,
     {
         <F as ::vitrina::Mapping>::retain(&mut self.scores, __vitrina_f);
         self
@@ -155,17 +234,22 @@ impl S {
         <G as ::vitrina::SetLookup<__VitrinaI>>::contains(&self.tags, __vitrina_member)
     }
     /// Adds `member` to `tags`, and returns whether it was not there.
-    pub fn insert_tag(&mut self, __vitrina_member: String) -> ::core::primitive::bool
+    pub fn insert_tag(
+        &mut self,
+        __vitrina_member: ::vitrina::Member<G>,
+    ) -> ::core::primitive::bool
     where
-        G: ::vitrina::Set<Member = String>,
+        ::vitrina::__private::Via<::vitrina::Member<G>, Self>: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<String, Out = ::vitrina::Member<G>>,
     {
         <G as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member)
     }
     /// Adds `member` to `tags` and returns `self`.
     #[must_use]
-    pub fn with_tag(mut self, __vitrina_member: String) -> Self
+    pub fn with_tag(mut self, __vitrina_member: ::vitrina::Member<G>) -> Self
     where
-        G: ::vitrina::Set<Member = String>,
+        ::vitrina::__private::Via<::vitrina::Member<G>, Self>: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<String, Out = ::vitrina::Member<G>>,
     {
         <G as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member);
         self
@@ -173,10 +257,11 @@ impl S {
     /// Adds every member of `iter` to `tags`.
     pub fn tags_extend(
         &mut self,
-        __vitrina_iter: impl ::core::iter::IntoIterator<Item = String>,
+        __vitrina_iter: impl ::core::iter::IntoIterator<Item = ::vitrina::Member<G>>,
     ) -> &mut Self
     where
-        G: ::vitrina::Set<Member = String>,
+        ::vitrina::__private::Via<::vitrina::Member<G>, Self>: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<String, Out = ::vitrina::Member<G>>,
     {
         <G as ::vitrina::Set>::extend_from(&mut self.tags, __vitrina_iter);
         self
@@ -194,10 +279,13 @@ impl S {
     /// Keeps only the members of `tags` for which `f` returns `true`.
     pub fn tags_retain(
         &mut self,
-        __vitrina_f: impl ::core::ops::FnMut(&String) -> ::core::primitive::bool,
+        __vitrina_f: impl ::core::ops::FnMut(
+            &::vitrina::Member<G>,
+        ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        G: ::vitrina::Set<Member = String>,
+        ::vitrina::__private::Via<::vitrina::Member<G>, Self>: ::core::marker::Sized,
+        Self: ::vitrina::__private::Witness<String, Out = ::vitrina::Member<G>>,
     {
         <G as ::vitrina::Set>::retain(&mut self.tags, __vitrina_f);
         self

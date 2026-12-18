@@ -2552,7 +2552,7 @@ fn option_collections_tables() {
     "pubfnflags_map_into<",
     "pubfnflags_set_none(",
     "<Option<Vec<String>>as::vitrina::OptionalSequence>::or_empty(&self.tags)",
-    "<Option<BTreeMap<String,u32>>as::vitrina::OptionalMapping>::set_none(&mutself.scores)",
+    "<Option<BTreeMap<String,u32>,>as::vitrina::OptionalMapping>::set_none(&mutself.scores)",
     "<Option<BTreeSet<String>>as::vitrina::OptionalSet>::set_none(&mutself.flags)",
   ] {
     assert!(compact.contains(part), "missing {part}");

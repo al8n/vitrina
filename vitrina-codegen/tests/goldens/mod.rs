@@ -5557,3 +5557,105 @@ mod concrete_callback_storage_through_an_alias_takes_a_field_equality {
     assert!(s.closed.is_empty());
   }
 }
+
+#[allow(clippy::type_complexity)]
+mod tuple_elements_bound_only_the_part_that_can_be_unsized {
+  use std::collections::{BTreeMap, BTreeSet};
+
+  include!("tuple_elements_bound_only_the_part_that_can_be_unsized.rs");
+
+  fn filled<'s, 't>(
+    first: &'s u8,
+    second: &'t u8,
+  ) -> S<
+    's,
+    't,
+    u8,
+    BTreeSet<((&'s u8, u8), (&'t u8, u8), ())>,
+    BTreeMap<[(&'s u8, u8); 1], [(&'t u8, u8); 1]>,
+  > {
+    let mut s = S {
+      pairs: BTreeSet::new(),
+      arrays: BTreeMap::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_pair(((first, 1), (second, 2), ())));
+    assert!(s.insert_array([(first, 1)], [(second, 2)]).is_none());
+    s
+  }
+
+  #[test]
+  fn equal_and_distinct_lifetimes_insert() {
+    let first = 1;
+    let second = 2;
+    let same = filled(&first, &first);
+    let distinct = filled(&first, &second);
+    assert_eq!((same.pairs.len(), same.arrays.len()), (1, 1));
+    assert_eq!((distinct.pairs.len(), distinct.arrays.len()), (1, 1));
+  }
+}
+
+#[allow(clippy::type_complexity)]
+mod table_take_goes_through_the_runtime_helper {
+  use std::collections::{BTreeMap, BTreeSet};
+
+  include!("table_take_goes_through_the_runtime_helper.rs");
+
+  fn ignore(_: &str) {}
+
+  #[test]
+  fn take_runs_beside_the_items_default_predicates() {
+    let callback: fn(&str) = ignore;
+    let mut s = S::<u8> {
+      entries: BTreeMap::new(),
+      members: BTreeSet::new(),
+      fixed: BTreeMap::new(),
+      items: Vec::new(),
+    };
+    assert!(s.insert_entry(1, callback).is_none());
+    assert!(s.insert_member((1, callback)));
+    assert!(s.insert_fixed(1, 2).is_none());
+    s.items_push(3);
+    assert_eq!(s.take_entries().len(), 1);
+    assert_eq!(s.take_members().len(), 1);
+    assert_eq!(s.take_fixed().len(), 1);
+    assert_eq!(s.take_items(), [3]);
+    assert!(s.entries.is_empty() && s.members.is_empty());
+    assert!(s.fixed.is_empty() && s.items.is_empty());
+  }
+}
+
+#[allow(clippy::type_complexity)]
+mod negation_and_qualified_constants_name_no_parameter {
+  use std::collections::BTreeMap;
+
+  /// The constant that `self::T` reads, whose name the item's type parameter shares.
+  pub const T: usize = 1;
+
+  include!("negation_and_qualified_constants_name_no_parameter.rs");
+
+  fn ignore(_: &str) {}
+
+  #[test]
+  fn the_rows_run_beside_the_items_mapping_predicates() {
+    let callback: fn(&str) = ignore;
+    let mut s = S::<u8> {
+      negated: BTreeMap::new(),
+      qualified: BTreeMap::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_negated([], callback).is_none());
+    assert!(s.insert_qualified([0], callback).is_none());
+    let mut s = s.with_qualified([1], callback);
+    s.negated_extend([([], callback)])
+      .negated_retain(|_, _| true);
+    s.qualified_extend([([2], callback)])
+      .qualified_retain(|_, _| true);
+    assert_eq!((s.negated_len(), s.qualified_len()), (1, 3));
+    assert!(!s.negated_is_empty() && !s.qualified_is_empty());
+    assert_eq!((s.take_negated().len(), s.take_qualified().len()), (1, 3));
+    s.clear_negated().clear_qualified();
+    let s = s.without_negated().without_qualified();
+    assert!(s.negated.is_empty() && s.qualified.is_empty());
+  }
+}

@@ -5,10 +5,7 @@ pub struct S<T: ?Sized> {
 }
 impl<T: ?Sized> S<T> {
     /// Clears `s`.
-    pub fn clear_s(&mut self) -> &mut Self
-    where
-        BTreeSet<[u8; !(usize::MAX)]>: ::vitrina::Set,
-    {
+    pub fn clear_s(&mut self) -> &mut Self {
         <BTreeSet<[u8; !(usize::MAX)]> as ::vitrina::Set>::clear(&mut self.s);
         self
     }
@@ -16,31 +13,23 @@ impl<T: ?Sized> S<T> {
     #[must_use]
     pub fn without_s(mut self) -> Self
     where
-        BTreeSet<[u8; !(usize::MAX)]>: ::vitrina::Set,
         Self: ::core::marker::Sized,
     {
         <BTreeSet<[u8; !(usize::MAX)]> as ::vitrina::Set>::clear(&mut self.s);
         self
     }
     /// Takes `s` out, leaving its default value.
-    pub fn take_s(&mut self) -> BTreeSet<[u8; !(usize::MAX)]>
-    where
-        BTreeSet<[u8; !(usize::MAX)]>: ::core::default::Default,
-    {
-        ::core::mem::take(&mut self.s)
+    pub fn take_s(&mut self) -> BTreeSet<[u8; !(usize::MAX)]> {
+        <BTreeSet<
+            [u8; !(usize::MAX)],
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.s)
     }
     /// Returns the number of members of `s`.
-    pub fn s_len(&self) -> ::core::primitive::usize
-    where
-        BTreeSet<[u8; !(usize::MAX)]>: ::vitrina::Set,
-    {
+    pub fn s_len(&self) -> ::core::primitive::usize {
         <BTreeSet<[u8; !(usize::MAX)]> as ::vitrina::Set>::len(&self.s)
     }
     /// Returns whether `s` has no member.
-    pub fn s_is_empty(&self) -> ::core::primitive::bool
-    where
-        BTreeSet<[u8; !(usize::MAX)]>: ::vitrina::Set,
-    {
+    pub fn s_is_empty(&self) -> ::core::primitive::bool {
         <BTreeSet<[u8; !(usize::MAX)]> as ::vitrina::Set>::is_empty(&self.s)
     }
     /// Returns whether `s` holds `member`.
@@ -61,7 +50,6 @@ impl<T: ?Sized> S<T> {
         __vitrina_member: ::vitrina::Member<BTreeSet<[u8; !(usize::MAX)]>>,
     ) -> ::core::primitive::bool
     where
-        BTreeSet<[u8; !(usize::MAX)]>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<[u8; !(usize::MAX)]>>,
             (Self,),
@@ -79,7 +67,6 @@ impl<T: ?Sized> S<T> {
         __vitrina_member: ::vitrina::Member<BTreeSet<[u8; !(usize::MAX)]>>,
     ) -> Self
     where
-        BTreeSet<[u8; !(usize::MAX)]>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<[u8; !(usize::MAX)]>>,
             (Self,),
@@ -99,7 +86,6 @@ impl<T: ?Sized> S<T> {
         >,
     ) -> &mut Self
     where
-        BTreeSet<[u8; !(usize::MAX)]>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<[u8; !(usize::MAX)]>>,
             (Self,),
@@ -130,7 +116,6 @@ impl<T: ?Sized> S<T> {
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        BTreeSet<[u8; !(usize::MAX)]>: ::vitrina::Set,
         ::vitrina::__private::Via<
             ::vitrina::Member<BTreeSet<[u8; !(usize::MAX)]>>,
             (Self,),
@@ -142,10 +127,7 @@ impl<T: ?Sized> S<T> {
         self
     }
     /// Clears `m`.
-    pub fn clear_m(&mut self) -> &mut Self
-    where
-        BTreeMap<u8, [u8; limits::T]>: ::vitrina::Mapping,
-    {
+    pub fn clear_m(&mut self) -> &mut Self {
         <BTreeMap<u8, [u8; limits::T]> as ::vitrina::Mapping>::clear(&mut self.m);
         self
     }
@@ -153,31 +135,24 @@ impl<T: ?Sized> S<T> {
     #[must_use]
     pub fn without_m(mut self) -> Self
     where
-        BTreeMap<u8, [u8; limits::T]>: ::vitrina::Mapping,
         Self: ::core::marker::Sized,
     {
         <BTreeMap<u8, [u8; limits::T]> as ::vitrina::Mapping>::clear(&mut self.m);
         self
     }
     /// Takes `m` out, leaving its default value.
-    pub fn take_m(&mut self) -> BTreeMap<u8, [u8; limits::T]>
-    where
-        BTreeMap<u8, [u8; limits::T]>: ::core::default::Default,
-    {
-        ::core::mem::take(&mut self.m)
+    pub fn take_m(&mut self) -> BTreeMap<u8, [u8; limits::T]> {
+        <BTreeMap<
+            u8,
+            [u8; limits::T],
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.m)
     }
     /// Returns the number of entries in `m`.
-    pub fn m_len(&self) -> ::core::primitive::usize
-    where
-        BTreeMap<u8, [u8; limits::T]>: ::vitrina::Mapping,
-    {
+    pub fn m_len(&self) -> ::core::primitive::usize {
         <BTreeMap<u8, [u8; limits::T]> as ::vitrina::Mapping>::len(&self.m)
     }
     /// Returns whether `m` has no entry.
-    pub fn m_is_empty(&self) -> ::core::primitive::bool
-    where
-        BTreeMap<u8, [u8; limits::T]>: ::vitrina::Mapping,
-    {
+    pub fn m_is_empty(&self) -> ::core::primitive::bool {
         <BTreeMap<u8, [u8; limits::T]> as ::vitrina::Mapping>::is_empty(&self.m)
     }
     /// Returns the value under `key` in `m`, if any.
@@ -234,7 +209,6 @@ impl<T: ?Sized> S<T> {
         __vitrina_value: ::vitrina::Value<BTreeMap<u8, [u8; limits::T]>>,
     ) -> ::core::option::Option<::vitrina::Value<BTreeMap<u8, [u8; limits::T]>>>
     where
-        BTreeMap<u8, [u8; limits::T]>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<u8, [u8; limits::T]>>,
             (::vitrina::__private::KeyCtx<Self>,),
@@ -258,7 +232,6 @@ impl<T: ?Sized> S<T> {
         __vitrina_value: ::vitrina::Value<BTreeMap<u8, [u8; limits::T]>>,
     ) -> Self
     where
-        BTreeMap<u8, [u8; limits::T]>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<u8, [u8; limits::T]>>,
             (::vitrina::__private::KeyCtx<Self>,),
@@ -286,7 +259,6 @@ impl<T: ?Sized> S<T> {
         >,
     ) -> &mut Self
     where
-        BTreeMap<u8, [u8; limits::T]>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<u8, [u8; limits::T]>>,
             (::vitrina::__private::KeyCtx<Self>,),
@@ -328,7 +300,6 @@ impl<T: ?Sized> S<T> {
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        BTreeMap<u8, [u8; limits::T]>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<u8, [u8; limits::T]>>,
             (::vitrina::__private::KeyCtx<Self>,),

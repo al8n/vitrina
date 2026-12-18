@@ -5,7 +5,9 @@ pub struct S<T: ?Sized> {
 impl<T: ?Sized> S<T> {
     /// Takes `entries` out, leaving its default value.
     pub fn take_entries(&mut self) -> BTreeSet<[u8; 2]> {
-        ::core::mem::take(&mut self.entries)
+        <BTreeSet<
+            [u8; 2],
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.entries)
     }
     /// Adds `member` to `entries`, and returns whether it was not there.
     pub fn insert_entry(

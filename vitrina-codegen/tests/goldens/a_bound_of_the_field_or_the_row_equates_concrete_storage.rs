@@ -9,7 +9,10 @@ impl<T: ?Sized, V: ?Sized> S<T, V> {
     where
         BTreeMap<String, u8>: ::vitrina::Mapping<Value = V>,
     {
-        ::core::mem::take(&mut self.m)
+        <BTreeMap<
+            String,
+            u8,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.m)
     }
     /// Returns the number of entries in `m`.
     pub fn m_len(&self) -> ::core::primitive::usize
@@ -191,7 +194,7 @@ impl<T: ?Sized, V: ?Sized> S<T, V> {
     }
     /// Takes `s` out, leaving its default value.
     pub fn take_s(&mut self) -> BTreeSet<u8> {
-        ::core::mem::take(&mut self.s)
+        <BTreeSet<u8> as ::vitrina::__private::TakeDefault>::take_default(&mut self.s)
     }
     /// Returns the number of members of `s`.
     pub fn s_len(&self) -> ::core::primitive::usize {

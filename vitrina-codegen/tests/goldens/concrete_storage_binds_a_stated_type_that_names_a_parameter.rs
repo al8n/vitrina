@@ -6,7 +6,10 @@ pub struct S<T> {
 impl<T> S<T> {
     /// Takes `data` out, leaving its default value.
     pub fn take_data(&mut self) -> HashMap<String, usize> {
-        ::core::mem::take(&mut self.data)
+        <HashMap<
+            String,
+            usize,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.data)
     }
     /// Returns the number of entries in `data`.
     pub fn data_len(&self) -> ::core::primitive::usize {
@@ -243,7 +246,9 @@ impl<T> S<T> {
     }
     /// Takes `tags` out, leaving its default value.
     pub fn take_tags(&mut self) -> BTreeSet<usize> {
-        ::core::mem::take(&mut self.tags)
+        <BTreeSet<
+            usize,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.tags)
     }
     /// Returns the number of members of `tags`.
     pub fn tags_len(&self) -> ::core::primitive::usize {

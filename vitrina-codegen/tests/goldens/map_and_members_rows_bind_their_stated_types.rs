@@ -24,9 +24,9 @@ impl<K, V> S<K, V> {
     /// Takes `m` out, leaving its default value.
     pub fn take_m(&mut self) -> HashMap<K, V>
     where
-        HashMap<K, V>: ::core::default::Default,
+        HashMap<K, V>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.m)
+        <HashMap<K, V> as ::vitrina::__private::TakeDefault>::take_default(&mut self.m)
     }
     /// Returns the number of entries in `m`.
     pub fn m_len(&self) -> ::core::primitive::usize
@@ -247,9 +247,9 @@ impl<K, V> S<K, V> {
     /// Takes `s` out, leaving its default value.
     pub fn take_s(&mut self) -> BTreeSet<K>
     where
-        BTreeSet<K>: ::core::default::Default,
+        BTreeSet<K>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.s)
+        <BTreeSet<K> as ::vitrina::__private::TakeDefault>::take_default(&mut self.s)
     }
     /// Returns the number of members of `s`.
     pub fn s_len(&self) -> ::core::primitive::usize

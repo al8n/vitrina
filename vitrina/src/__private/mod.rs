@@ -31,6 +31,23 @@ pub struct KeyCtx<C: ?Sized>(core::marker::PhantomData<*const C>);
 /// Distinguishes a map's value constraints from its key constraints.
 pub struct ValueCtx<C: ?Sized>(core::marker::PhantomData<*const C>);
 
+/// Takes a `map` or `members` field out and leaves its default in its place.
+///
+/// Its one impl covers every `T: Default`. A generated `take` asks for this trait rather than for
+/// `Default`, so its clause never repeats a `Default` predicate that the item states in another
+/// spelling of the field's type, which the trait solver would read as a second candidate.
+pub trait TakeDefault {
+  /// Takes `*self` out, as `core::mem::take` does.
+  fn take_default(&mut self) -> Self;
+}
+
+impl<T: Default> TakeDefault for T {
+  #[inline]
+  fn take_default(&mut self) -> Self {
+    core::mem::take(self)
+  }
+}
+
 /// Keeps the well-formedness of an error type in an isolated helper's return type.
 pub trait ErrorTypeWitness<E: ?Sized> {
   /// The original value type.

@@ -33,9 +33,12 @@ where
     /// Takes `entries` out, leaving its default value.
     pub fn take_entries(&mut self) -> BTreeMap<K, Callback>
     where
-        BTreeMap<K, Callback>: ::core::default::Default,
+        BTreeMap<K, Callback>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.entries)
+        <BTreeMap<
+            K,
+            Callback,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.entries)
     }
     /// Returns the number of entries in `entries`.
     pub fn entries_len(&self) -> ::core::primitive::usize
@@ -301,9 +304,11 @@ where
     /// Takes `members` out, leaving its default value.
     pub fn take_members(&mut self) -> BTreeSet<(K, Callback)>
     where
-        BTreeSet<(K, Callback)>: ::core::default::Default,
+        BTreeSet<(K, Callback)>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.members)
+        <BTreeSet<
+            (K, Callback),
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.members)
     }
     /// Returns the number of members of `members`.
     pub fn members_len(&self) -> ::core::primitive::usize

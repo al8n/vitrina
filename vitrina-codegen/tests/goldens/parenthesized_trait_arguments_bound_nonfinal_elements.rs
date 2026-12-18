@@ -12,9 +12,9 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     /// Takes `first` out, leaving its default value.
     pub fn take_first(&mut self) -> A
     where
-        A: ::core::default::Default,
+        A: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.first)
+        <A as ::vitrina::__private::TakeDefault>::take_default(&mut self.first)
     }
     /// Inserts `value` under `key` in `first`, and returns the value it replaces, if any.
     pub fn insert_first(
@@ -46,9 +46,9 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     /// Takes `middle` out, leaving its default value.
     pub fn take_middle(&mut self) -> B
     where
-        B: ::core::default::Default,
+        B: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.middle)
+        <B as ::vitrina::__private::TakeDefault>::take_default(&mut self.middle)
     }
     /// Inserts `value` under `key` in `middle`, and returns the value it replaces, if any.
     pub fn insert_middle(
@@ -83,9 +83,9 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     /// Takes `once` out, leaving its default value.
     pub fn take_once(&mut self) -> C
     where
-        C: ::core::default::Default,
+        C: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.once)
+        <C as ::vitrina::__private::TakeDefault>::take_default(&mut self.once)
     }
     /// Inserts `value` under `key` in `once`, and returns the value it replaces, if any.
     pub fn insert_once(
@@ -116,9 +116,9 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     /// Takes `alias` out, leaving its default value.
     pub fn take_alias(&mut self) -> D
     where
-        D: ::core::default::Default,
+        D: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.alias)
+        <D as ::vitrina::__private::TakeDefault>::take_default(&mut self.alias)
     }
     /// Inserts `value` under `key` in `alias`, and returns the value it replaces, if any.
     pub fn insert_alias(
@@ -153,9 +153,9 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     /// Takes `last` out, leaving its default value.
     pub fn take_last(&mut self) -> E
     where
-        E: ::core::default::Default,
+        E: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.last)
+        <E as ::vitrina::__private::TakeDefault>::take_default(&mut self.last)
     }
     /// Inserts `value` under `key` in `last`, and returns the value it replaces, if any.
     pub fn insert_last(
@@ -182,9 +182,9 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     /// Takes `nested` out, leaving its default value.
     pub fn take_nested(&mut self) -> F
     where
-        F: ::core::default::Default,
+        F: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.nested)
+        <F as ::vitrina::__private::TakeDefault>::take_default(&mut self.nested)
     }
     /// Inserts `value` under `key` in `nested`, and returns the value it replaces, if any.
     pub fn insert_nested(
@@ -219,9 +219,9 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     /// Takes `bare` out, leaving its default value.
     pub fn take_bare(&mut self) -> G
     where
-        G: ::core::default::Default,
+        G: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.bare)
+        <G as ::vitrina::__private::TakeDefault>::take_default(&mut self.bare)
     }
     /// Inserts `value` under `key` in `bare`, and returns the value it replaces, if any.
     pub fn insert_bare(

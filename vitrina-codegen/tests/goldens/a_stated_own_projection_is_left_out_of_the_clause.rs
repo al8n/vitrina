@@ -9,9 +9,9 @@ impl<M, N, B, C> S<M, N, B, C> {
     /// Takes `m` out, leaving its default value.
     pub fn take_m(&mut self) -> M
     where
-        M: ::core::default::Default,
+        M: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.m)
+        <M as ::vitrina::__private::TakeDefault>::take_default(&mut self.m)
     }
     /// Returns the number of entries in `m`.
     pub fn m_len(&self) -> ::core::primitive::usize
@@ -211,9 +211,9 @@ impl<M, N, B, C> S<M, N, B, C> {
     /// Takes `n` out, leaving its default value.
     pub fn take_n(&mut self) -> N
     where
-        N: ::core::default::Default,
+        N: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.n)
+        <N as ::vitrina::__private::TakeDefault>::take_default(&mut self.n)
     }
     /// Returns the number of entries in `n`.
     pub fn n_len(&self) -> ::core::primitive::usize
@@ -422,9 +422,9 @@ impl<M, N, B, C> S<M, N, B, C> {
     /// Takes `b` out, leaving its default value.
     pub fn take_b(&mut self) -> B
     where
-        B: ::core::default::Default,
+        B: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.b)
+        <B as ::vitrina::__private::TakeDefault>::take_default(&mut self.b)
     }
     /// Returns the number of members of `b`.
     pub fn b_len(&self) -> ::core::primitive::usize
@@ -527,9 +527,9 @@ impl<M, N, B, C> S<M, N, B, C> {
     /// Takes `c` out, leaving its default value.
     pub fn take_c(&mut self) -> C
     where
-        C: ::core::default::Default,
+        C: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.c)
+        <C as ::vitrina::__private::TakeDefault>::take_default(&mut self.c)
     }
     /// Returns the number of members of `c`.
     pub fn c_len(&self) -> ::core::primitive::usize
@@ -631,7 +631,10 @@ impl<M, N, B, C> S<M, N, B, C> {
     }
     /// Takes `d` out, leaving its default value.
     pub fn take_d(&mut self) -> HashMap<String, u32> {
-        ::core::mem::take(&mut self.d)
+        <HashMap<
+            String,
+            u32,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.d)
     }
     /// Returns the number of entries in `d`.
     pub fn d_len(&self) -> ::core::primitive::usize {

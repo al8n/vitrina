@@ -4,7 +4,7 @@
 //! Reading a `syn::Type` that the model already holds is not parsing. The only syntactic facts
 //! used are the item's own parameter list and the paths in the type.
 
-use proc_macro2::{Ident, TokenStream, TokenTree};
+use proc_macro2::{Ident, Spacing, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::{
   GenericArgument, Generics, Path, PathArguments, ReturnType, Type, TypeParamBound, ext::IdentExt,
@@ -94,35 +94,52 @@ pub(crate) fn is_bare_param(ty: &Type, generics: &Generics) -> bool {
 /// `<Self as Storage>::Slot`, and a type macro, whose expansion `Label<'a>` the tokens `label!()`
 /// do not show, may name any of them without writing it.
 pub(crate) fn mentions_generic(ty: &Type, generics: &Generics) -> bool {
+  names_generic(ty, generics, false)
+}
+
+/// Whether `ty` names a type, const or lifetime parameter of `generics`, as the `map` and
+/// `members` tables read it: precisely where the tokens show the answer. A path names a parameter
+/// only when its first segment does, so `crate::T`, `self::T`, `super::T` and `<X as Y>::T` name
+/// none, and `!` begins a macro call only after the macro's name, so `!(usize::MAX)` is a
+/// negation. `Self`, a type macro and a macro call may still name any parameter. The other families
+/// keep 0.1.0's reading, [`mentions_generic`].
+pub(crate) fn names_item_param(ty: &Type, generics: &Generics) -> bool {
+  names_generic(ty, generics, true)
+}
+
+fn names_generic(ty: &Type, generics: &Generics, precise: bool) -> bool {
   let lifetimes: Vec<Ident> = generics
     .lifetimes()
     .map(|param| param.lifetime.ident.unraw())
     .collect();
-  mentions_param(ty, generics)
-    || (!lifetimes.is_empty() && may_name_lifetime(ty.to_token_stream(), &lifetimes))
+  param_in(ty, generics, precise)
+    || (!lifetimes.is_empty() && may_name_lifetime(ty.to_token_stream(), &lifetimes, precise))
 }
 
 /// Whether `tokens` hold one of `lifetimes`, by its name after the apostrophe, `Self`, or a macro
-/// call, which may expand to either.
-fn may_name_lifetime(tokens: TokenStream, lifetimes: &[Ident]) -> bool {
-  let mut iter = tokens.into_iter().peekable();
-  while let Some(token) = iter.next() {
+/// call, which may expand to either. Unless `precise`, a `!` before a group counts as a macro call
+/// wherever it stands.
+fn may_name_lifetime(tokens: TokenStream, lifetimes: &[Ident], precise: bool) -> bool {
+  let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+  for (index, token) in tokens.iter().enumerate() {
     match token {
       TokenTree::Ident(ident) if ident == "Self" => return true,
       TokenTree::Punct(punct) if punct.as_char() == '\'' => {
-        if let Some(TokenTree::Ident(ident)) = iter.peek() {
+        if let Some(TokenTree::Ident(ident)) = tokens.get(index + 1) {
           if lifetimes.contains(&ident.unraw()) {
             return true;
           }
         }
       }
       TokenTree::Punct(punct)
-        if punct.as_char() == '!' && matches!(iter.peek(), Some(TokenTree::Group(_))) =>
+        if punct.as_char() == '!'
+          && matches!(tokens.get(index + 1), Some(TokenTree::Group(_)))
+          && (!precise || follows_macro_name(&tokens, index)) =>
       {
         return true;
       }
       TokenTree::Group(group) => {
-        if may_name_lifetime(group.stream(), lifetimes) {
+        if may_name_lifetime(group.stream(), lifetimes, precise) {
           return true;
         }
       }
@@ -132,18 +149,92 @@ fn may_name_lifetime(tokens: TokenStream, lifetimes: &[Ident]) -> bool {
   false
 }
 
+/// Whether the `!` at `index` follows a macro's name: an identifier that is not a keyword, as in
+/// `count!(…)` or `r#count!(…)`. After an operator, a delimiter or a keyword it is a negation.
+fn follows_macro_name(tokens: &[TokenTree], index: usize) -> bool {
+  let Some(TokenTree::Ident(ident)) = index.checked_sub(1).and_then(|before| tokens.get(before))
+  else {
+    return false;
+  };
+  !matches!(
+    ident.to_string().as_str(),
+    "as"
+      | "async"
+      | "await"
+      | "box"
+      | "break"
+      | "const"
+      | "continue"
+      | "crate"
+      | "dyn"
+      | "else"
+      | "enum"
+      | "extern"
+      | "false"
+      | "fn"
+      | "for"
+      | "if"
+      | "impl"
+      | "in"
+      | "let"
+      | "loop"
+      | "match"
+      | "mod"
+      | "move"
+      | "mut"
+      | "pub"
+      | "ref"
+      | "return"
+      | "self"
+      | "Self"
+      | "static"
+      | "struct"
+      | "super"
+      | "trait"
+      | "true"
+      | "type"
+      | "unsafe"
+      | "use"
+      | "where"
+      | "while"
+      | "yield"
+  )
+}
+
+/// Whether the identifier at `index` follows a path separator, `::`, and so is not the first
+/// segment of its path: `T` in `crate::T`, `::T` or `<X as Y>::T`.
+fn follows_path_separator(tokens: &[TokenTree], index: usize) -> bool {
+  index >= 2
+    && matches!(&tokens[index - 1], TokenTree::Punct(punct) if punct.as_char() == ':')
+    && matches!(
+      &tokens[index - 2],
+      TokenTree::Punct(punct) if punct.as_char() == ':' && punct.spacing() == Spacing::Joint
+    )
+}
+
 /// Whether `ty` mentions a type or const parameter of `generics`.
 pub(crate) fn mentions_param(ty: &Type, generics: &Generics) -> bool {
+  param_in(ty, generics, false)
+}
+
+fn param_in(ty: &Type, generics: &Generics, precise: bool) -> bool {
   let params: Vec<Ident> = generics
     .type_params()
     .map(|param| param.ident.unraw())
     .chain(generics.const_params().map(|param| param.ident.unraw()))
     .collect();
-  !params.is_empty() && Finder { params: &params }.ty(ty)
+  !params.is_empty()
+    && Finder {
+      params: &params,
+      precise,
+    }
+    .ty(ty)
 }
 
 struct Finder<'a> {
   params: &'a [Ident],
+  /// Whether tokens are read as the tables read them: see [`names_item_param`].
+  precise: bool,
 }
 
 impl Finder<'_> {
@@ -226,16 +317,20 @@ impl Finder<'_> {
   }
 
   fn tokens(&self, tokens: TokenStream) -> bool {
-    let mut iter = tokens.into_iter().peekable();
-    while let Some(token) = iter.next() {
+    let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+    for (index, token) in tokens.iter().enumerate() {
       match token {
         TokenTree::Ident(ident) => {
-          if ident == "Self" || self.is_param(&ident) {
+          if ident == "Self"
+            || (self.is_param(ident) && !(self.precise && follows_path_separator(&tokens, index)))
+          {
             return true;
           }
         }
         TokenTree::Punct(punct)
-          if punct.as_char() == '!' && matches!(iter.peek(), Some(TokenTree::Group(_))) =>
+          if punct.as_char() == '!'
+            && matches!(tokens.get(index + 1), Some(TokenTree::Group(_)))
+            && (!self.precise || follows_macro_name(&tokens, index)) =>
         {
           return true;
         }

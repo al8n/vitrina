@@ -16,7 +16,7 @@ impl S {
     }
     /// Takes `scores` out, leaving its default value.
     pub fn take_scores(&mut self) -> F {
-        ::core::mem::take(&mut self.scores)
+        <F as ::vitrina::__private::TakeDefault>::take_default(&mut self.scores)
     }
     /// Returns the number of entries in `scores`.
     pub fn scores_len(&self) -> ::core::primitive::usize {
@@ -213,7 +213,7 @@ impl S {
     }
     /// Takes `tags` out, leaving its default value.
     pub fn take_tags(&mut self) -> G {
-        ::core::mem::take(&mut self.tags)
+        <G as ::vitrina::__private::TakeDefault>::take_default(&mut self.tags)
     }
     /// Returns the number of members of `tags`.
     pub fn tags_len(&self) -> ::core::primitive::usize {

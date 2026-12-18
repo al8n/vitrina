@@ -11,9 +11,9 @@ where
     /// Takes `m` out, leaving its default value.
     pub fn take_m(&mut self) -> M
     where
-        M: ::core::default::Default,
+        M: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.m)
+        <M as ::vitrina::__private::TakeDefault>::take_default(&mut self.m)
     }
     /// Returns the number of entries in `m`.
     pub fn m_len(&self) -> ::core::primitive::usize

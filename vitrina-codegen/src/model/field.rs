@@ -279,20 +279,24 @@ impl Default for VecShape {
 /// not inspected for structural requirements: for example, a bound `F: Set<Member = [T; 2]>`
 /// with `T: ?Sized` also needs a field or row bound `T: Sized`.
 ///
-/// A row writes a predicate of its own on the field's type: a lookup on any field, through
+/// A row writes a predicate of its own on the field's type: a lookup on any field,
 /// `MapLookup<__VitrinaI>`, whose supertrait is `Mapping`, and the other rows, `clear` and
-/// `without` on a field whose type names a parameter of the item, or starts a path with one's name,
-/// as `N::SIZE` does beside a const parameter `N`. Where the field's type writes out a type with a
-/// lifetime binder, a callback such as `fn(&str)` or `Box<dyn Fn(&str)>`, a predicate on it whose
-/// trait is `Mapping` or `MapLookup`, directly or through a supertrait, among the item's
-/// where-clause or the field's or the row's bounds, is a second where-clause candidate: the trait
-/// solver of Rust 1.87 to at least 1.100.1 reads each written occurrence of such a type as a
-/// distinct type, and reports E0283 or E0284 at the generated method. The next-generation solver
-/// accepts the code. Write the callback type once as an alias and name the alias in the field's
-/// type and in the bound, or leave out a bound the item does not need. On Rust 1.87 to 1.89, where
-/// such a field's type names a parameter of the item, a bound whose subject is the projection that
-/// holds the callback type, such as `Value<F>: Copy` on `BTreeMap<K, fn(&str)>`, is refused at a
-/// row that names it (E0282); 1.95 and later accept it, and the same alias avoids it.
+/// `without`, `Mapping`, on a field whose type names a parameter of the item in a path's first
+/// segment or as a lifetime, or may name one through `Self` or a macro. A bound among the item's
+/// where-clause or the field's or the row's bounds on the same type, for `Mapping` or `MapLookup`
+/// directly or through a supertrait, is a second where-clause candidate to the trait solver of Rust
+/// 1.87 to at least 1.100.1 unless it is the same predicate, and rustc reports E0283 or E0284 at
+/// the generated method. Spellings that resolve to one type merge, but each written occurrence of a
+/// higher-ranked type, a callback such as `fn(&str)` or `Box<dyn Fn(&str)>`, is a type of its own,
+/// and a bound with its own `for<>` binder, such as `for<'x> BTreeMap<&'x str, u8>: Mapping` beside
+/// a field `BTreeMap<&'a str, u8>`, is another predicate. The next-generation solver accepts the
+/// code. Name a callback type through one alias in the field's type and the bound, write the bound
+/// as the field's type is written, or leave out a bound the item does not need. On Rust 1.87 to
+/// 1.89, a field whose type writes out a higher-ranked type also fails with E0282 at a row that
+/// names one of its projections, `Key<F>` or `Value<F>`, when a bound's subject is that projection:
+/// on 1.87 and 1.88 at every such row, except the rows other than the lookups on concrete storage;
+/// 1.89 refuses only Insert and With and Extend under `Key<F>` on generic storage, and Remove under
+/// `Value<F>`. 1.95 and later accept these, and the alias avoids them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapShape {
   singular: Option<Ident>,
@@ -338,11 +342,13 @@ impl Default for MapShape {
 
 /// The `members` shape: the set shape.
 ///
-/// A stated member must equal the field's associated member for each row that names it. An
-/// unstated member uses the associated type directly. The lifetime, explicit binder and `Sized`
-/// rules are the same as for the key and value of [`MapShape`], and so is its limitation on a
-/// field whose type writes out a type with a lifetime binder, with `Set` and
-/// `SetLookup<__VitrinaI>` in place of `Mapping` and `MapLookup<__VitrinaI>`.
+/// A stated member must equal the field's associated member for each row that names it. An unstated
+/// member uses the associated type directly. The lifetime, explicit binder and `Sized` rules are
+/// the same as for the key and value of [`MapShape`], and so is its limitation on a second
+/// predicate on the field's type, with `Set` and `SetLookup<__VitrinaI>` in place of `Mapping` and
+/// `MapLookup<__VitrinaI>`. The E0282 facet differs: on Rust 1.87 a bound whose subject is
+/// `Member<F>` fails at Insert, With, Extend and Retain on concrete storage as well, 1.88 accepts
+/// those rows on concrete storage, and 1.89 refuses only Insert and With on generic storage.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetShape {
   singular: Option<Ident>,

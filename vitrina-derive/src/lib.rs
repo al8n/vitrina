@@ -557,21 +557,27 @@ use vitrina_codegen::ItemModel;
 ///     generated bounds do not inspect user-written equalities;
 ///   - `take` on a map or set whose hasher has no `Default` (E0277): write `map(take = false)` or
 ///     `members(take = false)`;
-///   - a `map` or `members` field whose type writes out a type with a lifetime binder, a callback
-///     such as `fn(&str)` or `Box<dyn Fn(&str)>`, beside a predicate on that type whose trait is
-///     `Mapping`, `MapLookup`, `Set` or `SetLookup`, directly or through a supertrait, in the
-///     item's `where` or a field's or row's `bound` (E0283 or E0284 at the generated method). A
-///     lookup row writes such a predicate of its own on any field, and the other rows, `clear` and
-///     `without` on a field whose type names a parameter of the item, or starts a path with one's
-///     name, as `N::SIZE` does beside a const parameter `N`. The trait solver of Rust 1.87 to at
-///     least 1.100.1 reads each written occurrence of such a type as a distinct type and finds two
-///     where-clause candidates; the next-generation solver, nightly's default, accepts the code.
-///     Write the callback type once as an alias, `type Callback = fn(&str);`, and name the alias in
-///     the field and in the predicate, or drop a predicate the item does not need. On Rust 1.87 to
-///     1.89, where such a field's type names a parameter of the item, a predicate whose subject is
-///     the projection that holds the callback type, such as `Value<F>: Copy` on
-///     `BTreeMap<K, fn(&str)>`, is refused at a row that names it (E0282); 1.95 and later accept
-///     it, and the same alias avoids it;
+///   - a second, different predicate on a `map` or `members` field's type, for a trait its rows
+///     require (E0283 or E0284 at the generated method). A row writes its own: a lookup row
+///     `MapLookup` or `SetLookup`, whose supertrait is `Mapping` or `Set`, on any field, and the
+///     other rows, `clear` and `without`, `Mapping` or `Set` on a field whose type names a
+///     parameter of the item in a path's first segment or as a lifetime, or may name one through
+///     `Self` or a macro. A predicate in the item's `where` or a field's or row's `bound` on the
+///     same type, for one of these traits directly or through a supertrait, is a second
+///     where-clause candidate to the trait solver of Rust 1.87 to at least 1.100.1 unless it is the
+///     same predicate: spellings that resolve to one type merge, but each written occurrence of a
+///     higher-ranked type, a callback such as `fn(&str)` or `Box<dyn Fn(&str)>`, is a type of its
+///     own, and a predicate with its own `for<>` binder, such as
+///     `for<'x> BTreeMap<&'x str, u8>: Mapping` beside a field `BTreeMap<&'a str, u8>`, is another
+///     predicate. The next-generation solver, nightly's default, accepts the code. Name a callback
+///     type through one alias, `type Callback = fn(&str);`, in the field and the predicate; write
+///     the predicate as the field's type is written; or drop a predicate the item does not need. On
+///     Rust 1.87 to 1.89, a field whose type writes out a higher-ranked type also fails with E0282
+///     at a row that names one of its projections, `Key<F>`, `Value<F>` or `Member<F>`, when a
+///     predicate's subject is that projection: on 1.87 at every such row, except a map's rows other
+///     than its lookups on concrete storage; 1.88 also accepts a set's rows on concrete storage;
+///     1.89 refuses only Insert and With and a map's Extend under `Key<F>` on generic storage, and
+///     Remove under `Value<F>`. 1.95 and later accept these, and the alias avoids them;
 ///   - a `const` getter through the view traits on a field whose type is a projection,
 ///     `T::NonNull`, which does not normalise there: pin the view with `get(by = ref)`.
 #[proc_macro_derive(View, attributes(view))]

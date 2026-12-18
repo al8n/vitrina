@@ -1,4 +1,5 @@
-//! The `Sequence` trait, the list shape, and its impls for `Vec`, `SmallVec` and `ArrayVec`.
+//! The `Sequence` and `OptionalSequence` traits, the list shape, and their impls for `Vec`,
+//! `SmallVec`, `ArrayVec` and `Option<C>`.
 
 // Every impl forwards to an inherent method by a path, and a path to a method the type does not
 // have resolves to the trait method being written: the impl then calls itself. rustc only warns
@@ -14,20 +15,27 @@ use std::vec::Vec;
 
 /// The list shape: a growable sequence of items, for the method families of the `vec` word.
 ///
-/// It is implemented for `Vec<T>`, for `SmallVec<A>` (feature `smallvec_1`) and for
-/// `ArrayVec<T, N>` (feature `arrayvec_0_7`). The generated methods of a `vec` field call it by
-/// path, so any type that implements it can be a `vec` field.
+/// It is implemented for `Vec<T>`, for `SmallVec<A>` (feature `smallvec_1`), for
+/// `ArrayVec<T, N>` (feature `arrayvec_0_7`), and for `Option<C>` where `C: Sequence + Default`.
+/// The generated methods of a `vec` field call it by path, so any type that implements it can be
+/// a `vec` field.
 ///
 /// The required methods are the ones every list has. A growable list panics where its own
 /// inherent method does: an index past the end for `insert` and `remove`, and for a fixed
 /// capacity (`ArrayVec`) a `push` or `insert` when the list is full.
+///
+/// On `Option<C>`, `None` reads as empty (`as_slice` is `&[]`), in-place edits (`pop`, `retain`,
+/// `truncate`, `as_mut_slice`, `reserve_exact`) do nothing on `None` without creating a
+/// collection (`remove` panics as on an empty list without creating one), writes that add
+/// (`push`, `insert`, `extend_from`) initialize with `C::default()` first, and
+/// `remaining_capacity` on `None` returns `C::default().remaining_capacity()`.
 ///
 /// After 1.0, `Sequence` grows only by provided methods, so that an impl written before a release
 /// keeps compiling after it.
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a `vitrina::Sequence`",
   label = "this type is not a sequence",
-  note = "`vec` is written on a field whose type has no `Sequence` impl: remove the word, or implement `vitrina::Sequence` for the type; an `Option<Vec<T>>` field takes `option`, not `vec`"
+  note = "`vec` is written on a field whose type has no `Sequence` impl: remove the word, or implement `vitrina::Sequence` for the type; `Option<C>` implements `Sequence` when `C: Sequence + Default`"
 )]
 pub trait Sequence {
   /// The type of an item.
@@ -266,6 +274,251 @@ impl<T, const N: usize> Sequence for ArrayVec<T, N> {
 
   fn remaining_capacity(&self) -> Option<usize> {
     Some(ArrayVec::<T, N>::remaining_capacity(self))
+  }
+}
+
+impl<C: Sequence + Default> Sequence for Option<C> {
+  type Item = C::Item;
+
+  fn as_slice(&self) -> &[C::Item] {
+    match self {
+      Some(inner) => <C as Sequence>::as_slice(inner),
+      None => &[],
+    }
+  }
+
+  fn as_mut_slice(&mut self) -> &mut [C::Item] {
+    match self {
+      Some(inner) => <C as Sequence>::as_mut_slice(inner),
+      None => &mut [],
+    }
+  }
+
+  fn push(&mut self, item: C::Item) {
+    <C as Sequence>::push(Option::get_or_insert_with(self, C::default), item);
+  }
+
+  fn insert(&mut self, index: usize, item: C::Item) {
+    <C as Sequence>::insert(Option::get_or_insert_with(self, C::default), index, item);
+  }
+
+  fn remove(&mut self, index: usize) -> C::Item {
+    match self {
+      Some(inner) => <C as Sequence>::remove(inner, index),
+      None => panic!("removal index (is {index}) should be < len (is 0)"),
+    }
+  }
+
+  fn pop(&mut self) -> Option<C::Item> {
+    Option::as_mut(self).and_then(<C as Sequence>::pop)
+  }
+
+  fn retain<P: FnMut(&C::Item) -> bool>(&mut self, pred: P) {
+    if let Some(inner) = self {
+      <C as Sequence>::retain(inner, pred);
+    }
+  }
+
+  fn truncate(&mut self, len: usize) {
+    if let Some(inner) = self {
+      <C as Sequence>::truncate(inner, len);
+    }
+  }
+
+  fn extend_from<I: IntoIterator<Item = C::Item>>(&mut self, iter: I) {
+    <C as Sequence>::extend_from(Option::get_or_insert_with(self, C::default), iter);
+  }
+
+  fn reserve_exact(&mut self, additional: usize) {
+    if let Some(inner) = self {
+      <C as Sequence>::reserve_exact(inner, additional);
+    }
+  }
+
+  fn remaining_capacity(&self) -> Option<usize> {
+    match self {
+      Some(inner) => <C as Sequence>::remaining_capacity(inner),
+      None => <C as Sequence>::remaining_capacity(&C::default()),
+    }
+  }
+}
+
+/// Accessors exclusive to an optional [`Sequence`], for the rows of the `option_vec` table.
+///
+/// Implemented for `Option<C>` whenever `C: Sequence`. Every accessor is a provided method built
+/// on [`as_option`](Self::as_option) and [`as_option_mut`](Self::as_option_mut), so generated
+/// `option_vec` rows forward to a single UFCS call and keep absent (`None`) distinct from
+/// present-and-empty (`Some(empty)`).
+#[diagnostic::on_unimplemented(
+  message = "`{Self}` is not a `vitrina::OptionalSequence`",
+  label = "this type is not an optional sequence",
+  note = "`option_vec` is written on a field whose type has no `OptionalSequence` impl: use `Option<C>` where `C: Sequence`, or implement `vitrina::OptionalSequence` for the type"
+)]
+pub trait OptionalSequence {
+  /// The underlying [`Sequence`] inside the `Option`.
+  type Collection: Sequence;
+
+  /// Borrows the inner sequence, if present.
+  fn as_option(&self) -> Option<&Self::Collection>;
+
+  /// Borrows the enclosing `Option` mutably.
+  fn as_option_mut(&mut self) -> &mut Option<Self::Collection>;
+
+  /// Applies `f` to a shared reference to the inner sequence if present, returning `None` when
+  /// absent.
+  fn map<'a, R, F>(&'a self, f: F) -> Option<R>
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> R,
+  {
+    Option::map(self.as_option(), f)
+  }
+
+  /// Applies `f` to a shared reference to the inner sequence if present, or returns `default`.
+  fn map_or<'a, R, F>(&'a self, default: R, f: F) -> R
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> R,
+  {
+    Option::map_or(self.as_option(), default, f)
+  }
+
+  /// Applies `f` to a shared reference to the inner sequence if present, or computes a fallback
+  /// with `default`.
+  fn map_or_else<'a, R, D, F>(&'a self, default: D, f: F) -> R
+  where
+    Self::Collection: 'a,
+    D: FnOnce() -> R,
+    F: FnOnce(&'a Self::Collection) -> R,
+  {
+    Option::map_or_else(self.as_option(), default, f)
+  }
+
+  /// Returns `true` if the sequence is present and satisfies `f`, or `false` when absent.
+  fn is_some_and<'a, F>(&'a self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> bool,
+  {
+    Option::is_some_and(self.as_option(), f)
+  }
+
+  /// Returns `true` if the sequence is absent or satisfies `f`.
+  fn is_none_or<'a, F>(&'a self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> bool,
+  {
+    Option::is_none_or(self.as_option(), f)
+  }
+
+  /// Applies `f` to a mutable reference to the inner sequence if present, and does nothing on
+  /// `None` without creating a collection.
+  fn map_mut<'a, R, F>(&'a mut self, f: F) -> Option<R>
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a mut Self::Collection) -> R,
+  {
+    Option::map(Option::as_mut(self.as_option_mut()), f)
+  }
+
+  /// Edits every item of the inner sequence in place with `f`, and does nothing on `None` without
+  /// creating a collection.
+  fn map_each<F>(&mut self, mut f: F)
+  where
+    F: FnMut(&mut Item<Self::Collection>),
+  {
+    if let Some(collection) = Option::as_mut(self.as_option_mut()) {
+      for item in <Self::Collection as Sequence>::as_mut_slice(collection) {
+        f(item);
+      }
+    }
+  }
+
+  /// Maps every item of the inner sequence with `f` and collects into `B`, preserving presence:
+  /// `None` stays `None` and `Some(c)` becomes `Some(c.as_slice().iter().map(f).collect())`.
+  fn map_into<'a, B, U, F>(&'a self, f: F) -> Option<B>
+  where
+    Self::Collection: 'a,
+    Item<Self::Collection>: 'a,
+    F: FnMut(&'a Item<Self::Collection>) -> U,
+    B: FromIterator<U>,
+  {
+    Option::map(self.as_option(), |collection| {
+      <Self::Collection as Sequence>::as_slice(collection)
+        .iter()
+        .map(f)
+        .collect()
+    })
+  }
+
+  /// Returns the items as a slice, or `&[]` when absent.
+  fn or_empty(&self) -> &[Item<Self::Collection>] {
+    Option::map_or(
+      self.as_option(),
+      &[],
+      <Self::Collection as Sequence>::as_slice,
+    )
+  }
+
+  /// Borrows the inner sequence as a slice if present, or returns `None`.
+  fn as_deref(&self) -> Option<&[Item<Self::Collection>]> {
+    Option::map(self.as_option(), <Self::Collection as Sequence>::as_slice)
+  }
+
+  /// Mutably borrows the inner sequence as a slice if present, or returns `None` without creating
+  /// a collection.
+  fn as_deref_mut(&mut self) -> Option<&mut [Item<Self::Collection>]> {
+    Option::map(
+      Option::as_mut(self.as_option_mut()),
+      <Self::Collection as Sequence>::as_mut_slice,
+    )
+  }
+
+  /// Inserts `Self::Collection::default()` if absent, and returns a mutable reference to the
+  /// inner sequence.
+  fn or_insert_default(&mut self) -> &mut Self::Collection
+  where
+    Self::Collection: Default,
+  {
+    Option::get_or_insert_with(self.as_option_mut(), Self::Collection::default)
+  }
+
+  /// Inserts the sequence computed by `f` if absent, and returns a mutable reference to it.
+  fn or_insert_with<F>(&mut self, f: F) -> &mut Self::Collection
+  where
+    F: FnOnce() -> Self::Collection,
+  {
+    Option::get_or_insert_with(self.as_option_mut(), f)
+  }
+
+  /// Returns `true` if the sequence is absent or contains no items.
+  fn is_none_or_empty(&self) -> bool {
+    Option::is_none_or(self.as_option(), |collection| {
+      <Self::Collection as Sequence>::as_slice(collection).is_empty()
+    })
+  }
+
+  /// Replaces the inner sequence with `new`, returning the previous `Option`.
+  fn replace(&mut self, new: Self::Collection) -> Option<Self::Collection> {
+    Option::replace(self.as_option_mut(), new)
+  }
+
+  /// Sets the value to `None`, dropping any present sequence.
+  fn set_none(&mut self) {
+    *self.as_option_mut() = None;
+  }
+}
+
+impl<C: Sequence> OptionalSequence for Option<C> {
+  type Collection = C;
+
+  fn as_option(&self) -> Option<&C> {
+    Option::as_ref(self)
+  }
+
+  fn as_option_mut(&mut self) -> &mut Option<C> {
+    self
   }
 }
 

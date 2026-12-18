@@ -4,7 +4,8 @@
 //! macro for hand-written types and a codegen API for generated ones. This crate is the part a
 //! user's code depends on: the traits that choose the most effective view of a field, and the
 //! viewers that read one in a `const fn`. It also holds the shape traits that the methods of a
-//! field's shape word call, [`Optional`], [`Sequence`], [`Mapping`] and [`Set`], and [`Nullness`],
+//! field's shape word call, [`Optional`], [`Sequence`], [`Mapping`], [`Set`],
+//! [`OptionalSequence`], [`OptionalMapping`] and [`OptionalSet`], and [`Nullness`],
 //! the non-null form of a type argument. With the default `derive` feature it also re-exports
 //! the `View` derive macro. It shares its name with the `View<'a, T>` type alias. One
 //! `use vitrina::View` brings both into scope.
@@ -39,10 +40,10 @@ mod test_hasher;
 #[doc(hidden)]
 pub mod __private;
 
-pub use mapping::{Key, MapLookup, Mapping, Value};
+pub use mapping::{Key, MapLookup, Mapping, OptionalMapping, Value};
 pub use nullness::Nullness;
-pub use sequence::{Item, Sequence};
-pub use set::{Member, Set, SetLookup};
+pub use sequence::{Item, OptionalSequence, Sequence};
+pub use set::{Member, OptionalSet, Set, SetLookup};
 pub use traits::{
   ConstOptionViewable, ConstOptionViewableMut, ConstViewable, ConstViewableMut, Inner, Optional,
   Ref, RefMut, View, ViewMut, Viewable, ViewableMut,

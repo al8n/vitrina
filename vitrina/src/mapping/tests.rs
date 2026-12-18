@@ -338,3 +338,234 @@ mod provided {
     assert_eq!(map.inserts, 0);
   }
 }
+
+#[allow(unused_macros)]
+macro_rules! optional_mapping_tests {
+  ($name:ident, $map:ty) => {
+    mod $name {
+      use crate::{Key, MapLookup, Mapping, OptionalMapping, Value};
+
+      type Inner = $map;
+      type Opt = Option<Inner>;
+
+      fn make(entries: &[(u8, u8)]) -> Inner {
+        entries.iter().copied().collect()
+      }
+
+      #[test]
+      fn mapping_reads_distinguish_none_empty_and_non_empty() {
+        let none: Opt = None;
+        let empty: Opt = Some(make(&[]));
+        let full: Opt = Some(make(&[(1, 10), (2, 20)]));
+
+        assert_eq!(<Opt as Mapping>::len(&none), 0);
+        assert!(<Opt as Mapping>::is_empty(&none));
+        assert_eq!(<Opt as MapLookup<u8>>::get(&none, &1), None);
+        assert!(!<Opt as MapLookup<u8>>::contains_key(&none, &1));
+
+        assert_eq!(<Opt as Mapping>::len(&empty), 0);
+        assert!(<Opt as Mapping>::is_empty(&empty));
+        assert_eq!(<Opt as MapLookup<u8>>::get(&empty, &1), None);
+        assert!(!<Opt as MapLookup<u8>>::contains_key(&empty, &1));
+
+        assert_eq!(<Opt as Mapping>::len(&full), 2);
+        assert!(!<Opt as Mapping>::is_empty(&full));
+        assert_eq!(<Opt as MapLookup<u8>>::get(&full, &1), Some(&10));
+        assert!(<Opt as MapLookup<u8>>::contains_key(&full, &2));
+      }
+
+      #[test]
+      fn mapping_writes_that_add_create_collection() {
+        let mut none: Opt = None;
+        let k: Key<Opt> = 1;
+        let v: Value<Opt> = 10;
+        assert_eq!(<Opt as Mapping>::insert(&mut none, k, v), None);
+        assert!(none.is_some());
+        assert_eq!(<Opt as MapLookup<u8>>::get(&none, &1), Some(&10));
+        assert_eq!(<Opt as Mapping>::insert(&mut none, 1, 11), Some(10));
+        assert_eq!(<Opt as MapLookup<u8>>::get(&none, &1), Some(&11));
+
+        let mut none_extend: Opt = None;
+        <Opt as Mapping>::extend_from(&mut none_extend, [(2, 20), (3, 30)]);
+        assert_eq!(<Opt as Mapping>::len(&none_extend), 2);
+
+        let mut none_extend_empty: Opt = None;
+        <Opt as Mapping>::extend_from(&mut none_extend_empty, core::iter::empty::<(u8, u8)>());
+        assert!(none_extend_empty.is_some());
+        assert!(<Opt as Mapping>::is_empty(&none_extend_empty));
+      }
+
+      #[test]
+      fn mapping_in_place_edits_and_clear_preserve_state() {
+        let mut none: Opt = None;
+        assert_eq!(<Opt as MapLookup<u8>>::get_mut(&mut none, &1), None);
+        assert_eq!(<Opt as MapLookup<u8>>::remove(&mut none, &1), None);
+        let mut called = false;
+        <Opt as Mapping>::retain(&mut none, |_, _| {
+          called = true;
+          true
+        });
+        assert!(!called);
+        <Opt as Mapping>::clear(&mut none);
+        <Opt as Mapping>::reserve(&mut none, 16);
+        assert!(none.is_none());
+
+        let mut empty: Opt = Some(make(&[]));
+        assert_eq!(<Opt as MapLookup<u8>>::get_mut(&mut empty, &1), None);
+        assert_eq!(<Opt as MapLookup<u8>>::remove(&mut empty, &1), None);
+        <Opt as Mapping>::retain(&mut empty, |_, _| true);
+        <Opt as Mapping>::clear(&mut empty);
+        assert!(empty.is_some());
+        assert!(empty.as_ref().unwrap().is_empty());
+
+        let mut full: Opt = Some(make(&[(1, 10), (2, 20), (3, 30)]));
+        *<Opt as MapLookup<u8>>::get_mut(&mut full, &1).unwrap() += 5;
+        assert_eq!(<Opt as MapLookup<u8>>::remove(&mut full, &2), Some(20));
+        <Opt as Mapping>::retain(&mut full, |k, _| *k == 1);
+        assert_eq!(<Opt as Mapping>::len(&full), 1);
+        assert_eq!(<Opt as MapLookup<u8>>::get(&full, &1), Some(&15));
+        <Opt as Mapping>::clear(&mut full);
+        assert!(full.is_some());
+        assert!(full.as_ref().unwrap().is_empty());
+      }
+
+      #[test]
+      fn optional_mapping_combinators_transforms_and_accessors() {
+        let none: Opt = None;
+        let empty: Opt = Some(make(&[]));
+        let full: Opt = Some(make(&[(1, 10), (2, 20)]));
+
+        assert_eq!(<Opt as OptionalMapping>::map(&none, Inner::len), None);
+        assert_eq!(<Opt as OptionalMapping>::map(&empty, Inner::len), Some(0));
+        assert_eq!(<Opt as OptionalMapping>::map(&full, Inner::len), Some(2));
+
+        assert_eq!(<Opt as OptionalMapping>::map_or(&none, 99, Inner::len), 99);
+        assert_eq!(<Opt as OptionalMapping>::map_or(&empty, 99, Inner::len), 0);
+        assert_eq!(<Opt as OptionalMapping>::map_or(&full, 99, Inner::len), 2);
+
+        assert_eq!(
+          <Opt as OptionalMapping>::map_or_else(&none, || 88, Inner::len),
+          88
+        );
+        assert_eq!(
+          <Opt as OptionalMapping>::map_or_else(&empty, || 88, Inner::len),
+          0
+        );
+        assert_eq!(
+          <Opt as OptionalMapping>::map_or_else(&full, || 88, Inner::len),
+          2
+        );
+
+        assert!(!<Opt as OptionalMapping>::is_some_and(
+          &none,
+          Inner::is_empty
+        ));
+        assert!(<Opt as OptionalMapping>::is_some_and(
+          &empty,
+          Inner::is_empty
+        ));
+        assert!(!<Opt as OptionalMapping>::is_some_and(
+          &full,
+          Inner::is_empty
+        ));
+
+        assert!(<Opt as OptionalMapping>::is_none_or(&none, Inner::is_empty));
+        assert!(<Opt as OptionalMapping>::is_none_or(
+          &empty,
+          Inner::is_empty
+        ));
+        assert!(!<Opt as OptionalMapping>::is_none_or(
+          &full,
+          Inner::is_empty
+        ));
+
+        assert!(<Opt as OptionalMapping>::is_none_or_empty(&none));
+        assert!(<Opt as OptionalMapping>::is_none_or_empty(&empty));
+        assert!(!<Opt as OptionalMapping>::is_none_or_empty(&full));
+
+        assert!(<Opt as OptionalMapping>::as_deref(&none).is_none());
+        assert_eq!(
+          <Opt as OptionalMapping>::as_deref(&empty).map(Inner::len),
+          Some(0)
+        );
+        assert_eq!(
+          <Opt as OptionalMapping>::as_deref(&full).map(Inner::len),
+          Some(2)
+        );
+
+        let out_none: Option<Inner> =
+          <Opt as OptionalMapping>::map_into(&none, |k, v| (*k, *v * 2));
+        let out_empty: Option<Inner> =
+          <Opt as OptionalMapping>::map_into(&empty, |k, v| (*k, *v * 2));
+        let out_full: Option<Inner> =
+          <Opt as OptionalMapping>::map_into(&full, |k, v| (*k, *v * 2));
+        assert!(out_none.is_none());
+        assert!(out_empty.as_ref().is_some_and(Inner::is_empty));
+        assert_eq!(out_full.as_ref().and_then(|m| Inner::get(m, &1)), Some(&20));
+        assert_eq!(out_full.as_ref().and_then(|m| Inner::get(m, &2)), Some(&40));
+
+        let mut mut_none: Opt = None;
+        assert_eq!(
+          <Opt as OptionalMapping>::map_mut(&mut mut_none, |m| m.len()),
+          None
+        );
+        <Opt as OptionalMapping>::map_each(&mut mut_none, |_, v| *v += 1);
+        assert!(<Opt as OptionalMapping>::as_deref_mut(&mut mut_none).is_none());
+        assert!(mut_none.is_none());
+
+        let mut mut_full: Opt = Some(make(&[(1, 10), (2, 20)]));
+        <Opt as OptionalMapping>::map_each(&mut mut_full, |k, v| *v += *k);
+        assert_eq!(<Opt as MapLookup<u8>>::get(&mut_full, &1), Some(&11));
+        assert_eq!(<Opt as MapLookup<u8>>::get(&mut_full, &2), Some(&22));
+        assert_eq!(
+          <Opt as OptionalMapping>::map_mut(&mut mut_full, |m| Inner::insert(m, 3, 30)),
+          Some(None)
+        );
+        assert_eq!(
+          <Opt as OptionalMapping>::as_deref_mut(&mut mut_full)
+            .and_then(|m| Inner::get_mut(m, &3))
+            .copied(),
+          Some(30)
+        );
+
+        let mut inserted: Opt = None;
+        <Opt as OptionalMapping>::or_insert_default(&mut inserted).insert(9, 90);
+        assert_eq!(<Opt as MapLookup<u8>>::get(&inserted, &9), Some(&90));
+
+        let mut lazy: Opt = None;
+        let mut calls = 0usize;
+        <Opt as OptionalMapping>::or_insert_with(&mut lazy, || {
+          calls += 1;
+          make(&[(4, 40)])
+        });
+        <Opt as OptionalMapping>::or_insert_with(&mut lazy, || {
+          calls += 1;
+          make(&[(5, 50)])
+        });
+        assert_eq!(calls, 1);
+        assert_eq!(<Opt as MapLookup<u8>>::get(&lazy, &4), Some(&40));
+
+        let old = <Opt as OptionalMapping>::replace(&mut lazy, make(&[(7, 70)]));
+        assert_eq!(old.as_ref().and_then(|m| Inner::get(m, &4)), Some(&40));
+        assert_eq!(<Opt as MapLookup<u8>>::get(&lazy, &7), Some(&70));
+
+        <Opt as OptionalMapping>::set_none(&mut lazy);
+        assert!(lazy.is_none());
+        assert!(<Opt as OptionalMapping>::replace(&mut lazy, make(&[])).is_none());
+        assert!(lazy.is_some());
+      }
+    }
+  };
+}
+
+#[cfg(feature = "std")]
+optional_mapping_tests!(option_hash_map, std::collections::HashMap<u8, u8>);
+
+#[cfg(any(feature = "std", feature = "alloc"))]
+optional_mapping_tests!(option_btree_map, std::collections::BTreeMap<u8, u8>);
+
+#[cfg(feature = "indexmap_2")]
+optional_mapping_tests!(
+  option_index_map,
+  indexmap_2::IndexMap<u8, u8, crate::test_hasher::State>
+);

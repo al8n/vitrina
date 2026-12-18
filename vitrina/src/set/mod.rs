@@ -1,5 +1,5 @@
-//! The `Set` and `SetLookup` traits, the set shape, and their impls for `HashSet`, `BTreeSet` and
-//! `IndexSet`.
+//! The `Set`, `SetLookup` and `OptionalSet` traits, the set shape, and their impls for `HashSet`,
+//! `BTreeSet`, `IndexSet` and `Option<C>`.
 
 // Every impl forwards to an inherent method by a path, and a path to a method the type does not
 // have resolves to the trait method being written: the impl then calls itself. rustc only warns
@@ -20,16 +20,21 @@ use indexmap_2::{Equivalent, IndexSet};
 
 /// The set shape: distinct members, for the method families of the `members` word.
 ///
-/// It is implemented for `HashSet<T, S>` (std), `BTreeSet<T>` (alloc) and `IndexSet<T, S>`
-/// (feature `indexmap_2`), each where the set can hold a member. A lookup by a borrowed member is
-/// [`SetLookup`]'s.
+/// It is implemented for `HashSet<T, S>` (std), `BTreeSet<T>` (alloc), `IndexSet<T, S>`
+/// (feature `indexmap_2`), each where the set can hold a member, and for `Option<C>` where
+/// `C: Set + Default`. A lookup by a borrowed member is [`SetLookup`]'s.
+///
+/// On `Option<C>`, `None` reads as empty (`len` is 0, `is_empty` is `true`, lookups return
+/// `false`), in-place edits (`retain`, `clear`, `reserve`, `remove`) do nothing on `None` without
+/// creating a set (`clear` turns `Some(s)` into `Some(empty)` while keeping `None` as `None`),
+/// and writes that add (`insert`, `extend_from`) initialize with `C::default()` first.
 ///
 /// After 1.0, `Set` grows only by provided methods.
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a `vitrina::Set`",
   label = "this type is not a set that can hold a member",
   note = "`members` is written on a field whose type has no `Set` impl: remove the word, or implement `vitrina::Set` for the type",
-  note = "vitrina implements it for `HashSet<T, S>` when `T: Eq + Hash` and `S: BuildHasher`, for `BTreeSet<T>` when `T: Ord`, and for `IndexSet<T, S>` (feature `indexmap_2`) as for `HashSet`; an `Option` of a set takes `option`, not `members`"
+  note = "vitrina implements it for `HashSet<T, S>` when `T: Eq + Hash` and `S: BuildHasher`, for `BTreeSet<T>` when `T: Ord`, for `IndexSet<T, S>` (feature `indexmap_2`) as for `HashSet`, and for `Option<C>` when `C: Set + Default`"
 )]
 pub trait Set {
   /// The type of a member.
@@ -264,6 +269,217 @@ where
   /// place. A generated field reaches it through its storage, `x_ref_mut().swap_remove(&member)`.
   fn remove(&mut self, member: &Q) -> bool {
     IndexSet::<T, S>::shift_remove(self, member)
+  }
+}
+
+impl<C: Set + Default> Set for Option<C> {
+  type Member = C::Member;
+
+  fn len(&self) -> usize {
+    Option::map_or(Option::as_ref(self), 0, <C as Set>::len)
+  }
+
+  fn is_empty(&self) -> bool {
+    Option::is_none_or(Option::as_ref(self), <C as Set>::is_empty)
+  }
+
+  fn insert(&mut self, member: C::Member) -> bool {
+    <C as Set>::insert(Option::get_or_insert_with(self, C::default), member)
+  }
+
+  fn retain<P: FnMut(&C::Member) -> bool>(&mut self, pred: P) {
+    if let Some(inner) = self {
+      <C as Set>::retain(inner, pred);
+    }
+  }
+
+  fn clear(&mut self) {
+    if let Some(inner) = self {
+      <C as Set>::clear(inner);
+    }
+  }
+
+  fn extend_from<I: IntoIterator<Item = C::Member>>(&mut self, iter: I) {
+    <C as Set>::extend_from(Option::get_or_insert_with(self, C::default), iter);
+  }
+
+  fn reserve(&mut self, additional: usize) {
+    if let Some(inner) = self {
+      <C as Set>::reserve(inner, additional);
+    }
+  }
+}
+
+impl<C, Q> SetLookup<Q> for Option<C>
+where
+  C: SetLookup<Q> + Default,
+  Q: ?Sized,
+{
+  fn contains(&self, member: &Q) -> bool {
+    Option::is_some_and(Option::as_ref(self), |inner| {
+      <C as SetLookup<Q>>::contains(inner, member)
+    })
+  }
+
+  fn remove(&mut self, member: &Q) -> bool {
+    Option::is_some_and(Option::as_mut(self), |inner| {
+      <C as SetLookup<Q>>::remove(inner, member)
+    })
+  }
+}
+
+/// Accessors exclusive to an optional [`Set`], for the rows of the `option_members` table.
+///
+/// Implemented for `Option<C>` whenever `C: Set`. Every accessor is a provided method built on
+/// [`as_option`](Self::as_option) and [`as_option_mut`](Self::as_option_mut), so generated
+/// `option_members` rows forward to a single UFCS call and keep absent (`None`) distinct from
+/// present-and-empty (`Some(empty)`).
+///
+/// Set members cannot be mutated in place without breaking hashing or ordering invariants, so
+/// `map_each` is omitted; [`map_into`](Self::map_into) transforms every `&Member` into any target
+/// collection `B: FromIterator<U>` while preserving `None` vs `Some`, and
+/// [`map_mut`](Self::map_mut) provides whole-set mutable access. Unlike
+/// [`OptionalSequence`](crate::OptionalSequence), a set has no static empty slice, so `or_empty`
+/// is omitted and [`as_deref`](Self::as_deref) returns `Option<&Self::Collection>`.
+#[diagnostic::on_unimplemented(
+  message = "`{Self}` is not a `vitrina::OptionalSet`",
+  label = "this type is not an optional set",
+  note = "`option_members` is written on a field whose type has no `OptionalSet` impl: use `Option<C>` where `C: Set`, or implement `vitrina::OptionalSet` for the type"
+)]
+pub trait OptionalSet {
+  /// The underlying [`Set`] inside the `Option`.
+  type Collection: Set;
+
+  /// Borrows the inner set, if present.
+  fn as_option(&self) -> Option<&Self::Collection>;
+
+  /// Borrows the enclosing `Option` mutably.
+  fn as_option_mut(&mut self) -> &mut Option<Self::Collection>;
+
+  /// Applies `f` to a shared reference to the inner set if present, returning `None` when absent.
+  fn map<'a, R, F>(&'a self, f: F) -> Option<R>
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> R,
+  {
+    Option::map(self.as_option(), f)
+  }
+
+  /// Applies `f` to a shared reference to the inner set if present, or returns `default`.
+  fn map_or<'a, R, F>(&'a self, default: R, f: F) -> R
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> R,
+  {
+    Option::map_or(self.as_option(), default, f)
+  }
+
+  /// Applies `f` to a shared reference to the inner set if present, or computes a fallback with
+  /// `default`.
+  fn map_or_else<'a, R, D, F>(&'a self, default: D, f: F) -> R
+  where
+    Self::Collection: 'a,
+    D: FnOnce() -> R,
+    F: FnOnce(&'a Self::Collection) -> R,
+  {
+    Option::map_or_else(self.as_option(), default, f)
+  }
+
+  /// Returns `true` if the set is present and satisfies `f`, or `false` when absent.
+  fn is_some_and<'a, F>(&'a self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> bool,
+  {
+    Option::is_some_and(self.as_option(), f)
+  }
+
+  /// Returns `true` if the set is absent or satisfies `f`.
+  fn is_none_or<'a, F>(&'a self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> bool,
+  {
+    Option::is_none_or(self.as_option(), f)
+  }
+
+  /// Applies `f` to a mutable reference to the inner set if present, and does nothing on `None`
+  /// without creating a set.
+  fn map_mut<'a, R, F>(&'a mut self, f: F) -> Option<R>
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a mut Self::Collection) -> R,
+  {
+    Option::map(Option::as_mut(self.as_option_mut()), f)
+  }
+
+  /// Maps every `&Member` of the inner set with `f` and collects into `B`, preserving presence:
+  /// `None` stays `None` and `Some(s)` becomes `Some(s.into_iter().map(f).collect())`.
+  fn map_into<'a, B, U, F>(&'a self, f: F) -> Option<B>
+  where
+    Self::Collection: 'a,
+    Member<Self::Collection>: 'a,
+    &'a Self::Collection: IntoIterator<Item = &'a Member<Self::Collection>>,
+    F: FnMut(&'a Member<Self::Collection>) -> U,
+    B: FromIterator<U>,
+  {
+    Option::map(self.as_option(), |collection| {
+      collection.into_iter().map(f).collect()
+    })
+  }
+
+  /// Borrows the inner set if present, or returns `None`.
+  fn as_deref(&self) -> Option<&Self::Collection> {
+    self.as_option()
+  }
+
+  /// Mutably borrows the inner set if present, or returns `None` without creating one.
+  fn as_deref_mut(&mut self) -> Option<&mut Self::Collection> {
+    Option::as_mut(self.as_option_mut())
+  }
+
+  /// Inserts `Self::Collection::default()` if absent, and returns a mutable reference to the inner
+  /// set.
+  fn or_insert_default(&mut self) -> &mut Self::Collection
+  where
+    Self::Collection: Default,
+  {
+    Option::get_or_insert_with(self.as_option_mut(), Self::Collection::default)
+  }
+
+  /// Inserts the set computed by `f` if absent, and returns a mutable reference to it.
+  fn or_insert_with<F>(&mut self, f: F) -> &mut Self::Collection
+  where
+    F: FnOnce() -> Self::Collection,
+  {
+    Option::get_or_insert_with(self.as_option_mut(), f)
+  }
+
+  /// Returns `true` if the set is absent or contains no members.
+  fn is_none_or_empty(&self) -> bool {
+    Option::is_none_or(self.as_option(), <Self::Collection as Set>::is_empty)
+  }
+
+  /// Replaces the inner set with `new`, returning the previous `Option`.
+  fn replace(&mut self, new: Self::Collection) -> Option<Self::Collection> {
+    Option::replace(self.as_option_mut(), new)
+  }
+
+  /// Sets the value to `None`, dropping any present set.
+  fn set_none(&mut self) {
+    *self.as_option_mut() = None;
+  }
+}
+
+impl<C: Set> OptionalSet for Option<C> {
+  type Collection = C;
+
+  fn as_option(&self) -> Option<&C> {
+    Option::as_ref(self)
+  }
+
+  fn as_option_mut(&mut self) -> &mut Option<C> {
+    self
   }
 }
 

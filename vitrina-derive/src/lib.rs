@@ -301,6 +301,61 @@ use vitrina_codegen::ItemModel;
 /// assert!(article.tags().is_empty());
 /// ```
 ///
+/// # Optional collections: `option_vec`, `option_map` and `option_members`
+///
+/// When a field stores `Option<C>` and absent (`None`) must stay distinct from present-and-empty
+/// (`Some(empty)`), the runtime implements `Sequence`, `Mapping`, `MapLookup`, `Set` and
+/// `SetLookup` for `Option<C>` whenever `C: Default`, and adds `OptionalSequence`,
+/// `OptionalMapping` and `OptionalSet` for optional-collection combinators and accessors.
+///
+/// - **Existing collection tables on `Option<C>`:** `vec`, `map` and `members` work directly on
+///   `Option<C>`. Reads treat `None` as empty; adding writes (`push`, `with`, `extend`, `insert`)
+///   materialise `Some(C::default())` first; in-place edits (`remove`, `pop`, `retain`, `truncate`,
+///   `at_mut`, `get_mut`, `iter_mut`) do nothing on `None` without creating a collection; `clear`
+///   and `without` empty `Some(c)` into `Some(empty)` while keeping `None` as `None`; `take` leaves
+///   `None`.
+/// - **Optional-collection tables:** `option_vec`, `option_map` and `option_members` add the rows
+///   exclusive to optional collections, each forwarded through a single trait call:
+///   - Read rows (on by default): `map`, `map_or`, `map_or_else`, `is_some_and`, `is_none_or`,
+///     `map_into`, `as_deref`, `is_none_or_empty`, plus `or_empty` on `option_vec`.
+///   - Mutating rows (opt in): `map_mut`, `as_deref_mut`, `or_insert_default`, `or_insert_with`,
+///     `replace`, `set_none`, plus `map_each` on `option_vec` and `option_map`.
+/// - **Composition:** each optional-collection word may stand alone, beside `option`, or beside its
+///   matching collection word (`vec` + `option_vec`, `map` + `option_map`, `members` +
+///   `option_members`). Mismatched pairs such as `map` + `option_vec` are refused.
+///
+/// ```
+/// # extern crate vitrina_runtime as vitrina;
+/// use std::collections::BTreeMap;
+///
+/// use vitrina::View;
+///
+/// #[derive(View, Default)]
+/// pub struct Filter {
+///   #[view(vec(item = tag, len), clear, option_vec(map_each, set_none))]
+///   tags: Option<Vec<String>>,
+///   #[view(map(item = label, get), clear, option_map(map_each, set_none))]
+///   labels: Option<BTreeMap<String, u32>>,
+/// }
+///
+/// let mut filter = Filter::default();
+/// assert!(filter.tags_is_none_or_empty());
+/// assert_eq!(filter.tags_or_empty(), &[] as &[String]);
+/// filter.push_tag(String::from("a"));
+/// filter.tags_map_each(|tag| tag.make_ascii_uppercase());
+/// assert_eq!(filter.tags_or_empty(), &[String::from("A")]);
+/// filter.clear_tags();
+/// assert_eq!(filter.tags_as_deref(), Some(&[] as &[String]));
+/// filter.tags_set_none();
+/// assert_eq!(filter.tags_as_deref(), None);
+///
+/// filter.insert_label(String::from("tier"), 2);
+/// filter.labels_map_each(|_, v| *v += 1);
+/// assert_eq!(filter.get_label("tier"), Some(&3));
+/// filter.labels_set_none();
+/// assert!(filter.labels_is_none_or_empty());
+/// ```
+///
 /// # Constructors
 ///
 /// Constructors are opt in, and there may be several. At type level, each `new(...)` or

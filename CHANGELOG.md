@@ -9,6 +9,36 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+- `Sequence`, `Mapping`, `MapLookup<Q>`, `Set` and `SetLookup<Q>` implementations for `Option<C>`
+  where `C` implements the corresponding trait and `Default`, enabling existing `vec`, `map` and
+  `members` tables to operate directly on optional collections while keeping absent (`None`)
+  distinct from present-and-empty (`Some(empty)`):
+  - Reads treat `None` as empty; `remaining_capacity` on `None` returns `C::default().remaining_capacity()`.
+  - Adding writes (`push`, `with`, `extend`, `insert`) materialize `Some(C::default())` first.
+  - In-place edits (`remove`, `pop`, `retain`, `truncate`, `at_mut`, `get_mut`, `iter_mut`) and
+    advisory capacity hints (`reserve_exact`, `reserve`) do nothing on `None` without creating a
+    collection.
+  - `clear` and `without` empty a present collection into `Some(empty)` while leaving `None` as
+    `None`; `take` leaves `None`.
+- Runtime traits `OptionalSequence`, `OptionalMapping` and `OptionalSet` implemented for
+  `Option<C>` (with no `Default` requirement except on `or_insert_default`), providing:
+  - Whole-collection `Option` combinators: `map`, `map_or`, `map_or_else`, `is_some_and`,
+    `is_none_or` and `map_mut`.
+  - Element-wise transforms preserving `None` vs `Some`: `map_each` (on sequences over `&mut Item`
+    and maps over `(&Key, &mut Value)`) and `map_into` (collecting into any `B: FromIterator<U>`
+    over `&Item`, `(&Key, &Value)` or `&Member`).
+  - Optional-collection accessors: `or_empty` (sequences), `as_deref`, `as_deref_mut`,
+    `or_insert_default`, `or_insert_with`, `is_none_or_empty`, `replace` and `set_none`.
+- Orthogonal attribute tables `option_vec`, `option_map` and `option_members` in `vitrina-codegen`,
+  `vitrina-grammar` and `vitrina-derive` (model types `OptionCollection`, `OptionVecRow`,
+  `OptionMapRow`, `OptionSetRow`, `OptionVecTable`, `OptionMapTable`, `OptionSetTable`,
+  `OptionVecMethodSpec`, `OptionMapMethodSpec`, `OptionSetMethodSpec`, and `ShapeWord` / `Family`
+  variants):
+  - Read rows are on by default; mutating rows are opt-in.
+  - Each table may stand alone on a plain field, beside `option`, or beside its matching
+    collection word (`vec` + `option_vec`, `map` + `option_map`, `members` + `option_members`).
+  - Every generated row forwards through a single thin UFCS call on the corresponding runtime trait.
+
 ## 0.1.2 (2026-12-18)
 
 - Provided reservation and capacity-hint methods on the container shape traits, additive for

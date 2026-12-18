@@ -31,13 +31,19 @@ fn a_crate_of_0_1_0_compiles_against_the_grown_shape_words() {
   assert_eq!(name(ShapeWord::Vec), "a list");
   assert_eq!(name(ShapeWord::Map), "another shape");
   assert_eq!(name(ShapeWord::Members), "another shape");
+  assert_eq!(name(ShapeWord::OptionVec), "another shape");
+  assert_eq!(name(ShapeWord::OptionMap), "another shape");
+  assert_eq!(name(ShapeWord::OptionMembers), "another shape");
   assert_eq!(
     ShapeWord::WORDS,
     [
       ShapeWord::Option,
       ShapeWord::Vec,
       ShapeWord::Map,
-      ShapeWord::Members
+      ShapeWord::Members,
+      ShapeWord::OptionVec,
+      ShapeWord::OptionMap,
+      ShapeWord::OptionMembers,
     ]
   );
 }

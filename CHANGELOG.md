@@ -9,6 +9,8 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+## 0.1.1 (2026-12-18)
+
 - `Nullness<S>`, the non-null form of a type argument that a schema passes, which GraphQL writes
   `T!`, as the associated type `NonNull`, in the scope `S` that a generated tree defines. vitrina
   implements it for `Option<T>`, stripping one layer, and for nothing else, in every release: a

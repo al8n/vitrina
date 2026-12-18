@@ -510,6 +510,9 @@ pub trait OptionalSequence {
   }
 }
 
+/// The item type of an [`OptionalSequence`]'s inner [`Sequence`].
+pub type OptionalItem<F> = Item<<F as OptionalSequence>::Collection>;
+
 impl<C: Sequence> OptionalSequence for Option<C> {
   type Collection = C;
 

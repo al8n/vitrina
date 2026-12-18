@@ -40,10 +40,10 @@ mod test_hasher;
 #[doc(hidden)]
 pub mod __private;
 
-pub use mapping::{Key, MapLookup, Mapping, OptionalMapping, Value};
+pub use mapping::{Key, MapLookup, Mapping, OptionalKey, OptionalMapping, OptionalValue, Value};
 pub use nullness::Nullness;
-pub use sequence::{Item, OptionalSequence, Sequence};
-pub use set::{Member, OptionalSet, Set, SetLookup};
+pub use sequence::{Item, OptionalItem, OptionalSequence, Sequence};
+pub use set::{Member, OptionalMember, OptionalSet, Set, SetLookup};
 pub use traits::{
   ConstOptionViewable, ConstOptionViewableMut, ConstViewable, ConstViewableMut, Inner, Optional,
   Ref, RefMut, View, ViewMut, Viewable, ViewableMut,

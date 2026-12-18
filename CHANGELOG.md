@@ -20,8 +20,9 @@ request, and `release.yml` publishes the released section as the GitHub Release 
     collection.
   - `clear` and `without` empty a present collection into `Some(empty)` while leaving `None` as
     `None`; `take` leaves `None`.
-- Runtime traits `OptionalSequence`, `OptionalMapping` and `OptionalSet` implemented for
-  `Option<C>` (with no `Default` requirement except on `or_insert_default`), providing:
+- Runtime traits `OptionalSequence`, `OptionalMapping` and `OptionalSet` (with element aliases
+  `OptionalItem`, `OptionalKey`, `OptionalValue` and `OptionalMember`) implemented for `Option<C>`
+  (with no `Default` requirement except on `or_insert_default`), providing:
   - Whole-collection `Option` combinators: `map`, `map_or`, `map_or_else`, `is_some_and`,
     `is_none_or` and `map_mut`.
   - Element-wise transforms preserving `None` vs `Some`: `map_each` (on sequences over `&mut Item`

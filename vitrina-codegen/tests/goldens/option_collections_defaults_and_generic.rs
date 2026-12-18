@@ -31,7 +31,9 @@ impl<'a, K, V, C> S<'a, K, V, C> {
             &'__vitrina <Option<C> as ::vitrina::OptionalSequence>::Collection,
         ) -> __VitrinaR,
     {
-        <Option<C> as ::vitrina::OptionalSequence>::map_or(
+        <Option<
+            C,
+        > as ::vitrina::OptionalSequence>::map_or(
             &self.tags,
             __vitrina_default,
             __vitrina_f,
@@ -51,7 +53,9 @@ impl<'a, K, V, C> S<'a, K, V, C> {
             &'__vitrina <Option<C> as ::vitrina::OptionalSequence>::Collection,
         ) -> __VitrinaR,
     {
-        <Option<C> as ::vitrina::OptionalSequence>::map_or_else(
+        <Option<
+            C,
+        > as ::vitrina::OptionalSequence>::map_or_else(
             &self.tags,
             __vitrina_default,
             __vitrina_f,
@@ -93,22 +97,16 @@ impl<'a, K, V, C> S<'a, K, V, C> {
     where
         Option<C>: ::vitrina::OptionalSequence,
         <Option<C> as ::vitrina::OptionalSequence>::Collection: '__vitrina,
-        ::vitrina::Item<
-            <Option<C> as ::vitrina::OptionalSequence>::Collection,
-        >: '__vitrina,
+        ::vitrina::OptionalItem<Option<C>>: '__vitrina,
         __VitrinaF: ::core::ops::FnMut(
-            &'__vitrina ::vitrina::Item<
-                <Option<C> as ::vitrina::OptionalSequence>::Collection,
-            >,
+            &'__vitrina ::vitrina::OptionalItem<Option<C>>,
         ) -> __VitrinaU,
         __VitrinaB: ::core::iter::FromIterator<__VitrinaU>,
     {
         <Option<C> as ::vitrina::OptionalSequence>::map_into(&self.tags, __vitrina_f)
     }
     /// Returns `tags` as a slice, or an empty slice when absent.
-    pub fn tags_or_empty(
-        &self,
-    ) -> &[::vitrina::Item<<Option<C> as ::vitrina::OptionalSequence>::Collection>]
+    pub fn tags_or_empty(&self) -> &[::vitrina::OptionalItem<Option<C>>]
     where
         Option<C>: ::vitrina::OptionalSequence,
     {
@@ -117,9 +115,7 @@ impl<'a, K, V, C> S<'a, K, V, C> {
     /// Borrows `tags` when present, or returns `None`.
     pub fn tags_as_deref(
         &self,
-    ) -> ::core::option::Option<
-        &[::vitrina::Item<<Option<C> as ::vitrina::OptionalSequence>::Collection>],
-    >
+    ) -> ::core::option::Option<&[::vitrina::OptionalItem<Option<C>>]>
     where
         Option<C>: ::vitrina::OptionalSequence,
     {
@@ -139,17 +135,18 @@ impl<'a, K, V, C> S<'a, K, V, C> {
     ) -> ::core::option::Option<__VitrinaR>
     where
         Option<BTreeMap<&'a str, V>>: ::vitrina::OptionalMapping,
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection: '__vitrina,
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::Collection: '__vitrina,
         __VitrinaF: ::core::ops::FnOnce(
             &'__vitrina <Option<
                 BTreeMap<&'a str, V>,
             > as ::vitrina::OptionalMapping>::Collection,
         ) -> __VitrinaR,
     {
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::map(
-            &self.scores,
-            __vitrina_f,
-        )
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::map(&self.scores, __vitrina_f)
     }
     /// Applies `f` to `scores` when present, or returns `default`.
     pub fn scores_map_or<'__vitrina, __VitrinaR, __VitrinaF>(
@@ -159,14 +156,18 @@ impl<'a, K, V, C> S<'a, K, V, C> {
     ) -> __VitrinaR
     where
         Option<BTreeMap<&'a str, V>>: ::vitrina::OptionalMapping,
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection: '__vitrina,
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::Collection: '__vitrina,
         __VitrinaF: ::core::ops::FnOnce(
             &'__vitrina <Option<
                 BTreeMap<&'a str, V>,
             > as ::vitrina::OptionalMapping>::Collection,
         ) -> __VitrinaR,
     {
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::map_or(
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::map_or(
             &self.scores,
             __vitrina_default,
             __vitrina_f,
@@ -180,7 +181,9 @@ impl<'a, K, V, C> S<'a, K, V, C> {
     ) -> __VitrinaR
     where
         Option<BTreeMap<&'a str, V>>: ::vitrina::OptionalMapping,
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection: '__vitrina,
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::Collection: '__vitrina,
         __VitrinaD: ::core::ops::FnOnce() -> __VitrinaR,
         __VitrinaF: ::core::ops::FnOnce(
             &'__vitrina <Option<
@@ -188,7 +191,9 @@ impl<'a, K, V, C> S<'a, K, V, C> {
             > as ::vitrina::OptionalMapping>::Collection,
         ) -> __VitrinaR,
     {
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::map_or_else(
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::map_or_else(
             &self.scores,
             __vitrina_default,
             __vitrina_f,
@@ -201,17 +206,18 @@ impl<'a, K, V, C> S<'a, K, V, C> {
     ) -> ::core::primitive::bool
     where
         Option<BTreeMap<&'a str, V>>: ::vitrina::OptionalMapping,
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection: '__vitrina,
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::Collection: '__vitrina,
         __VitrinaF: ::core::ops::FnOnce(
             &'__vitrina <Option<
                 BTreeMap<&'a str, V>,
             > as ::vitrina::OptionalMapping>::Collection,
         ) -> ::core::primitive::bool,
     {
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::is_some_and(
-            &self.scores,
-            __vitrina_f,
-        )
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::is_some_and(&self.scores, __vitrina_f)
     }
     /// Returns whether `scores` is absent or satisfies `f`.
     pub fn scores_is_none_or<'__vitrina, __VitrinaF>(
@@ -220,35 +226,31 @@ impl<'a, K, V, C> S<'a, K, V, C> {
     ) -> ::core::primitive::bool
     where
         Option<BTreeMap<&'a str, V>>: ::vitrina::OptionalMapping,
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection: '__vitrina,
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::Collection: '__vitrina,
         __VitrinaF: ::core::ops::FnOnce(
             &'__vitrina <Option<
                 BTreeMap<&'a str, V>,
             > as ::vitrina::OptionalMapping>::Collection,
         ) -> ::core::primitive::bool,
     {
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::is_none_or(
-            &self.scores,
-            __vitrina_f,
-        )
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::is_none_or(&self.scores, __vitrina_f)
     }
     /// Edits every element of `scores` in place when present, doing nothing when absent.
     pub fn scores_map_each<__VitrinaF>(&mut self, __vitrina_f: __VitrinaF) -> &mut Self
     where
         Option<BTreeMap<&'a str, V>>: ::vitrina::OptionalMapping,
         __VitrinaF: ::core::ops::FnMut(
-            &::vitrina::Key<
-                <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection,
-            >,
-            &mut ::vitrina::Value<
-                <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection,
-            >,
+            &::vitrina::OptionalKey<Option<BTreeMap<&'a str, V>>>,
+            &mut ::vitrina::OptionalValue<Option<BTreeMap<&'a str, V>>>,
         ),
     {
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::map_each(
-            &mut self.scores,
-            __vitrina_f,
-        );
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::map_each(&mut self.scores, __vitrina_f);
         self
     }
     /// Maps every element of `scores` with `f` into `B`, preserving `None` vs `Some`.
@@ -258,43 +260,28 @@ impl<'a, K, V, C> S<'a, K, V, C> {
     ) -> ::core::option::Option<__VitrinaB>
     where
         Option<BTreeMap<&'a str, V>>: ::vitrina::OptionalMapping,
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection: '__vitrina,
-        ::vitrina::Key<
-            <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection,
-        >: '__vitrina,
-        ::vitrina::Value<
-            <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection,
-        >: '__vitrina,
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::Collection: '__vitrina,
+        ::vitrina::OptionalKey<Option<BTreeMap<&'a str, V>>>: '__vitrina,
+        ::vitrina::OptionalValue<Option<BTreeMap<&'a str, V>>>: '__vitrina,
         &'__vitrina <Option<
             BTreeMap<&'a str, V>,
         > as ::vitrina::OptionalMapping>::Collection: ::core::iter::IntoIterator<
             Item = (
-                &'__vitrina ::vitrina::Key<
-                    <Option<
-                        BTreeMap<&'a str, V>,
-                    > as ::vitrina::OptionalMapping>::Collection,
-                >,
-                &'__vitrina ::vitrina::Value<
-                    <Option<
-                        BTreeMap<&'a str, V>,
-                    > as ::vitrina::OptionalMapping>::Collection,
-                >,
+                &'__vitrina ::vitrina::OptionalKey<Option<BTreeMap<&'a str, V>>>,
+                &'__vitrina ::vitrina::OptionalValue<Option<BTreeMap<&'a str, V>>>,
             ),
         >,
         __VitrinaF: ::core::ops::FnMut(
-            &'__vitrina ::vitrina::Key<
-                <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection,
-            >,
-            &'__vitrina ::vitrina::Value<
-                <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::Collection,
-            >,
+            &'__vitrina ::vitrina::OptionalKey<Option<BTreeMap<&'a str, V>>>,
+            &'__vitrina ::vitrina::OptionalValue<Option<BTreeMap<&'a str, V>>>,
         ) -> __VitrinaU,
         __VitrinaB: ::core::iter::FromIterator<__VitrinaU>,
     {
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::map_into(
-            &self.scores,
-            __vitrina_f,
-        )
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::map_into(&self.scores, __vitrina_f)
     }
     /// Borrows `scores` when present, or returns `None`.
     pub fn scores_as_deref(
@@ -305,9 +292,9 @@ impl<'a, K, V, C> S<'a, K, V, C> {
     where
         Option<BTreeMap<&'a str, V>>: ::vitrina::OptionalMapping,
     {
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::as_deref(
-            &self.scores,
-        )
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::as_deref(&self.scores)
     }
     /// Inserts an empty collection into `scores` if absent and returns a mutable borrow.
     pub fn scores_or_insert_default(
@@ -319,27 +306,27 @@ impl<'a, K, V, C> S<'a, K, V, C> {
             BTreeMap<&'a str, V>,
         > as ::vitrina::OptionalMapping>::Collection: ::core::default::Default,
     {
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::or_insert_default(
-            &mut self.scores,
-        )
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::or_insert_default(&mut self.scores)
     }
     /// Returns whether `scores` is absent or empty.
     pub fn scores_is_none_or_empty(&self) -> ::core::primitive::bool
     where
         Option<BTreeMap<&'a str, V>>: ::vitrina::OptionalMapping,
     {
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::is_none_or_empty(
-            &self.scores,
-        )
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::is_none_or_empty(&self.scores)
     }
     /// Sets `scores` to `None`.
     pub fn scores_set_none(&mut self) -> &mut Self
     where
         Option<BTreeMap<&'a str, V>>: ::vitrina::OptionalMapping,
     {
-        <Option<BTreeMap<&'a str, V>> as ::vitrina::OptionalMapping>::set_none(
-            &mut self.scores,
-        );
+        <Option<
+            BTreeMap<&'a str, V>,
+        > as ::vitrina::OptionalMapping>::set_none(&mut self.scores);
         self
     }
     /// Applies `f` to `flags` when present, returning `None` when absent.
@@ -369,11 +356,9 @@ impl<'a, K, V, C> S<'a, K, V, C> {
             &'__vitrina <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::Collection,
         ) -> __VitrinaR,
     {
-        <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::map_or(
-            &self.flags,
-            __vitrina_default,
-            __vitrina_f,
-        )
+        <Option<
+            BTreeSet<K>,
+        > as ::vitrina::OptionalSet>::map_or(&self.flags, __vitrina_default, __vitrina_f)
     }
     /// Applies `f` to `flags` when present, or computes a fallback with `default`.
     pub fn flags_map_or_else<'__vitrina, __VitrinaR, __VitrinaD, __VitrinaF>(
@@ -389,7 +374,9 @@ impl<'a, K, V, C> S<'a, K, V, C> {
             &'__vitrina <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::Collection,
         ) -> __VitrinaR,
     {
-        <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::map_or_else(
+        <Option<
+            BTreeSet<K>,
+        > as ::vitrina::OptionalSet>::map_or_else(
             &self.flags,
             __vitrina_default,
             __vitrina_f,
@@ -407,10 +394,9 @@ impl<'a, K, V, C> S<'a, K, V, C> {
             &'__vitrina <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::Collection,
         ) -> ::core::primitive::bool,
     {
-        <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::is_some_and(
-            &self.flags,
-            __vitrina_f,
-        )
+        <Option<
+            BTreeSet<K>,
+        > as ::vitrina::OptionalSet>::is_some_and(&self.flags, __vitrina_f)
     }
     /// Returns whether `flags` is absent or satisfies `f`.
     pub fn flags_is_none_or<'__vitrina, __VitrinaF>(
@@ -424,10 +410,9 @@ impl<'a, K, V, C> S<'a, K, V, C> {
             &'__vitrina <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::Collection,
         ) -> ::core::primitive::bool,
     {
-        <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::is_none_or(
-            &self.flags,
-            __vitrina_f,
-        )
+        <Option<
+            BTreeSet<K>,
+        > as ::vitrina::OptionalSet>::is_none_or(&self.flags, __vitrina_f)
     }
     /// Maps every element of `flags` with `f` into `B`, preserving `None` vs `Some`.
     pub fn flags_map_into<'__vitrina, __VitrinaB, __VitrinaU, __VitrinaF>(
@@ -437,24 +422,20 @@ impl<'a, K, V, C> S<'a, K, V, C> {
     where
         Option<BTreeSet<K>>: ::vitrina::OptionalSet,
         <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::Collection: '__vitrina,
-        ::vitrina::Member<
-            <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::Collection,
-        >: '__vitrina,
+        ::vitrina::OptionalMember<Option<BTreeSet<K>>>: '__vitrina,
         &'__vitrina <Option<
             BTreeSet<K>,
         > as ::vitrina::OptionalSet>::Collection: ::core::iter::IntoIterator<
-            Item = &'__vitrina ::vitrina::Member<
-                <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::Collection,
-            >,
+            Item = &'__vitrina ::vitrina::OptionalMember<Option<BTreeSet<K>>>,
         >,
         __VitrinaF: ::core::ops::FnMut(
-            &'__vitrina ::vitrina::Member<
-                <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::Collection,
-            >,
+            &'__vitrina ::vitrina::OptionalMember<Option<BTreeSet<K>>>,
         ) -> __VitrinaU,
         __VitrinaB: ::core::iter::FromIterator<__VitrinaU>,
     {
-        <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::map_into(&self.flags, __vitrina_f)
+        <Option<
+            BTreeSet<K>,
+        > as ::vitrina::OptionalSet>::map_into(&self.flags, __vitrina_f)
     }
     /// Borrows `flags` when present, or returns `None`.
     pub fn flags_as_deref(
@@ -477,7 +458,9 @@ impl<'a, K, V, C> S<'a, K, V, C> {
             BTreeSet<K>,
         > as ::vitrina::OptionalSet>::Collection: ::core::default::Default,
     {
-        <Option<BTreeSet<K>> as ::vitrina::OptionalSet>::or_insert_default(&mut self.flags)
+        <Option<
+            BTreeSet<K>,
+        > as ::vitrina::OptionalSet>::or_insert_default(&mut self.flags)
     }
     /// Returns whether `flags` is absent or empty.
     pub fn flags_is_none_or_empty(&self) -> ::core::primitive::bool
@@ -495,3 +478,4 @@ impl<'a, K, V, C> S<'a, K, V, C> {
         self
     }
 }
+

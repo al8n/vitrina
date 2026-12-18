@@ -141,6 +141,10 @@ impl MapLookup<u8> for CustomMap {
       .map(|(_, v)| v)
   }
 
+  fn contains_key(&self, key: &u8) -> bool {
+    self.entries.iter().any(|(k, _)| k == key)
+  }
+
   fn remove(&mut self, key: &u8) -> Option<u8> {
     let pos = self.entries.iter().position(|(k, _)| k == key)?;
     Some(self.entries.remove(pos).1)
@@ -240,7 +244,7 @@ fn option_inherent_methods_retain_precedence() {
 
   // `Option::insert` takes `CustomSeq` and returns `&mut CustomSeq`.
   let inserted: &mut CustomSeq = opt.insert(CustomSeq { items: vec![1, 2] });
-  assert_eq!(inserted.items, vec![1, 2]);
+  assert_eq!(inserted.items, [1, 2]);
 
   // `Option::as_mut_slice` returns `&mut [CustomSeq]`.
   let inherent_mut: &mut [CustomSeq] = opt.as_mut_slice();
@@ -272,7 +276,7 @@ fn option_inherent_methods_retain_precedence() {
   assert_eq!(consumed_map, Some(vec![9]));
 
   let owned: Option<CustomSeq> = Some(CustomSeq { items: vec![3, 4] });
-  assert!(owned.is_some_and(|c| c.items == vec![3, 4]));
+  assert!(owned.is_some_and(|c| c.items == [3, 4]));
   let owned_none: Option<CustomSeq> = None;
   assert!(owned_none.is_none_or(|c| c.items.is_empty()));
 
@@ -318,7 +322,7 @@ fn generic_callers_work_for_bare_and_optional_custom_collections() {
 
   let mut opt_set: Option<CustomSet> = None;
   assert_eq!(set_roundtrip(&mut opt_set), (1, true));
-  assert_eq!(OptionalSet::as_deref(&opt_set).map(|s| s.len()), Some(1));
+  assert_eq!(OptionalSet::as_deref(&opt_set).map(Set::len), Some(1));
   opt_set.set_none();
   assert!(opt_set.is_none_or_empty());
 

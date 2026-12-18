@@ -43,10 +43,20 @@ fn generic_map_ops<M: MapLookup<str, Key = String, Value = u32>>(map: &mut M) ->
   (map.len(), map.contains_key("k"))
 }
 
+fn generic_mapping_len<M: Mapping<Key = String, Value = u32>>(map: &mut M) -> usize {
+  let _ = map.insert(String::from("m"), 1);
+  map.len()
+}
+
 fn generic_set_ops<S: SetLookup<str, Member = String>>(set: &mut S) -> (usize, bool) {
   set.reserve(2);
   let _ = set.insert(String::from("m"));
   (set.len(), set.contains("m"))
+}
+
+fn generic_set_len<S: Set<Member = String>>(set: &mut S) -> usize {
+  let _ = set.insert(String::from("s"));
+  set.len()
 }
 
 #[test]
@@ -92,13 +102,17 @@ fn release_gate_0_1_2_option_family_and_generic_callers_compile_unchanged() {
 
   let mut bare_m = HashMap::new();
   assert_eq!(generic_map_ops(&mut bare_m), (1, true));
+  assert_eq!(generic_mapping_len(&mut bare_m), 2);
   let mut opt_m: Option<HashMap<String, u32>> = None;
   assert_eq!(generic_map_ops(&mut opt_m), (1, true));
+  assert_eq!(generic_mapping_len(&mut opt_m), 2);
 
   let mut bare_s = BTreeSet::new();
   assert_eq!(generic_set_ops(&mut bare_s), (1, true));
+  assert_eq!(generic_set_len(&mut bare_s), 2);
   let mut opt_s: Option<BTreeSet<String>> = None;
   assert_eq!(generic_set_ops(&mut opt_s), (1, true));
+  assert_eq!(generic_set_len(&mut opt_s), 2);
 
   // `OptionalSequence` / `OptionalMapping` / `OptionalSet` in scope do not disrupt `Option`.
   let mut raw: Option<Vec<String>> = Some(vec![String::from("ok")]);

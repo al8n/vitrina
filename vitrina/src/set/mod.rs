@@ -471,6 +471,9 @@ pub trait OptionalSet {
   }
 }
 
+/// The member type of an [`OptionalSet`]'s inner [`Set`].
+pub type OptionalMember<F> = Member<<F as OptionalSet>::Collection>;
+
 impl<C: Set> OptionalSet for Option<C> {
   type Collection = C;
 

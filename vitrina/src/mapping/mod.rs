@@ -612,6 +612,12 @@ pub trait OptionalMapping {
   }
 }
 
+/// The key type of an [`OptionalMapping`]'s inner [`Mapping`].
+pub type OptionalKey<F> = Key<<F as OptionalMapping>::Collection>;
+
+/// The value type of an [`OptionalMapping`]'s inner [`Mapping`].
+pub type OptionalValue<F> = Value<<F as OptionalMapping>::Collection>;
+
 impl<C: Mapping> OptionalMapping for Option<C> {
   type Collection = C;
 

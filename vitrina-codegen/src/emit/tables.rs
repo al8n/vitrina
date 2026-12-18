@@ -1171,11 +1171,11 @@ fn emit_option_row(
       generics = quote!(<#f_param>);
       match kind {
         OptKind::Vec => {
-          predicates.push(quote!(#f_param: ::core::ops::FnMut(&mut #c::Item<#col>)));
+          predicates.push(quote!(#f_param: ::core::ops::FnMut(&mut #c::OptionalItem<#ty>)));
         }
         OptKind::Map => {
           predicates.push(quote!(
-            #f_param: ::core::ops::FnMut(&#c::Key<#col>, &mut #c::Value<#col>)
+            #f_param: ::core::ops::FnMut(&#c::OptionalKey<#ty>, &mut #c::OptionalValue<#ty>)
           ));
         }
         OptKind::Members => unreachable!("`option_members` has no `map_each` row"),
@@ -1200,30 +1200,30 @@ fn emit_option_row(
       predicates.push(quote!(#col: #lt));
       match kind {
         OptKind::Vec => {
-          predicates.push(quote!(#c::Item<#col>: #lt));
+          predicates.push(quote!(#c::OptionalItem<#ty>: #lt));
           predicates.push(quote!(
-            #f_param: ::core::ops::FnMut(&#lt #c::Item<#col>) -> #u_param
+            #f_param: ::core::ops::FnMut(&#lt #c::OptionalItem<#ty>) -> #u_param
           ));
         }
         OptKind::Map => {
-          predicates.push(quote!(#c::Key<#col>: #lt));
-          predicates.push(quote!(#c::Value<#col>: #lt));
+          predicates.push(quote!(#c::OptionalKey<#ty>: #lt));
+          predicates.push(quote!(#c::OptionalValue<#ty>: #lt));
           predicates.push(quote!(
             &#lt #col: ::core::iter::IntoIterator<
-              Item = (&#lt #c::Key<#col>, &#lt #c::Value<#col>),
+              Item = (&#lt #c::OptionalKey<#ty>, &#lt #c::OptionalValue<#ty>),
             >
           ));
           predicates.push(quote!(
-            #f_param: ::core::ops::FnMut(&#lt #c::Key<#col>, &#lt #c::Value<#col>) -> #u_param
+            #f_param: ::core::ops::FnMut(&#lt #c::OptionalKey<#ty>, &#lt #c::OptionalValue<#ty>) -> #u_param
           ));
         }
         OptKind::Members => {
-          predicates.push(quote!(#c::Member<#col>: #lt));
+          predicates.push(quote!(#c::OptionalMember<#ty>: #lt));
           predicates.push(quote!(
-            &#lt #col: ::core::iter::IntoIterator<Item = &#lt #c::Member<#col>>
+            &#lt #col: ::core::iter::IntoIterator<Item = &#lt #c::OptionalMember<#ty>>
           ));
           predicates.push(quote!(
-            #f_param: ::core::ops::FnMut(&#lt #c::Member<#col>) -> #u_param
+            #f_param: ::core::ops::FnMut(&#lt #c::OptionalMember<#ty>) -> #u_param
           ));
         }
       }
@@ -1242,7 +1242,7 @@ fn emit_option_row(
     OptRow::OrEmpty => (
       Receiver::Ref,
       TokenStream::new(),
-      quote!(-> &[#c::Item<#col>]),
+      quote!(-> &[#c::OptionalItem<#ty>]),
       cx.ref_body(
         false,
         |place| quote!(<#ty as #trait_path>::or_empty(#place)),
@@ -1251,7 +1251,7 @@ fn emit_option_row(
     ),
     OptRow::AsDeref => {
       let ret = match kind {
-        OptKind::Vec => quote!(-> ::core::option::Option<&[#c::Item<#col>]>),
+        OptKind::Vec => quote!(-> ::core::option::Option<&[#c::OptionalItem<#ty>]>),
         OptKind::Map | OptKind::Members => quote!(-> ::core::option::Option<&#col>),
       };
       (
@@ -1267,7 +1267,7 @@ fn emit_option_row(
     }
     OptRow::AsDerefMut => {
       let ret = match kind {
-        OptKind::Vec => quote!(-> ::core::option::Option<&mut [#c::Item<#col>]>),
+        OptKind::Vec => quote!(-> ::core::option::Option<&mut [#c::OptionalItem<#ty>]>),
         OptKind::Map | OptKind::Members => quote!(-> ::core::option::Option<&mut #col>),
       };
       (

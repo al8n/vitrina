@@ -7,7 +7,8 @@
 use proc_macro2::{Ident, Spacing, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::{
-  GenericArgument, Generics, Path, PathArguments, ReturnType, Type, TypeParamBound, ext::IdentExt,
+  GenericArgument, Generics, Path, PathArguments, ReturnType, Type, TypeParamBound, WherePredicate,
+  ext::IdentExt,
 };
 
 /// A generic parameter that a generated method declares.
@@ -100,11 +101,33 @@ pub(crate) fn mentions_generic(ty: &Type, generics: &Generics) -> bool {
 /// Whether `ty` names a type, const or lifetime parameter of `generics`, as the `map` and
 /// `members` tables read it: precisely where the tokens show the answer. A path names a parameter
 /// only when its first segment does, so `crate::T`, `self::T`, `super::T` and `<X as Y>::T` name
-/// none, and `!` begins a macro call only after the macro's name, so `!(usize::MAX)` is a
-/// negation. `Self`, a type macro and a macro call may still name any parameter. The other families
-/// keep 0.1.0's reading, [`mentions_generic`].
+/// none; an identifier after an apostrophe is a lifetime or a label, never a type or const
+/// parameter; and `!` begins a macro call only after the macro's name, so `!(usize::MAX)` and
+/// `break 'done !(usize::MAX)` are negations. `Self`, a type macro and a macro call may still name
+/// any parameter. The other families keep 0.1.0's reading, [`mentions_generic`].
 pub(crate) fn names_item_param(ty: &Type, generics: &Generics) -> bool {
   names_generic(ty, generics, true)
+}
+
+/// Whether `generics` relaxes `Sized` on a type parameter, `T: ?Sized` inline or in `where`. A
+/// `map` or `members` row bounds `Sized` the key, value or member it moves only then: a bound such
+/// as `B: Set<Member = T>` makes rustc read the member as `T`, and the trait's declaration, which
+/// makes every member `Sized`, no longer proves it.
+pub(crate) fn relaxes_sized(generics: &Generics) -> bool {
+  let relaxed = |bounds: &syn::punctuated::Punctuated<TypeParamBound, syn::Token![+]>| {
+    bounds
+      .iter()
+      .any(|bound| matches!(bound, TypeParamBound::Trait(bound) if bound.maybe.is_some()))
+  };
+  let in_where = |predicate: &WherePredicate| match predicate {
+    WherePredicate::Type(predicate) => relaxed(&predicate.bounds),
+    _ => false,
+  };
+  generics.type_params().any(|param| relaxed(&param.bounds))
+    || generics
+      .where_clause
+      .as_ref()
+      .is_some_and(|clause| clause.predicates.iter().any(in_where))
 }
 
 fn names_generic(ty: &Type, generics: &Generics, precise: bool) -> bool {
@@ -149,13 +172,19 @@ fn may_name_lifetime(tokens: TokenStream, lifetimes: &[Ident], precise: bool) ->
   false
 }
 
-/// Whether the `!` at `index` follows a macro's name: an identifier that is not a keyword, as in
-/// `count!(…)` or `r#count!(…)`. After an operator, a delimiter or a keyword it is a negation.
+/// Whether the `!` at `index` follows a macro's name: an identifier that is not a keyword or a
+/// label, as in `count!(…)` or `r#count!(…)`. After an operator, a delimiter, a keyword or a label
+/// it is a negation, as in `break 'done !(…)`.
 fn follows_macro_name(tokens: &[TokenTree], index: usize) -> bool {
-  let Some(TokenTree::Ident(ident)) = index.checked_sub(1).and_then(|before| tokens.get(before))
-  else {
+  let Some(before) = index.checked_sub(1) else {
     return false;
   };
+  let Some(TokenTree::Ident(ident)) = tokens.get(before) else {
+    return false;
+  };
+  if follows_apostrophe(tokens, before) {
+    return false;
+  }
   !matches!(
     ident.to_string().as_str(),
     "as"
@@ -199,6 +228,15 @@ fn follows_macro_name(tokens: &[TokenTree], index: usize) -> bool {
       | "while"
       | "yield"
   )
+}
+
+/// Whether the identifier at `index` follows an apostrophe, and so is a lifetime or a label:
+/// `done` in `'done: loop` or `break 'done`.
+fn follows_apostrophe(tokens: &[TokenTree], index: usize) -> bool {
+  index
+    .checked_sub(1)
+    .and_then(|before| tokens.get(before))
+    .is_some_and(|token| matches!(token, TokenTree::Punct(punct) if punct.as_char() == '\''))
 }
 
 /// Whether the identifier at `index` follows a path separator, `::`, and so is not the first
@@ -322,7 +360,9 @@ impl Finder<'_> {
       match token {
         TokenTree::Ident(ident) => {
           if ident == "Self"
-            || (self.is_param(ident) && !(self.precise && follows_path_separator(&tokens, index)))
+            || (self.is_param(ident)
+              && !(self.precise
+                && (follows_path_separator(&tokens, index) || follows_apostrophe(&tokens, index))))
           {
             return true;
           }

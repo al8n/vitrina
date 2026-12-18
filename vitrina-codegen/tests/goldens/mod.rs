@@ -5659,3 +5659,219 @@ mod negation_and_qualified_constants_name_no_parameter {
     assert!(s.negated.is_empty() && s.qualified.is_empty());
   }
 }
+
+mod table_take_returns_map_storage_declared_unsized {
+  use std::collections::BTreeMap;
+
+  include!("table_take_returns_map_storage_declared_unsized.rs");
+
+  /// The storage may be unsized: the struct and its impl are a type for any `M`.
+  fn by_reference(storage: &S<dyn ::core::any::Any>) -> &dyn ::core::any::Any {
+    &storage.m
+  }
+
+  #[test]
+  fn take_returns_sized_storage() {
+    let mut s = S {
+      m: BTreeMap::<u8, u8>::new(),
+    };
+    assert!(s.insert_entry(1, 2).is_none());
+    assert!(by_reference(&s).is::<BTreeMap<u8, u8>>());
+    assert_eq!(s.take_m().len(), 1);
+    assert!(s.m_is_empty());
+  }
+}
+
+mod table_take_returns_set_storage_declared_unsized {
+  use std::collections::BTreeSet;
+
+  include!("table_take_returns_set_storage_declared_unsized.rs");
+
+  #[test]
+  fn take_returns_sized_storage() {
+    let mut s = S {
+      m: BTreeSet::<u8>::new(),
+    };
+    assert!(s.insert_member(1));
+    assert_eq!(s.take_m().len(), 1);
+    assert!(s.m_is_empty());
+  }
+}
+
+// The array length is R10's input as Codex wrote it: a loop that breaks at once, by design.
+#[allow(clippy::type_complexity, clippy::never_loop)]
+mod a_labeled_negation_names_no_parameter {
+  use std::collections::BTreeMap;
+
+  include!("a_labeled_negation_names_no_parameter.rs");
+
+  fn ignore(_: &str) {}
+
+  #[test]
+  fn the_rows_run_beside_the_items_mapping_predicate() {
+    let callback: fn(&str) = ignore;
+    let mut s = S::<2> {
+      labeled: BTreeMap::new(),
+    };
+    assert!(s.insert_labeled([], callback).is_none());
+    let mut s = s.with_labeled([], callback);
+    s.labeled_extend([([], callback)])
+      .labeled_retain(|_, _| true);
+    assert_eq!(s.labeled_len(), 1);
+    assert!(!s.labeled_is_empty());
+    assert_eq!(s.take_labeled().len(), 1);
+    s.clear_labeled();
+    let s = s.without_labeled();
+    assert!(s.labeled.is_empty());
+  }
+}
+
+#[allow(clippy::type_complexity)]
+mod only_an_item_that_relaxes_sized_bounds_its_projections {
+  use std::collections::BTreeMap;
+
+  include!("only_an_item_that_relaxes_sized_bounds_its_projections.rs");
+
+  fn ignore(_: &str) {}
+
+  fn filled<'s, 't>(
+    first: &'s (),
+    second: &'t (),
+  ) -> S<'s, 't, u8, BTreeMap<(&'s (), u8), (&'t (), u8)>> {
+    let callback: fn(&str) = ignore;
+    let mut s = S {
+      pairs: BTreeMap::new(),
+      callbacks: BTreeMap::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_pair((first, 1), (second, 2)).is_none());
+    let mut s = s.with_pair((first, 3), (second, 4));
+    s.pairs_extend([((first, 5), (second, 6))])
+      .pairs_retain(|_, _| true);
+    assert!(s.get_pair(&(first, 1)).is_some());
+    assert!(s.get_pair_mut(&(first, 3)).is_some());
+    assert!(s.contains_pair(&(first, 5)));
+    assert!(s.remove_pair(&(first, 5)).is_some());
+    assert!(s.insert_callback((callback,), (callback,)).is_none());
+    let mut s = s.with_callback((callback,), (callback,));
+    s.callbacks_extend([((callback,), (callback,))])
+      .callbacks_retain(|_, _| true);
+    assert!(s.get_callback(&(callback,)).is_some());
+    assert!(s.get_callback_mut(&(callback,)).is_some());
+    assert!(s.contains_callback(&(callback,)));
+    s
+  }
+
+  #[test]
+  fn equal_and_distinct_lifetimes_and_callbacks_insert() {
+    let (first, second) = ((), ());
+    let mut same = filled(&first, &first);
+    let distinct = filled(&first, &second);
+    assert_eq!((same.pairs_len(), same.callbacks_len()), (2, 1));
+    assert_eq!((distinct.pairs_len(), distinct.callbacks_len()), (2, 1));
+    assert_eq!(
+      (same.take_pairs().len(), same.take_callbacks().len()),
+      (2, 1)
+    );
+  }
+}
+
+#[allow(clippy::type_complexity)]
+mod structural_sized_bounds_are_higher_ranked_over_lifetimes {
+  use std::collections::{BTreeMap, BTreeSet};
+
+  /// A wrapper around a lifetime and a type that may be unsized.
+  #[derive(PartialEq, Eq, PartialOrd, Ord)]
+  pub struct W<'x, T: ?Sized>(&'x (), T);
+
+  /// The same pair through an alias.
+  pub type A<'x, T> = (&'x (), T);
+
+  include!("structural_sized_bounds_are_higher_ranked_over_lifetimes.rs");
+
+  fn filled<'s, 't>(
+    first: &'s (),
+    second: &'t (),
+  ) -> S<'s, 't, u8, BTreeSet<(W<'s, u8>, W<'t, u8>, ())>, BTreeMap<[A<'s, u8>; 1], [A<'t, u8>; 1]>>
+  {
+    let mut s = S {
+      pairs: BTreeSet::new(),
+      arrays: BTreeMap::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_pair((W(first, 1), W(second, 2), ())));
+    let mut s = s.with_pair((W(first, 3), W(second, 4), ()));
+    s.pairs_extend([(W(first, 5), W(second, 6), ())])
+      .pairs_retain(|_| true);
+    assert!(s.contains_pair(&(W(first, 1), W(second, 2), ())));
+    assert!(s.remove_pair(&(W(first, 5), W(second, 6), ())));
+    assert!(s.insert_array([(first, 1)], [(second, 2)]).is_none());
+    let mut s = s.with_array([(first, 3)], [(second, 4)]);
+    s.arrays_extend([([(first, 5)], [(second, 6)])])
+      .arrays_retain(|_, _| true);
+    assert!(s.get_array(&[(first, 1)]).is_some());
+    assert!(s.get_array_mut(&[(first, 3)]).is_some());
+    assert!(s.remove_array(&[(first, 5)]).is_some());
+    s
+  }
+
+  #[test]
+  fn equal_and_distinct_lifetimes_insert() {
+    let (first, second) = ((), ());
+    let same = filled(&first, &first);
+    let distinct = filled(&first, &second);
+    assert_eq!((same.pairs_len(), same.arrays_len()), (2, 2));
+    assert_eq!((distinct.pairs_len(), distinct.arrays_len()), (2, 2));
+  }
+}
+
+#[allow(clippy::type_complexity)]
+mod an_associated_type_keeps_its_lifetimes_exact {
+  use std::collections::BTreeSet;
+
+  /// A trait implemented at `'static` alone, whose associated type may be unsized.
+  pub trait Tr<'x> {
+    type Out: Ord + ?Sized;
+  }
+
+  impl Tr<'static> for u8 {
+    type Out = &'static str;
+  }
+
+  /// A wrapper around a lifetime and a type that may be unsized.
+  #[derive(PartialEq, Eq, PartialOrd, Ord)]
+  pub struct W<'x, T: ?Sized>(&'x (), T);
+
+  include!("an_associated_type_keeps_its_lifetimes_exact.rs");
+
+  /// A caller that knows `P: Tr<'a>` alone, and bounds the associated type itself.
+  fn forward<'a, P: Tr<'a>, C>(
+    s: &mut S<'a, 'a, P, BTreeSet<(<P as Tr<'a>>::Out, u8)>, C>,
+    out: <P as Tr<'a>>::Out,
+  ) -> bool
+  where
+    <P as Tr<'a>>::Out: Sized,
+  {
+    s.insert_pair((out, 1))
+  }
+
+  #[test]
+  fn the_rows_run_at_static_and_through_a_generic_caller() {
+    let u: &'static () = &();
+    let mut s: S<
+      'static,
+      'static,
+      u8,
+      BTreeSet<(&'static str, u8)>,
+      BTreeSet<(W<'static, &'static str>, W<'static, &'static str>, ())>,
+    > = S {
+      pairs: BTreeSet::new(),
+      wrapped: BTreeSet::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_pair(("a", 0)));
+    assert!(forward(&mut s, "b"));
+    assert!(s.insert_wrap((W(u, "c"), W(u, "d"), ())));
+    assert_eq!((s.pairs.len(), s.wrapped.len()), (2, 1));
+  }
+}

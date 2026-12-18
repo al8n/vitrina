@@ -268,16 +268,21 @@ impl Default for VecShape {
 /// `Rule::ExplicitBinderInShape`. Elided lifetimes in function signatures remain available, and
 /// user-provided where-predicates are left to rustc.
 ///
-/// Rows require each key or value they name to be `Sized`. For stated types they also bound
-/// nested elements whose well-formedness needs `Sized`, such as `T` in `[T; 2]` or `Box<[T]>`.
-/// They also preserve explicit reference requirements when the referent and lifetime can be named
-/// outside their binder, such as `T: 'a` for `&'a T`. A bound cannot carry a lifetime out of its
-/// signature. A path within a signature can hide such a lifetime, including an unqualified `u8`
-/// that could be an alias; write
-/// `::core::primitive::u8` or supply a field or row bound when required. Requirements imposed by
-/// a nominal type's own declaration must also be supplied by the caller. User-written bounds are
-/// not inspected for structural requirements: for example, a bound `F: Set<Member = [T; 2]>`
-/// with `T: ?Sized` also needs a field or row bound `T: Sized`.
+/// A row that holds a key or value by value requires it to be `Sized`, and bounds it itself only in
+/// an item that declares a parameter `?Sized`, which a bound such as `M: Mapping<Key = K>` with
+/// `K: ?Sized` can make it; a lookup and `retain` hold them behind references and bound none. An
+/// item with no `?Sized` parameter whose bound makes a key or value an associated type declared
+/// `?Sized`, such as `M: Mapping<Key = P::Target>`, needs `P::Target: Sized` of its own. For stated
+/// types rows also bound nested elements whose well-formedness needs `Sized`, such as `T` in
+/// `[T; 2]` or `Box<[T]>`, higher-ranked over their lifetimes, so `W<'a, T>` beside `W<'b, T>`
+/// gives one bound; an associated type keeps its own lifetimes. They also preserve explicit
+/// reference requirements when the referent and lifetime can be named outside their binder, such as
+/// `T: 'a` for `&'a T`. A bound cannot carry a lifetime out of its signature. A path within a
+/// signature can hide such a lifetime, including an unqualified `u8` that could be an alias; write
+/// `::core::primitive::u8` or supply a field or row bound when required. Requirements imposed by a
+/// nominal type's own declaration must also be supplied by the caller. User-written bounds are not
+/// inspected for structural requirements: for example, a bound `F: Set<Member = [T; 2]>` with
+/// `T: ?Sized` also needs a field or row bound `T: Sized`.
 ///
 /// A row writes a predicate of its own on the field's type: a lookup on any field,
 /// `MapLookup<__VitrinaI>`, whose supertrait is `Mapping`, and the other rows, `clear` and
@@ -291,12 +296,15 @@ impl Default for VecShape {
 /// and a bound with its own `for<>` binder, such as `for<'x> BTreeMap<&'x str, u8>: Mapping` beside
 /// a field `BTreeMap<&'a str, u8>`, is another predicate. The next-generation solver accepts the
 /// code. Name a callback type through one alias in the field's type and the bound, write the bound
-/// as the field's type is written, or leave out a bound the item does not need. On Rust 1.87 to
-/// 1.89, a field whose type writes out a higher-ranked type also fails with E0282 at a row that
-/// names one of its projections, `Key<F>` or `Value<F>`, when a bound's subject is that projection:
-/// on 1.87 and 1.88 at every such row, except the rows other than the lookups on concrete storage;
-/// 1.89 refuses only Insert and With and Extend under `Key<F>` on generic storage, and Remove under
-/// `Value<F>`. 1.95 and later accept these, and the alias avoids them.
+/// as the field's type is written, or leave out a bound the item does not need. In an item that
+/// declares a parameter `?Sized`, whose rows bound a key or value `Sized` themselves, Rust 1.87 to
+/// 1.89 also fail with E0282 on a field whose type writes out a higher-ranked type, at a row that
+/// holds one of its projections, `Key<F>` or `Value<F>`, by value, when a bound's subject is that
+/// projection: 1.87 and 1.88 at every such row, except Insert, With and Extend on concrete storage;
+/// 1.89 only at Insert and With, and Extend under `Key<F>`, on generic storage, and at Remove under
+/// `Value<F>`. 1.95 and later accept these, and the alias avoids them. On Rust 1.87 alone, the same
+/// item fails with E0282 at Insert, With and Extend when its bounds make the key and the value two
+/// types that differ only in a lifetime, `M: Mapping<Key = (&'a (), T), Value = (&'b (), T)>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapShape {
   singular: Option<Ident>,
@@ -347,8 +355,8 @@ impl Default for MapShape {
 /// the same as for the key and value of [`MapShape`], and so is its limitation on a second
 /// predicate on the field's type, with `Set` and `SetLookup<__VitrinaI>` in place of `Mapping` and
 /// `MapLookup<__VitrinaI>`. The E0282 facet differs: on Rust 1.87 a bound whose subject is
-/// `Member<F>` fails at Insert, With, Extend and Retain on concrete storage as well, 1.88 accepts
-/// those rows on concrete storage, and 1.89 refuses only Insert and With on generic storage.
+/// `Member<F>` fails at Insert, With and Extend on concrete storage as well, 1.88 accepts those
+/// rows on concrete storage, and 1.89 refuses only Insert and With on generic storage.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetShape {
   singular: Option<Ident>,

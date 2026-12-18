@@ -31,12 +31,14 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   `SetRow::ALL` are slices, and neither enum has a `COUNT`.
 - A `map` or `members` row carries the field's shape trait when the field's type names an item
   parameter in a path's first segment or as a lifetime, or may name one through `Self` or a macro:
-  `!(…)` is a negation, and `crate::T` names no parameter. Lookup rows carry the lookup trait. A
-  stated key, value or member must equal the associated type for each row that names it; rustc
-  resolves these equalities and checks user-provided bounds. Signatures use the field's associated
-  types, with separate witness contexts for a map's key and value. Lookup bounds apply to the
-  borrowed form at the call site. `take` on such a field goes through a hidden helper implemented
-  for every `T: Default`, so its clause never repeats a `Default` predicate of the item.
+  `!(…)` and `break 'done !(…)` are negations, and `crate::T` names no parameter. Lookup rows carry
+  the lookup trait. A stated key, value or member must equal the associated type for each row that
+  names it; rustc resolves these equalities and checks user-provided bounds. Signatures use the
+  field's associated types, with separate witness contexts for a map's key and value. Lookup bounds
+  apply to the borrowed form at the call site. `take` on such a field goes through a hidden helper
+  implemented for every `T: Default`, so its clause never repeats a `Default` predicate of the item.
+  The helper is `Sized`, as `Default` is, so `take` also compiles on a field whose type is a
+  parameter declared `?Sized`.
 - A known limitation: a second, different predicate on a `map` or `members` field's type, for a
   trait its rows require. A row writes its own, `MapLookup` or `SetLookup` on a lookup and `Mapping`
   or `Set` on the other rows, `clear` and `without` when the type names a parameter. A predicate in
@@ -46,18 +48,28 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   generated method; the next-generation solver accepts the code. Each written occurrence of a
   higher-ranked type, a callback such as `fn(&str)`, is a type of its own, and a predicate with its
   own `for<>` binder is another predicate. Name a callback type through one alias, write the
-  predicate as the field's type is written, or drop a predicate the item does not need. On Rust
-  1.87 to 1.89, storage that writes out a higher-ranked type also fails with E0282 at some rows
-  that name a projection of it when a predicate's subject is that projection, as the docs of the
-  derive list; 1.95 and later accept these, and the alias avoids them.
-- A row requires each key, value or member it names to be `Sized`, including, in a stated type, the
-  part that can be unsized of each nested element whose well-formedness needs `Sized`: a tuple's
-  last element, recursively, and nothing for a reference, a pointer or an array. It also preserves
-  explicit reference outlives requirements when the referent and lifetime can be named outside their
-  binder. Bounds do not move a signature-local lifetime outside its binder. A caller can supply
-  bounds for nominal requirements and paths that may hide a lifetime. User-written equalities are
-  not inspected for structural bounds: a bound `F: Set<Member = [T; 2]>` with `T: ?Sized` needs a
-  field or row bound `T: Sized`.
+  predicate as the field's type is written, or drop a predicate the item does not need. In an item
+  that declares a parameter `?Sized`, on Rust 1.87 to 1.89, storage that writes out a higher-ranked
+  type also fails with E0282 at some rows that hold a projection of it by value when a predicate's
+  subject is that projection, as the docs of the derive list; 1.95 and later accept these, and the
+  alias avoids them. On Rust 1.87 alone, two more shapes fail with E0282: in such an item, a map
+  whose bounds make its key and value two types that differ only in a lifetime, and a stated type
+  that needs one associated type `Sized` at two lifetimes, which an alias for it avoids when the
+  trait holds at every lifetime.
+- A row that holds a key, value or member by value requires it to be `Sized`. The shape traits
+  declare each one `Sized`, so a row bounds it itself only in an item that declares a parameter
+  `?Sized`, which a bound such as `B: Set<Member = T>` can make it; lookups and `retain` hold them
+  behind references and bound none. A bound that makes one an associated type declared `?Sized`,
+  such as `M: Mapping<Key = P::Target>`, in an item with no `?Sized` parameter, needs a bound of its
+  own, `P::Target: Sized` (E0277). In a stated type, a row bounds the part that can be unsized of
+  each nested element whose well-formedness needs `Sized`: a tuple's last element, recursively, and
+  nothing for a reference, a pointer or an array. That bound is higher-ranked over the part's
+  lifetimes, so `W<'a, T>` beside `W<'b, T>` gives one bound, while an associated type keeps its own
+  lifetimes. It also preserves explicit reference outlives requirements when the referent and
+  lifetime can be named outside their binder. Bounds do not move a signature-local lifetime outside
+  its binder. A caller can supply bounds for nominal requirements and paths that may hide a
+  lifetime. User-written equalities are not inspected for structural bounds: a bound
+  `F: Set<Member = [T; 2]>` with `T: ?Sized` needs a field or row bound `T: Sized`.
 - A stated key, value or member containing a nonempty explicit `for<…>` binder is refused with
   `ExplicitBinderInShape`. A stated type that elides a lifetime is refused where a row names it;
   elided lifetimes in function signatures remain supported. User-provided higher-ranked bounds

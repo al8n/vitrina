@@ -35,8 +35,10 @@ pub struct ValueCtx<C: ?Sized>(core::marker::PhantomData<*const C>);
 ///
 /// Its one impl covers every `T: Default`. A generated `take` asks for this trait rather than for
 /// `Default`, so its clause never repeats a `Default` predicate that the item states in another
-/// spelling of the field's type, which the trait solver would read as a second candidate.
-pub trait TakeDefault {
+/// spelling of the field's type, which the trait solver would read as a second candidate. It is
+/// `Sized`, as `Default` is, so the clause also lets `take` return a field whose type is a
+/// parameter declared `?Sized`.
+pub trait TakeDefault: Sized {
   /// Takes `*self` out, as `core::mem::take` does.
   fn take_default(&mut self) -> Self;
 }

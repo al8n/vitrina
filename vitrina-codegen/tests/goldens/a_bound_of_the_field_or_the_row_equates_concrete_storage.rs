@@ -35,10 +35,6 @@ impl<T: ?Sized, V: ?Sized> S<T, V> {
     ) -> ::core::option::Option<&::vitrina::Value<BTreeMap<String, u8>>>
     where
         BTreeMap<String, u8>: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<String, u8>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         BTreeMap<String, u8>: ::vitrina::Mapping<Value = V>,
     {
         <BTreeMap<
@@ -53,10 +49,6 @@ impl<T: ?Sized, V: ?Sized> S<T, V> {
     ) -> ::core::option::Option<&mut ::vitrina::Value<BTreeMap<String, u8>>>
     where
         BTreeMap<String, u8>: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<String, u8>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         BTreeMap<String, u8>: ::vitrina::Mapping<Value = V>,
     {
         <BTreeMap<
@@ -179,14 +171,6 @@ impl<T: ?Sized, V: ?Sized> S<T, V> {
         ) -> ::core::primitive::bool,
     ) -> &mut Self
     where
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<String, u8>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<String, u8>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         BTreeMap<String, u8>: ::vitrina::Mapping<Value = V>,
     {
         <BTreeMap<String, u8> as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
@@ -277,13 +261,7 @@ impl<T: ?Sized, V: ?Sized> S<T, V> {
         __vitrina_f: impl ::core::ops::FnMut(
             &::vitrina::Member<BTreeSet<u8>>,
         ) -> ::core::primitive::bool,
-    ) -> &mut Self
-    where
-        ::vitrina::__private::Via<
-            ::vitrina::Member<BTreeSet<u8>>,
-            (Self,),
-        >: ::core::marker::Sized,
-    {
+    ) -> &mut Self {
         <BTreeSet<u8> as ::vitrina::Set>::retain(&mut self.s, __vitrina_f);
         self
     }

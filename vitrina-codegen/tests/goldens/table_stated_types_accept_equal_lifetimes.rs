@@ -12,17 +12,9 @@ impl<'a, 'b, M: ::vitrina::Mapping<Key = &'a str, Value = &'b str>> S<'a, 'b, M>
     ) -> ::core::option::Option<::vitrina::Value<M>>
     where
         M: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<M>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
         >: ::vitrina::__private::Witness<::vitrina::Value<M>, Out = ::vitrina::Key<M>>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::insert(&mut self.map, __vitrina_key, __vitrina_value)
     }
@@ -32,10 +24,6 @@ impl<'a, 'b, M: ::vitrina::Mapping<Key = &'a str, Value = &'b str>> S<'a, 'b, M>
         __vitrina_member: ::vitrina::Member<BTreeSet<&'static str>>,
     ) -> ::core::primitive::bool
     where
-        ::vitrina::__private::Via<
-            ::vitrina::Member<BTreeSet<&'static str>>,
-            (Self,),
-        >: ::core::marker::Sized,
         Self: ::vitrina::__private::Witness<
             &'a str,
             Out = ::vitrina::Member<BTreeSet<&'static str>>,

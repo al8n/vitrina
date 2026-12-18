@@ -139,12 +139,33 @@ fn type_macro_and_self_projection_mention_param_when_generic() {
 
 #[test]
 fn the_tables_read_negation_and_qualified_paths_precisely() {
-  // A `!` begins a macro call only after the macro's name, and a path names a parameter only when
-  // its first segment does.
+  // A `!` begins a macro call only after the macro's name, a path names a parameter only when its
+  // first segment does, and an identifier after an apostrophe is a label or a lifetime.
   for ty in [
     parse_quote!([u8; !(usize::MAX)]),
     parse_quote!([u8; !usize::MAX]),
     parse_quote!([u8; if !(true) { 1 } else { 2 }]),
+    parse_quote!(
+      [u8; {
+        'done: loop {
+          break 'done !(usize::MAX);
+        }
+      }]
+    ),
+    parse_quote!(
+      [u8; {
+        'N: loop {
+          break 'N 0;
+        }
+      }]
+    ),
+    parse_quote!(
+      [u8; {
+        'T: loop {
+          break 'T !(0);
+        }
+      }]
+    ),
     parse_quote!([u8; crate::T]),
     parse_quote!([u8; self::T]),
     parse_quote!([u8; super::T]),
@@ -165,6 +186,20 @@ fn the_tables_read_negation_and_qualified_paths_precisely() {
     parse_quote!([u8; zero!()]),
     parse_quote!([u8; r#zero!()]),
     parse_quote!([u8; path::zero!()]),
+    parse_quote!(
+      [u8; {
+        'done: loop {
+          break 'done N;
+        }
+      }]
+    ),
+    parse_quote!(
+      [u8; {
+        'done: loop {
+          break 'done zero!();
+        }
+      }]
+    ),
     parse_quote!(Vec<T>),
     parse_quote!(&'a str),
     parse_quote!([u8; Self::LEN]),
@@ -191,4 +226,38 @@ fn the_other_families_keep_the_conservative_reading() {
       quote::quote!(#ty)
     );
   }
+}
+
+#[test]
+fn an_item_relaxes_sized_inline_or_in_where() {
+  use crate::model::relaxes_sized;
+
+  for generics in [
+    parse_quote!(<T: ?Sized>),
+    parse_quote!(<'a, T: Clone + ?Sized, const N: usize>),
+    parse_quote!(<T, U: ?::core::marker::Sized>),
+  ] {
+    let generics: Generics = generics;
+    assert!(relaxes_sized(&generics), "{}", quote::quote!(#generics));
+  }
+  let mut generics: Generics = parse_quote!(<T>);
+  generics
+    .make_where_clause()
+    .predicates
+    .push(parse_quote!(T: ?Sized));
+  assert!(relaxes_sized(&generics));
+
+  for generics in [
+    Generics::default(),
+    parse_quote!(<'a, T: Sized, const N: usize>),
+    parse_quote!(<T: Clone>),
+  ] {
+    let generics: Generics = generics;
+    assert!(!relaxes_sized(&generics), "{}", quote::quote!(#generics));
+  }
+  let mut generics: Generics = parse_quote!(<'a, T>);
+  let predicates = &mut generics.make_where_clause().predicates;
+  predicates.push(parse_quote!(Vec<T>: Clone));
+  predicates.push(parse_quote!(T: 'a));
+  assert!(!relaxes_sized(&generics));
 }

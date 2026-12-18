@@ -1,5 +1,5 @@
-//! The `Mapping` and `MapLookup` traits, the map shape, and their impls for `HashMap`, `BTreeMap`
-//! and `IndexMap`.
+//! The `Mapping`, `MapLookup` and `OptionalMapping` traits, the map shape, and their impls for
+//! `HashMap`, `BTreeMap`, `IndexMap` and `Option<C>`.
 
 // Every impl forwards to an inherent method by a path, and a path to a method the type does not
 // have resolves to the trait method being written: the impl then calls itself. rustc only warns
@@ -20,17 +20,23 @@ use indexmap_2::{Equivalent, IndexMap};
 
 /// The map shape: entries, each a key with one value, for the method families of the `map` word.
 ///
-/// It is implemented for `HashMap<K, V, S>` (std), `BTreeMap<K, V>` (alloc) and `IndexMap<K, V, S>`
-/// (feature `indexmap_2`), each where the map can hold an entry: a key that its map can hash or
-/// order. The generated methods of a `map` field call it by path. A lookup by a borrowed key is
-/// [`MapLookup`]'s.
+/// It is implemented for `HashMap<K, V, S>` (std), `BTreeMap<K, V>` (alloc), `IndexMap<K, V, S>`
+/// (feature `indexmap_2`), each where the map can hold an entry (a key that its map can hash or
+/// order), and for `Option<C>` where `C: Mapping + Default`. The generated methods of a `map`
+/// field call it by path. A lookup by a borrowed key is [`MapLookup`]'s.
+///
+/// On `Option<C>`, `None` reads as empty (`len` is 0, `is_empty` is `true`, lookups return
+/// `None`/`false`), in-place edits (`retain`, `clear`, `reserve`, `get_mut`, `remove`) do nothing
+/// on `None` without creating a map (`clear` turns `Some(m)` into `Some(empty)` while keeping
+/// `None` as `None`), and writes that add (`insert`, `extend_from`) initialize with `C::default()`
+/// first.
 ///
 /// After 1.0, `Mapping` grows only by provided methods.
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a `vitrina::Mapping`",
   label = "this type is not a map that can hold an entry",
   note = "`map` is written on a field whose type has no `Mapping` impl: remove the word, or implement `vitrina::Mapping` for the type",
-  note = "vitrina implements it for `HashMap<K, V, S>` when `K: Eq + Hash` and `S: BuildHasher`, for `BTreeMap<K, V>` when `K: Ord`, and for `IndexMap<K, V, S>` (feature `indexmap_2`) as for `HashMap`; an `Option` of a map takes `option`, not `map`"
+  note = "vitrina implements it for `HashMap<K, V, S>` when `K: Eq + Hash` and `S: BuildHasher`, for `BTreeMap<K, V>` when `K: Ord`, for `IndexMap<K, V, S>` (feature `indexmap_2`) as for `HashMap`, and for `Option<C>` when `C: Mapping + Default`"
 )]
 pub trait Mapping {
   /// The type of a key.
@@ -372,6 +378,255 @@ where
   /// place. A generated field reaches it through its storage, `x_ref_mut().swap_remove(&key)`.
   fn remove(&mut self, key: &Q) -> Option<V> {
     IndexMap::<K, V, S>::shift_remove(self, key)
+  }
+}
+
+impl<C: Mapping + Default> Mapping for Option<C> {
+  type Key = C::Key;
+  type Value = C::Value;
+
+  fn len(&self) -> usize {
+    Option::map_or(Option::as_ref(self), 0, <C as Mapping>::len)
+  }
+
+  fn is_empty(&self) -> bool {
+    Option::is_none_or(Option::as_ref(self), <C as Mapping>::is_empty)
+  }
+
+  fn insert(&mut self, key: C::Key, value: C::Value) -> Option<C::Value> {
+    <C as Mapping>::insert(Option::get_or_insert_with(self, C::default), key, value)
+  }
+
+  fn retain<P: FnMut(&C::Key, &mut C::Value) -> bool>(&mut self, pred: P) {
+    if let Some(inner) = self {
+      <C as Mapping>::retain(inner, pred);
+    }
+  }
+
+  fn clear(&mut self) {
+    if let Some(inner) = self {
+      <C as Mapping>::clear(inner);
+    }
+  }
+
+  fn extend_from<I: IntoIterator<Item = (C::Key, C::Value)>>(&mut self, iter: I) {
+    <C as Mapping>::extend_from(Option::get_or_insert_with(self, C::default), iter);
+  }
+
+  fn reserve(&mut self, additional: usize) {
+    if let Some(inner) = self {
+      <C as Mapping>::reserve(inner, additional);
+    }
+  }
+}
+
+impl<C, Q> MapLookup<Q> for Option<C>
+where
+  C: MapLookup<Q> + Default,
+  Q: ?Sized,
+{
+  fn get(&self, key: &Q) -> Option<&C::Value> {
+    Option::and_then(Option::as_ref(self), |inner| {
+      <C as MapLookup<Q>>::get(inner, key)
+    })
+  }
+
+  fn get_mut(&mut self, key: &Q) -> Option<&mut C::Value> {
+    Option::and_then(Option::as_mut(self), |inner| {
+      <C as MapLookup<Q>>::get_mut(inner, key)
+    })
+  }
+
+  fn contains_key(&self, key: &Q) -> bool {
+    Option::is_some_and(Option::as_ref(self), |inner| {
+      <C as MapLookup<Q>>::contains_key(inner, key)
+    })
+  }
+
+  fn remove(&mut self, key: &Q) -> Option<C::Value> {
+    Option::and_then(Option::as_mut(self), |inner| {
+      <C as MapLookup<Q>>::remove(inner, key)
+    })
+  }
+}
+
+/// Accessors exclusive to an optional [`Mapping`], for the rows of the `option_map` table.
+///
+/// Implemented for `Option<C>` whenever `C: Mapping`. Every accessor is a provided method built
+/// on [`as_option`](Self::as_option) and [`as_option_mut`](Self::as_option_mut), so generated
+/// `option_map` rows forward to a single UFCS call and keep absent (`None`) distinct from
+/// present-and-empty (`Some(empty)`).
+///
+/// Element-wise transforms operate over keyed values: [`map_each`](Self::map_each) passes
+/// `(&Key, &mut Value)` in place (keeping keys immutable so hashing and ordering invariants
+/// hold), and [`map_into`](Self::map_into) passes `(&Key, &Value)` and collects into any `B`
+/// implementing `FromIterator`, preserving `None` vs `Some`. Unlike
+/// [`OptionalSequence`](crate::OptionalSequence), a map has no static empty slice, so `or_empty`
+/// is omitted and [`as_deref`](Self::as_deref) returns `Option<&Self::Collection>`.
+#[diagnostic::on_unimplemented(
+  message = "`{Self}` is not a `vitrina::OptionalMapping`",
+  label = "this type is not an optional map",
+  note = "`option_map` is written on a field whose type has no `OptionalMapping` impl: use `Option<C>` where `C: Mapping`, or implement `vitrina::OptionalMapping` for the type"
+)]
+pub trait OptionalMapping {
+  /// The underlying [`Mapping`] inside the `Option`.
+  type Collection: Mapping;
+
+  /// Borrows the inner map, if present.
+  fn as_option(&self) -> Option<&Self::Collection>;
+
+  /// Borrows the enclosing `Option` mutably.
+  fn as_option_mut(&mut self) -> &mut Option<Self::Collection>;
+
+  /// Applies `f` to a shared reference to the inner map if present, returning `None` when absent.
+  fn map<'a, R, F>(&'a self, f: F) -> Option<R>
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> R,
+  {
+    Option::map(self.as_option(), f)
+  }
+
+  /// Applies `f` to a shared reference to the inner map if present, or returns `default`.
+  fn map_or<'a, R, F>(&'a self, default: R, f: F) -> R
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> R,
+  {
+    Option::map_or(self.as_option(), default, f)
+  }
+
+  /// Applies `f` to a shared reference to the inner map if present, or computes a fallback with
+  /// `default`.
+  fn map_or_else<'a, R, D, F>(&'a self, default: D, f: F) -> R
+  where
+    Self::Collection: 'a,
+    D: FnOnce() -> R,
+    F: FnOnce(&'a Self::Collection) -> R,
+  {
+    Option::map_or_else(self.as_option(), default, f)
+  }
+
+  /// Returns `true` if the map is present and satisfies `f`, or `false` when absent.
+  fn is_some_and<'a, F>(&'a self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> bool,
+  {
+    Option::is_some_and(self.as_option(), f)
+  }
+
+  /// Returns `true` if the map is absent or satisfies `f`.
+  fn is_none_or<'a, F>(&'a self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a Self::Collection) -> bool,
+  {
+    Option::is_none_or(self.as_option(), f)
+  }
+
+  /// Applies `f` to a mutable reference to the inner map if present, and does nothing on `None`
+  /// without creating a map.
+  fn map_mut<'a, R, F>(&'a mut self, f: F) -> Option<R>
+  where
+    Self::Collection: 'a,
+    F: FnOnce(&'a mut Self::Collection) -> R,
+  {
+    Option::map(Option::as_mut(self.as_option_mut()), f)
+  }
+
+  /// Edits every value of the inner map in place with `f(key, value)`, and does nothing on `None`
+  /// without creating a map.
+  fn map_each<F>(&mut self, mut f: F)
+  where
+    F: FnMut(&Key<Self::Collection>, &mut Value<Self::Collection>),
+  {
+    if let Some(collection) = Option::as_mut(self.as_option_mut()) {
+      <Self::Collection as Mapping>::retain(collection, |key, value| {
+        f(key, value);
+        true
+      });
+    }
+  }
+
+  /// Maps every `(&Key, &Value)` entry of the inner map with `f` and collects into `B`, preserving
+  /// presence: `None` stays `None` and `Some(m)` becomes `Some(m.into_iter().map(|(k, v)| f(k, v)).collect())`.
+  fn map_into<'a, B, U, F>(&'a self, mut f: F) -> Option<B>
+  where
+    Self::Collection: 'a,
+    Key<Self::Collection>: 'a,
+    Value<Self::Collection>: 'a,
+    &'a Self::Collection:
+      IntoIterator<Item = (&'a Key<Self::Collection>, &'a Value<Self::Collection>)>,
+    F: FnMut(&'a Key<Self::Collection>, &'a Value<Self::Collection>) -> U,
+    B: FromIterator<U>,
+  {
+    Option::map(self.as_option(), |collection| {
+      collection
+        .into_iter()
+        .map(|(key, value)| f(key, value))
+        .collect()
+    })
+  }
+
+  /// Borrows the inner map if present, or returns `None`.
+  fn as_deref(&self) -> Option<&Self::Collection> {
+    self.as_option()
+  }
+
+  /// Mutably borrows the inner map if present, or returns `None` without creating one.
+  fn as_deref_mut(&mut self) -> Option<&mut Self::Collection> {
+    Option::as_mut(self.as_option_mut())
+  }
+
+  /// Inserts `Self::Collection::default()` if absent, and returns a mutable reference to the inner
+  /// map.
+  fn or_insert_default(&mut self) -> &mut Self::Collection
+  where
+    Self::Collection: Default,
+  {
+    Option::get_or_insert_with(self.as_option_mut(), Self::Collection::default)
+  }
+
+  /// Inserts the map computed by `f` if absent, and returns a mutable reference to it.
+  fn or_insert_with<F>(&mut self, f: F) -> &mut Self::Collection
+  where
+    F: FnOnce() -> Self::Collection,
+  {
+    Option::get_or_insert_with(self.as_option_mut(), f)
+  }
+
+  /// Returns `true` if the map is absent or contains no entries.
+  fn is_none_or_empty(&self) -> bool {
+    Option::is_none_or(self.as_option(), <Self::Collection as Mapping>::is_empty)
+  }
+
+  /// Replaces the inner map with `new`, returning the previous `Option`.
+  fn replace(&mut self, new: Self::Collection) -> Option<Self::Collection> {
+    Option::replace(self.as_option_mut(), new)
+  }
+
+  /// Sets the value to `None`, dropping any present map.
+  fn set_none(&mut self) {
+    *self.as_option_mut() = None;
+  }
+}
+
+/// The key type of an [`OptionalMapping`]'s inner [`Mapping`].
+pub type OptionalKey<F> = Key<<F as OptionalMapping>::Collection>;
+
+/// The value type of an [`OptionalMapping`]'s inner [`Mapping`].
+pub type OptionalValue<F> = Value<<F as OptionalMapping>::Collection>;
+
+impl<C: Mapping> OptionalMapping for Option<C> {
+  type Collection = C;
+
+  fn as_option(&self) -> Option<&C> {
+    Option::as_ref(self)
+  }
+
+  fn as_option_mut(&mut self) -> &mut Option<C> {
+    self
   }
 }
 

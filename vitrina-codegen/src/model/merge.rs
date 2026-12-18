@@ -19,9 +19,10 @@ use syn::{Attribute, Generics, Meta, Path, Type, Visibility, ext::IdentExt, pars
 
 use super::{
   CommonOptions, Conversion, CtorModel, CtorRole, DefaultMode, DefaultSource, EnumModel, Families,
-  Family, FieldIdent, FieldModel, FieldShape, Init, MapRow, MapTable, SetRow, SetTable, SetterSpec,
-  ShapeWord, StructModel, StructShape, VariantFamilies, VariantFamily, VariantModel, VariantShape,
-  VecKey, VecTable, ViewSpec, WithSpec,
+  Family, FieldIdent, FieldModel, FieldShape, Init, MapRow, MapTable, OptionCollection,
+  OptionMapRow, OptionMapTable, OptionSetRow, OptionSetTable, OptionVecRow, OptionVecTable, SetRow,
+  SetTable, SetterSpec, ShapeWord, StructModel, StructShape, VariantFamilies, VariantFamily,
+  VariantModel, VariantShape, VecKey, VecTable, ViewSpec, WithSpec,
   spec::{FamilySpec, ViewRole},
   strings,
 };
@@ -937,6 +938,9 @@ struct FieldCx<'a> {
   is_vec: bool,
   is_map: bool,
   is_members: bool,
+  is_option_vec: bool,
+  is_option_map: bool,
+  is_option_members: bool,
   bare_generic: bool,
 }
 
@@ -958,6 +962,21 @@ fn merge_field(
   field: &FieldModel,
   site: &Site,
 ) -> Result<FieldModel, ModelError> {
+  if let (Some(shape_word), Some(opt_col)) = (field.shape().word(), field.option_collection()) {
+    let compatible = matches!(
+      (shape_word, opt_col),
+      (ShapeWord::Option, _)
+        | (ShapeWord::Vec, OptionCollection::Vec)
+        | (ShapeWord::Map, OptionCollection::Map)
+        | (ShapeWord::Members, OptionCollection::Members)
+    );
+    if !compatible {
+      return Err(ModelError::new(
+        site.clone(),
+        Rule::TwoShapeWords(shape_word, opt_col.word()),
+      ));
+    }
+  }
   let own = field.families();
   let cx = FieldCx {
     site,
@@ -965,6 +984,9 @@ fn merge_field(
     is_vec: matches!(field.shape(), FieldShape::Vec(_)),
     is_map: matches!(field.shape(), FieldShape::Map(_)),
     is_members: matches!(field.shape(), FieldShape::Members(_)),
+    is_option_vec: field.option_collection() == Some(OptionCollection::Vec),
+    is_option_map: field.option_collection() == Some(OptionCollection::Map),
+    is_option_members: field.option_collection() == Some(OptionCollection::Members),
     bare_generic: field.is_bare_generic(generics),
   };
   let skips = |family: Family| (defaults.skips_family(family), own.skips_family(family));
@@ -1068,6 +1090,9 @@ fn merge_field(
   let vec = merge_vec(defaults, field, &cx)?;
   let map = merge_map(defaults, field, &cx)?;
   let members = merge_members(defaults, field, &cx)?;
+  let option_vec = merge_option_vec(defaults, field, &cx)?;
+  let option_map = merge_option_map(defaults, field, &cx)?;
+  let option_members = merge_option_members(defaults, field, &cx)?;
 
   let mut families = Families::new();
   families
@@ -1089,7 +1114,10 @@ fn merge_field(
     .set_with_ifs(specs(with_ifs))
     .set_vec(vec)
     .set_map(map)
-    .set_members(members);
+    .set_members(members)
+    .set_option_vec(option_vec)
+    .set_option_map(option_map)
+    .set_option_members(option_members);
   Ok(field.clone().with_families(families))
 }
 
@@ -1436,6 +1464,114 @@ fn merge_members(
   Ok(table)
 }
 
+/// Merges the `option_vec` table: each row's switch.
+fn merge_option_vec(
+  defaults: &Families,
+  field: &FieldModel,
+  cx: &FieldCx<'_>,
+) -> Result<OptionVecTable, ModelError> {
+  let own = field.families();
+  let mut table = OptionVecTable::new();
+  for &row in OptionVecRow::ALL {
+    let spec = own.option_vec().row(row);
+    let enabled = merge_table_row(
+      defaults,
+      own,
+      TableRow {
+        word: ShapeWord::OptionVec,
+        has_word: cx.is_option_vec,
+        key: row.key(),
+        family: Family::OptionVec(row),
+        enabled: spec.enabled(),
+        common: spec.common(),
+        inherited: defaults.option_vec().row(row).enabled(),
+        on_by_default: row.on_by_default(),
+        needs_singular: false,
+        has_singular: false,
+      },
+      cx.site,
+    )?;
+    let mut merged = spec.clone();
+    if let Some(enabled) = enabled {
+      merged.set_enabled(enabled);
+    }
+    table.set_row(row, merged);
+  }
+  Ok(table)
+}
+
+/// Merges the `option_map` table: each row's switch.
+fn merge_option_map(
+  defaults: &Families,
+  field: &FieldModel,
+  cx: &FieldCx<'_>,
+) -> Result<OptionMapTable, ModelError> {
+  let own = field.families();
+  let mut table = OptionMapTable::new();
+  for &row in OptionMapRow::ALL {
+    let spec = own.option_map().row(row);
+    let enabled = merge_table_row(
+      defaults,
+      own,
+      TableRow {
+        word: ShapeWord::OptionMap,
+        has_word: cx.is_option_map,
+        key: row.key(),
+        family: Family::OptionMap(row),
+        enabled: spec.enabled(),
+        common: spec.common(),
+        inherited: defaults.option_map().row(row).enabled(),
+        on_by_default: row.on_by_default(),
+        needs_singular: false,
+        has_singular: false,
+      },
+      cx.site,
+    )?;
+    let mut merged = spec.clone();
+    if let Some(enabled) = enabled {
+      merged.set_enabled(enabled);
+    }
+    table.set_row(row, merged);
+  }
+  Ok(table)
+}
+
+/// Merges the `option_members` table: each row's switch.
+fn merge_option_members(
+  defaults: &Families,
+  field: &FieldModel,
+  cx: &FieldCx<'_>,
+) -> Result<OptionSetTable, ModelError> {
+  let own = field.families();
+  let mut table = OptionSetTable::new();
+  for &row in OptionSetRow::ALL {
+    let spec = own.option_members().row(row);
+    let enabled = merge_table_row(
+      defaults,
+      own,
+      TableRow {
+        word: ShapeWord::OptionMembers,
+        has_word: cx.is_option_members,
+        key: row.key(),
+        family: Family::OptionMembers(row),
+        enabled: spec.enabled(),
+        common: spec.common(),
+        inherited: defaults.option_members().row(row).enabled(),
+        on_by_default: row.on_by_default(),
+        needs_singular: false,
+        has_singular: false,
+      },
+      cx.site,
+    )?;
+    let mut merged = spec.clone();
+    if let Some(enabled) = enabled {
+      merged.set_enabled(enabled);
+    }
+    table.set_row(row, merged);
+  }
+  Ok(table)
+}
+
 /// Refuses a stated key, value or member that elides a lifetime, `&str` or `'_`, where an enabled
 /// row names it: each such row binds it in a where-clause, which cannot elide one (E0637). Each
 /// entry is the type's option, the type, and whether a row names it.
@@ -1685,6 +1821,39 @@ fn check_type_level(defaults: &Families) -> Result<(), ModelError> {
       ShapeWord::Members,
       row.key(),
       Family::Members(row),
+      spec.enabled(),
+      spec.common(),
+    )?;
+  }
+  for &row in OptionVecRow::ALL {
+    let spec = defaults.option_vec().row(row);
+    type_level_table_row(
+      defaults,
+      ShapeWord::OptionVec,
+      row.key(),
+      Family::OptionVec(row),
+      spec.enabled(),
+      spec.common(),
+    )?;
+  }
+  for &row in OptionMapRow::ALL {
+    let spec = defaults.option_map().row(row);
+    type_level_table_row(
+      defaults,
+      ShapeWord::OptionMap,
+      row.key(),
+      Family::OptionMap(row),
+      spec.enabled(),
+      spec.common(),
+    )?;
+  }
+  for &row in OptionSetRow::ALL {
+    let spec = defaults.option_members().row(row);
+    type_level_table_row(
+      defaults,
+      ShapeWord::OptionMembers,
+      row.key(),
+      Family::OptionMembers(row),
       spec.enabled(),
       spec.common(),
     )?;
@@ -2356,6 +2525,18 @@ fn families_syntax(families: &Families, site: &Site, out: &mut Vec<CheckedSyntax
     let at = EntrySite::new(row.key(), 0);
     common_syntax(families.members().row(row).common(), site, at, out);
   }
+  for &row in OptionVecRow::ALL {
+    let at = EntrySite::new(row.key(), 0);
+    common_syntax(families.option_vec().row(row).common(), site, at, out);
+  }
+  for &row in OptionMapRow::ALL {
+    let at = EntrySite::new(row.key(), 0);
+    common_syntax(families.option_map().row(row).common(), site, at, out);
+  }
+  for &row in OptionSetRow::ALL {
+    let at = EntrySite::new(row.key(), 0);
+    common_syntax(families.option_members().row(row).common(), site, at, out);
+  }
 }
 
 /// Everything a variant's families hold.
@@ -2438,6 +2619,21 @@ fn family_names(families: &Families) -> Vec<(EntrySite, &Ident)> {
       SetRow::ALL
         .iter()
         .map(|&row| (row.key(), families.members().row(row).common())),
+    )
+    .chain(
+      OptionVecRow::ALL
+        .iter()
+        .map(|&row| (row.key(), families.option_vec().row(row).common())),
+    )
+    .chain(
+      OptionMapRow::ALL
+        .iter()
+        .map(|&row| (row.key(), families.option_map().row(row).common())),
+    )
+    .chain(
+      OptionSetRow::ALL
+        .iter()
+        .map(|&row| (row.key(), families.option_members().row(row).common())),
     );
   for (key, common) in rows {
     for (option, name) in [("name", common.name()), ("rename", common.rename())] {
@@ -2598,6 +2794,15 @@ fn generates_any(families: &Families) -> bool {
     || SetRow::ALL
       .iter()
       .any(|&row| families.members().row(row).enabled() == Some(true))
+    || OptionVecRow::ALL
+      .iter()
+      .any(|&row| families.option_vec().row(row).enabled() == Some(true))
+    || OptionMapRow::ALL
+      .iter()
+      .any(|&row| families.option_map().row(row).enabled() == Some(true))
+    || OptionSetRow::ALL
+      .iter()
+      .any(|&row| families.option_members().row(row).enabled() == Some(true))
 }
 
 /// The word of the first family that a set of type-level entries asks for: an entry, or a row of
@@ -2627,6 +2832,14 @@ fn first_written_family(defaults: &Families) -> Option<&'static str> {
     .or_else(|| defaults.vec().is_written().then_some("vec"))
     .or_else(|| defaults.map().is_written().then_some("map"))
     .or_else(|| defaults.members().is_written().then_some("members"))
+    .or_else(|| defaults.option_vec().is_written().then_some("option_vec"))
+    .or_else(|| defaults.option_map().is_written().then_some("option_map"))
+    .or_else(|| {
+      defaults
+        .option_members()
+        .is_written()
+        .then_some("option_members")
+    })
 }
 
 /// The singular of a field's table, `item = …`, if the field has a table and the table one.

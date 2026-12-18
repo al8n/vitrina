@@ -3,8 +3,9 @@
 
 use syn::{Generics, WherePredicate, parse_quote};
 use vitrina_codegen::{
-  ClearSpec, Families, Family, FieldModel, FieldShape, MapRow, MapShape, SetRow, SetShape,
-  StructModel, VecShape, WithoutSpec,
+  ClearSpec, Families, Family, FieldModel, FieldShape, MapRow, MapShape, OptionCollection,
+  OptionMapRow, OptionSetRow, OptionVecRow, SetRow, SetShape, StructModel, VecKey, VecShape,
+  WithoutSpec,
 };
 
 use super::common::{golden, ident, model, named, ty, with_families};
@@ -2466,5 +2467,167 @@ fn a_label_or_a_const_path_names_no_parameter() {
       !compact.contains("fn(&str)>:::vitrina::Mapping"),
       "{method}"
     );
+  }
+}
+
+#[test]
+fn option_collections_tables() {
+  // Optional sequence, map and set combining `vec`/`map`/`members` with `option_vec`/
+  // `option_map`/`option_members` across every row, plus `clear`, `without` and `take`.
+  let tags = with_families(
+    named("tags", "Option<Vec<String>>")
+      .with_shape(FieldShape::Vec(VecShape::new().with_singular(ident("tag"))))
+      .with_option_collection(OptionCollection::Vec),
+    |f| {
+      let mut f = with_clears(f.with_skips(vec![Family::Get]), true);
+      for key in VecKey::ALL {
+        f.vec_mut().row_mut(key).set_enabled(true);
+      }
+      for &row in OptionVecRow::ALL {
+        f.option_vec_mut().row_mut(row).set_enabled(true);
+      }
+      f
+    },
+  );
+  let scores = with_families(
+    named("scores", "Option<BTreeMap<String, u32>>")
+      .with_shape(FieldShape::Map(
+        MapShape::new().with_singular(ident("score")),
+      ))
+      .with_option_collection(OptionCollection::Map),
+    |f| {
+      let mut f = with_clears(f.with_skips(vec![Family::Get]), true);
+      for &row in MapRow::ALL {
+        f.map_mut().row_mut(row).set_enabled(true);
+      }
+      for &row in OptionMapRow::ALL {
+        f.option_map_mut().row_mut(row).set_enabled(true);
+      }
+      f
+    },
+  );
+  let flags = with_families(
+    named("flags", "Option<BTreeSet<String>>")
+      .with_shape(FieldShape::Members(
+        SetShape::new().with_singular(ident("flag")),
+      ))
+      .with_option_collection(OptionCollection::Members),
+    |f| {
+      let mut f = with_clears(f.with_skips(vec![Family::Get]), true);
+      for &row in SetRow::ALL {
+        f.members_mut().row_mut(row).set_enabled(true);
+      }
+      for &row in OptionSetRow::ALL {
+        f.option_members_mut().row_mut(row).set_enabled(true);
+      }
+      f
+    },
+  );
+
+  let text = golden(
+    "option_collections_tables",
+    &model(vec![tags, scores, flags]),
+  );
+  let compact = without_whitespace(&text);
+  for part in [
+    "pubfntags_map<",
+    "pubfntags_map_or<",
+    "pubfntags_map_or_else<",
+    "pubfntags_is_some_and<",
+    "pubfntags_is_none_or<",
+    "pubfntags_map_mut<",
+    "pubfntags_map_each<",
+    "pubfntags_map_into<",
+    "pubfntags_or_empty(",
+    "pubfntags_as_deref(",
+    "pubfntags_as_deref_mut(",
+    "pubfntags_or_insert_default(",
+    "pubfntags_or_insert_with<",
+    "pubfntags_is_none_or_empty(",
+    "pubfntags_replace(",
+    "pubfntags_set_none(",
+    "pubfnscores_map_each<",
+    "pubfnscores_map_into<",
+    "pubfnscores_set_none(",
+    "pubfnflags_map_into<",
+    "pubfnflags_set_none(",
+    "<Option<Vec<String>>as::vitrina::OptionalSequence>::or_empty(&self.tags)",
+    "<Option<BTreeMap<String,u32>,>as::vitrina::OptionalMapping>::set_none(&mutself.scores)",
+    "<Option<BTreeSet<String>>as::vitrina::OptionalSet>::set_none(&mutself.flags)",
+  ] {
+    assert!(compact.contains(part), "missing {part}");
+  }
+}
+
+#[test]
+fn option_collections_defaults_and_generic() {
+  // Default policy (read rows on, mutators off) on a generic optional sequence, plus opt-in
+  // mutators on lifetime- and type-parameterized optional map and set fields.
+  let tags = with_families(
+    named("tags", "Option<C>").with_option_collection(OptionCollection::Vec),
+    |f| f.with_skips(vec![Family::Get]),
+  );
+  let scores = with_families(
+    named("scores", "Option<BTreeMap<&'a str, V>>").with_option_collection(OptionCollection::Map),
+    |f| {
+      let mut f = f.with_skips(vec![Family::Get]);
+      f.option_map_mut()
+        .row_mut(OptionMapRow::OrInsertDefault)
+        .set_enabled(true);
+      f.option_map_mut()
+        .row_mut(OptionMapRow::MapEach)
+        .set_enabled(true);
+      f.option_map_mut()
+        .row_mut(OptionMapRow::SetNone)
+        .set_enabled(true);
+      f
+    },
+  );
+  let flags = with_families(
+    named("flags", "Option<BTreeSet<K>>").with_option_collection(OptionCollection::Members),
+    |f| {
+      let mut f = f.with_skips(vec![Family::Get]);
+      f.option_members_mut()
+        .row_mut(OptionSetRow::OrInsertDefault)
+        .set_enabled(true);
+      f.option_members_mut()
+        .row_mut(OptionSetRow::SetNone)
+        .set_enabled(true);
+      f
+    },
+  );
+  let text = golden(
+    "option_collections_defaults_and_generic",
+    &model(vec![tags, scores, flags]).with_generics(parse_quote!(<'a, K, V, C>)),
+  );
+  let compact = without_whitespace(&text);
+  // Read rows are on by default on `tags`.
+  for part in [
+    "pubfntags_map<",
+    "pubfntags_map_or<",
+    "pubfntags_map_or_else<",
+    "pubfntags_is_some_and<",
+    "pubfntags_is_none_or<",
+    "pubfntags_map_into<",
+    "pubfntags_or_empty(",
+    "pubfntags_as_deref(",
+    "pubfntags_is_none_or_empty(",
+    "Option<C>:::vitrina::OptionalSequence",
+    "Option<BTreeMap<&'astr,V>>:::vitrina::OptionalMapping",
+    "Option<BTreeSet<K>>:::vitrina::OptionalSet",
+  ] {
+    assert!(compact.contains(part), "missing {part}");
+  }
+  // Mutating rows stay off by default on `tags`.
+  for absent in [
+    "pubfntags_map_mut<",
+    "pubfntags_map_each<",
+    "pubfntags_as_deref_mut(",
+    "pubfntags_or_insert_default(",
+    "pubfntags_or_insert_with<",
+    "pubfntags_replace(",
+    "pubfntags_set_none(",
+  ] {
+    assert!(!compact.contains(absent), "unexpected {absent}");
   }
 }

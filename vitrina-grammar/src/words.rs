@@ -1,7 +1,9 @@
-//! Classification of `#[view(...)]` words, family names, and the keys of the `vec`, `map` and
-//! `members` tables.
+//! Classification of `#[view(...)]` words, family names, and the keys of the collection and
+//! optional-collection tables.
 
-use vitrina_codegen::{Family, MapRow, SetRow, VariantFamily, VecKey};
+use vitrina_codegen::{
+  Family, MapRow, OptionMapRow, OptionSetRow, OptionVecRow, SetRow, VariantFamily, VecKey,
+};
 
 /// Looks up one of the 16 non-`vec` struct method families by its attribute word.
 pub(crate) fn family_from_word(word: &str) -> Option<Family> {
@@ -29,6 +31,30 @@ pub(crate) fn set_row_from_word(word: &str) -> Option<SetRow> {
   SetRow::ALL.iter().copied().find(|row| row.key() == word)
 }
 
+/// Looks up one of the 16 rows of the `option_vec` table by its key spelling.
+pub(crate) fn option_vec_row_from_word(word: &str) -> Option<OptionVecRow> {
+  OptionVecRow::ALL
+    .iter()
+    .copied()
+    .find(|row| row.key() == word)
+}
+
+/// Looks up one of the 15 rows of the `option_map` table by its key spelling.
+pub(crate) fn option_map_row_from_word(word: &str) -> Option<OptionMapRow> {
+  OptionMapRow::ALL
+    .iter()
+    .copied()
+    .find(|row| row.key() == word)
+}
+
+/// Looks up one of the 14 rows of the `option_members` table by its key spelling.
+pub(crate) fn option_set_row_from_word(word: &str) -> Option<OptionSetRow> {
+  OptionSetRow::ALL
+    .iter()
+    .copied()
+    .find(|row| row.key() == word)
+}
+
 /// Looks up a struct `skip(...)` argument: one of the 16 field families, or the row of each table
 /// that has the key. A family wins where a key shares its spelling: `with` is `Family::With`, `get`
 /// is `Family::Get` and `take` is `Family::Take`. A key that several tables share, such as `insert`,
@@ -43,6 +69,9 @@ pub(crate) fn skip_families_from_word(word: &str) -> Vec<Family> {
     .into_iter()
     .chain(map_row_from_word(word).map(Family::Map))
     .chain(set_row_from_word(word).map(Family::Members))
+    .chain(option_vec_row_from_word(word).map(Family::OptionVec))
+    .chain(option_map_row_from_word(word).map(Family::OptionMap))
+    .chain(option_set_row_from_word(word).map(Family::OptionMembers))
     .collect()
 }
 
@@ -79,6 +108,9 @@ pub(crate) fn is_struct_only_word(word: &str) -> Option<&'static str> {
     "vec" => Some("vec"),
     "map" => Some("map"),
     "members" => Some("members"),
+    "option_vec" => Some("option_vec"),
+    "option_map" => Some("option_map"),
+    "option_members" => Some("option_members"),
     "new" => Some("new"),
     "try_new" => Some("try_new"),
     "default" => Some("default"),

@@ -312,3 +312,200 @@ mod provided {
     assert_eq!(set.inserts, 0);
   }
 }
+
+#[allow(unused_macros)]
+macro_rules! optional_set_tests {
+  ($name:ident, $set:ty) => {
+    mod $name {
+      use crate::{Member, OptionalSet, Set, SetLookup};
+
+      type Inner = $set;
+      type Opt = Option<Inner>;
+
+      fn make(members: &[u8]) -> Inner {
+        members.iter().copied().collect()
+      }
+
+      #[test]
+      fn set_reads_distinguish_none_empty_and_non_empty() {
+        let none: Opt = None;
+        let empty: Opt = Some(make(&[]));
+        let full: Opt = Some(make(&[1, 2]));
+
+        assert_eq!(<Opt as Set>::len(&none), 0);
+        assert!(<Opt as Set>::is_empty(&none));
+        assert!(!<Opt as SetLookup<u8>>::contains(&none, &1));
+
+        assert_eq!(<Opt as Set>::len(&empty), 0);
+        assert!(<Opt as Set>::is_empty(&empty));
+        assert!(!<Opt as SetLookup<u8>>::contains(&empty, &1));
+
+        assert_eq!(<Opt as Set>::len(&full), 2);
+        assert!(!<Opt as Set>::is_empty(&full));
+        assert!(<Opt as SetLookup<u8>>::contains(&full, &1));
+        assert!(!<Opt as SetLookup<u8>>::contains(&full, &9));
+      }
+
+      #[test]
+      fn set_writes_that_add_create_collection() {
+        let mut none: Opt = None;
+        let m: Member<Opt> = 1;
+        assert!(<Opt as Set>::insert(&mut none, m));
+        assert!(none.is_some());
+        assert!(!<Opt as Set>::insert(&mut none, 1));
+        assert!(<Opt as SetLookup<u8>>::contains(&none, &1));
+
+        let mut none_extend: Opt = None;
+        <Opt as Set>::extend_from(&mut none_extend, [2, 3, 2]);
+        assert_eq!(<Opt as Set>::len(&none_extend), 2);
+
+        let mut none_extend_empty: Opt = None;
+        <Opt as Set>::extend_from(&mut none_extend_empty, core::iter::empty::<u8>());
+        assert!(none_extend_empty.is_some());
+        assert!(<Opt as Set>::is_empty(&none_extend_empty));
+      }
+
+      #[test]
+      fn set_in_place_edits_and_clear_preserve_state() {
+        let mut none: Opt = None;
+        assert!(!<Opt as SetLookup<u8>>::remove(&mut none, &1));
+        let mut called = false;
+        <Opt as Set>::retain(&mut none, |_| {
+          called = true;
+          true
+        });
+        assert!(!called);
+        <Opt as Set>::clear(&mut none);
+        <Opt as Set>::reserve(&mut none, 16);
+        assert!(none.is_none());
+
+        let mut empty: Opt = Some(make(&[]));
+        assert!(!<Opt as SetLookup<u8>>::remove(&mut empty, &1));
+        <Opt as Set>::retain(&mut empty, |_| true);
+        <Opt as Set>::clear(&mut empty);
+        assert!(empty.is_some());
+        assert!(empty.as_ref().unwrap().is_empty());
+
+        let mut full: Opt = Some(make(&[1, 2, 3]));
+        assert!(<Opt as SetLookup<u8>>::remove(&mut full, &2));
+        assert!(!<Opt as SetLookup<u8>>::remove(&mut full, &2));
+        <Opt as Set>::retain(&mut full, |x| *x == 1);
+        assert_eq!(<Opt as Set>::len(&full), 1);
+        <Opt as Set>::clear(&mut full);
+        assert!(full.is_some());
+        assert!(full.as_ref().unwrap().is_empty());
+      }
+
+      #[test]
+      fn optional_set_combinators_transforms_and_accessors() {
+        let none: Opt = None;
+        let empty: Opt = Some(make(&[]));
+        let full: Opt = Some(make(&[1, 2]));
+
+        assert_eq!(<Opt as OptionalSet>::map(&none, Inner::len), None);
+        assert_eq!(<Opt as OptionalSet>::map(&empty, Inner::len), Some(0));
+        assert_eq!(<Opt as OptionalSet>::map(&full, Inner::len), Some(2));
+
+        assert_eq!(<Opt as OptionalSet>::map_or(&none, 99, Inner::len), 99);
+        assert_eq!(<Opt as OptionalSet>::map_or(&empty, 99, Inner::len), 0);
+        assert_eq!(<Opt as OptionalSet>::map_or(&full, 99, Inner::len), 2);
+
+        assert_eq!(
+          <Opt as OptionalSet>::map_or_else(&none, || 88, Inner::len),
+          88
+        );
+        assert_eq!(
+          <Opt as OptionalSet>::map_or_else(&empty, || 88, Inner::len),
+          0
+        );
+        assert_eq!(
+          <Opt as OptionalSet>::map_or_else(&full, || 88, Inner::len),
+          2
+        );
+
+        assert!(!<Opt as OptionalSet>::is_some_and(&none, Inner::is_empty));
+        assert!(<Opt as OptionalSet>::is_some_and(&empty, Inner::is_empty));
+        assert!(!<Opt as OptionalSet>::is_some_and(&full, Inner::is_empty));
+
+        assert!(<Opt as OptionalSet>::is_none_or(&none, Inner::is_empty));
+        assert!(<Opt as OptionalSet>::is_none_or(&empty, Inner::is_empty));
+        assert!(!<Opt as OptionalSet>::is_none_or(&full, Inner::is_empty));
+
+        assert!(<Opt as OptionalSet>::is_none_or_empty(&none));
+        assert!(<Opt as OptionalSet>::is_none_or_empty(&empty));
+        assert!(!<Opt as OptionalSet>::is_none_or_empty(&full));
+
+        assert!(<Opt as OptionalSet>::as_deref(&none).is_none());
+        assert_eq!(
+          <Opt as OptionalSet>::as_deref(&empty).map(Inner::len),
+          Some(0)
+        );
+        assert_eq!(
+          <Opt as OptionalSet>::as_deref(&full).map(Inner::len),
+          Some(2)
+        );
+
+        let out_none: Option<Inner> = <Opt as OptionalSet>::map_into(&none, |m| *m * 10);
+        let out_empty: Option<Inner> = <Opt as OptionalSet>::map_into(&empty, |m| *m * 10);
+        let out_full: Option<Inner> = <Opt as OptionalSet>::map_into(&full, |m| *m * 10);
+        assert!(out_none.is_none());
+        assert!(out_empty.as_ref().is_some_and(Inner::is_empty));
+        assert!(out_full.as_ref().is_some_and(|s| Inner::contains(s, &10)));
+        assert!(out_full.as_ref().is_some_and(|s| Inner::contains(s, &20)));
+
+        let mut mut_none: Opt = None;
+        assert_eq!(
+          <Opt as OptionalSet>::map_mut(&mut mut_none, |s| s.len()),
+          None
+        );
+        assert!(<Opt as OptionalSet>::as_deref_mut(&mut mut_none).is_none());
+        assert!(mut_none.is_none());
+
+        let mut mut_full: Opt = Some(make(&[1]));
+        assert_eq!(
+          <Opt as OptionalSet>::map_mut(&mut mut_full, |s| Inner::insert(s, 2)),
+          Some(true)
+        );
+        assert!(<Opt as OptionalSet>::as_deref_mut(&mut mut_full).is_some_and(|s| s.len() == 2));
+
+        let mut inserted: Opt = None;
+        <Opt as OptionalSet>::or_insert_default(&mut inserted).insert(9);
+        assert!(<Opt as SetLookup<u8>>::contains(&inserted, &9));
+
+        let mut lazy: Opt = None;
+        let mut calls = 0usize;
+        <Opt as OptionalSet>::or_insert_with(&mut lazy, || {
+          calls += 1;
+          make(&[4])
+        });
+        <Opt as OptionalSet>::or_insert_with(&mut lazy, || {
+          calls += 1;
+          make(&[5])
+        });
+        assert_eq!(calls, 1);
+        assert!(<Opt as SetLookup<u8>>::contains(&lazy, &4));
+
+        let old = <Opt as OptionalSet>::replace(&mut lazy, make(&[7]));
+        assert!(old.as_ref().is_some_and(|s| Inner::contains(s, &4)));
+        assert!(<Opt as SetLookup<u8>>::contains(&lazy, &7));
+
+        <Opt as OptionalSet>::set_none(&mut lazy);
+        assert!(lazy.is_none());
+        assert!(<Opt as OptionalSet>::replace(&mut lazy, make(&[])).is_none());
+        assert!(lazy.is_some());
+      }
+    }
+  };
+}
+
+#[cfg(feature = "std")]
+optional_set_tests!(option_hash_set, std::collections::HashSet<u8>);
+
+#[cfg(any(feature = "std", feature = "alloc"))]
+optional_set_tests!(option_btree_set, std::collections::BTreeSet<u8>);
+
+#[cfg(feature = "indexmap_2")]
+optional_set_tests!(
+  option_index_set,
+  indexmap_2::IndexSet<u8, crate::test_hasher::State>
+);

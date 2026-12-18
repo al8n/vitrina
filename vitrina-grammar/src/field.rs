@@ -7,13 +7,13 @@ use proc_macro2::{Ident, Span};
 use syn::{Field, Token, ext::IdentExt, parse::ParseStream, spanned::Spanned};
 use vitrina_codegen::{
   ClearSpec, Families, Family, FieldIdent, FieldModel, FieldShape, GetterSpec, IntoSpec, MapShape,
-  MaybeSetSpec, MaybeWithSpec, MutSpec, OptionShape, RefMutSpec, RefSpec, Rule, SetIfSpec,
-  SetShape, SetterSpec, ShapeWord, TakeSpec, ToggleSpec, UpdateSpec, VecShape, WithIfSpec,
-  WithSpec, WithoutSpec,
+  MaybeSetSpec, MaybeWithSpec, MutSpec, OptionCollection, OptionShape, RefMutSpec, RefSpec, Rule,
+  SetIfSpec, SetShape, SetterSpec, ShapeWord, TakeSpec, ToggleSpec, UpdateSpec, VecShape,
+  WithIfSpec, WithSpec, WithoutSpec,
 };
 
 use crate::{
-  entry::{self, EntryCtx, Table},
+  entry::{self, EntryCtx, OptionTable, Table},
   spans::{SpanMap, TargetKey},
   value, words,
 };
@@ -88,6 +88,9 @@ pub(crate) fn parse_field(
       ));
     }
   }
+  if let Some(opt_col) = state.option_collection {
+    model.set_option_collection(opt_col);
+  }
 
   Ok(model)
 }
@@ -95,8 +98,10 @@ pub(crate) fn parse_field(
 #[derive(Default)]
 struct FieldParseState {
   shape_state: ShapeState,
+  option_collection: Option<OptionCollection>,
   seen_vec_keys: Vec<&'static str>,
   seen_table_keys: Vec<&'static str>,
+  seen_option_table_keys: Vec<&'static str>,
   has_rename: bool,
   pending: PendingFieldEntries,
 }
@@ -306,6 +311,14 @@ fn parse_field_view_list(
           }
         }
         "vec" => {
+          if let Some(opt_col) = state.option_collection {
+            if opt_col != OptionCollection::Vec {
+              return Err(syn::Error::new(
+                word_span,
+                Rule::TwoShapeWords(opt_col.word(), ShapeWord::Vec),
+              ));
+            }
+          }
           let vec_shape = match &mut state.shape_state {
             ShapeState::Option => {
               return Err(syn::Error::new(word_span, Rule::OptionWithVec));
@@ -347,6 +360,18 @@ fn parse_field_view_list(
           } else {
             Table::Members
           };
+          if let Some(opt_col) = state.option_collection {
+            let expected = match table {
+              Table::Map => OptionCollection::Map,
+              Table::Members => OptionCollection::Members,
+            };
+            if opt_col != expected {
+              return Err(syn::Error::new(
+                word_span,
+                Rule::TwoShapeWords(opt_col.word(), table.word()),
+              ));
+            }
+          }
           match state.shape_state.word() {
             None => {
               state.shape_state = match table {
@@ -374,6 +399,47 @@ fn parse_field_view_list(
             singular,
             model.families_mut(),
             &mut state.seen_table_keys,
+            spans,
+            field_index,
+          )?;
+        }
+        "option_vec" | "option_map" | "option_members" => {
+          let table = match word.as_str() {
+            "option_vec" => OptionTable::Vec,
+            "option_map" => OptionTable::Map,
+            "option_members" => OptionTable::Members,
+            _ => unreachable!(),
+          };
+          if let Some(existing) = state.option_collection {
+            if existing != table.collection() {
+              return Err(syn::Error::new(
+                word_span,
+                Rule::TwoShapeWords(existing.word(), table.word()),
+              ));
+            }
+          }
+          if let Some(shape_word) = state.shape_state.word() {
+            let compatible = matches!(
+              (shape_word, table),
+              (ShapeWord::Option, _)
+                | (ShapeWord::Vec, OptionTable::Vec)
+                | (ShapeWord::Map, OptionTable::Map)
+                | (ShapeWord::Members, OptionTable::Members)
+            );
+            if !compatible {
+              return Err(syn::Error::new(
+                word_span,
+                Rule::TwoShapeWords(shape_word, table.word()),
+              ));
+            }
+          }
+          state.option_collection = Some(table.collection());
+          entry::parse_option_table_field_level(
+            table,
+            word_span,
+            input,
+            model.families_mut(),
+            &mut state.seen_option_table_keys,
             spans,
             field_index,
           )?;

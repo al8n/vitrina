@@ -8,3 +8,5 @@ pub mod consumer;
 pub mod field_bounds;
 #[path = "shared/lexical.rs"]
 pub mod lexical;
+#[path = "shared/optional_collections.rs"]
+pub mod optional_collections;

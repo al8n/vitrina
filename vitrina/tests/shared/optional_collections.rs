@@ -1,0 +1,408 @@
+//! Release-gate compatibility checks and end-to-end optional-collection derive semantics.
+//!
+//! Runs on both Rust 1.87 (MSRV) and stable via `msrv_consumer.rs`.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use vitrina::{
+  MapLookup, Mapping, OptionalMapping, OptionalSequence, OptionalSet, Sequence, Set, SetLookup,
+  View,
+};
+
+// ---------------------------------------------------------------------------
+// Release gate: 0.1.2-style call patterns unchanged with `Option<C>` impls
+// ---------------------------------------------------------------------------
+
+#[derive(View, Default, Debug, PartialEq, Eq)]
+#[view(set, with)]
+pub struct Compat012 {
+  #[view(option, maybe_set, maybe_with, clear, without, take)]
+  tags: Option<Vec<String>>,
+  #[view(option, maybe_set, maybe_with, clear, without, take)]
+  scores: Option<HashMap<String, u32>>,
+  #[view(option, maybe_set, maybe_with, clear, without, take)]
+  flags: Option<BTreeSet<String>>,
+  #[view(option, maybe_set, maybe_with, clear, without, take)]
+  note: Option<String>,
+  #[view(option, maybe_set, maybe_with, clear, without, take)]
+  limit: Option<u64>,
+}
+
+fn generic_seq_ops<S: Sequence<Item = String>>(seq: &mut S) -> (usize, Option<String>) {
+  seq.reserve_exact(2);
+  seq.push(String::from("a"));
+  seq.extend_from([String::from("b")]);
+  let len = seq.as_slice().len();
+  let last = seq.pop();
+  (len, last)
+}
+
+fn generic_map_ops<M: MapLookup<str, Key = String, Value = u32>>(map: &mut M) -> (usize, bool) {
+  map.reserve(2);
+  let _ = map.insert(String::from("k"), 7);
+  (map.len(), map.contains_key("k"))
+}
+
+fn generic_mapping_len<M: Mapping<Key = String, Value = u32>>(map: &mut M) -> usize {
+  let _ = map.insert(String::from("m"), 1);
+  map.len()
+}
+
+fn generic_set_ops<S: SetLookup<str, Member = String>>(set: &mut S) -> (usize, bool) {
+  set.reserve(2);
+  let _ = set.insert(String::from("m"));
+  (set.len(), set.contains("m"))
+}
+
+fn generic_set_len<S: Set<Member = String>>(set: &mut S) -> usize {
+  let _ = set.insert(String::from("s"));
+  set.len()
+}
+
+#[test]
+fn release_gate_0_1_2_option_family_and_generic_callers_compile_unchanged() {
+  let mut c = Compat012::default();
+  assert_eq!(c.tags(), None);
+  assert_eq!(c.tags_ref(), None);
+  assert_eq!(c.scores(), None);
+  assert_eq!(c.flags(), None);
+  assert_eq!(c.note(), None);
+  assert_eq!(c.limit(), None);
+
+  c.set_tags(vec![String::from("x")])
+    .set_scores(HashMap::from([(String::from("a"), 1)]))
+    .set_flags(BTreeSet::from([String::from("f")]))
+    .set_note(String::from("hi"))
+    .set_limit(42);
+  assert_eq!(c.tags(), Some(&[String::from("x")][..]));
+  assert_eq!(c.tags_ref().map(Vec::len), Some(1));
+  c.tags_ref_mut().unwrap().push(String::from("y"));
+  assert_eq!(c.tags_ref().map(Vec::len), Some(2));
+
+  // `option` shape's `clear` still sets `None`.
+  c.clear_tags().clear_scores().clear_flags();
+  assert_eq!(c.tags(), None);
+  assert_eq!(c.scores(), None);
+  assert_eq!(c.flags(), None);
+
+  let mut c = c
+    .with_tags(vec![String::from("z")])
+    .maybe_with_note(Some(String::from("ok")))
+    .without_limit();
+  assert_eq!(c.take_tags(), Some(vec![String::from("z")]));
+  assert_eq!(c.tags(), None);
+  assert_eq!(c.note(), Some("ok"));
+  assert_eq!(c.limit(), None);
+
+  // Generic helpers over 0.1.2 traits resolve unambiguously for both bare and `Option<C>`.
+  let mut bare_v = Vec::new();
+  assert_eq!(generic_seq_ops(&mut bare_v), (2, Some(String::from("b"))));
+  let mut opt_v: Option<Vec<String>> = None;
+  assert_eq!(generic_seq_ops(&mut opt_v), (2, Some(String::from("b"))));
+
+  let mut bare_m = HashMap::new();
+  assert_eq!(generic_map_ops(&mut bare_m), (1, true));
+  assert_eq!(generic_mapping_len(&mut bare_m), 2);
+  let mut opt_m: Option<HashMap<String, u32>> = None;
+  assert_eq!(generic_map_ops(&mut opt_m), (1, true));
+  assert_eq!(generic_mapping_len(&mut opt_m), 2);
+
+  let mut bare_s = BTreeSet::new();
+  assert_eq!(generic_set_ops(&mut bare_s), (1, true));
+  assert_eq!(generic_set_len(&mut bare_s), 2);
+  let mut opt_s: Option<BTreeSet<String>> = None;
+  assert_eq!(generic_set_ops(&mut opt_s), (1, true));
+  assert_eq!(generic_set_len(&mut opt_s), 2);
+
+  // `OptionalSequence` / `OptionalMapping` / `OptionalSet` in scope do not disrupt `Option`.
+  let mut raw: Option<Vec<String>> = Some(vec![String::from("ok")]);
+  let owned_len: Option<usize> = raw.as_ref().map(Vec::len);
+  assert_eq!(owned_len, Some(1));
+  assert_eq!(OptionalSequence::or_empty(&raw), &[String::from("ok")]);
+  assert!(OptionalMapping::is_none_or_empty(
+    &Option::<BTreeMap<String, u32>>::None
+  ));
+  assert!(OptionalSet::is_none_or_empty(
+    &Option::<HashSet<String>>::None
+  ));
+  let _taken = raw.take();
+  assert!(raw.is_none());
+}
+
+// ---------------------------------------------------------------------------
+// Full semantics across None, Some(empty), and Some(non-empty)
+// ---------------------------------------------------------------------------
+
+#[derive(View, Default)]
+#[view(skip(get))]
+pub struct FullOptionalCollections {
+  #[view(
+    vec(item = tag, len, is_empty, at, at_mut, contains, iter, iter_mut),
+    clear,
+    without,
+    option_vec(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  tags: Option<Vec<String>>,
+  #[view(
+    map(item = score, len, is_empty, get, get_mut, contains_key),
+    clear,
+    without,
+    option_map(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  scores: Option<BTreeMap<String, u32>>,
+  #[view(
+    members(item = flag, len, is_empty, contains),
+    clear,
+    without,
+    option_members(
+      map_mut,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  flags: Option<BTreeSet<String>>,
+}
+
+#[test]
+fn optional_vec_three_state_semantics_across_every_row() {
+  let empty: &[String] = &[];
+  let mut s = FullOptionalCollections::default();
+
+  // State 1: None
+  assert!(s.tags.is_none());
+  assert_eq!(s.tags_len(), 0);
+  assert!(s.tags_is_empty());
+  assert_eq!(s.tag_at(0), None);
+  assert_eq!(s.tag_at_mut(0), None);
+  assert!(!s.contains_tag(&String::from("a")));
+  assert_eq!(s.tags_iter().count(), 0);
+  assert_eq!(s.tags_iter_mut().count(), 0);
+  assert_eq!(s.pop_tag(), None);
+  s.tags_retain(|_| true).tags_truncate(0).clear_tags();
+  assert!(s.tags.is_none(), "in-place edits and clear keep None");
+
+  assert_eq!(s.tags_map(|v| v.len()), None);
+  assert_eq!(s.tags_map_or(99, |v| v.len()), 99);
+  assert_eq!(s.tags_map_or_else(|| 77, |v| v.len()), 77);
+  assert!(!s.tags_is_some_and(|v| v.is_empty()));
+  assert!(s.tags_is_none_or(|v| !v.is_empty()));
+  assert_eq!(s.tags_map_mut(|v| v.len()), None);
+  s.tags_map_each(|x| x.push('!'));
+  let mapped: Option<Vec<usize>> = s.tags_map_into(|x| x.len());
+  assert_eq!(mapped, None);
+  assert_eq!(s.tags_or_empty(), empty);
+  assert_eq!(s.tags_as_deref(), None);
+  assert_eq!(s.tags_as_deref_mut(), None);
+  assert!(s.tags_is_none_or_empty());
+  assert!(
+    s.tags.is_none(),
+    "None combinators and reads create nothing"
+  );
+
+  // Materialize Some(empty) via or_insert_default
+  assert!(s.tags_or_insert_default().is_empty());
+
+  // State 2: Some(empty)
+  assert_eq!(s.tags, Some(Vec::new()));
+  assert_eq!(s.tags_len(), 0);
+  assert!(s.tags_is_empty());
+  assert_eq!(s.tags_map(|v| v.len()), Some(0));
+  assert_eq!(s.tags_map_or(99, |v| v.len()), 0);
+  assert_eq!(s.tags_map_or_else(|| 77, |v| v.len()), 0);
+  assert!(s.tags_is_some_and(|v| v.is_empty()));
+  assert!(s.tags_is_none_or(|v| v.is_empty()));
+  assert!(!s.tags_is_none_or(|v| !v.is_empty()));
+  assert_eq!(s.tags_map_mut(|v| v.len()), Some(0));
+  let mapped_empty: Option<Vec<usize>> = s.tags_map_into(|x| x.len());
+  assert_eq!(mapped_empty, Some(Vec::new()));
+  assert_eq!(s.tags_or_empty(), empty);
+  assert_eq!(s.tags_as_deref(), Some(empty));
+  assert_eq!(s.tags_as_deref_mut().map(|sl| sl.len()), Some(0));
+  assert!(s.tags_is_none_or_empty());
+
+  // State 3: Some(non-empty) via push/insert/extend/with
+  s.push_tag(String::from("b"))
+    .insert_tag(0, String::from("a"))
+    .tags_extend([String::from("c")]);
+  assert_eq!(s.tags_len(), 3);
+  assert!(!s.tags_is_empty());
+  assert!(!s.tags_is_none_or_empty());
+  assert_eq!(s.tag_at(1).map(String::as_str), Some("b"));
+  s.tag_at_mut(1).unwrap().push('1');
+  assert!(s.contains_tag(&String::from("b1")));
+  s.tags_map_each(|item| item.make_ascii_uppercase());
+  let borrowed: Option<Vec<&str>> = s.tags_map_into(|item| item.as_str());
+  assert_eq!(borrowed, Some(vec!["A", "B1", "C"]));
+  assert_eq!(s.remove_tag(1), "B1");
+  assert_eq!(s.pop_tag(), Some(String::from("C")));
+  s.tags_retain(|item| item == "A");
+  assert_eq!(s.tags_as_deref().map(|sl| sl.len()), Some(1));
+
+  // clear keeps Some(empty); take and set_none leave None
+  s.clear_tags();
+  assert_eq!(s.tags, Some(Vec::new()));
+  let prev = s.tags_replace(vec![String::from("x")]);
+  assert_eq!(prev, Some(Vec::new()));
+  assert_eq!(s.take_tags(), Some(vec![String::from("x")]));
+  assert!(s.tags.is_none());
+
+  let mut s = s.with_tag(String::from("w"));
+  assert_eq!(s.tags_len(), 1);
+  s = s.without_tags();
+  assert_eq!(s.tags, Some(Vec::new()));
+  s.tags_set_none();
+  assert!(s.tags.is_none());
+  s.tags_or_insert_with(|| vec![String::from("init")]);
+  assert_eq!(s.tags_len(), 1);
+}
+
+#[test]
+fn optional_map_three_state_semantics_across_every_row() {
+  let mut s = FullOptionalCollections::default();
+
+  // State 1: None
+  assert!(s.scores.is_none());
+  assert_eq!(s.scores_len(), 0);
+  assert!(s.scores_is_empty());
+  assert_eq!(s.get_score("a"), None);
+  assert_eq!(s.get_score_mut("a"), None);
+  assert!(!s.contains_score("a"));
+  assert_eq!(s.remove_score("a"), None);
+  s.scores_retain(|_, _| true).clear_scores();
+  assert!(s.scores.is_none());
+
+  assert_eq!(s.scores_map(|m| m.len()), None);
+  assert_eq!(s.scores_map_or(5, |m| m.len()), 5);
+  assert_eq!(s.scores_map_or_else(|| 6, |m| m.len()), 6);
+  assert!(!s.scores_is_some_and(|m| m.is_empty()));
+  assert!(s.scores_is_none_or(|m| !m.is_empty()));
+  assert_eq!(s.scores_map_mut(|m| m.len()), None);
+  s.scores_map_each(|_, v| *v += 1);
+  let mapped: Option<Vec<(String, u32)>> = s.scores_map_into(|k, v| (k.clone(), *v));
+  assert_eq!(mapped, None);
+  assert_eq!(s.scores_as_deref(), None);
+  assert_eq!(s.scores_as_deref_mut(), None);
+  assert!(s.scores_is_none_or_empty());
+  assert!(s.scores.is_none());
+
+  // State 2: Some(empty)
+  s.scores_or_insert_default();
+  assert_eq!(s.scores, Some(BTreeMap::new()));
+  assert_eq!(s.scores_map(|m| m.len()), Some(0));
+  assert!(s.scores_is_some_and(|m| m.is_empty()));
+  assert!(s.scores_is_none_or_empty());
+  let mapped_empty: Option<Vec<(String, u32)>> = s.scores_map_into(|k, v| (k.clone(), *v));
+  assert_eq!(mapped_empty, Some(Vec::new()));
+
+  // State 3: Some(non-empty)
+  assert_eq!(s.insert_score(String::from("a"), 2), None);
+  s.scores_extend([(String::from("b"), 4)]);
+  assert_eq!(s.scores_len(), 2);
+  assert!(!s.scores_is_none_or_empty());
+  *s.get_score_mut("a").unwrap() += 1;
+  s.scores_map_each(|_, v| *v *= 10);
+  let pairs: Option<Vec<(&str, u32)>> = s.scores_map_into(|k, v| (k.as_str(), *v));
+  assert_eq!(pairs, Some(vec![("a", 30), ("b", 40)]));
+  assert_eq!(s.remove_score("b"), Some(40));
+  s.clear_scores();
+  assert_eq!(s.scores, Some(BTreeMap::new()));
+  assert_eq!(
+    s.scores_replace(BTreeMap::from([(String::from("z"), 9)])),
+    Some(BTreeMap::new())
+  );
+  assert_eq!(
+    s.take_scores(),
+    Some(BTreeMap::from([(String::from("z"), 9)]))
+  );
+  assert!(s.scores.is_none());
+
+  let mut s = s.with_score(String::from("w"), 1);
+  assert_eq!(s.scores_len(), 1);
+  s = s.without_scores();
+  assert_eq!(s.scores, Some(BTreeMap::new()));
+  s.scores_set_none();
+  assert!(s.scores.is_none());
+  s.scores_or_insert_with(|| BTreeMap::from([(String::from("k"), 8)]));
+  assert_eq!(s.get_score("k"), Some(&8));
+}
+
+#[test]
+fn optional_members_three_state_semantics_across_every_row() {
+  let mut s = FullOptionalCollections::default();
+
+  // State 1: None
+  assert!(s.flags.is_none());
+  assert_eq!(s.flags_len(), 0);
+  assert!(s.flags_is_empty());
+  assert!(!s.contains_flag("a"));
+  assert!(!s.remove_flag("a"));
+  s.flags_retain(|_| true).clear_flags();
+  assert!(s.flags.is_none());
+
+  assert_eq!(s.flags_map(|set| set.len()), None);
+  assert_eq!(s.flags_map_or(5, |set| set.len()), 5);
+  assert_eq!(s.flags_map_or_else(|| 6, |set| set.len()), 6);
+  assert!(!s.flags_is_some_and(|set| set.is_empty()));
+  assert!(s.flags_is_none_or(|set| !set.is_empty()));
+  assert_eq!(s.flags_map_mut(|set| set.len()), None);
+  let mapped: Option<Vec<usize>> = s.flags_map_into(|m| m.len());
+  assert_eq!(mapped, None);
+  assert_eq!(s.flags_as_deref(), None);
+  assert_eq!(s.flags_as_deref_mut(), None);
+  assert!(s.flags_is_none_or_empty());
+  assert!(s.flags.is_none());
+
+  // State 2: Some(empty)
+  s.flags_or_insert_default();
+  assert_eq!(s.flags, Some(BTreeSet::new()));
+  assert_eq!(s.flags_map(|set| set.len()), Some(0));
+  assert!(s.flags_is_some_and(|set| set.is_empty()));
+  assert!(s.flags_is_none_or_empty());
+  let mapped_empty: Option<Vec<usize>> = s.flags_map_into(|m| m.len());
+  assert_eq!(mapped_empty, Some(Vec::new()));
+
+  // State 3: Some(non-empty)
+  assert!(s.insert_flag(String::from("a")));
+  s.flags_extend([String::from("bb")]);
+  assert_eq!(s.flags_len(), 2);
+  assert!(!s.flags_is_none_or_empty());
+  let borrowed: Option<Vec<&str>> = s.flags_map_into(|m| m.as_str());
+  assert_eq!(borrowed, Some(vec!["a", "bb"]));
+  assert!(s.remove_flag("bb"));
+  s.clear_flags();
+  assert_eq!(s.flags, Some(BTreeSet::new()));
+  assert_eq!(
+    s.flags_replace(BTreeSet::from([String::from("z")])),
+    Some(BTreeSet::new())
+  );
+  assert_eq!(s.take_flags(), Some(BTreeSet::from([String::from("z")])));
+  assert!(s.flags.is_none());
+
+  let mut s = s.with_flag(String::from("w"));
+  assert_eq!(s.flags_len(), 1);
+  s = s.without_flags();
+  assert_eq!(s.flags, Some(BTreeSet::new()));
+  s.flags_set_none();
+  assert!(s.flags.is_none());
+  s.flags_or_insert_with(|| BTreeSet::from([String::from("k")]));
+  assert!(s.contains_flag("k"));
+}

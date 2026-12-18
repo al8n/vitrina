@@ -5,8 +5,10 @@ use syn::{Attribute, ExprPath, Path, Type, Visibility, WherePredicate, parse_quo
 use super::{field, ident};
 use crate::{
   CommonOptions, CtorModel, DebugOut, Families, Family, FieldShape, MapMethodSpec, MapRow,
-  MapShape, MapTable, PinnedView, SetMethodSpec, SetRow, SetShape, SetTable, StructModel,
-  StructShape, VecKey, VecMethodSpec, VecShape, VecTable, ViewImpl, ViewSpec,
+  MapShape, MapTable, OptionCollection, OptionMapMethodSpec, OptionMapRow, OptionMapTable,
+  OptionSetMethodSpec, OptionSetRow, OptionSetTable, OptionVecMethodSpec, OptionVecRow,
+  OptionVecTable, PinnedView, SetMethodSpec, SetRow, SetShape, SetTable, StructModel, StructShape,
+  VecKey, VecMethodSpec, VecShape, VecTable, ViewImpl, ViewSpec,
 };
 
 #[test]
@@ -267,4 +269,77 @@ fn the_map_and_members_shapes_and_families_parts() {
   assert_eq!(families.map().row(MapRow::Len).enabled(), Some(true));
   assert!(!families.members().take());
   assert!(families.vec().take(), "the parts are distinct");
+}
+
+#[test]
+fn the_option_collection_tables_by_row() {
+  let mut vec_table = OptionVecTable::new();
+  for &row in OptionVecRow::ALL {
+    assert_eq!(vec_table.row(row), &OptionVecMethodSpec::new());
+  }
+  vec_table.row_mut(OptionVecRow::MapMut).set_enabled(true);
+  vec_table.set_row(
+    OptionVecRow::OrEmpty,
+    OptionVecMethodSpec::new()
+      .with_enabled(true)
+      .with_common(CommonOptions::new().with_rename(ident("tags_slice"))),
+  );
+  let vec_table = vec_table.with_row(
+    OptionVecRow::SetNone,
+    OptionVecMethodSpec::new().with_enabled(true),
+  );
+  assert_eq!(vec_table.row(OptionVecRow::MapMut).enabled(), Some(true));
+  assert_eq!(
+    vec_table.row(OptionVecRow::OrEmpty).common().rename(),
+    Some(&ident("tags_slice"))
+  );
+  assert_eq!(vec_table.row(OptionVecRow::SetNone).enabled(), Some(true));
+  assert_eq!(vec_table.row(OptionVecRow::Map).enabled(), None);
+
+  let mut map_table = OptionMapTable::new();
+  for &row in OptionMapRow::ALL {
+    assert_eq!(map_table.row(row), &OptionMapMethodSpec::new());
+  }
+  map_table.row_mut(OptionMapRow::MapEach).set_enabled(true);
+  assert_eq!(map_table.row(OptionMapRow::MapEach).enabled(), Some(true));
+  assert_eq!(map_table.row(OptionMapRow::Map).enabled(), None);
+
+  let mut set_table = OptionSetTable::new();
+  for &row in OptionSetRow::ALL {
+    assert_eq!(set_table.row(row), &OptionSetMethodSpec::new());
+  }
+  set_table
+    .row_mut(OptionSetRow::OrInsertDefault)
+    .set_enabled(true);
+  assert_eq!(
+    set_table.row(OptionSetRow::OrInsertDefault).enabled(),
+    Some(true)
+  );
+  assert_eq!(set_table.row(OptionSetRow::Map).enabled(), None);
+
+  let mut f =
+    field("tags", parse_quote!(Option<Vec<String>>)).with_option_collection(OptionCollection::Vec);
+  assert_eq!(f.option_collection(), Some(OptionCollection::Vec));
+  assert_eq!(f.take_option_collection(), Some(OptionCollection::Vec));
+  assert_eq!(f.option_collection(), None);
+
+  let families = Families::new()
+    .with_option_vec(vec_table)
+    .with_option_map(map_table)
+    .with_option_members(set_table);
+  assert_eq!(
+    families.option_vec().row(OptionVecRow::MapMut).enabled(),
+    Some(true)
+  );
+  assert_eq!(
+    families.option_map().row(OptionMapRow::MapEach).enabled(),
+    Some(true)
+  );
+  assert_eq!(
+    families
+      .option_members()
+      .row(OptionSetRow::OrInsertDefault)
+      .enabled(),
+    Some(true)
+  );
 }

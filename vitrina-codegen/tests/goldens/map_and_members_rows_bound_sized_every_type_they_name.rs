@@ -118,7 +118,6 @@ impl<
     ) -> &mut Self
     where
         B: ::vitrina::Set,
-        ::vitrina::__private::Via<::vitrina::Member<B>, (Self,)>: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::retain(&mut self.tags, __vitrina_f);
         self
@@ -169,10 +168,6 @@ impl<
     ) -> ::core::option::Option<&::vitrina::Value<M>>
     where
         M: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <M as ::vitrina::MapLookup<__VitrinaI>>::get(&self.index, __vitrina_key)
     }
@@ -183,10 +178,6 @@ impl<
     ) -> ::core::option::Option<&mut ::vitrina::Value<M>>
     where
         M: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <M as ::vitrina::MapLookup<__VitrinaI>>::get_mut(&mut self.index, __vitrina_key)
     }
@@ -294,14 +285,6 @@ impl<
     ) -> &mut Self
     where
         M: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<M>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::retain(&mut self.index, __vitrina_f);
         self

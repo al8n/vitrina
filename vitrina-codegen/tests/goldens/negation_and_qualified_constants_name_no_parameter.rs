@@ -60,17 +60,7 @@ where
         __vitrina_value: ::vitrina::Value<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
     ) -> ::core::option::Option<
         ::vitrina::Value<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
-    >
-    where
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
-    {
+    > {
         <BTreeMap<
             [u8; !(usize::MAX)],
             fn(&str),
@@ -88,14 +78,6 @@ where
         __vitrina_value: ::vitrina::Value<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
     ) -> Self
     where
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <BTreeMap<
@@ -117,17 +99,7 @@ where
                 ::vitrina::Value<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
             ),
         >,
-    ) -> &mut Self
-    where
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
-    {
+    ) -> &mut Self {
         <BTreeMap<
             [u8; !(usize::MAX)],
             fn(&str),
@@ -141,17 +113,7 @@ where
             &::vitrina::Key<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
             &mut ::vitrina::Value<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
         ) -> ::core::primitive::bool,
-    ) -> &mut Self
-    where
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<[u8; !(usize::MAX)], fn(&str)>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
-    {
+    ) -> &mut Self {
         <BTreeMap<
             [u8; !(usize::MAX)],
             fn(&str),
@@ -201,17 +163,7 @@ where
         &mut self,
         __vitrina_key: ::vitrina::Key<BTreeMap<[u8; self::T], fn(&str)>>,
         __vitrina_value: ::vitrina::Value<BTreeMap<[u8; self::T], fn(&str)>>,
-    ) -> ::core::option::Option<::vitrina::Value<BTreeMap<[u8; self::T], fn(&str)>>>
-    where
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<[u8; self::T], fn(&str)>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<[u8; self::T], fn(&str)>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
-    {
+    ) -> ::core::option::Option<::vitrina::Value<BTreeMap<[u8; self::T], fn(&str)>>> {
         <BTreeMap<
             [u8; self::T],
             fn(&str),
@@ -229,14 +181,6 @@ where
         __vitrina_value: ::vitrina::Value<BTreeMap<[u8; self::T], fn(&str)>>,
     ) -> Self
     where
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<[u8; self::T], fn(&str)>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<[u8; self::T], fn(&str)>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <BTreeMap<
@@ -258,17 +202,7 @@ where
                 ::vitrina::Value<BTreeMap<[u8; self::T], fn(&str)>>,
             ),
         >,
-    ) -> &mut Self
-    where
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<[u8; self::T], fn(&str)>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<[u8; self::T], fn(&str)>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
-    {
+    ) -> &mut Self {
         <BTreeMap<
             [u8; self::T],
             fn(&str),
@@ -282,17 +216,7 @@ where
             &::vitrina::Key<BTreeMap<[u8; self::T], fn(&str)>>,
             &mut ::vitrina::Value<BTreeMap<[u8; self::T], fn(&str)>>,
         ) -> ::core::primitive::bool,
-    ) -> &mut Self
-    where
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<[u8; self::T], fn(&str)>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<[u8; self::T], fn(&str)>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
-    {
+    ) -> &mut Self {
         <BTreeMap<
             [u8; self::T],
             fn(&str),

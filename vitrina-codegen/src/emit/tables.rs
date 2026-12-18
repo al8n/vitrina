@@ -12,10 +12,15 @@
 //! rustc, while requiring an exact match instead of a coercion. Signatures use the associated type
 //! aliases whether the model states a type or not.
 //!
-//! Each row bounds its named associated types `Sized` through that witness. For stated types it
-//! also bounds the part that can be unsized of each nested element whose well-formedness requires
-//! `Sized`, and the referents of explicit references, except where the bound would let a bound
-//! lifetime escape.
+//! The trait declares each key, value and member `Sized`. rustc reads that declaration unless a
+//! bound of the item resolves the associated type to a type it cannot prove `Sized`: a parameter
+//! declared `?Sized`, as `B: Set<Member = T>` does, or an associated type declared so, such as
+//! `P::Target`. A row that holds one by value bounds it `Sized`, through a witness of its own, only
+//! in an item that declares a parameter `?Sized`; the other case needs a bound the user writes. A
+//! lookup and `retain` hold them behind references and bound none. For stated types a row also
+//! bounds the part that can be unsized of each nested element whose well-formedness requires
+//! `Sized`, higher-ranked over its lifetimes, and the referents of explicit references, except
+//! where the bound would let a bound lifetime escape.
 
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::{ToTokens, quote};
@@ -52,26 +57,33 @@ impl SlotName {
   }
 }
 
-fn map_slots(row: MapRow) -> &'static [SlotName] {
+/// The associated types a row names, and whether its signature holds them by value, which asks
+/// them `Sized`: a lookup and `retain` hold them behind references.
+fn map_slots(row: MapRow) -> (&'static [SlotName], bool) {
   match row {
-    MapRow::Get | MapRow::GetMut | MapRow::Remove => &[SlotName::Value],
-    MapRow::Insert | MapRow::With | MapRow::Extend | MapRow::Retain => {
-      &[SlotName::Key, SlotName::Value]
-    }
-    MapRow::Len | MapRow::IsEmpty | MapRow::ContainsKey => &[],
+    MapRow::Get | MapRow::GetMut => (&[SlotName::Value], false),
+    MapRow::Remove => (&[SlotName::Value], true),
+    MapRow::Insert | MapRow::With | MapRow::Extend => (&[SlotName::Key, SlotName::Value], true),
+    MapRow::Retain => (&[SlotName::Key, SlotName::Value], false),
+    MapRow::Len | MapRow::IsEmpty | MapRow::ContainsKey => (&[], false),
   }
 }
 
-fn set_slots(row: SetRow) -> &'static [SlotName] {
+/// [`map_slots`] for a set.
+fn set_slots(row: SetRow) -> (&'static [SlotName], bool) {
   match row {
-    SetRow::Insert | SetRow::With | SetRow::Extend | SetRow::Retain => &[SlotName::Member],
-    SetRow::Len | SetRow::IsEmpty | SetRow::Contains | SetRow::Remove => &[],
+    SetRow::Insert | SetRow::With | SetRow::Extend => (&[SlotName::Member], true),
+    SetRow::Retain => (&[SlotName::Member], false),
+    SetRow::Len | SetRow::IsEmpty | SetRow::Contains | SetRow::Remove => (&[], false),
   }
 }
 
 /// One associated type of a field's shape, with the predicates of each row that names it.
 struct Slot {
   ty: TokenStream,
+  /// The sizing witness, for a row that holds the slot by value.
+  sizing: Option<TokenStream>,
+  /// A stated type's equality witness and well-formedness, for each row that names the slot.
   predicates: Vec<TokenStream>,
 }
 
@@ -86,9 +98,15 @@ impl Slot {
       SlotName::Value => quote!(#c::__private::ValueCtx<Self>),
       SlotName::Member => quote!(Self),
     };
-    // Distinct contexts keep the sizing witness from unifying lifetimes in the equality witness.
-    let mut predicates =
-      vec![quote!(#c::__private::Via<#projection, (#context,)>: ::core::marker::Sized)];
+    // The trait declares the projection `Sized`, and the witness is written only where the item
+    // declares a parameter `?Sized`, which a bound such as `B: Set<Member = T>` can make the
+    // projection (the module's header). Elsewhere it would be redundant, and on Rust 1.87 a second
+    // candidate beside a bound that differs from it only in a lifetime or in its spelling of a
+    // higher-ranked type, which the solver cannot choose between (E0282). Distinct contexts keep
+    // the sizing witness from unifying lifetimes in the equality witness.
+    let sizing = crate::model::relaxes_sized(cx.item.generics)
+      .then(|| quote!(#c::__private::Via<#projection, (#context,)>: ::core::marker::Sized));
+    let mut predicates = Vec::new();
     if let Some(stated) = stated {
       predicates.push(quote!(#context: #c::__private::Witness<#stated, Out = #projection>));
       let scope = Scope {
@@ -100,15 +118,22 @@ impl Slot {
     }
     Self {
       ty: projection,
+      sizing,
       predicates,
     }
   }
 }
 
-/// Predicates for the associated types named by a row.
-fn slot_predicates(slots: &[&Slot]) -> Vec<TokenStream> {
+/// Predicates for the associated types named by a row, with their sizing witnesses where the row
+/// holds them by value.
+fn slot_predicates(slots: &[&Slot], by_value: bool) -> Vec<TokenStream> {
   let mut out = Vec::new();
   for slot in slots {
+    if by_value {
+      if let Some(sizing) = &slot.sizing {
+        push_unique_tokens(&mut out, sizing.clone());
+      }
+    }
     for bound in &slot.predicates {
       push_unique_tokens(&mut out, bound.clone());
     }
@@ -148,10 +173,11 @@ impl Scope<'_> {
 
 /// The bounds the well-formedness of `ty` needs, wherever it nests: an array's or a slice's
 /// element, each element of a tuple but the last, and each parenthesized trait argument but the
-/// last must be `Sized`, which [`sized_part`] bounds through the part that can be unsized. rustc refuses an unsized one even where the type is only borrowed, or
-/// inside a function pointer, and `[T; 2]: Sized` does not bound `T`. A referent must outlive its
-/// reference when both can be named outside their binders. Bare function-pointer arguments and
-/// returns, other type arguments, and associated type bindings do not themselves ask for `Sized`.
+/// last must be `Sized`, which [`sized_part`] bounds through the part that can be unsized. rustc
+/// refuses an unsized one even where the type is only borrowed, or inside a function pointer, and
+/// `[T; 2]: Sized` does not bound `T`. A referent must outlive its reference when both can be
+/// named outside their binders. Bare function-pointer arguments and returns, other type arguments,
+/// and associated type bindings do not themselves ask for `Sized`.
 fn well_formed(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
   match ty {
     Type::Group(group) => well_formed(&group.elem, scope, out),
@@ -276,10 +302,9 @@ fn element(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
 /// Bounds `Sized` the part of `ty` that decides whether it is `Sized`. A tuple is `Sized` when its
 /// last element is, so the bound goes on that element, recursively. A reference, a pointer, a
 /// function pointer and an array always are, and need none: the walk bounds an array's element
-/// where it nests. A bound on a whole tuple would carry the lifetimes of its other elements, and
-/// two such bounds that differ only in a lifetime leave rustc unable to infer one (E0282). A part
-/// that names a lifetime a binder around it binds, or one that may hide such a lifetime in a path
-/// in a signature, is not bounded outside that binder.
+/// where it nests. What remains, a path among them, can be unsized, and [`sized_bound`] bounds it
+/// higher-ranked over its lifetimes. A part that names a lifetime a binder around it binds, or one
+/// that may hide such a lifetime in a path in a signature, is not bounded outside that binder.
 fn sized_part(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
   match ty {
     Type::Group(group) => sized_part(&group.elem, scope, out),
@@ -292,11 +317,183 @@ fn sized_part(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
     Type::Reference(_) | Type::Ptr(_) | Type::FnPtr(_) | Type::Array(_) | Type::Never(_) => {}
     _ => {
       if !escapes_scope(ty, scope) {
-        let subject = predicate_subject(ty);
-        push_unique_tokens(out, quote!(#subject: ::core::marker::Sized));
+        push_unique_tokens(out, sized_bound(ty, scope.generics));
       }
     }
   }
+}
+
+/// `ty: Sized`, higher-ranked over each lifetime `ty` names, `'static` included, one binder per
+/// occurrence: both `W<'a, 'b, T>` and `W<'a, 'a, T>` give
+/// `for<'__vitrina_0, '__vitrina_1> W<'__vitrina_0, '__vitrina_1, T>: Sized`. Whether a type is
+/// `Sized` never depends on a lifetime, and two bounds that differ only in one, as two elements
+/// `W<'a, T>` and `W<'b, T>` would write, leave the trait solver unable to choose (E0282), so
+/// every such variant writes this one bound. A lifetime that a binder inside `ty` binds, `'_`, and
+/// one in a macro's tokens or an expression keep their names, and so does every lifetime of an
+/// associated type, `<P as Tr<'a>>::Out` or `P::Out<'a>`: over a binder it would ask for the trait
+/// at every lifetime, which an impl for `Tr<'static>` alone, or a caller that knows only
+/// `P: Tr<'a>`, cannot give.
+fn sized_bound(ty: &Type, generics: &Generics) -> TokenStream {
+  let mut ty = ty.clone();
+  let mut fresh = Vec::new();
+  Quantifier {
+    generics,
+    fresh: &mut fresh,
+  }
+  .ty(&mut ty, &[]);
+  let subject = predicate_subject(&ty);
+  if fresh.is_empty() {
+    quote!(#subject: ::core::marker::Sized)
+  } else {
+    quote!(for<#(#fresh),*> #subject: ::core::marker::Sized)
+  }
+}
+
+/// Renames to a fresh lifetime each lifetime of a type that is not `'_`, that no binder inside the
+/// type binds, and that no associated type holds.
+struct Quantifier<'a> {
+  generics: &'a Generics,
+  fresh: &'a mut Vec<syn::Lifetime>,
+}
+
+impl Quantifier<'_> {
+  fn ty(&mut self, ty: &mut Type, bound: &[Ident]) {
+    match ty {
+      Type::Array(array) => self.ty(&mut array.elem, bound),
+      Type::Group(group) => self.ty(&mut group.elem, bound),
+      Type::Paren(paren) => self.ty(&mut paren.elem, bound),
+      Type::Ptr(ptr) => self.ty(&mut ptr.elem, bound),
+      Type::Slice(slice) => self.ty(&mut slice.elem, bound),
+      Type::Reference(reference) => {
+        if let Some(lifetime) = &mut reference.lifetime {
+          self.rename(lifetime, bound);
+        }
+        self.ty(&mut reference.elem, bound);
+      }
+      Type::Tuple(tuple) => {
+        for elem in &mut tuple.elems {
+          self.ty(elem, bound);
+        }
+      }
+      Type::Path(path) => {
+        if !is_associated(path, self.generics) {
+          self.path(&mut path.path, bound);
+        }
+      }
+      Type::FnPtr(fn_ptr) => {
+        let inner = binder_scope(bound, fn_ptr.lifetimes.as_ref());
+        for input in &mut fn_ptr.inputs {
+          self.ty(&mut input.ty, &inner);
+        }
+        if let ReturnType::Type(_, output) = &mut fn_ptr.output {
+          self.ty(output, &inner);
+        }
+      }
+      Type::ImplTrait(impl_trait) => self.bounds(&mut impl_trait.bounds, bound),
+      Type::TraitObject(object) => self.bounds(&mut object.bounds, bound),
+      _ => {}
+    }
+  }
+
+  /// A path's type and lifetime arguments, associated types' bindings and `Fn(…)` sugar.
+  fn path(&mut self, path: &mut Path, bound: &[Ident]) {
+    for segment in &mut path.segments {
+      match &mut segment.arguments {
+        PathArguments::AngleBracketed(arguments) => self.arguments(arguments, bound),
+        PathArguments::Parenthesized(arguments) => {
+          for input in &mut arguments.inputs {
+            self.ty(&mut input.ty, bound);
+          }
+          if let ReturnType::Type(_, output) = &mut arguments.output {
+            self.ty(output, bound);
+          }
+        }
+        PathArguments::None => {}
+      }
+    }
+  }
+
+  /// A list of generic arguments, `<…>`. A const argument is an expression.
+  fn arguments(&mut self, arguments: &mut syn::AngleBracketedGenericArguments, bound: &[Ident]) {
+    for argument in &mut arguments.args {
+      match argument {
+        GenericArgument::Lifetime(lifetime) => self.rename(lifetime, bound),
+        GenericArgument::Type(ty) => self.ty(ty, bound),
+        GenericArgument::AssocType(assoc) => {
+          if let Some(generics) = &mut assoc.generics {
+            self.arguments(generics, bound);
+          }
+          self.ty(&mut assoc.ty, bound);
+        }
+        GenericArgument::Constraint(constraint) => {
+          if let Some(generics) = &mut constraint.generics {
+            self.arguments(generics, bound);
+          }
+          self.bounds(&mut constraint.bounds, bound);
+        }
+        _ => {}
+      }
+    }
+  }
+
+  /// The bounds of a trait object, an `impl Trait` or an associated type, each trait bound with
+  /// its own `for<…>` binder.
+  fn bounds<P>(
+    &mut self,
+    bounds: &mut syn::punctuated::Punctuated<syn::TypeParamBound, P>,
+    bound: &[Ident],
+  ) {
+    for item in bounds.iter_mut() {
+      match item {
+        syn::TypeParamBound::Trait(item) => {
+          let inner = binder_scope(bound, item.lifetimes.as_ref());
+          self.path(&mut item.path, &inner);
+        }
+        syn::TypeParamBound::Lifetime(lifetime) => self.rename(lifetime, bound),
+        _ => {}
+      }
+    }
+  }
+
+  /// Renames `lifetime` to the next fresh lifetime, unless it is `'_` or `bound` binds it.
+  fn rename(&mut self, lifetime: &mut syn::Lifetime, bound: &[Ident]) {
+    if lifetime.ident == "_" || bound.contains(&lifetime.ident.unraw()) {
+      return;
+    }
+    let name = syn::Lifetime::new(
+      &format!("'__vitrina_{}", self.fresh.len()),
+      Span::call_site(),
+    );
+    *lifetime = name.clone();
+    self.fresh.push(name);
+  }
+}
+
+/// Whether `path` is an associated type: a qualified path, `<X as Tr>::Out`, or one that starts at
+/// a type parameter of the item or at `Self` and goes on, `P::Out<'a>`.
+fn is_associated(path: &syn::TypePath, generics: &Generics) -> bool {
+  path.qself.is_some()
+    || (path.path.leading_colon.is_none()
+      && path.path.segments.len() >= 2
+      && path.path.segments.first().is_some_and(|first| {
+        first.ident == "Self"
+          || generics
+            .type_params()
+            .any(|param| unraw(&param.ident) == unraw(&first.ident))
+      }))
+}
+
+/// `bound` with the lifetimes of `binder`.
+fn binder_scope(bound: &[Ident], binder: Option<&syn::BoundLifetimes>) -> Vec<Ident> {
+  let mut inner = bound.to_vec();
+  if let Some(binder) = binder {
+    for param in &binder.lifetimes {
+      if let syn::GenericParam::Lifetime(param) = param {
+        inner.push(param.lifetime.ident.unraw());
+      }
+    }
+  }
+  inner
 }
 
 /// Whether a predicate on `ty` could name a lifetime bound in the scope it leaves.
@@ -633,7 +830,8 @@ fn map_rows(
       }
     };
 
-    let slots: Vec<&Slot> = map_slots(row)
+    let (named, by_value) = map_slots(row);
+    let slots: Vec<&Slot> = named
       .iter()
       .map(|slot| match slot {
         SlotName::Key => &key_slot,
@@ -641,7 +839,7 @@ fn map_rows(
         SlotName::Member => unreachable!("a map has no member slot"),
       })
       .collect();
-    predicates.extend(slot_predicates(&slots));
+    predicates.extend(slot_predicates(&slots, by_value));
 
     finish(
       cx,
@@ -809,8 +1007,9 @@ fn members_rows(
       }
     };
 
-    let slots: Vec<&Slot> = set_slots(row).iter().map(|_| &member_slot).collect();
-    predicates.extend(slot_predicates(&slots));
+    let (named, by_value) = set_slots(row);
+    let slots: Vec<&Slot> = named.iter().map(|_| &member_slot).collect();
+    predicates.extend(slot_predicates(&slots, by_value));
 
     finish(
       cx,

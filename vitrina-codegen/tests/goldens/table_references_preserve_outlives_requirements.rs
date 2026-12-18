@@ -21,14 +21,6 @@ impl<'a, 'b, T, M, N, C, F> S<'a, 'b, T, M, N, C, F> {
     ) -> ::core::option::Option<::vitrina::Value<M>>
     where
         M: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<M>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<&'a T, Out = ::vitrina::Value<M>>,
@@ -48,14 +40,6 @@ impl<'a, 'b, T, M, N, C, F> S<'a, 'b, T, M, N, C, F> {
     ) -> ::core::option::Option<::vitrina::Value<N>>
     where
         N: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<N>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<N>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<
@@ -80,14 +64,6 @@ impl<'a, 'b, T, M, N, C, F> S<'a, 'b, T, M, N, C, F> {
     ) -> ::core::option::Option<::vitrina::Value<C>>
     where
         C: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<C>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<C>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<fn(&'static T), Out = ::vitrina::Value<C>>,
@@ -107,14 +83,6 @@ impl<'a, 'b, T, M, N, C, F> S<'a, 'b, T, M, N, C, F> {
     ) -> ::core::option::Option<::vitrina::Value<F>>
     where
         F: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<F>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<F>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<fn(&'a T), Out = ::vitrina::Value<F>>,

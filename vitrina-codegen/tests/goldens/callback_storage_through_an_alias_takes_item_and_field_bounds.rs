@@ -61,10 +61,6 @@ where
     ) -> ::core::option::Option<&::vitrina::Value<BTreeMap<K, Callback>>>
     where
         BTreeMap<K, Callback>: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<K, Callback>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <BTreeMap<
             K,
@@ -78,10 +74,6 @@ where
     ) -> ::core::option::Option<&mut ::vitrina::Value<BTreeMap<K, Callback>>>
     where
         BTreeMap<K, Callback>: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<K, Callback>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <BTreeMap<
             K,
@@ -111,14 +103,6 @@ where
     ) -> ::core::option::Option<::vitrina::Value<BTreeMap<K, Callback>>>
     where
         BTreeMap<K, Callback>: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<K, Callback>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<K, Callback>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <BTreeMap<
             K,
@@ -138,14 +122,6 @@ where
     ) -> Self
     where
         BTreeMap<K, Callback>: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<K, Callback>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<K, Callback>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <BTreeMap<
@@ -170,14 +146,6 @@ where
     ) -> &mut Self
     where
         BTreeMap<K, Callback>: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<K, Callback>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<K, Callback>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <BTreeMap<
             K,
@@ -192,10 +160,6 @@ where
     ) -> ::core::option::Option<::vitrina::Value<BTreeMap<K, Callback>>>
     where
         BTreeMap<K, Callback>: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<K, Callback>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <BTreeMap<
             K,
@@ -212,14 +176,6 @@ where
     ) -> &mut Self
     where
         BTreeMap<K, Callback>: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<K, Callback>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<K, Callback>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <BTreeMap<
             K,
@@ -234,10 +190,6 @@ where
     ) -> ::core::option::Option<&::vitrina::Value<BTreeMap<K, Callback>>>
     where
         BTreeMap<K, Callback>: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<K, Callback>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<
@@ -259,17 +211,9 @@ where
     ) -> ::core::option::Option<::vitrina::Value<BTreeMap<K, Callback>>>
     where
         BTreeMap<K, Callback>: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<K, Callback>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::KeyCtx<
             Self,
         >: ::vitrina::__private::Witness<K, Out = ::vitrina::Key<BTreeMap<K, Callback>>>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<K, Callback>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<
@@ -343,10 +287,6 @@ where
     ) -> ::core::primitive::bool
     where
         BTreeSet<(K, Callback)>: ::vitrina::Set,
-        ::vitrina::__private::Via<
-            ::vitrina::Member<BTreeSet<(K, Callback)>>,
-            (Self,),
-        >: ::core::marker::Sized,
     {
         <BTreeSet<
             (K, Callback),
@@ -360,10 +300,6 @@ where
     ) -> Self
     where
         BTreeSet<(K, Callback)>: ::vitrina::Set,
-        ::vitrina::__private::Via<
-            ::vitrina::Member<BTreeSet<(K, Callback)>>,
-            (Self,),
-        >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <BTreeSet<
@@ -380,10 +316,6 @@ where
     ) -> &mut Self
     where
         BTreeSet<(K, Callback)>: ::vitrina::Set,
-        ::vitrina::__private::Via<
-            ::vitrina::Member<BTreeSet<(K, Callback)>>,
-            (Self,),
-        >: ::core::marker::Sized,
     {
         <BTreeSet<
             (K, Callback),
@@ -413,10 +345,6 @@ where
     ) -> &mut Self
     where
         BTreeSet<(K, Callback)>: ::vitrina::Set,
-        ::vitrina::__private::Via<
-            ::vitrina::Member<BTreeSet<(K, Callback)>>,
-            (Self,),
-        >: ::core::marker::Sized,
     {
         <BTreeSet<
             (K, Callback),

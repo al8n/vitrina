@@ -114,13 +114,7 @@ impl<T: ?Sized> S<T> {
         __vitrina_f: impl ::core::ops::FnMut(
             &::vitrina::Member<BTreeSet<[u8; !(usize::MAX)]>>,
         ) -> ::core::primitive::bool,
-    ) -> &mut Self
-    where
-        ::vitrina::__private::Via<
-            ::vitrina::Member<BTreeSet<[u8; !(usize::MAX)]>>,
-            (Self,),
-        >: ::core::marker::Sized,
-    {
+    ) -> &mut Self {
         <BTreeSet<
             [u8; !(usize::MAX)],
         > as ::vitrina::Set>::retain(&mut self.s, __vitrina_f);
@@ -162,10 +156,6 @@ impl<T: ?Sized> S<T> {
     ) -> ::core::option::Option<&::vitrina::Value<BTreeMap<u8, [u8; limits::T]>>>
     where
         BTreeMap<u8, [u8; limits::T]>: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<u8, [u8; limits::T]>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <BTreeMap<
             u8,
@@ -179,10 +169,6 @@ impl<T: ?Sized> S<T> {
     ) -> ::core::option::Option<&mut ::vitrina::Value<BTreeMap<u8, [u8; limits::T]>>>
     where
         BTreeMap<u8, [u8; limits::T]>: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<u8, [u8; limits::T]>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
     {
         <BTreeMap<
             u8,
@@ -298,17 +284,7 @@ impl<T: ?Sized> S<T> {
             &::vitrina::Key<BTreeMap<u8, [u8; limits::T]>>,
             &mut ::vitrina::Value<BTreeMap<u8, [u8; limits::T]>>,
         ) -> ::core::primitive::bool,
-    ) -> &mut Self
-    where
-        ::vitrina::__private::Via<
-            ::vitrina::Key<BTreeMap<u8, [u8; limits::T]>>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<BTreeMap<u8, [u8; limits::T]>>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
-    {
+    ) -> &mut Self {
         <BTreeMap<
             u8,
             [u8; limits::T],

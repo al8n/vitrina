@@ -266,14 +266,14 @@ fn table_stated_types_accept_equal_lifetimes() {
   );
   let compact = without_whitespace(&text);
   for part in [
-    "Via<::vitrina::Key<M>,(::vitrina::__private::KeyCtx<Self>,)",
-    "Via<::vitrina::Value<M>,(::vitrina::__private::ValueCtx<Self>,)",
-    "Via<::vitrina::Member<BTreeSet<&'staticstr>>,(Self,)",
     "Witness<::vitrina::Value<M>,Out=::vitrina::Key<M>>",
     "Witness<&'astr,Out=::vitrina::Member<BTreeSet<&'staticstr>>",
   ] {
     assert!(compact.contains(part), "missing {part}");
   }
+  // No parameter is declared `?Sized`, so the trait's declaration proves each projection `Sized`,
+  // and no row writes a sizing witness.
+  assert!(!compact.contains("Via<"));
 }
 
 #[test]
@@ -434,9 +434,9 @@ fn a_map_on_a_field_that_names_only_a_lifetime() {
 
 #[test]
 fn map_and_members_rows_bound_sized_every_type_they_name() {
-  // `B: Set<Member = T>` with `T: ?Sized`: `Member<B>` is `T`. Each row that names a key, value or
-  // member bounds it `Sized`, whether it moves, borrows or iterates it, so the struct is a type
-  // for an unsized `T`, and each row exists for a sized one.
+  // `B: Set<Member = T>` with `T: ?Sized`: `Member<B>` is `T`. Each row that holds a key, value or
+  // member by value bounds it `Sized`, so the struct is a type for an unsized `T`, and each row
+  // exists for a sized one. A lookup and `retain` hold them behind references and need no bound.
   let tags = members_field(
     named("tags", "B"),
     SetShape::new().with_singular(ident("tag")),
@@ -483,9 +483,31 @@ fn map_and_members_rows_bound_sized_every_type_they_name() {
     compact
       .matches("Via<::vitrina::Member<B>,(Self,)>:::core::marker::Sized")
       .count(),
-    4
+    3
   );
   assert!(!compact.contains("Witness<"));
+  for method in [
+    "insert_tag",
+    "with_tag",
+    "tags_extend",
+    "insert_entry",
+    "with_entry",
+    "index_extend",
+    "remove_entry",
+  ] {
+    assert!(method_text(&text, method).contains("Via<"), "{method}");
+  }
+  for method in [
+    "tags_retain",
+    "contains_tag",
+    "remove_tag",
+    "get_entry",
+    "get_entry_mut",
+    "contains_entry",
+    "index_retain",
+  ] {
+    assert!(!method_text(&text, method).contains("Via<"), "{method}");
+  }
 }
 
 #[test]
@@ -2014,4 +2036,251 @@ fn negation_and_qualified_constants_name_no_parameter() {
     );
     assert!(!compact.contains("__private::TakeDefault,"), "{method}");
   }
+}
+
+#[test]
+fn table_take_returns_storage_declared_unsized() {
+  // A field whose type is a parameter declared `?Sized` takes through `TakeDefault`, which is
+  // `Sized` as `Default` is: the clause proves the returned field `Sized`, so the impl compiles for
+  // any storage, and `take` exists for a sized one with a default.
+  for (name, field, take) in [
+    (
+      "table_take_returns_map_storage_declared_unsized",
+      map_field(
+        named("m", "M"),
+        MapShape::new().with_singular(ident("entry")),
+        MapRow::ALL,
+        true,
+      ),
+      "take_m",
+    ),
+    (
+      "table_take_returns_set_storage_declared_unsized",
+      members_field(
+        named("m", "M"),
+        SetShape::new().with_singular(ident("member")),
+        SetRow::ALL,
+        true,
+      ),
+      "take_m",
+    ),
+  ] {
+    let text = golden(
+      name,
+      &model(vec![field]).with_generics(parse_quote!(<M: ?Sized>)),
+    );
+    let compact = method_text(&text, take);
+    assert!(compact.contains("->M"), "{name}");
+    assert!(
+      compact.contains("M:::vitrina::__private::TakeDefault"),
+      "{name}"
+    );
+  }
+}
+
+#[test]
+fn a_labeled_negation_names_no_parameter() {
+  // An identifier after an apostrophe is a label or a lifetime: `break 'done !(…)` negates, and
+  // names neither a macro nor `N`. The rows write no `Mapping` beside the item's own, which on
+  // callback storage would be a second candidate (E0283), and none beside the insert row's bound on
+  // `Value<F>`.
+  let storage = "BTreeMap<[u8; { 'done: loop { break 'done !(usize::MAX) } }], fn(&str)>";
+  let mut labeled = map_field(
+    named("labeled", storage),
+    MapShape::new().with_singular(ident("labeled")),
+    &[
+      MapRow::Len,
+      MapRow::IsEmpty,
+      MapRow::Insert,
+      MapRow::With,
+      MapRow::Extend,
+      MapRow::Retain,
+    ],
+    true,
+  );
+  for row in [
+    MapRow::Get,
+    MapRow::GetMut,
+    MapRow::ContainsKey,
+    MapRow::Remove,
+  ] {
+    labeled
+      .families_mut()
+      .map_mut()
+      .row_mut(row)
+      .set_enabled(false);
+  }
+  labeled
+    .families_mut()
+    .map_mut()
+    .row_mut(MapRow::Insert)
+    .common_mut()
+    .set_bounds(vec![parse_quote!(
+      ::vitrina::Value<BTreeMap<[u8; { 'done: loop { break 'done !(usize::MAX) } }], fn(&str)>>:
+        ::core::marker::Copy
+    )]);
+  let mut generics: Generics = parse_quote!(<const N: usize>);
+  generics.make_where_clause().predicates.push(parse_quote!(
+    BTreeMap<[u8; { 'done: loop { break 'done !(usize::MAX) } }], fn(&str)>: ::vitrina::Mapping
+  ));
+  let text = golden(
+    "a_labeled_negation_names_no_parameter",
+    &model(vec![labeled]).with_generics(generics),
+  );
+  for method in [
+    "labeled_len",
+    "labeled_is_empty",
+    "insert_labeled",
+    "with_labeled",
+    "labeled_extend",
+    "labeled_retain",
+    "clear_labeled",
+    "take_labeled",
+  ] {
+    let compact = method_text(&text, method);
+    assert!(
+      !compact.contains("fn(&str)>:::vitrina::Mapping,"),
+      "{method}"
+    );
+    assert!(!compact.contains("__private::TakeDefault,"), "{method}");
+  }
+}
+
+#[test]
+fn only_an_item_that_relaxes_sized_bounds_its_projections() {
+  // The trait declares each key, value and member `Sized`, so an item with no `?Sized` parameter
+  // writes no sizing witness. Two of them would be two candidates on Rust 1.87 wherever the key and
+  // the value resolve to types that differ only in a lifetime, `(&'a (), T)` and `(&'b (), T)`, or
+  // in their spelling of a higher-ranked type, `(fn(&str),)` twice.
+  let pairs = map_field(
+    named("pairs", "M"),
+    MapShape::new().with_singular(ident("pair")),
+    MapRow::ALL,
+    true,
+  );
+  let callbacks = map_field(
+    named("callbacks", "BTreeMap<(fn(&str),), (fn(&str),)>"),
+    MapShape::new().with_singular(ident("callback")),
+    MapRow::ALL,
+    true,
+  );
+  let marker = with_families(
+    named("marker", "::core::marker::PhantomData<(&'a (), &'b (), T)>"),
+    |families| families.with_skip_all(true),
+  );
+  let generics: Generics =
+    parse_quote!(<'a, 'b, T, M: ::vitrina::Mapping<Key = (&'a (), T), Value = (&'b (), T)>>);
+  let text = golden(
+    "only_an_item_that_relaxes_sized_bounds_its_projections",
+    &model(vec![pairs, callbacks, marker]).with_generics(generics),
+  );
+  assert!(!without_whitespace(&text).contains("Via<"));
+}
+
+#[test]
+fn structural_sized_bounds_are_higher_ranked_over_lifetimes() {
+  // A stated type's element that must be `Sized` and can be unsized is bounded once, higher-ranked
+  // over its lifetimes: `W<'a, T>` beside `W<'b, T>`, through a wrapper or an alias, would be two
+  // bounds that differ only in a lifetime, which rustc cannot choose between (E0282).
+  let pairs = members_field(
+    named("pairs", "B"),
+    SetShape::new()
+      .with_singular(ident("pair"))
+      .with_member(ty("(W<'a, T>, W<'b, T>, ())")),
+    SetRow::ALL,
+    true,
+  );
+  let arrays = map_field(
+    named("arrays", "M"),
+    MapShape::new()
+      .with_singular(ident("array"))
+      .with_key(ty("[A<'a, T>; 1]"))
+      .with_value(ty("[A<'b, T>; 1]")),
+    MapRow::ALL,
+    true,
+  );
+  let marker = with_families(
+    named(
+      "marker",
+      "::core::marker::PhantomData<(&'a (), &'b (), *const T)>",
+    ),
+    |families| families.with_skip_all(true),
+  );
+  let text = golden(
+    "structural_sized_bounds_are_higher_ranked_over_lifetimes",
+    &model(vec![pairs, arrays, marker]).with_generics(parse_quote!(<'a, 'b, T: ?Sized, B, M>)),
+  );
+  for (methods, bound) in [
+    (
+      &["insert_pair", "with_pair", "pairs_extend", "pairs_retain"][..],
+      "for<'__vitrina_0>W<'__vitrina_0,T>:::core::marker::Sized",
+    ),
+    (
+      &[
+        "get_array",
+        "get_array_mut",
+        "insert_array",
+        "with_array",
+        "arrays_extend",
+        "remove_array",
+        "arrays_retain",
+      ][..],
+      "for<'__vitrina_0>A<'__vitrina_0,T>:::core::marker::Sized",
+    ),
+  ] {
+    for method in methods {
+      let compact = method_text(&text, method);
+      assert_eq!(compact.matches(bound).count(), 1, "{method}");
+    }
+  }
+  let compact = without_whitespace(&text);
+  for exact in [
+    "W<'a,T>:::core",
+    "W<'b,T>:::core",
+    "A<'a,T>:::core",
+    "A<'b,T>:::core",
+  ] {
+    assert!(!compact.contains(exact), "bounds {exact}");
+  }
+}
+
+#[test]
+fn an_associated_type_keeps_its_lifetimes_exact() {
+  // Over a binder, `<P as Tr<'a>>::Out: Sized` would ask for `Tr` at every lifetime, which an impl
+  // for `Tr<'static>` alone, or a caller that knows only `P: Tr<'a>`, cannot give: the bound keeps
+  // the associated type's lifetimes. A wrapper around it still merges its own.
+  let pairs = members_field(
+    named("pairs", "B"),
+    SetShape::new()
+      .with_singular(ident("pair"))
+      .with_member(ty("(<P as Tr<'a>>::Out, u8)")),
+    &[SetRow::Insert],
+    false,
+  );
+  let wrapped = members_field(
+    named("wrapped", "C"),
+    SetShape::new().with_singular(ident("wrap")).with_member(ty(
+      "(W<'a, <P as Tr<'a>>::Out>, W<'b, <P as Tr<'a>>::Out>, ())",
+    )),
+    &[SetRow::Insert],
+    false,
+  );
+  let marker = with_families(
+    named("marker", "::core::marker::PhantomData<(&'a (), &'b (), P)>"),
+    |families| families.with_skip_all(true),
+  );
+  let text = golden(
+    "an_associated_type_keeps_its_lifetimes_exact",
+    &model(vec![pairs, wrapped, marker]).with_generics(parse_quote!(<'a, 'b, P: Tr<'a>, B, C>)),
+  );
+  let pair = method_text(&text, "insert_pair");
+  assert!(pair.contains(",<PasTr<'a>>::Out:::core::marker::Sized,"));
+  assert!(!pair.contains("for<'__vitrina_0>"));
+  let wrap = method_text(&text, "insert_wrap");
+  assert_eq!(
+    wrap
+      .matches("for<'__vitrina_0>W<'__vitrina_0,<PasTr<'a>>::Out>:::core::marker::Sized")
+      .count(),
+    1
+  );
 }

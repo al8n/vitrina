@@ -36,10 +36,6 @@ where
     ) -> ::core::option::Option<&::vitrina::Value<M>>
     where
         M: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<
@@ -56,10 +52,6 @@ where
     ) -> ::core::option::Option<&mut ::vitrina::Value<M>>
     where
         M: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<
@@ -87,14 +79,6 @@ where
     ) -> ::core::option::Option<::vitrina::Value<M>>
     where
         M: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<M>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<
@@ -113,14 +97,6 @@ where
     ) -> Self
     where
         M: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<M>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<
@@ -141,14 +117,6 @@ where
     ) -> &mut Self
     where
         M: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<M>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<
@@ -166,10 +134,6 @@ where
     ) -> ::core::option::Option<::vitrina::Value<M>>
     where
         M: ::vitrina::MapLookup<__VitrinaI>,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<
@@ -189,14 +153,6 @@ where
     ) -> &mut Self
     where
         M: ::vitrina::Mapping,
-        ::vitrina::__private::Via<
-            ::vitrina::Key<M>,
-            (::vitrina::__private::KeyCtx<Self>,),
-        >: ::core::marker::Sized,
-        ::vitrina::__private::Via<
-            ::vitrina::Value<M>,
-            (::vitrina::__private::ValueCtx<Self>,),
-        >: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<

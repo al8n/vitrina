@@ -555,6 +555,10 @@ use vitrina_codegen::ItemModel;
 ///   - a user-written table bound with a nested unsized parameter, such as
 ///     `F: Set<Member = [T; 2]>` with `T: ?Sized`: add `T: Sized` to the same field or row, since
 ///     generated bounds do not inspect user-written equalities;
+///   - a key, value or member that a bound makes an associated type declared `?Sized`, such as
+///     `M: Mapping<Key = P::Target>`, in an item with no `?Sized` parameter. A row bounds a key,
+///     value or member `Sized` only in an item that declares a `?Sized` parameter, so add
+///     `bound = "P::Target: Sized"`, or the same predicate in the item's `where` (E0277);
 ///   - `take` on a map or set whose hasher has no `Default` (E0277): write `map(take = false)` or
 ///     `members(take = false)`;
 ///   - a second, different predicate on a `map` or `members` field's type, for a trait its rows
@@ -571,13 +575,23 @@ use vitrina_codegen::ItemModel;
 ///     `for<'x> BTreeMap<&'x str, u8>: Mapping` beside a field `BTreeMap<&'a str, u8>`, is another
 ///     predicate. The next-generation solver, nightly's default, accepts the code. Name a callback
 ///     type through one alias, `type Callback = fn(&str);`, in the field and the predicate; write
-///     the predicate as the field's type is written; or drop a predicate the item does not need. On
-///     Rust 1.87 to 1.89, a field whose type writes out a higher-ranked type also fails with E0282
-///     at a row that names one of its projections, `Key<F>`, `Value<F>` or `Member<F>`, when a
-///     predicate's subject is that projection: on 1.87 at every such row, except a map's rows other
-///     than its lookups on concrete storage; 1.88 also accepts a set's rows on concrete storage;
-///     1.89 refuses only Insert and With and a map's Extend under `Key<F>` on generic storage, and
-///     Remove under `Value<F>`. 1.95 and later accept these, and the alias avoids them;
+///     the predicate as the field's type is written; or drop a predicate the item does not need. In
+///     an item that declares a parameter `?Sized`, the only kind whose rows bound a key, value or
+///     member `Sized` themselves, Rust 1.87 to 1.89 also fail with E0282 on a field whose type
+///     writes out a higher-ranked type, at a row that holds one of its projections, `Key<F>`,
+///     `Value<F>` or `Member<F>`, by value, when a predicate's subject is that projection: 1.87 at
+///     every such row, except a map's Insert, With and Extend on concrete storage; 1.88 also accepts
+///     a set's rows on concrete storage; 1.89 refuses only Insert and With and a map's Extend under
+///     `Key<F>` on generic storage, and Remove under `Value<F>`. 1.95 and later accept these, and
+///     the alias avoids them;
+///   - on Rust 1.87 alone, two `Sized` requirements that differ only in a lifetime (E0282): in an
+///     item that declares a parameter `?Sized`, a map whose key and value its bounds make two such
+///     types, as `M: Mapping<Key = (&'a (), T), Value = (&'b (), T)>` does, at Insert, With and
+///     Extend; and a stated key, value or member that needs one associated type `Sized` at two
+///     lifetimes, as `(<P as Tr<'a>>::Out, <P as Tr<'b>>::Out, ())` does. An associated type keeps
+///     its lifetimes, since a bound over them would ask for the trait at every lifetime. Use one
+///     lifetime, or, when the trait holds at every lifetime, name the associated type through an
+///     alias, `type Out<'x, P> = <P as Tr<'x>>::Out;`;
 ///   - a `const` getter through the view traits on a field whose type is a projection,
 ///     `T::NonNull`, which does not normalise there: pin the view with `get(by = ref)`.
 #[proc_macro_derive(View, attributes(view))]

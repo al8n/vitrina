@@ -37,7 +37,10 @@ use super::{
 };
 use crate::{
   EntrySite, ModelError, Rule,
-  model::{CommonOptions, FieldShape, GeneratedParam, MapRow, MapShape, SetRow, SetShape},
+  model::{
+    CommonOptions, FieldShape, GeneratedParam, MapRow, MapShape, OptionCollection, OptionMapRow,
+    OptionSetRow, OptionVecRow, SetRow, SetShape,
+  },
 };
 
 /// The associated types whose `Sized` bounds a row reads.
@@ -460,17 +463,25 @@ fn tokens_name_bound_lifetime(tokens: TokenStream, bound: &[Ident]) -> bool {
   false
 }
 
-/// Emits every enabled row of a merged field's `map` or `members` table.
+/// Emits every enabled row of a merged field's `map`, `members`, `option_vec`, `option_map` and
+/// `option_members` tables.
 pub(super) fn emit(
   cx: &FieldCx<'_>,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
 ) -> Result<(), ModelError> {
   match cx.field.shape() {
-    FieldShape::Map(shape) => map_rows(cx, names, out, shape),
-    FieldShape::Members(shape) => members_rows(cx, names, out, shape),
-    FieldShape::Plain | FieldShape::Option(_) | FieldShape::Vec(_) => Ok(()),
+    FieldShape::Map(shape) => map_rows(cx, names, out, shape)?,
+    FieldShape::Members(shape) => members_rows(cx, names, out, shape)?,
+    FieldShape::Plain | FieldShape::Option(_) | FieldShape::Vec(_) => {}
   }
+  match cx.field.option_collection() {
+    Some(OptionCollection::Vec) => option_vec_rows(cx, names, out)?,
+    Some(OptionCollection::Map) => option_map_rows(cx, names, out)?,
+    Some(OptionCollection::Members) => option_members_rows(cx, names, out)?,
+    None => {}
+  }
+  Ok(())
 }
 
 /// Emits every enabled row of a field's `map` table.
@@ -862,6 +873,501 @@ fn members_rows(
     )?;
   }
   Ok(())
+}
+
+/// Which optional-collection trait is being emitted.
+#[derive(Clone, Copy)]
+enum OptKind {
+  Vec,
+  Map,
+  Members,
+}
+
+/// Unified row tag across `OptionVecRow`, `OptionMapRow` and `OptionSetRow`.
+#[derive(Clone, Copy)]
+enum OptRow {
+  Map,
+  MapOr,
+  MapOrElse,
+  IsSomeAnd,
+  IsNoneOr,
+  MapMut,
+  MapEach,
+  MapInto,
+  OrEmpty,
+  AsDeref,
+  AsDerefMut,
+  OrInsertDefault,
+  OrInsertWith,
+  IsNoneOrEmpty,
+  Replace,
+  SetNone,
+}
+
+/// Emits every enabled row of a field's `option_vec` table.
+fn option_vec_rows(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+) -> Result<(), ModelError> {
+  let table = cx.field.families().option_vec();
+  for &row in OptionVecRow::ALL {
+    let spec = table.row(row);
+    if spec.enabled() != Some(true) {
+      continue;
+    }
+    let kind_row = match row {
+      OptionVecRow::Map => OptRow::Map,
+      OptionVecRow::MapOr => OptRow::MapOr,
+      OptionVecRow::MapOrElse => OptRow::MapOrElse,
+      OptionVecRow::IsSomeAnd => OptRow::IsSomeAnd,
+      OptionVecRow::IsNoneOr => OptRow::IsNoneOr,
+      OptionVecRow::MapMut => OptRow::MapMut,
+      OptionVecRow::MapEach => OptRow::MapEach,
+      OptionVecRow::MapInto => OptRow::MapInto,
+      OptionVecRow::OrEmpty => OptRow::OrEmpty,
+      OptionVecRow::AsDeref => OptRow::AsDeref,
+      OptionVecRow::AsDerefMut => OptRow::AsDerefMut,
+      OptionVecRow::OrInsertDefault => OptRow::OrInsertDefault,
+      OptionVecRow::OrInsertWith => OptRow::OrInsertWith,
+      OptionVecRow::IsNoneOrEmpty => OptRow::IsNoneOrEmpty,
+      OptionVecRow::Replace => OptRow::Replace,
+      OptionVecRow::SetNone => OptRow::SetNone,
+    };
+    emit_option_row(
+      cx,
+      names,
+      out,
+      OptKind::Vec,
+      kind_row,
+      spec.common(),
+      |stem| row.method_name(stem),
+    )?;
+  }
+  Ok(())
+}
+
+/// Emits every enabled row of a field's `option_map` table.
+fn option_map_rows(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+) -> Result<(), ModelError> {
+  let table = cx.field.families().option_map();
+  for &row in OptionMapRow::ALL {
+    let spec = table.row(row);
+    if spec.enabled() != Some(true) {
+      continue;
+    }
+    let kind_row = match row {
+      OptionMapRow::Map => OptRow::Map,
+      OptionMapRow::MapOr => OptRow::MapOr,
+      OptionMapRow::MapOrElse => OptRow::MapOrElse,
+      OptionMapRow::IsSomeAnd => OptRow::IsSomeAnd,
+      OptionMapRow::IsNoneOr => OptRow::IsNoneOr,
+      OptionMapRow::MapMut => OptRow::MapMut,
+      OptionMapRow::MapEach => OptRow::MapEach,
+      OptionMapRow::MapInto => OptRow::MapInto,
+      OptionMapRow::AsDeref => OptRow::AsDeref,
+      OptionMapRow::AsDerefMut => OptRow::AsDerefMut,
+      OptionMapRow::OrInsertDefault => OptRow::OrInsertDefault,
+      OptionMapRow::OrInsertWith => OptRow::OrInsertWith,
+      OptionMapRow::IsNoneOrEmpty => OptRow::IsNoneOrEmpty,
+      OptionMapRow::Replace => OptRow::Replace,
+      OptionMapRow::SetNone => OptRow::SetNone,
+    };
+    emit_option_row(
+      cx,
+      names,
+      out,
+      OptKind::Map,
+      kind_row,
+      spec.common(),
+      |stem| row.method_name(stem),
+    )?;
+  }
+  Ok(())
+}
+
+/// Emits every enabled row of a field's `option_members` table.
+fn option_members_rows(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+) -> Result<(), ModelError> {
+  let table = cx.field.families().option_members();
+  for &row in OptionSetRow::ALL {
+    let spec = table.row(row);
+    if spec.enabled() != Some(true) {
+      continue;
+    }
+    let kind_row = match row {
+      OptionSetRow::Map => OptRow::Map,
+      OptionSetRow::MapOr => OptRow::MapOr,
+      OptionSetRow::MapOrElse => OptRow::MapOrElse,
+      OptionSetRow::IsSomeAnd => OptRow::IsSomeAnd,
+      OptionSetRow::IsNoneOr => OptRow::IsNoneOr,
+      OptionSetRow::MapMut => OptRow::MapMut,
+      OptionSetRow::MapInto => OptRow::MapInto,
+      OptionSetRow::AsDeref => OptRow::AsDeref,
+      OptionSetRow::AsDerefMut => OptRow::AsDerefMut,
+      OptionSetRow::OrInsertDefault => OptRow::OrInsertDefault,
+      OptionSetRow::OrInsertWith => OptRow::OrInsertWith,
+      OptionSetRow::IsNoneOrEmpty => OptRow::IsNoneOrEmpty,
+      OptionSetRow::Replace => OptRow::Replace,
+      OptionSetRow::SetNone => OptRow::SetNone,
+    };
+    emit_option_row(
+      cx,
+      names,
+      out,
+      OptKind::Members,
+      kind_row,
+      spec.common(),
+      |stem| row.method_name(stem),
+    )?;
+  }
+  Ok(())
+}
+
+/// Emits one row of `option_vec`, `option_map` or `option_members` as a thin UFCS forwarding call.
+fn emit_option_row(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+  kind: OptKind,
+  row: OptRow,
+  common: &CommonOptions,
+  default_name: impl FnOnce(&str) -> String,
+) -> Result<(), ModelError> {
+  let c = cx.item.crate_path;
+  let ty = cx.ty();
+  let subject = predicate_subject(ty);
+  let generic = cx.field.names_item_param(cx.item.generics);
+  let label = cx.stem.as_deref().unwrap_or("this field");
+  let name = match common.rename() {
+    Some(rename) => rename.clone(),
+    None => method_ident(&default_name(cx.stem()?), cx.span()),
+  };
+
+  let trait_path = match kind {
+    OptKind::Vec => quote!(#c::OptionalSequence),
+    OptKind::Map => quote!(#c::OptionalMapping),
+    OptKind::Members => quote!(#c::OptionalSet),
+  };
+  let col = quote!(<#ty as #trait_path>::Collection);
+  let trait_bound = generic.then(|| quote!(#subject: #trait_path));
+
+  let lt = syn::Lifetime::new(GeneratedParam::Lifetime.name(), Span::call_site());
+  let r_param = Ident::new("__VitrinaR", Span::call_site());
+  let f_param = Ident::new("__VitrinaF", Span::call_site());
+  let d_param = Ident::new("__VitrinaD", Span::call_site());
+  let b_param = Ident::new("__VitrinaB", Span::call_site());
+  let u_param = Ident::new("__VitrinaU", Span::call_site());
+
+  let mut generics = TokenStream::new();
+  let mut predicates = Vec::new();
+  predicates.extend(trait_bound);
+
+  let (receiver, params, ret, body, summary) = match row {
+    OptRow::Map => {
+      generics = quote!(<#lt, #r_param, #f_param>);
+      predicates.push(quote!(#col: #lt));
+      predicates.push(quote!(#f_param: ::core::ops::FnOnce(&#lt #col) -> #r_param));
+      (
+        Receiver::RefNamed,
+        quote!(__vitrina_f: #f_param),
+        quote!(-> ::core::option::Option<#r_param>),
+        cx.ref_body(
+          false,
+          |place| quote!(<#ty as #trait_path>::map(#place, __vitrina_f)),
+        ),
+        format!("Applies `f` to `{label}` when present, returning `None` when absent."),
+      )
+    }
+    OptRow::MapOr => {
+      generics = quote!(<#lt, #r_param, #f_param>);
+      predicates.push(quote!(#col: #lt));
+      predicates.push(quote!(#f_param: ::core::ops::FnOnce(&#lt #col) -> #r_param));
+      (
+        Receiver::RefNamed,
+        quote!(__vitrina_default: #r_param, __vitrina_f: #f_param),
+        quote!(-> #r_param),
+        cx.ref_body(
+          false,
+          |place| quote!(<#ty as #trait_path>::map_or(#place, __vitrina_default, __vitrina_f)),
+        ),
+        format!("Applies `f` to `{label}` when present, or returns `default`."),
+      )
+    }
+    OptRow::MapOrElse => {
+      generics = quote!(<#lt, #r_param, #d_param, #f_param>);
+      predicates.push(quote!(#col: #lt));
+      predicates.push(quote!(#d_param: ::core::ops::FnOnce() -> #r_param));
+      predicates.push(quote!(#f_param: ::core::ops::FnOnce(&#lt #col) -> #r_param));
+      (
+        Receiver::RefNamed,
+        quote!(__vitrina_default: #d_param, __vitrina_f: #f_param),
+        quote!(-> #r_param),
+        cx.ref_body(
+          false,
+          |place| quote!(<#ty as #trait_path>::map_or_else(#place, __vitrina_default, __vitrina_f)),
+        ),
+        format!("Applies `f` to `{label}` when present, or computes a fallback with `default`."),
+      )
+    }
+    OptRow::IsSomeAnd => {
+      generics = quote!(<#lt, #f_param>);
+      predicates.push(quote!(#col: #lt));
+      predicates.push(quote!(
+        #f_param: ::core::ops::FnOnce(&#lt #col) -> ::core::primitive::bool
+      ));
+      (
+        Receiver::RefNamed,
+        quote!(__vitrina_f: #f_param),
+        quote!(-> ::core::primitive::bool),
+        cx.ref_body(
+          false,
+          |place| quote!(<#ty as #trait_path>::is_some_and(#place, __vitrina_f)),
+        ),
+        format!("Returns whether `{label}` is present and satisfies `f`."),
+      )
+    }
+    OptRow::IsNoneOr => {
+      generics = quote!(<#lt, #f_param>);
+      predicates.push(quote!(#col: #lt));
+      predicates.push(quote!(
+        #f_param: ::core::ops::FnOnce(&#lt #col) -> ::core::primitive::bool
+      ));
+      (
+        Receiver::RefNamed,
+        quote!(__vitrina_f: #f_param),
+        quote!(-> ::core::primitive::bool),
+        cx.ref_body(
+          false,
+          |place| quote!(<#ty as #trait_path>::is_none_or(#place, __vitrina_f)),
+        ),
+        format!("Returns whether `{label}` is absent or satisfies `f`."),
+      )
+    }
+    OptRow::MapMut => {
+      generics = quote!(<#lt, #r_param, #f_param>);
+      predicates.push(quote!(#col: #lt));
+      predicates.push(quote!(#f_param: ::core::ops::FnOnce(&#lt mut #col) -> #r_param));
+      (
+        Receiver::MutNamed,
+        quote!(__vitrina_f: #f_param),
+        quote!(-> ::core::option::Option<#r_param>),
+        cx.ref_body(
+          true,
+          |place| quote!(<#ty as #trait_path>::map_mut(#place, __vitrina_f)),
+        ),
+        format!(
+          "Applies `f` to a mutable borrow of `{label}` when present, doing nothing when absent."
+        ),
+      )
+    }
+    OptRow::MapEach => {
+      generics = quote!(<#f_param>);
+      match kind {
+        OptKind::Vec => {
+          predicates.push(quote!(#f_param: ::core::ops::FnMut(&mut #c::Item<#col>)));
+        }
+        OptKind::Map => {
+          predicates.push(quote!(
+            #f_param: ::core::ops::FnMut(&#c::Key<#col>, &mut #c::Value<#col>)
+          ));
+        }
+        OptKind::Members => unreachable!("`option_members` has no `map_each` row"),
+      }
+      let call =
+        cx.mutate_stmt(|place| quote!(<#ty as #trait_path>::map_each(#place, __vitrina_f);));
+      (
+        Receiver::Mut,
+        quote!(__vitrina_f: #f_param),
+        quote!(-> &mut Self),
+        quote! {
+          #call
+          self
+        },
+        format!(
+          "Edits every element of `{label}` in place when present, doing nothing when absent."
+        ),
+      )
+    }
+    OptRow::MapInto => {
+      generics = quote!(<#lt, #b_param, #u_param, #f_param>);
+      predicates.push(quote!(#col: #lt));
+      match kind {
+        OptKind::Vec => {
+          predicates.push(quote!(#c::Item<#col>: #lt));
+          predicates.push(quote!(
+            #f_param: ::core::ops::FnMut(&#lt #c::Item<#col>) -> #u_param
+          ));
+        }
+        OptKind::Map => {
+          predicates.push(quote!(#c::Key<#col>: #lt));
+          predicates.push(quote!(#c::Value<#col>: #lt));
+          predicates.push(quote!(
+            &#lt #col: ::core::iter::IntoIterator<
+              Item = (&#lt #c::Key<#col>, &#lt #c::Value<#col>),
+            >
+          ));
+          predicates.push(quote!(
+            #f_param: ::core::ops::FnMut(&#lt #c::Key<#col>, &#lt #c::Value<#col>) -> #u_param
+          ));
+        }
+        OptKind::Members => {
+          predicates.push(quote!(#c::Member<#col>: #lt));
+          predicates.push(quote!(
+            &#lt #col: ::core::iter::IntoIterator<Item = &#lt #c::Member<#col>>
+          ));
+          predicates.push(quote!(
+            #f_param: ::core::ops::FnMut(&#lt #c::Member<#col>) -> #u_param
+          ));
+        }
+      }
+      predicates.push(quote!(#b_param: ::core::iter::FromIterator<#u_param>));
+      (
+        Receiver::RefNamed,
+        quote!(__vitrina_f: #f_param),
+        quote!(-> ::core::option::Option<#b_param>),
+        cx.ref_body(
+          false,
+          |place| quote!(<#ty as #trait_path>::map_into(#place, __vitrina_f)),
+        ),
+        format!("Maps every element of `{label}` with `f` into `B`, preserving `None` vs `Some`."),
+      )
+    }
+    OptRow::OrEmpty => (
+      Receiver::Ref,
+      TokenStream::new(),
+      quote!(-> &[#c::Item<#col>]),
+      cx.ref_body(
+        false,
+        |place| quote!(<#ty as #trait_path>::or_empty(#place)),
+      ),
+      format!("Returns `{label}` as a slice, or an empty slice when absent."),
+    ),
+    OptRow::AsDeref => {
+      let ret = match kind {
+        OptKind::Vec => quote!(-> ::core::option::Option<&[#c::Item<#col>]>),
+        OptKind::Map | OptKind::Members => quote!(-> ::core::option::Option<&#col>),
+      };
+      (
+        Receiver::Ref,
+        TokenStream::new(),
+        ret,
+        cx.ref_body(
+          false,
+          |place| quote!(<#ty as #trait_path>::as_deref(#place)),
+        ),
+        format!("Borrows `{label}` when present, or returns `None`."),
+      )
+    }
+    OptRow::AsDerefMut => {
+      let ret = match kind {
+        OptKind::Vec => quote!(-> ::core::option::Option<&mut [#c::Item<#col>]>),
+        OptKind::Map | OptKind::Members => quote!(-> ::core::option::Option<&mut #col>),
+      };
+      (
+        Receiver::Mut,
+        TokenStream::new(),
+        ret,
+        cx.ref_body(
+          true,
+          |place| quote!(<#ty as #trait_path>::as_deref_mut(#place)),
+        ),
+        format!("Mutably borrows `{label}` when present, returning `None` when absent."),
+      )
+    }
+    OptRow::OrInsertDefault => {
+      if generic {
+        predicates.push(quote!(#col: ::core::default::Default));
+      }
+      (
+        Receiver::Mut,
+        TokenStream::new(),
+        quote!(-> &mut #col),
+        cx.ref_body(
+          true,
+          |place| quote!(<#ty as #trait_path>::or_insert_default(#place)),
+        ),
+        format!(
+          "Inserts an empty collection into `{label}` if absent and returns a mutable borrow."
+        ),
+      )
+    }
+    OptRow::OrInsertWith => {
+      generics = quote!(<#f_param>);
+      predicates.push(quote!(#f_param: ::core::ops::FnOnce() -> #col));
+      (
+        Receiver::Mut,
+        quote!(__vitrina_f: #f_param),
+        quote!(-> &mut #col),
+        cx.ref_body(
+          true,
+          |place| quote!(<#ty as #trait_path>::or_insert_with(#place, __vitrina_f)),
+        ),
+        format!(
+          "Inserts the collection computed by `f` into `{label}` if absent and returns a mutable \
+           borrow."
+        ),
+      )
+    }
+    OptRow::IsNoneOrEmpty => (
+      Receiver::Ref,
+      TokenStream::new(),
+      quote!(-> ::core::primitive::bool),
+      cx.ref_body(
+        false,
+        |place| quote!(<#ty as #trait_path>::is_none_or_empty(#place)),
+      ),
+      format!("Returns whether `{label}` is absent or empty."),
+    ),
+    OptRow::Replace => (
+      Receiver::Mut,
+      quote!(__vitrina_new: #col),
+      quote!(-> ::core::option::Option<#col>),
+      cx.ref_body(
+        true,
+        |place| quote!(<#ty as #trait_path>::replace(#place, __vitrina_new)),
+      ),
+      format!("Replaces `{label}` with `Some(new)` and returns the previous value."),
+    ),
+    OptRow::SetNone => {
+      let call = cx.mutate_stmt(|place| quote!(<#ty as #trait_path>::set_none(#place);));
+      (
+        Receiver::Mut,
+        TokenStream::new(),
+        quote!(-> &mut Self),
+        quote! {
+          #call
+          self
+        },
+        format!("Sets `{label}` to `None`."),
+      )
+    }
+  };
+
+  finish(
+    cx,
+    names,
+    out,
+    Built {
+      common,
+      name,
+      summary,
+      constness: false,
+      generics,
+      receiver,
+      params,
+      ret,
+      predicates,
+      attrs: Vec::new(),
+      body,
+    },
+  )
 }
 
 /// The name of a row's method: its `rename`, or the table's name for it from the field's stem,

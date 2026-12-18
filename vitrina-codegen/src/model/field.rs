@@ -5,8 +5,9 @@ use syn::{Attribute, Generics, Type, WherePredicate};
 
 use super::{
   ClearSpec, CtorRole, Family, FieldDefault, GetterSpec, IntoSpec, MapTable, MaybeSetSpec,
-  MaybeWithSpec, MutSpec, RefMutSpec, RefSpec, SetIfSpec, SetTable, SetterSpec, ShapeWord,
-  TakeSpec, ToggleSpec, UpdateSpec, VecTable, WithIfSpec, WithSpec, WithoutSpec, generics,
+  MaybeWithSpec, MutSpec, OptionCollection, OptionMapTable, OptionSetTable, OptionVecTable,
+  RefMutSpec, RefSpec, SetIfSpec, SetTable, SetterSpec, ShapeWord, TakeSpec, ToggleSpec,
+  UpdateSpec, VecTable, WithIfSpec, WithSpec, WithoutSpec, generics,
 };
 
 /// A field: what identifies it, its type and shape, what the generated item keeps on it, and the
@@ -25,6 +26,7 @@ pub struct FieldModel {
   attrs: Vec<Attribute>,
   bounds: Vec<WherePredicate>,
   shape: FieldShape,
+  option_collection: Option<OptionCollection>,
   families: Families,
   ctor_roles: Vec<CtorRole>,
   default: Option<FieldDefault>,
@@ -42,6 +44,7 @@ impl FieldModel {
       attrs: Vec::new(),
       bounds: Vec::new(),
       shape: FieldShape::Plain,
+      option_collection: None,
       families: Families::new(),
       ctor_roles: Vec::new(),
       default: None,
@@ -90,6 +93,12 @@ impl FieldModel {
       bounds_retain, bounds_truncate, take_bounds;
 
     ref shape: FieldShape, "the field's shape" => shape_mut, set_shape, with_shape;
+
+    /// The field's optional-collection table (`option_vec`, `option_map` or `option_members`).
+    option_copy option_collection: OptionCollection, "the field's optional-collection table" =>
+      option_collection_mut, set_option_collection, with_option_collection,
+      maybe_set_option_collection, maybe_with_option_collection, clear_option_collection,
+      without_option_collection, take_option_collection;
 
     ref families: Families, "the methods the field asks for" =>
       families_mut, set_families, with_families;
@@ -433,6 +442,9 @@ pub struct Families {
   vec: VecTable,
   map: MapTable,
   members: SetTable,
+  option_vec: OptionVecTable,
+  option_map: OptionMapTable,
+  option_members: OptionSetTable,
 }
 
 impl Families {
@@ -460,6 +472,9 @@ impl Families {
       vec: VecTable::new(),
       map: MapTable::new(),
       members: SetTable::new(),
+      option_vec: OptionVecTable::new(),
+      option_map: OptionMapTable::new(),
+      option_members: OptionSetTable::new(),
     }
   }
 
@@ -569,6 +584,21 @@ impl Families {
     /// It applies to a field with the `members` word; at type level it holds switch defaults only.
     /// The part is not named `set`, whose setter would read `set_set`.
     ref members: SetTable, "the `members` table" => members_mut, set_members, with_members;
+
+    /// It applies to a field with the `option_vec` word; at type level it holds switch defaults
+    /// only.
+    ref option_vec: OptionVecTable, "the `option_vec` table" =>
+      option_vec_mut, set_option_vec, with_option_vec;
+
+    /// It applies to a field with the `option_map` word; at type level it holds switch defaults
+    /// only.
+    ref option_map: OptionMapTable, "the `option_map` table" =>
+      option_map_mut, set_option_map, with_option_map;
+
+    /// It applies to a field with the `option_members` word; at type level it holds switch
+    /// defaults only.
+    ref option_members: OptionSetTable, "the `option_members` table" =>
+      option_members_mut, set_option_members, with_option_members;
   }
 }
 

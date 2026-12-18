@@ -5,9 +5,10 @@ use syn::{Expr, ExprPath, Token, Type, ext::IdentExt, parenthesized, parse::Pars
 use vitrina_codegen::{
   AsStrSpec, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultConstSpec,
   DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, Families, Family, FieldDefault,
-  FnConversion, FromStrMode, FromStrSpec, Init, MapMethodSpec, MapRow, PinnedView, Rule,
-  SetMethodSpec, SetRow, ShapeWord, TakeSpec, TryIntoConversion, VariantFamilies, VecMethodSpec,
-  VecShape, ViewSpec,
+  FnConversion, FromStrMode, FromStrSpec, Init, MapMethodSpec, MapRow, OptionCollection,
+  OptionMapMethodSpec, OptionMapRow, OptionSetMethodSpec, OptionSetRow, OptionVecMethodSpec,
+  OptionVecRow, PinnedView, Rule, SetMethodSpec, SetRow, ShapeWord, TakeSpec, TryIntoConversion,
+  VariantFamilies, VecMethodSpec, VecShape, ViewSpec,
 };
 
 use crate::{
@@ -1959,6 +1960,228 @@ pub(crate) fn parse_table_field_level(
         key_span,
         Rule::UnknownTableKey(word, key_name),
       ));
+    }
+    value::consume_comma_if_more(&content)?;
+  }
+  Ok(())
+}
+
+/// The `option_vec`, `option_map` or `option_members` table, as the grammar parses each.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum OptionTable {
+  Vec,
+  Map,
+  Members,
+}
+
+impl OptionTable {
+  /// The table's shape word.
+  pub(crate) fn word(self) -> ShapeWord {
+    match self {
+      Self::Vec => ShapeWord::OptionVec,
+      Self::Map => ShapeWord::OptionMap,
+      Self::Members => ShapeWord::OptionMembers,
+    }
+  }
+
+  /// The field's optional-collection kind.
+  pub(crate) fn collection(self) -> OptionCollection {
+    match self {
+      Self::Vec => OptionCollection::Vec,
+      Self::Map => OptionCollection::Map,
+      Self::Members => OptionCollection::Members,
+    }
+  }
+
+  /// The row of the table that `key` spells, if the table has one.
+  fn row(self, key: &str) -> Option<OptionTableRow> {
+    match self {
+      Self::Vec => words::option_vec_row_from_word(key).map(OptionTableRow::Vec),
+      Self::Map => words::option_map_row_from_word(key).map(OptionTableRow::Map),
+      Self::Members => words::option_set_row_from_word(key).map(OptionTableRow::Members),
+    }
+  }
+}
+
+/// A row of `option_vec`, `option_map` or `option_members`.
+#[derive(Clone, Copy)]
+enum OptionTableRow {
+  Vec(OptionVecRow),
+  Map(OptionMapRow),
+  Members(OptionSetRow),
+}
+
+impl OptionTableRow {
+  fn key(self) -> &'static str {
+    match self {
+      Self::Vec(row) => row.key(),
+      Self::Map(row) => row.key(),
+      Self::Members(row) => row.key(),
+    }
+  }
+
+  fn set(self, families: &mut Families, enabled: bool, common: Option<CommonOptions>) {
+    match (self, common) {
+      (Self::Vec(row), Some(common)) => {
+        let spec = OptionVecMethodSpec::new()
+          .with_enabled(enabled)
+          .with_common(common);
+        families.option_vec_mut().set_row(row, spec);
+      }
+      (Self::Vec(row), None) => {
+        families.option_vec_mut().row_mut(row).set_enabled(enabled);
+      }
+      (Self::Map(row), Some(common)) => {
+        let spec = OptionMapMethodSpec::new()
+          .with_enabled(enabled)
+          .with_common(common);
+        families.option_map_mut().set_row(row, spec);
+      }
+      (Self::Map(row), None) => {
+        families.option_map_mut().row_mut(row).set_enabled(enabled);
+      }
+      (Self::Members(row), Some(common)) => {
+        let spec = OptionSetMethodSpec::new()
+          .with_enabled(enabled)
+          .with_common(common);
+        families.option_members_mut().set_row(row, spec);
+      }
+      (Self::Members(row), None) => {
+        families
+          .option_members_mut()
+          .row_mut(row)
+          .set_enabled(enabled);
+      }
+    }
+  }
+}
+
+/// Parses an `option_vec(...)`, `option_map(...)` or `option_members(...)` entry at type level:
+/// row switches only.
+pub(crate) fn parse_option_table_type_level(
+  table: OptionTable,
+  word_span: Span,
+  input: ParseStream<'_>,
+  defaults: &mut Families,
+  seen_keys: &mut Vec<&'static str>,
+  spans: &mut SpanMap,
+) -> syn::Result<()> {
+  let word = table.word();
+  let name = word.word();
+  reject_eq(input, name)?;
+  spans.record_entry(TargetKey::Item, name, 0, word_span);
+  if !input.peek(token::Paren) {
+    return Err(syn::Error::new(
+      word_span,
+      format!("at type level `{name}(...)` takes row switches such as `map = false` or `set_none`"),
+    ));
+  }
+  let content;
+  let paren = parenthesized!(content in input);
+  if content.is_empty() {
+    return Err(syn::Error::new(
+      paren.span.join(),
+      format!("at type level `{name}(...)` expects at least one row switch"),
+    ));
+  }
+
+  while !content.is_empty() {
+    let key_ident = content.call(Ident::parse_any)?;
+    let key_name = value::grammar_word(&key_ident);
+    let key_span = key_ident.span();
+    let Some(row) = table.row(&key_name) else {
+      return Err(syn::Error::new(
+        key_span,
+        Rule::UnknownTableKey(word, key_name),
+      ));
+    };
+    let key = row.key();
+    if seen_keys.contains(&key) {
+      return Err(syn::Error::new(key_span, Rule::DuplicateOption(key)));
+    }
+    seen_keys.push(key);
+    let span_word = table_span_word(word, key);
+    spans.record_entry(TargetKey::Item, span_word, 0, key_span);
+    if content.peek(token::Paren) {
+      let row_content;
+      let row_paren = parenthesized!(row_content in content);
+      if row_content.is_empty() {
+        return Err(syn::Error::new(
+          row_paren.span.join(),
+          Rule::TableOptionAtTypeLevel(word, key),
+        ));
+      }
+      let ctx = EntryCtx {
+        target: TargetKey::Item,
+        word: span_word,
+        index: 0,
+        at_type_level: false,
+      };
+      let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+      row.set(defaults, true, Some(common));
+    } else {
+      let enabled = value::parse_bool_flag(&content)?;
+      row.set(defaults, enabled, None);
+    }
+    value::consume_comma_if_more(&content)?;
+  }
+  Ok(())
+}
+
+/// Parses an `option_vec`, `option_map` or `option_members` entry on a field, alone or with row
+/// switches and per-row options.
+pub(crate) fn parse_option_table_field_level(
+  table: OptionTable,
+  word_span: Span,
+  input: ParseStream<'_>,
+  families: &mut Families,
+  seen_keys: &mut Vec<&'static str>,
+  spans: &mut SpanMap,
+  field_index: usize,
+) -> syn::Result<()> {
+  let word = table.word();
+  let name = word.word();
+  reject_eq(input, name)?;
+  let target = TargetKey::Field(field_index);
+  spans.record_entry(target, name, 0, word_span);
+
+  if !input.peek(token::Paren) {
+    return Ok(());
+  }
+  let content;
+  let _paren = parenthesized!(content in input);
+  while !content.is_empty() {
+    let key_ident = content.call(Ident::parse_any)?;
+    let key_name = value::grammar_word(&key_ident);
+    let key_span = key_ident.span();
+    let Some(row) = table.row(&key_name) else {
+      return Err(syn::Error::new(
+        key_span,
+        Rule::UnknownTableKey(word, key_name),
+      ));
+    };
+    let key = row.key();
+    if seen_keys.contains(&key) {
+      return Err(syn::Error::new(key_span, Rule::DuplicateOption(key)));
+    }
+    seen_keys.push(key);
+    let span_word = table_span_word(word, key);
+    spans.record_entry(target, span_word, 0, key_span);
+    spans.mark_unnamed(target, span_word, 0);
+    if content.peek(token::Paren) {
+      let row_content;
+      let _row_paren = parenthesized!(row_content in content);
+      let ctx = EntryCtx {
+        target,
+        word: span_word,
+        index: 0,
+        at_type_level: false,
+      };
+      let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+      row.set(families, true, Some(common));
+    } else {
+      let enabled = value::parse_bool_flag(&content)?;
+      row.set(families, enabled, None);
     }
     value::consume_comma_if_more(&content)?;
   }

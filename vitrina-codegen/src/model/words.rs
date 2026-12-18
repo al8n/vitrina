@@ -1,8 +1,8 @@
-//! The method families, the rows of the `vec`, `map` and `members` tables and the shape words,
-//! with what each word does as data.
+//! The method families, the rows of the collection and optional-collection tables, and the shape
+//! words, with what each word does as data.
 
 /// A method family of a field: a word of the attribute, such as `set`, or a row of a table: the
-/// `vec`, `map` or `members` table.
+/// `vec`, `map`, `members`, `option_vec`, `option_map` or `option_members` table.
 ///
 /// `skip(...)` names families, and a type-level `skip(...)` reaches a family that a shape word
 /// switched on, as it reaches any other.
@@ -48,6 +48,12 @@ pub enum Family {
   /// A row of the `members` table. The variant is named after its word, as every other is: `Set`
   /// is the setter family.
   Members(SetRow),
+  /// A row of the `option_vec` table.
+  OptionVec(OptionVecRow),
+  /// A row of the `option_map` table.
+  OptionMap(OptionMapRow),
+  /// A row of the `option_members` table.
+  OptionMembers(OptionSetRow),
 }
 
 impl Family {
@@ -94,6 +100,9 @@ impl Family {
       Self::Vec(key) => key.key(),
       Self::Map(row) => row.key(),
       Self::Members(row) => row.key(),
+      Self::OptionVec(row) => row.key(),
+      Self::OptionMap(row) => row.key(),
+      Self::OptionMembers(row) => row.key(),
     }
   }
 
@@ -104,6 +113,9 @@ impl Family {
       Self::Vec(_) => Some(ShapeWord::Vec),
       Self::Map(_) => Some(ShapeWord::Map),
       Self::Members(_) => Some(ShapeWord::Members),
+      Self::OptionVec(_) => Some(ShapeWord::OptionVec),
+      Self::OptionMap(_) => Some(ShapeWord::OptionMap),
+      Self::OptionMembers(_) => Some(ShapeWord::OptionMembers),
       _ => None,
     }
   }
@@ -526,12 +538,373 @@ impl SetRow {
   }
 }
 
+/// A row of the `option_vec` table: the accessors exclusive to an optional sequence
+/// (`vitrina::OptionalSequence`).
+///
+/// The nine read rows (`map`, `map_or`, `map_or_else`, `is_some_and`, `is_none_or`, `map_into`,
+/// `or_empty`, `as_deref` and `is_none_or_empty`) are on by default; the seven mutating rows
+/// (`map_mut`, `map_each`, `as_deref_mut`, `or_insert_default`, `or_insert_with`, `replace` and
+/// `set_none`) are opt-in.
+///
+/// The names below are those of a field `tags`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OptionVecRow {
+  /// `map`: `tags_map(&self, f) -> Option<R>`.
+  Map,
+  /// `map_or`: `tags_map_or(&self, default, f) -> R`.
+  MapOr,
+  /// `map_or_else`: `tags_map_or_else(&self, default, f) -> R`.
+  MapOrElse,
+  /// `is_some_and`: `tags_is_some_and(&self, f) -> bool`.
+  IsSomeAnd,
+  /// `is_none_or`: `tags_is_none_or(&self, f) -> bool`.
+  IsNoneOr,
+  /// `map_mut`: `tags_map_mut(&mut self, f) -> Option<R>`.
+  MapMut,
+  /// `map_each`: `tags_map_each(&mut self, f) -> &mut Self`.
+  MapEach,
+  /// `map_into`: `tags_map_into(&self, f) -> Option<B>`.
+  MapInto,
+  /// `or_empty`: `tags_or_empty(&self) -> &[Item]`.
+  OrEmpty,
+  /// `as_deref`: `tags_as_deref(&self) -> Option<&[Item]>`.
+  AsDeref,
+  /// `as_deref_mut`: `tags_as_deref_mut(&mut self) -> Option<&mut [Item]>`.
+  AsDerefMut,
+  /// `or_insert_default`: `tags_or_insert_default(&mut self) -> &mut Collection`.
+  OrInsertDefault,
+  /// `or_insert_with`: `tags_or_insert_with(&mut self, f) -> &mut Collection`.
+  OrInsertWith,
+  /// `is_none_or_empty`: `tags_is_none_or_empty(&self) -> bool`.
+  IsNoneOrEmpty,
+  /// `replace`: `tags_replace(&mut self, new) -> Option<Collection>`.
+  Replace,
+  /// `set_none`: `tags_set_none(&mut self) -> &mut Self`.
+  SetNone,
+}
+
+impl OptionVecRow {
+  /// Every row, in the order of the table.
+  ///
+  /// It is a slice, so that a row added later changes no type.
+  pub const ALL: &'static [Self] = &[
+    Self::Map,
+    Self::MapOr,
+    Self::MapOrElse,
+    Self::IsSomeAnd,
+    Self::IsNoneOr,
+    Self::MapMut,
+    Self::MapEach,
+    Self::MapInto,
+    Self::OrEmpty,
+    Self::AsDeref,
+    Self::AsDerefMut,
+    Self::OrInsertDefault,
+    Self::OrInsertWith,
+    Self::IsNoneOrEmpty,
+    Self::Replace,
+    Self::SetNone,
+  ];
+
+  /// Returns the key, as `option_vec(...)` spells it.
+  pub const fn key(self) -> &'static str {
+    match self {
+      Self::Map => "map",
+      Self::MapOr => "map_or",
+      Self::MapOrElse => "map_or_else",
+      Self::IsSomeAnd => "is_some_and",
+      Self::IsNoneOr => "is_none_or",
+      Self::MapMut => "map_mut",
+      Self::MapEach => "map_each",
+      Self::MapInto => "map_into",
+      Self::OrEmpty => "or_empty",
+      Self::AsDeref => "as_deref",
+      Self::AsDerefMut => "as_deref_mut",
+      Self::OrInsertDefault => "or_insert_default",
+      Self::OrInsertWith => "or_insert_with",
+      Self::IsNoneOrEmpty => "is_none_or_empty",
+      Self::Replace => "replace",
+      Self::SetNone => "set_none",
+    }
+  }
+
+  /// Returns the position of the row in [`OptionVecRow::ALL`].
+  pub const fn index(self) -> usize {
+    self as usize
+  }
+
+  /// Returns whether the `option_vec` word switches the row on.
+  ///
+  /// The nine read rows are on by default; the seven mutating rows are opt-in.
+  pub const fn on_by_default(self) -> bool {
+    matches!(
+      self,
+      Self::Map
+        | Self::MapOr
+        | Self::MapOrElse
+        | Self::IsSomeAnd
+        | Self::IsNoneOr
+        | Self::MapInto
+        | Self::OrEmpty
+        | Self::AsDeref
+        | Self::IsNoneOrEmpty
+    )
+  }
+
+  /// Returns whether the row's method returns `&mut Self`: `map_each` and `set_none`.
+  pub const fn returns_mut_self(self) -> bool {
+    matches!(self, Self::MapEach | Self::SetNone)
+  }
+
+  /// Returns the name of the row's method for a field whose stem is `stem`: `<stem>_<key>`.
+  pub fn method_name(self, stem: &str) -> String {
+    format!("{stem}_{}", self.key())
+  }
+}
+
+/// A row of the `option_map` table: the accessors exclusive to an optional map
+/// (`vitrina::OptionalMapping`).
+///
+/// The eight read rows (`map`, `map_or`, `map_or_else`, `is_some_and`, `is_none_or`, `map_into`,
+/// `as_deref` and `is_none_or_empty`) are on by default; the seven mutating rows (`map_mut`,
+/// `map_each`, `as_deref_mut`, `or_insert_default`, `or_insert_with`, `replace` and `set_none`)
+/// are opt-in.
+///
+/// The names below are those of a field `scores`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OptionMapRow {
+  /// `map`: `scores_map(&self, f) -> Option<R>`.
+  Map,
+  /// `map_or`: `scores_map_or(&self, default, f) -> R`.
+  MapOr,
+  /// `map_or_else`: `scores_map_or_else(&self, default, f) -> R`.
+  MapOrElse,
+  /// `is_some_and`: `scores_is_some_and(&self, f) -> bool`.
+  IsSomeAnd,
+  /// `is_none_or`: `scores_is_none_or(&self, f) -> bool`.
+  IsNoneOr,
+  /// `map_mut`: `scores_map_mut(&mut self, f) -> Option<R>`.
+  MapMut,
+  /// `map_each`: `scores_map_each(&mut self, f) -> &mut Self`.
+  MapEach,
+  /// `map_into`: `scores_map_into(&self, f) -> Option<B>`.
+  MapInto,
+  /// `as_deref`: `scores_as_deref(&self) -> Option<&Collection>`.
+  AsDeref,
+  /// `as_deref_mut`: `scores_as_deref_mut(&mut self) -> Option<&mut Collection>`.
+  AsDerefMut,
+  /// `or_insert_default`: `scores_or_insert_default(&mut self) -> &mut Collection`.
+  OrInsertDefault,
+  /// `or_insert_with`: `scores_or_insert_with(&mut self, f) -> &mut Collection`.
+  OrInsertWith,
+  /// `is_none_or_empty`: `scores_is_none_or_empty(&self) -> bool`.
+  IsNoneOrEmpty,
+  /// `replace`: `scores_replace(&mut self, new) -> Option<Collection>`.
+  Replace,
+  /// `set_none`: `scores_set_none(&mut self) -> &mut Self`.
+  SetNone,
+}
+
+impl OptionMapRow {
+  /// Every row, in the order of the table.
+  ///
+  /// It is a slice, so that a row added later changes no type.
+  pub const ALL: &'static [Self] = &[
+    Self::Map,
+    Self::MapOr,
+    Self::MapOrElse,
+    Self::IsSomeAnd,
+    Self::IsNoneOr,
+    Self::MapMut,
+    Self::MapEach,
+    Self::MapInto,
+    Self::AsDeref,
+    Self::AsDerefMut,
+    Self::OrInsertDefault,
+    Self::OrInsertWith,
+    Self::IsNoneOrEmpty,
+    Self::Replace,
+    Self::SetNone,
+  ];
+
+  /// Returns the key, as `option_map(...)` spells it.
+  pub const fn key(self) -> &'static str {
+    match self {
+      Self::Map => "map",
+      Self::MapOr => "map_or",
+      Self::MapOrElse => "map_or_else",
+      Self::IsSomeAnd => "is_some_and",
+      Self::IsNoneOr => "is_none_or",
+      Self::MapMut => "map_mut",
+      Self::MapEach => "map_each",
+      Self::MapInto => "map_into",
+      Self::AsDeref => "as_deref",
+      Self::AsDerefMut => "as_deref_mut",
+      Self::OrInsertDefault => "or_insert_default",
+      Self::OrInsertWith => "or_insert_with",
+      Self::IsNoneOrEmpty => "is_none_or_empty",
+      Self::Replace => "replace",
+      Self::SetNone => "set_none",
+    }
+  }
+
+  /// Returns the position of the row in [`OptionMapRow::ALL`].
+  pub const fn index(self) -> usize {
+    self as usize
+  }
+
+  /// Returns whether the `option_map` word switches the row on.
+  ///
+  /// The eight read rows are on by default; the seven mutating rows are opt-in.
+  pub const fn on_by_default(self) -> bool {
+    matches!(
+      self,
+      Self::Map
+        | Self::MapOr
+        | Self::MapOrElse
+        | Self::IsSomeAnd
+        | Self::IsNoneOr
+        | Self::MapInto
+        | Self::AsDeref
+        | Self::IsNoneOrEmpty
+    )
+  }
+
+  /// Returns whether the row's method returns `&mut Self`: `map_each` and `set_none`.
+  pub const fn returns_mut_self(self) -> bool {
+    matches!(self, Self::MapEach | Self::SetNone)
+  }
+
+  /// Returns the name of the row's method for a field whose stem is `stem`: `<stem>_<key>`.
+  pub fn method_name(self, stem: &str) -> String {
+    format!("{stem}_{}", self.key())
+  }
+}
+
+/// A row of the `option_members` table: the accessors exclusive to an optional set
+/// (`vitrina::OptionalSet`).
+///
+/// The eight read rows (`map`, `map_or`, `map_or_else`, `is_some_and`, `is_none_or`, `map_into`,
+/// `as_deref` and `is_none_or_empty`) are on by default; the six mutating rows (`map_mut`,
+/// `as_deref_mut`, `or_insert_default`, `or_insert_with`, `replace` and `set_none`) are opt-in.
+///
+/// The names below are those of a field `tags`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OptionSetRow {
+  /// `map`: `tags_map(&self, f) -> Option<R>`.
+  Map,
+  /// `map_or`: `tags_map_or(&self, default, f) -> R`.
+  MapOr,
+  /// `map_or_else`: `tags_map_or_else(&self, default, f) -> R`.
+  MapOrElse,
+  /// `is_some_and`: `tags_is_some_and(&self, f) -> bool`.
+  IsSomeAnd,
+  /// `is_none_or`: `tags_is_none_or(&self, f) -> bool`.
+  IsNoneOr,
+  /// `map_mut`: `tags_map_mut(&mut self, f) -> Option<R>`.
+  MapMut,
+  /// `map_into`: `tags_map_into(&self, f) -> Option<B>`.
+  MapInto,
+  /// `as_deref`: `tags_as_deref(&self) -> Option<&Collection>`.
+  AsDeref,
+  /// `as_deref_mut`: `tags_as_deref_mut(&mut self) -> Option<&mut Collection>`.
+  AsDerefMut,
+  /// `or_insert_default`: `tags_or_insert_default(&mut self) -> &mut Collection`.
+  OrInsertDefault,
+  /// `or_insert_with`: `tags_or_insert_with(&mut self, f) -> &mut Collection`.
+  OrInsertWith,
+  /// `is_none_or_empty`: `tags_is_none_or_empty(&self) -> bool`.
+  IsNoneOrEmpty,
+  /// `replace`: `tags_replace(&mut self, new) -> Option<Collection>`.
+  Replace,
+  /// `set_none`: `tags_set_none(&mut self) -> &mut Self`.
+  SetNone,
+}
+
+impl OptionSetRow {
+  /// Every row, in the order of the table.
+  ///
+  /// It is a slice, so that a row added later changes no type.
+  pub const ALL: &'static [Self] = &[
+    Self::Map,
+    Self::MapOr,
+    Self::MapOrElse,
+    Self::IsSomeAnd,
+    Self::IsNoneOr,
+    Self::MapMut,
+    Self::MapInto,
+    Self::AsDeref,
+    Self::AsDerefMut,
+    Self::OrInsertDefault,
+    Self::OrInsertWith,
+    Self::IsNoneOrEmpty,
+    Self::Replace,
+    Self::SetNone,
+  ];
+
+  /// Returns the key, as `option_members(...)` spells it.
+  pub const fn key(self) -> &'static str {
+    match self {
+      Self::Map => "map",
+      Self::MapOr => "map_or",
+      Self::MapOrElse => "map_or_else",
+      Self::IsSomeAnd => "is_some_and",
+      Self::IsNoneOr => "is_none_or",
+      Self::MapMut => "map_mut",
+      Self::MapInto => "map_into",
+      Self::AsDeref => "as_deref",
+      Self::AsDerefMut => "as_deref_mut",
+      Self::OrInsertDefault => "or_insert_default",
+      Self::OrInsertWith => "or_insert_with",
+      Self::IsNoneOrEmpty => "is_none_or_empty",
+      Self::Replace => "replace",
+      Self::SetNone => "set_none",
+    }
+  }
+
+  /// Returns the position of the row in [`OptionSetRow::ALL`].
+  pub const fn index(self) -> usize {
+    self as usize
+  }
+
+  /// Returns whether the `option_members` word switches the row on.
+  ///
+  /// The eight read rows are on by default; the six mutating rows are opt-in.
+  pub const fn on_by_default(self) -> bool {
+    matches!(
+      self,
+      Self::Map
+        | Self::MapOr
+        | Self::MapOrElse
+        | Self::IsSomeAnd
+        | Self::IsNoneOr
+        | Self::MapInto
+        | Self::AsDeref
+        | Self::IsNoneOrEmpty
+    )
+  }
+
+  /// Returns whether the row's method returns `&mut Self`: `set_none`.
+  pub const fn returns_mut_self(self) -> bool {
+    matches!(self, Self::SetNone)
+  }
+
+  /// Returns the name of the row's method for a field whose stem is `stem`: `<stem>_<key>`.
+  pub fn method_name(self, stem: &str) -> String {
+    format!("{stem}_{}", self.key())
+  }
+}
+
 /// A shape word: what a field states about its type, since nothing is read from its spelling.
 ///
 /// The three columns of what a word does are [`needed_by`](ShapeWord::needed_by),
 /// [`changes`](ShapeWord::changes) and [`switches_on`](ShapeWord::switches_on). A family that a
 /// word switches on merges like any other, so a type-level `skip(...)` reaches it. A field has one
-/// shape, so two words on one field are refused: a nullable list, map or set is `option`-shaped.
+/// primary shape (`option`, `vec`, `map` or `members`), and may pair it with its matching optional-
+/// collection table (`option_vec`, `option_map` or `option_members`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ShapeWord {
@@ -544,13 +917,27 @@ pub enum ShapeWord {
   /// `members`: the field is a `vitrina::Set`, whose member type comes from that trait. The set
   /// shape takes this word because `set` is the setter family's.
   Members,
+  /// `option_vec`: the field is a `vitrina::OptionalSequence`.
+  OptionVec,
+  /// `option_map`: the field is a `vitrina::OptionalMapping`.
+  OptionMap,
+  /// `option_members`: the field is a `vitrina::OptionalSet`.
+  OptionMembers,
 }
 
 impl ShapeWord {
   /// Every shape word.
   ///
   /// It is a slice, so that a word added later changes no type.
-  pub const WORDS: &'static [Self] = &[Self::Option, Self::Vec, Self::Map, Self::Members];
+  pub const WORDS: &'static [Self] = &[
+    Self::Option,
+    Self::Vec,
+    Self::Map,
+    Self::Members,
+    Self::OptionVec,
+    Self::OptionMap,
+    Self::OptionMembers,
+  ];
 
   /// The two shape words of 0.1.0.
   ///
@@ -565,6 +952,9 @@ impl ShapeWord {
       Self::Vec => "vec",
       Self::Map => "map",
       Self::Members => "members",
+      Self::OptionVec => "option_vec",
+      Self::OptionMap => "option_map",
+      Self::OptionMembers => "option_members",
     }
   }
 
@@ -572,8 +962,8 @@ impl ShapeWord {
   /// refused.
   ///
   /// `option`: `maybe_set` and `maybe_with`. `vec`: the fifteen rows of the `vec` table; `take`,
-  /// its sixteenth key, is type-blind and needs no word. `map` and `members`: the rows of their
-  /// tables, and not `take`, likewise.
+  /// its sixteenth key, is type-blind and needs no word. `map`, `members`, `option_vec`,
+  /// `option_map` and `option_members`: the rows of their tables.
   pub const fn needed_by(self) -> &'static [Family] {
     match self {
       Self::Option => &[Family::MaybeSet, Family::MaybeWith],
@@ -616,6 +1006,57 @@ impl ShapeWord {
         Family::Members(SetRow::Remove),
         Family::Members(SetRow::Retain),
       ],
+      Self::OptionVec => &[
+        Family::OptionVec(OptionVecRow::Map),
+        Family::OptionVec(OptionVecRow::MapOr),
+        Family::OptionVec(OptionVecRow::MapOrElse),
+        Family::OptionVec(OptionVecRow::IsSomeAnd),
+        Family::OptionVec(OptionVecRow::IsNoneOr),
+        Family::OptionVec(OptionVecRow::MapMut),
+        Family::OptionVec(OptionVecRow::MapEach),
+        Family::OptionVec(OptionVecRow::MapInto),
+        Family::OptionVec(OptionVecRow::OrEmpty),
+        Family::OptionVec(OptionVecRow::AsDeref),
+        Family::OptionVec(OptionVecRow::AsDerefMut),
+        Family::OptionVec(OptionVecRow::OrInsertDefault),
+        Family::OptionVec(OptionVecRow::OrInsertWith),
+        Family::OptionVec(OptionVecRow::IsNoneOrEmpty),
+        Family::OptionVec(OptionVecRow::Replace),
+        Family::OptionVec(OptionVecRow::SetNone),
+      ],
+      Self::OptionMap => &[
+        Family::OptionMap(OptionMapRow::Map),
+        Family::OptionMap(OptionMapRow::MapOr),
+        Family::OptionMap(OptionMapRow::MapOrElse),
+        Family::OptionMap(OptionMapRow::IsSomeAnd),
+        Family::OptionMap(OptionMapRow::IsNoneOr),
+        Family::OptionMap(OptionMapRow::MapMut),
+        Family::OptionMap(OptionMapRow::MapEach),
+        Family::OptionMap(OptionMapRow::MapInto),
+        Family::OptionMap(OptionMapRow::AsDeref),
+        Family::OptionMap(OptionMapRow::AsDerefMut),
+        Family::OptionMap(OptionMapRow::OrInsertDefault),
+        Family::OptionMap(OptionMapRow::OrInsertWith),
+        Family::OptionMap(OptionMapRow::IsNoneOrEmpty),
+        Family::OptionMap(OptionMapRow::Replace),
+        Family::OptionMap(OptionMapRow::SetNone),
+      ],
+      Self::OptionMembers => &[
+        Family::OptionMembers(OptionSetRow::Map),
+        Family::OptionMembers(OptionSetRow::MapOr),
+        Family::OptionMembers(OptionSetRow::MapOrElse),
+        Family::OptionMembers(OptionSetRow::IsSomeAnd),
+        Family::OptionMembers(OptionSetRow::IsNoneOr),
+        Family::OptionMembers(OptionSetRow::MapMut),
+        Family::OptionMembers(OptionSetRow::MapInto),
+        Family::OptionMembers(OptionSetRow::AsDeref),
+        Family::OptionMembers(OptionSetRow::AsDerefMut),
+        Family::OptionMembers(OptionSetRow::OrInsertDefault),
+        Family::OptionMembers(OptionSetRow::OrInsertWith),
+        Family::OptionMembers(OptionSetRow::IsNoneOrEmpty),
+        Family::OptionMembers(OptionSetRow::Replace),
+        Family::OptionMembers(OptionSetRow::SetNone),
+      ],
     }
   }
 
@@ -624,11 +1065,13 @@ impl ShapeWord {
   /// `option`: `set` and `with` take the inner type and wrap it in `Some`, and `clear` and
   /// `without` assign `None`, const where the old value has no drop glue. `vec`: `clear` and
   /// `without` truncate the list to length 0. `map` and `members`: `clear` and `without` call
-  /// `Mapping::clear` and `Set::clear`.
+  /// `Mapping::clear` and `Set::clear`. `option_vec`, `option_map` and `option_members` change no
+  /// ordinary family.
   pub const fn changes(self) -> &'static [Family] {
     match self {
       Self::Option => &[Family::Set, Family::With, Family::Clear, Family::Without],
       Self::Vec | Self::Map | Self::Members => &[Family::Clear, Family::Without],
+      Self::OptionVec | Self::OptionMap | Self::OptionMembers => &[],
     }
   }
 
@@ -637,6 +1080,7 @@ impl ShapeWord {
   /// `option`: the const storage roles `x_ref()` and `x_ref_mut()`, through `Option::as_ref`
   /// and `Option::as_mut`, and nothing else. `vec`, `map` and `members`: the rows of the word's
   /// table that are on by default (the append builder only with a singular) and `take`.
+  /// `option_vec`, `option_map` and `option_members`: the read rows of the word's table.
   pub const fn switches_on(self) -> &'static [Family] {
     match self {
       Self::Option => &[Family::Ref, Family::RefMut],
@@ -666,6 +1110,37 @@ impl ShapeWord {
         Family::Members(SetRow::Remove),
         Family::Members(SetRow::Retain),
         Family::Take,
+      ],
+      Self::OptionVec => &[
+        Family::OptionVec(OptionVecRow::Map),
+        Family::OptionVec(OptionVecRow::MapOr),
+        Family::OptionVec(OptionVecRow::MapOrElse),
+        Family::OptionVec(OptionVecRow::IsSomeAnd),
+        Family::OptionVec(OptionVecRow::IsNoneOr),
+        Family::OptionVec(OptionVecRow::MapInto),
+        Family::OptionVec(OptionVecRow::OrEmpty),
+        Family::OptionVec(OptionVecRow::AsDeref),
+        Family::OptionVec(OptionVecRow::IsNoneOrEmpty),
+      ],
+      Self::OptionMap => &[
+        Family::OptionMap(OptionMapRow::Map),
+        Family::OptionMap(OptionMapRow::MapOr),
+        Family::OptionMap(OptionMapRow::MapOrElse),
+        Family::OptionMap(OptionMapRow::IsSomeAnd),
+        Family::OptionMap(OptionMapRow::IsNoneOr),
+        Family::OptionMap(OptionMapRow::MapInto),
+        Family::OptionMap(OptionMapRow::AsDeref),
+        Family::OptionMap(OptionMapRow::IsNoneOrEmpty),
+      ],
+      Self::OptionMembers => &[
+        Family::OptionMembers(OptionSetRow::Map),
+        Family::OptionMembers(OptionSetRow::MapOr),
+        Family::OptionMembers(OptionSetRow::MapOrElse),
+        Family::OptionMembers(OptionSetRow::IsSomeAnd),
+        Family::OptionMembers(OptionSetRow::IsNoneOr),
+        Family::OptionMembers(OptionSetRow::MapInto),
+        Family::OptionMembers(OptionSetRow::AsDeref),
+        Family::OptionMembers(OptionSetRow::IsNoneOrEmpty),
       ],
     }
   }

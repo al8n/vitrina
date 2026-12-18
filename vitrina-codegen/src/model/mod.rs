@@ -17,6 +17,7 @@ mod generics;
 mod item;
 mod map;
 pub(crate) mod merge;
+mod option_collection;
 mod set;
 mod spec;
 pub(crate) mod strings;
@@ -37,6 +38,10 @@ pub use generics::GeneratedParam;
 pub(crate) use generics::{is_bare_param, is_relaxed_param, mentions_generic, relaxes_sized};
 pub use item::{DebugOut, EnumModel, ItemModel, StructModel, StructShape, ViewImpl};
 pub use map::{MapMethodSpec, MapTable};
+pub use option_collection::{
+  OptionCollection, OptionMapMethodSpec, OptionMapTable, OptionSetMethodSpec, OptionSetTable,
+  OptionVecMethodSpec, OptionVecTable,
+};
 pub use set::{SetMethodSpec, SetTable};
 pub use spec::{
   ClearSpec, Conversion, FnConversion, GetterSpec, IntoSpec, MaybeSetSpec, MaybeWithSpec, MutSpec,
@@ -46,7 +51,10 @@ pub use spec::{
 pub use strings::{AsStrSpec, FromStrMode, FromStrSpec, RenameRule};
 pub use variant::{IsSpec, TryUnwrapSpec, UnwrapSpec, VariantFamilies, VariantModel, VariantShape};
 pub use vec::{VecMethodSpec, VecTable};
-pub use words::{Family, MapRow, SetRow, ShapeWord, VariantFamily, VecKey};
+pub use words::{
+  Family, MapRow, OptionMapRow, OptionSetRow, OptionVecRow, SetRow, ShapeWord, VariantFamily,
+  VecKey,
+};
 
 #[cfg(test)]
 mod tests;

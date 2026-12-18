@@ -9,6 +9,8 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+## 0.1.2 (2026-12-18)
+
 - Provided reservation and capacity-hint methods on the container shape traits, additive for
   downstream impls:
   - `Sequence::reserve_exact(&mut self, additional: usize)` (default no-op), overridden by `Vec`

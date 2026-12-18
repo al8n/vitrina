@@ -18,7 +18,6 @@ impl<T: ?Sized> S<T> {
             ::vitrina::Member<BTreeSet<[u8; N]>>,
             Out = ::vitrina::Member<BTreeSet<[u8; r#N]>>,
         >,
-        u8: ::core::marker::Sized,
     {
         <BTreeSet<[u8; r#N]> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member)
     }

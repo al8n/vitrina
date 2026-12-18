@@ -8,6 +8,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     pub fn clear_pairs(&mut self) -> &mut Self
     where
         B: ::vitrina::Set,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::clear(&mut self.pairs);
         self
@@ -18,6 +19,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     where
         B: ::vitrina::Set,
         Self: ::core::marker::Sized,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::clear(&mut self.pairs);
         self
@@ -26,6 +28,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     pub fn take_pairs(&mut self) -> B
     where
         B: ::vitrina::__private::TakeDefault,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::__private::TakeDefault>::take_default(&mut self.pairs)
     }
@@ -33,6 +36,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     pub fn pairs_len(&self) -> ::core::primitive::usize
     where
         B: ::vitrina::Set,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::len(&self.pairs)
     }
@@ -40,6 +44,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     pub fn pairs_is_empty(&self) -> ::core::primitive::bool
     where
         B: ::vitrina::Set,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::is_empty(&self.pairs)
     }
@@ -50,6 +55,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     ) -> ::core::primitive::bool
     where
         B: ::vitrina::SetLookup<__VitrinaI>,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::SetLookup<__VitrinaI>>::contains(&self.pairs, __vitrina_member)
     }
@@ -65,7 +71,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
             (W<'a, T>, W<'b, T>, ()),
             Out = ::vitrina::Member<B>,
         >,
-        for<'__vitrina_0> W<'__vitrina_0, T>: ::core::marker::Sized,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::insert(&mut self.pairs, __vitrina_member)
     }
@@ -79,8 +85,8 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
             (W<'a, T>, W<'b, T>, ()),
             Out = ::vitrina::Member<B>,
         >,
-        for<'__vitrina_0> W<'__vitrina_0, T>: ::core::marker::Sized,
         Self: ::core::marker::Sized,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::insert(&mut self.pairs, __vitrina_member);
         self
@@ -97,7 +103,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
             (W<'a, T>, W<'b, T>, ()),
             Out = ::vitrina::Member<B>,
         >,
-        for<'__vitrina_0> W<'__vitrina_0, T>: ::core::marker::Sized,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::extend_from(&mut self.pairs, __vitrina_iter);
         self
@@ -109,6 +115,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     ) -> ::core::primitive::bool
     where
         B: ::vitrina::SetLookup<__VitrinaI>,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::SetLookup<
             __VitrinaI,
@@ -127,7 +134,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
             (W<'a, T>, W<'b, T>, ()),
             Out = ::vitrina::Member<B>,
         >,
-        for<'__vitrina_0> W<'__vitrina_0, T>: ::core::marker::Sized,
+        T: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::retain(&mut self.pairs, __vitrina_f);
         self
@@ -136,6 +143,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     pub fn clear_arrays(&mut self) -> &mut Self
     where
         M: ::vitrina::Mapping,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::clear(&mut self.arrays);
         self
@@ -146,6 +154,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     where
         M: ::vitrina::Mapping,
         Self: ::core::marker::Sized,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::clear(&mut self.arrays);
         self
@@ -154,6 +163,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     pub fn take_arrays(&mut self) -> M
     where
         M: ::vitrina::__private::TakeDefault,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::__private::TakeDefault>::take_default(&mut self.arrays)
     }
@@ -161,6 +171,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     pub fn arrays_len(&self) -> ::core::primitive::usize
     where
         M: ::vitrina::Mapping,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::len(&self.arrays)
     }
@@ -168,6 +179,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     pub fn arrays_is_empty(&self) -> ::core::primitive::bool
     where
         M: ::vitrina::Mapping,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::is_empty(&self.arrays)
     }
@@ -181,7 +193,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<[A<'b, T>; 1], Out = ::vitrina::Value<M>>,
-        for<'__vitrina_0> A<'__vitrina_0, T>: ::core::marker::Sized,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::MapLookup<__VitrinaI>>::get(&self.arrays, __vitrina_key)
     }
@@ -195,7 +207,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<[A<'b, T>; 1], Out = ::vitrina::Value<M>>,
-        for<'__vitrina_0> A<'__vitrina_0, T>: ::core::marker::Sized,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::MapLookup<__VitrinaI>>::get_mut(&mut self.arrays, __vitrina_key)
     }
@@ -206,6 +218,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     ) -> ::core::primitive::bool
     where
         M: ::vitrina::MapLookup<__VitrinaI>,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::MapLookup<
             __VitrinaI,
@@ -226,7 +239,6 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         ::vitrina::__private::KeyCtx<
             Self,
         >: ::vitrina::__private::Witness<[A<'a, T>; 1], Out = ::vitrina::Key<M>>,
-        for<'__vitrina_0> A<'__vitrina_0, T>: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
             (::vitrina::__private::ValueCtx<Self>,),
@@ -234,6 +246,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<[A<'b, T>; 1], Out = ::vitrina::Value<M>>,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::insert(
             &mut self.arrays,
@@ -257,7 +270,6 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         ::vitrina::__private::KeyCtx<
             Self,
         >: ::vitrina::__private::Witness<[A<'a, T>; 1], Out = ::vitrina::Key<M>>,
-        for<'__vitrina_0> A<'__vitrina_0, T>: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
             (::vitrina::__private::ValueCtx<Self>,),
@@ -266,6 +278,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
             Self,
         >: ::vitrina::__private::Witness<[A<'b, T>; 1], Out = ::vitrina::Value<M>>,
         Self: ::core::marker::Sized,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::insert(
             &mut self.arrays,
@@ -290,7 +303,6 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         ::vitrina::__private::KeyCtx<
             Self,
         >: ::vitrina::__private::Witness<[A<'a, T>; 1], Out = ::vitrina::Key<M>>,
-        for<'__vitrina_0> A<'__vitrina_0, T>: ::core::marker::Sized,
         ::vitrina::__private::Via<
             ::vitrina::Value<M>,
             (::vitrina::__private::ValueCtx<Self>,),
@@ -298,6 +310,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<[A<'b, T>; 1], Out = ::vitrina::Value<M>>,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::extend_from(&mut self.arrays, __vitrina_iter);
         self
@@ -316,7 +329,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<[A<'b, T>; 1], Out = ::vitrina::Value<M>>,
-        for<'__vitrina_0> A<'__vitrina_0, T>: ::core::marker::Sized,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::MapLookup<__VitrinaI>>::remove(&mut self.arrays, __vitrina_key)
     }
@@ -333,10 +346,10 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         ::vitrina::__private::KeyCtx<
             Self,
         >: ::vitrina::__private::Witness<[A<'a, T>; 1], Out = ::vitrina::Key<M>>,
-        for<'__vitrina_0> A<'__vitrina_0, T>: ::core::marker::Sized,
         ::vitrina::__private::ValueCtx<
             Self,
         >: ::vitrina::__private::Witness<[A<'b, T>; 1], Out = ::vitrina::Value<M>>,
+        T: ::core::marker::Sized,
     {
         <M as ::vitrina::Mapping>::retain(&mut self.arrays, __vitrina_f);
         self

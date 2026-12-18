@@ -271,23 +271,28 @@ impl Default for VecShape {
 /// A row that holds a key or value by value requires it to be `Sized`, and bounds it itself only in
 /// an item that declares a parameter `?Sized`, which a bound such as `M: Mapping<Key = K>` with
 /// `K: ?Sized` can make it; a lookup and `retain` hold them behind references and bound none. An
-/// item with no `?Sized` parameter whose bound makes a key or value an associated type declared
-/// `?Sized`, such as `M: Mapping<Key = P::Target>`, needs `P::Target: Sized` of its own. For stated
-/// types rows also bound nested elements whose well-formedness needs `Sized`, such as `T` in
-/// `[T; 2]` or `Box<[T]>`, higher-ranked over their lifetimes, so `W<'a, T>` beside `W<'b, T>`
-/// gives one bound; an associated type keeps its own lifetimes. They also preserve explicit
-/// reference requirements when the referent and lifetime can be named outside their binder, such as
-/// `T: 'a` for `&'a T`. A bound cannot carry a lifetime out of its signature. A path within a
-/// signature can hide such a lifetime, including an unqualified `u8` that could be an alias; write
-/// `::core::primitive::u8` or supply a field or row bound when required. Requirements imposed by a
-/// nominal type's own declaration must also be supplied by the caller. User-written bounds are not
-/// inspected for structural requirements: for example, a bound `F: Set<Member = [T; 2]>` with
-/// `T: ?Sized` also needs a field or row bound `T: Sized`.
+/// item with no `?Sized` parameter whose bound makes a key or value a type that may be unsized,
+/// such as `M: Mapping<Key = (u8, P::Target)>`, needs `P::Target: Sized` of its own. For stated
+/// types, where a nested element's well-formedness needs `Sized`, rows bound a type parameter
+/// declared `?Sized`, such as `T` in `[T; 2]` or `Box<[T]>`, and nothing else. An associated type,
+/// an alias that hides one, a wrapper over a `?Sized` parameter or a tuple whose last element is
+/// one of these takes the user's bound at its own lifetimes, such as `W<'a, T>: Sized` on the
+/// field; without it rustc reports E0277 for the type that may be unsized. Two such bounds that
+/// differ only in a lifetime, or on two aliases of one type, can be two candidates (E0282): bound
+/// the type inside them once instead. They also preserve explicit reference requirements when the
+/// referent and lifetime can be named outside their binder, such as `T: 'a` for `&'a T`. A bound
+/// cannot carry a lifetime out of its signature. A path within a signature can hide such a
+/// lifetime, including an unqualified `u8` that could be an alias; write `::core::primitive::u8` or
+/// supply a field or row bound when required. Requirements imposed by a nominal type's own
+/// declaration must also be supplied by the caller. User-written bounds are not inspected for
+/// structural requirements: for example, a bound `F: Set<Member = [T; 2]>` with `T: ?Sized` also
+/// needs a field or row bound `T: Sized`.
 ///
 /// A row writes a predicate of its own on the field's type: a lookup on any field,
 /// `MapLookup<__VitrinaI>`, whose supertrait is `Mapping`, and the other rows, `clear` and
 /// `without`, `Mapping`, on a field whose type names a parameter of the item in a path's first
-/// segment or as a lifetime, or may name one through `Self` or a macro. A bound among the item's
+/// segment, a const parameter only alone, or as a lifetime outside an expression's labels, or may
+/// name one through `Self` or a macro. A bound among the item's
 /// where-clause or the field's or the row's bounds on the same type, for `Mapping` or `MapLookup`
 /// directly or through a supertrait, is a second where-clause candidate to the trait solver of Rust
 /// 1.87 to at least 1.100.1 unless it is the same predicate, and rustc reports E0283 or E0284 at

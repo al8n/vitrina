@@ -555,43 +555,49 @@ use vitrina_codegen::ItemModel;
 ///   - a user-written table bound with a nested unsized parameter, such as
 ///     `F: Set<Member = [T; 2]>` with `T: ?Sized`: add `T: Sized` to the same field or row, since
 ///     generated bounds do not inspect user-written equalities;
-///   - a key, value or member that a bound makes an associated type declared `?Sized`, such as
-///     `M: Mapping<Key = P::Target>`, in an item with no `?Sized` parameter. A row bounds a key,
-///     value or member `Sized` only in an item that declares a `?Sized` parameter, so add
-///     `bound = "P::Target: Sized"`, or the same predicate in the item's `where` (E0277);
+///   - a part of a key, value or member that may be unsized and is not a type parameter declared
+///     `?Sized` (E0277, naming the type in it that may be). A row bounds `Sized` only such a
+///     parameter, where a stated type's element needs it, and, in an item that declares one, the
+///     key, value or member it holds by value. Any other such part takes your bound, at its own
+///     lifetimes, on the field, the item or each row that names it: an associated type,
+///     `<P as Tr<'a>>::Out`; an alias that hides one; a wrapper over a `?Sized` parameter,
+///     `W<'a, T>`; a tuple whose last element is one of these; and a key, value or member that a
+///     bound makes such a type, as `M: Mapping<Key = (u8, P::Target)>` does in an item with no
+///     `?Sized` parameter. Write, for instance, `bound = "W<'a, T>: Sized"` or
+///     `bound = "P::Target: Sized"`. An associated type that its trait declares `Sized` needs none.
+///     Where two such parts differ only in a lifetime, or are two aliases of one type, bound the
+///     type inside them once, `T: Sized` or `P::Target: Sized`: a bound on each can be two
+///     candidates to the solver (E0282);
 ///   - `take` on a map or set whose hasher has no `Default` (E0277): write `map(take = false)` or
 ///     `members(take = false)`;
 ///   - a second, different predicate on a `map` or `members` field's type, for a trait its rows
 ///     require (E0283 or E0284 at the generated method). A row writes its own: a lookup row
 ///     `MapLookup` or `SetLookup`, whose supertrait is `Mapping` or `Set`, on any field, and the
 ///     other rows, `clear` and `without`, `Mapping` or `Set` on a field whose type names a
-///     parameter of the item in a path's first segment or as a lifetime, or may name one through
-///     `Self` or a macro. A predicate in the item's `where` or a field's or row's `bound` on the
-///     same type, for one of these traits directly or through a supertrait, is a second
-///     where-clause candidate to the trait solver of Rust 1.87 to at least 1.100.1 unless it is the
-///     same predicate: spellings that resolve to one type merge, but each written occurrence of a
-///     higher-ranked type, a callback such as `fn(&str)` or `Box<dyn Fn(&str)>`, is a type of its
-///     own, and a predicate with its own `for<>` binder, such as
-///     `for<'x> BTreeMap<&'x str, u8>: Mapping` beside a field `BTreeMap<&'a str, u8>`, is another
-///     predicate. The next-generation solver, nightly's default, accepts the code. Name a callback
-///     type through one alias, `type Callback = fn(&str);`, in the field and the predicate; write
-///     the predicate as the field's type is written; or drop a predicate the item does not need. In
-///     an item that declares a parameter `?Sized`, the only kind whose rows bound a key, value or
-///     member `Sized` themselves, Rust 1.87 to 1.89 also fail with E0282 on a field whose type
-///     writes out a higher-ranked type, at a row that holds one of its projections, `Key<F>`,
-///     `Value<F>` or `Member<F>`, by value, when a predicate's subject is that projection: 1.87 at
-///     every such row, except a map's Insert, With and Extend on concrete storage; 1.88 also accepts
-///     a set's rows on concrete storage; 1.89 refuses only Insert and With and a map's Extend under
+///     parameter of the item in a path's first segment, a const parameter only alone, or as a
+///     lifetime outside an expression's labels, or may name one through `Self` or a macro. A
+///     predicate in the item's `where` or a field's or row's `bound` on the same type, for one of
+///     these traits directly or through a supertrait, is a second where-clause candidate to the
+///     trait solver of Rust 1.87 to at least 1.100.1 unless it is the same predicate: spellings
+///     that resolve to one type merge, but each written occurrence of a higher-ranked type, a
+///     callback such as `fn(&str)` or `Box<dyn Fn(&str)>`, is a type of its own, and a predicate
+///     with its own `for<>` binder, such as `for<'x> BTreeMap<&'x str, u8>: Mapping` beside a field
+///     `BTreeMap<&'a str, u8>`, is another predicate. The next-generation solver, nightly's
+///     default, accepts the code. Name a callback type through one alias,
+///     `type Callback = fn(&str);`, in the field and the predicate; write the predicate as the
+///     field's type is written; or drop a predicate the item does not need. In an item that
+///     declares a parameter `?Sized`, the only kind whose rows bound a key, value or member `Sized`
+///     themselves, Rust 1.87 to 1.89 also fail with E0282 on a field whose type writes out a
+///     higher-ranked type, at a row that holds one of its projections, `Key<F>`, `Value<F>` or
+///     `Member<F>`, by value, when a predicate's subject is that projection: 1.87 at every such
+///     row, except a map's Insert, With and Extend on concrete storage; 1.88 also accepts a set's
+///     rows on concrete storage; 1.89 refuses only Insert and With and a map's Extend under
 ///     `Key<F>` on generic storage, and Remove under `Value<F>`. 1.95 and later accept these, and
 ///     the alias avoids them;
-///   - on Rust 1.87 alone, two `Sized` requirements that differ only in a lifetime (E0282): in an
-///     item that declares a parameter `?Sized`, a map whose key and value its bounds make two such
-///     types, as `M: Mapping<Key = (&'a (), T), Value = (&'b (), T)>` does, at Insert, With and
-///     Extend; and a stated key, value or member that needs one associated type `Sized` at two
-///     lifetimes, as `(<P as Tr<'a>>::Out, <P as Tr<'b>>::Out, ())` does. An associated type keeps
-///     its lifetimes, since a bound over them would ask for the trait at every lifetime. Use one
-///     lifetime, or, when the trait holds at every lifetime, name the associated type through an
-///     alias, `type Out<'x, P> = <P as Tr<'x>>::Out;`;
+///   - on Rust 1.87 alone, in an item that declares a parameter `?Sized`, a map whose bounds make
+///     its key and value two types that differ only in a lifetime, as
+///     `M: Mapping<Key = (&'a (), T), Value = (&'b (), T)>` does, at Insert, With and Extend
+///     (E0282): use one lifetime;
 ///   - a `const` getter through the view traits on a field whose type is a projection,
 ///     `T::NonNull`, which does not normalise there: pin the view with `get(by = ref)`.
 #[proc_macro_derive(View, attributes(view))]

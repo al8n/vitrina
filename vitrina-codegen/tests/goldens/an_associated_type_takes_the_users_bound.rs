@@ -8,6 +8,7 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
     pub fn take_pairs(&mut self) -> B
     where
         B: ::vitrina::__private::TakeDefault,
+        <P as Tr<'a>>::Out: ::core::marker::Sized,
     {
         <B as ::vitrina::__private::TakeDefault>::take_default(&mut self.pairs)
     }
@@ -35,8 +36,8 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
             (<P as Tr<'a>>::Out, u8),
             Out = ::vitrina::Member<B>,
         >,
-        <P as Tr<'a>>::Out: ::core::marker::Sized,
         Self: ::core::marker::Sized,
+        <P as Tr<'a>>::Out: ::core::marker::Sized,
     {
         <B as ::vitrina::Set>::insert(&mut self.pairs, __vitrina_member);
         self
@@ -64,6 +65,7 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
     ) -> ::core::primitive::bool
     where
         B: ::vitrina::SetLookup<__VitrinaI>,
+        <P as Tr<'a>>::Out: ::core::marker::Sized,
     {
         <B as ::vitrina::SetLookup<
             __VitrinaI,
@@ -91,6 +93,7 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
     pub fn take_wrapped(&mut self) -> C
     where
         C: ::vitrina::__private::TakeDefault,
+        <P as Tr<'a>>::Out: ::core::marker::Sized,
     {
         <C as ::vitrina::__private::TakeDefault>::take_default(&mut self.wrapped)
     }
@@ -105,7 +108,7 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
             (W<'a, <P as Tr<'a>>::Out>, W<'b, <P as Tr<'a>>::Out>, ()),
             Out = ::vitrina::Member<C>,
         >,
-        for<'__vitrina_0> W<'__vitrina_0, <P as Tr<'a>>::Out>: ::core::marker::Sized,
+        <P as Tr<'a>>::Out: ::core::marker::Sized,
     {
         <C as ::vitrina::Set>::insert(&mut self.wrapped, __vitrina_member)
     }
@@ -118,8 +121,8 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
             (W<'a, <P as Tr<'a>>::Out>, W<'b, <P as Tr<'a>>::Out>, ()),
             Out = ::vitrina::Member<C>,
         >,
-        for<'__vitrina_0> W<'__vitrina_0, <P as Tr<'a>>::Out>: ::core::marker::Sized,
         Self: ::core::marker::Sized,
+        <P as Tr<'a>>::Out: ::core::marker::Sized,
     {
         <C as ::vitrina::Set>::insert(&mut self.wrapped, __vitrina_member);
         self
@@ -135,7 +138,7 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
             (W<'a, <P as Tr<'a>>::Out>, W<'b, <P as Tr<'a>>::Out>, ()),
             Out = ::vitrina::Member<C>,
         >,
-        for<'__vitrina_0> W<'__vitrina_0, <P as Tr<'a>>::Out>: ::core::marker::Sized,
+        <P as Tr<'a>>::Out: ::core::marker::Sized,
     {
         <C as ::vitrina::Set>::extend_from(&mut self.wrapped, __vitrina_iter);
         self
@@ -147,6 +150,7 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
     ) -> ::core::primitive::bool
     where
         C: ::vitrina::SetLookup<__VitrinaI>,
+        <P as Tr<'a>>::Out: ::core::marker::Sized,
     {
         <C as ::vitrina::SetLookup<
             __VitrinaI,
@@ -165,7 +169,7 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
             (W<'a, <P as Tr<'a>>::Out>, W<'b, <P as Tr<'a>>::Out>, ()),
             Out = ::vitrina::Member<C>,
         >,
-        for<'__vitrina_0> W<'__vitrina_0, <P as Tr<'a>>::Out>: ::core::marker::Sized,
+        <P as Tr<'a>>::Out: ::core::marker::Sized,
     {
         <C as ::vitrina::Set>::retain(&mut self.wrapped, __vitrina_f);
         self

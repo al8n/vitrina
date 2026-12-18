@@ -67,6 +67,24 @@ pub trait Mapping {
       self.insert(key, value);
     }
   }
+
+  /// Reserves capacity for at least `additional` more entries to be inserted.
+  ///
+  /// This is an advisory hint, never a correctness requirement: a caller must not rely on a
+  /// specific post-call capacity, and a map that does not pre-allocate (such as a tree map) may
+  /// leave it as a no-op. The provided body does nothing.
+  ///
+  /// `HashMap` (std) and `IndexMap` (feature `indexmap_2`) override it with their own `reserve`.
+  /// `BTreeMap` keeps the default no-op.
+  ///
+  /// # Panics
+  ///
+  /// Implementations that allocate (such as `HashMap` and `IndexMap`) may panic when the new
+  /// capacity overflows `usize` or exceeds `isize::MAX` bytes, as their inherent `reserve` does.
+  /// Callers reading an untrusted length should bound `additional` before calling this method.
+  fn reserve(&mut self, additional: usize) {
+    let _ = additional;
+  }
 }
 
 /// The type of a key that [`Mapping`] names.
@@ -133,6 +151,10 @@ where
 
   fn extend_from<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) {
     <HashMap<K, V, S> as Extend<(K, V)>>::extend(self, iter)
+  }
+
+  fn reserve(&mut self, additional: usize) {
+    HashMap::<K, V, S>::reserve(self, additional)
   }
 }
 
@@ -316,6 +338,10 @@ where
 
   fn extend_from<I: IntoIterator<Item = (K, V)>>(&mut self, iter: I) {
     <IndexMap<K, V, S> as Extend<(K, V)>>::extend(self, iter)
+  }
+
+  fn reserve(&mut self, additional: usize) {
+    IndexMap::<K, V, S>::reserve(self, additional)
   }
 }
 

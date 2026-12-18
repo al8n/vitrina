@@ -9,6 +9,17 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+- Provided reservation and capacity-hint methods on the container shape traits, additive for
+  downstream impls:
+  - `Sequence::reserve_exact(&mut self, additional: usize)` (default no-op), overridden by `Vec`
+    and `SmallVec` (`smallvec_1`) to forward to their inherent `reserve_exact`; `ArrayVec`
+    (`arrayvec_0_7`) keeps the default no-op.
+  - `Sequence::remaining_capacity(&self) -> Option<usize>` (default `None`, meaning the container
+    grows), overridden by `ArrayVec` (`arrayvec_0_7`) to return `Some(self.capacity() - self.len())`.
+  - `Mapping::reserve(&mut self, additional: usize)` and `Set::reserve(&mut self, additional: usize)`
+    (default no-op), overridden by `HashMap` and `HashSet` under `std`, and by `IndexMap` and
+    `IndexSet` under `indexmap_2`; `BTreeMap` and `BTreeSet` keep the default no-op.
+
 ## 0.1.1 (2026-12-18)
 
 - `Nullness<S>`, the non-null form of a type argument that a schema passes, which GraphQL writes

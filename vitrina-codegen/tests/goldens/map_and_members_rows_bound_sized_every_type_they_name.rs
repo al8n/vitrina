@@ -37,9 +37,9 @@ impl<
     /// Takes `tags` out, leaving its default value.
     pub fn take_tags(&mut self) -> B
     where
-        B: ::core::default::Default,
+        B: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.tags)
+        <B as ::vitrina::__private::TakeDefault>::take_default(&mut self.tags)
     }
     /// Returns the number of members of `tags`.
     pub fn tags_len(&self) -> ::core::primitive::usize
@@ -144,9 +144,9 @@ impl<
     /// Takes `index` out, leaving its default value.
     pub fn take_index(&mut self) -> M
     where
-        M: ::core::default::Default,
+        M: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.index)
+        <M as ::vitrina::__private::TakeDefault>::take_default(&mut self.index)
     }
     /// Returns the number of entries in `index`.
     pub fn index_len(&self) -> ::core::primitive::usize

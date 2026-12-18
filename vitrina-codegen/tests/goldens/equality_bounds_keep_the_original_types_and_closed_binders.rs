@@ -10,7 +10,10 @@ impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
     where
         BTreeMap<u8, Box<dyn Fn(u8)>>: ::vitrina::Mapping<Value = Box<dyn Fn(T)>>,
     {
-        ::core::mem::take(&mut self.m)
+        <BTreeMap<
+            u8,
+            Box<dyn Fn(u8)>,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.m)
     }
     /// Inserts `value` under `key` in `m`, and returns the value it replaces, if any.
     pub fn insert_entry(
@@ -36,7 +39,7 @@ impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
     }
     /// Takes `s` out, leaving its default value.
     pub fn take_s(&mut self) -> BTreeSet<u8> {
-        ::core::mem::take(&mut self.s)
+        <BTreeSet<u8> as ::vitrina::__private::TakeDefault>::take_default(&mut self.s)
     }
     /// Adds `member` to `s`, and returns whether it was not there.
     pub fn insert_member(
@@ -59,7 +62,9 @@ impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
             for<'a> fn([W<'a, u8>; 2]),
         >: ::vitrina::Set<Member = for<'a> fn([W<'r#a, T>; 2])>,
     {
-        ::core::mem::take(&mut self.n)
+        <BTreeSet<
+            for<'a> fn([W<'a, u8>; 2]),
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.n)
     }
     /// Adds `member` to `n`, and returns whether it was not there.
     pub fn insert_function(

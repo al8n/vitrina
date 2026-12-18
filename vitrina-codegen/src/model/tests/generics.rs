@@ -17,6 +17,10 @@ fn mentions(ty: Type) -> bool {
   field("x", ty).mentions_param(&generics())
 }
 
+fn names_for_tables(ty: Type) -> bool {
+  field("x", ty).names_item_param(&generics())
+}
+
 #[test]
 fn a_bare_generic_is_one_type_parameter() {
   assert!(bare(parse_quote!(T)));
@@ -128,6 +132,62 @@ fn type_macro_and_self_projection_mention_param_when_generic() {
     assert!(
       !field("x", ty.clone()).mentions_param(&Generics::default()),
       "concrete item stays unguarded: {}",
+      quote::quote!(#ty)
+    );
+  }
+}
+
+#[test]
+fn the_tables_read_negation_and_qualified_paths_precisely() {
+  // A `!` begins a macro call only after the macro's name, and a path names a parameter only when
+  // its first segment does.
+  for ty in [
+    parse_quote!([u8; !(usize::MAX)]),
+    parse_quote!([u8; !usize::MAX]),
+    parse_quote!([u8; if !(true) { 1 } else { 2 }]),
+    parse_quote!([u8; crate::T]),
+    parse_quote!([u8; self::T]),
+    parse_quote!([u8; super::T]),
+    parse_quote!([u8; ::N]),
+    parse_quote!([u8; <X as Y>::N]),
+    parse_quote!(BTreeMap<[u8; !(usize::MAX)], fn(&str)>),
+    parse_quote!(BTreeMap<[u8; crate::T], fn(&str)>),
+  ] {
+    let ty: Type = ty;
+    assert!(!names_for_tables(ty.clone()), "{}", quote::quote!(#ty));
+  }
+  for ty in [
+    parse_quote!([u8; N]),
+    parse_quote!([u8; !N]),
+    parse_quote!([u8; T::LEN]),
+    parse_quote!([u8; <T as Trait>::LEN]),
+    parse_quote!([u8; size_of::<T>()]),
+    parse_quote!([u8; zero!()]),
+    parse_quote!([u8; r#zero!()]),
+    parse_quote!([u8; path::zero!()]),
+    parse_quote!(Vec<T>),
+    parse_quote!(&'a str),
+    parse_quote!([u8; Self::LEN]),
+    parse_quote!(field_ty!()),
+  ] {
+    let ty: Type = ty;
+    assert!(names_for_tables(ty.clone()), "{}", quote::quote!(#ty));
+  }
+}
+
+#[test]
+fn the_other_families_keep_the_conservative_reading() {
+  // 0.1.0's reading, which every family but the tables keeps: any `!` before a group, and any
+  // identifier of a parameter, may name one.
+  let generics = generics();
+  for ty in [
+    parse_quote!([u8; !(usize::MAX)]),
+    parse_quote!([u8; crate::T]),
+  ] {
+    let ty: Type = ty;
+    assert!(
+      field("x", ty.clone()).mentions_generic(&generics),
+      "{}",
       quote::quote!(#ty)
     );
   }

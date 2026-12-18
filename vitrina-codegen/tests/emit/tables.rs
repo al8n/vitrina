@@ -4,7 +4,7 @@
 use syn::{Generics, WherePredicate, parse_quote};
 use vitrina_codegen::{
   ClearSpec, Families, Family, FieldModel, FieldShape, MapRow, MapShape, SetRow, SetShape,
-  StructModel, WithoutSpec,
+  StructModel, VecShape, WithoutSpec,
 };
 
 use super::common::{golden, ident, model, named, ty, with_families};
@@ -1837,4 +1837,181 @@ fn concrete_callback_storage_through_an_alias_takes_a_field_equality() {
     4
   );
   assert!(!compact.contains("BTreeMap<u8,Closed>:::vitrina::Mapping,"));
+}
+
+/// The text of the method `name` in `text`, up to the next method, without whitespace.
+fn method_text(text: &str, name: &str) -> String {
+  let rest = text
+    .split(&format!("pub fn {name}"))
+    .nth(1)
+    .unwrap_or_else(|| panic!("no method {name}"));
+  without_whitespace(rest.split("pub fn ").next().unwrap())
+}
+
+#[test]
+fn tuple_elements_bound_only_the_part_that_can_be_unsized() {
+  // A tuple is `Sized` when its last element is, so a nested tuple that must be `Sized` bounds its
+  // last element, `T`, and never the whole tuple: `(&'a T, T): Sized` beside `(&'b T, T): Sized`
+  // would leave rustc unable to infer a lifetime (E0282). A reference needs no bound; its
+  // referent keeps the outlives requirement.
+  let pairs = only_members_rows(
+    named("pairs", "B"),
+    SetShape::new()
+      .with_singular(ident("pair"))
+      .with_member(ty("((&'a T, T), (&'b T, T), ())")),
+    &[SetRow::Insert],
+  );
+  let arrays = only_map_rows(
+    named("arrays", "M"),
+    MapShape::new()
+      .with_singular(ident("array"))
+      .with_key(ty("[(&'a T, T); 1]"))
+      .with_value(ty("[(&'b T, T); 1]")),
+    &[MapRow::Insert],
+  );
+  let marker = with_families(
+    named(
+      "marker",
+      "::core::marker::PhantomData<(&'a (), &'b (), *const T)>",
+    ),
+    |families| families.with_skip_all(true),
+  );
+  let text = golden(
+    "tuple_elements_bound_only_the_part_that_can_be_unsized",
+    &model(vec![pairs, arrays, marker]).with_generics(parse_quote!(<'a, 'b, T: ?Sized, B, M>)),
+  );
+  for method in ["insert_pair", "insert_array"] {
+    let compact = method_text(&text, method);
+    assert!(compact.contains(",T:::core::marker::Sized,"), "{method}");
+    assert!(
+      compact.contains(",T:'a,") && compact.contains(",T:'b,"),
+      "{method}"
+    );
+    for whole in [
+      "(&'aT,T):::core",
+      "(&'bT,T):::core",
+      "&'aT:::core",
+      "&'bT:::core",
+    ] {
+      assert!(!compact.contains(whole), "{method} bounds {whole}");
+    }
+  }
+}
+
+#[test]
+fn table_take_goes_through_the_runtime_helper() {
+  // `take` on a `map` or `members` field asks for `TakeDefault`, whose one impl covers every
+  // `T: Default`, so its clause never repeats the item's own `Default` predicate: written out
+  // twice, `fn(&str)` makes them two candidates (E0283). A `vec` field takes as 0.1.0 does.
+  let entries = map_field(
+    named("entries", "BTreeMap<K, fn(&str)>"),
+    MapShape::new().with_singular(ident("entry")),
+    &[],
+    true,
+  );
+  let members = members_field(
+    named("members", "BTreeSet<(K, fn(&str))>"),
+    SetShape::new().with_singular(ident("member")),
+    &[],
+    true,
+  );
+  let fixed = map_field(
+    named("fixed", "BTreeMap<u8, u8>"),
+    MapShape::new().with_singular(ident("fixed")),
+    &[],
+    false,
+  );
+  let items = named("items", "Vec<K>").with_shape(FieldShape::Vec(VecShape::new()));
+  let mut generics: Generics = parse_quote!(<K: Ord>);
+  let predicates = &mut generics.make_where_clause().predicates;
+  predicates.push(parse_quote!(BTreeMap<K, fn(&str)>: ::core::default::Default));
+  predicates.push(parse_quote!(BTreeSet<(K, fn(&str))>: ::core::default::Default));
+  let text = golden(
+    "table_take_goes_through_the_runtime_helper",
+    &model(vec![entries, members, fixed, items]).with_generics(generics),
+  );
+  for (method, storage) in [
+    ("take_entries", "BTreeMap<K,fn(&str)>"),
+    ("take_members", "BTreeSet<(K,fn(&str))>"),
+  ] {
+    let compact = method_text(&text, method);
+    assert!(
+      compact.contains(&format!("{storage}:::vitrina::__private::TakeDefault")),
+      "{method}"
+    );
+    assert!(!compact.contains("::core::default::Default"), "{method}");
+    assert!(compact.contains("::vitrina::__private::TakeDefault>::take_default("));
+  }
+  let fixed = method_text(&text, "take_fixed");
+  assert!(
+    !fixed.contains("where"),
+    "concrete storage carries no clause"
+  );
+  assert!(fixed.contains("::vitrina::__private::TakeDefault>::take_default("));
+  let items = method_text(&text, "take_items");
+  assert!(items.contains("Vec<K>:::core::default::Default"));
+  assert!(items.contains("::core::mem::take("));
+}
+
+#[test]
+fn negation_and_qualified_constants_name_no_parameter() {
+  // `!(usize::MAX)` is a negation, and `self::T` a path whose first segment is no parameter, so
+  // neither field names the item's `T`: their rows, `clear`, `without` and `take` write no storage
+  // predicate beside the item's own `Mapping`, which on callback storage would be a second
+  // candidate (E0283). A lookup still writes `MapLookup`, so the lookups stay off here.
+  let field = |name: &str, storage: &str| {
+    let mut field = map_field(
+      named(name, storage),
+      MapShape::new().with_singular(ident(name)),
+      &[MapRow::Len, MapRow::IsEmpty],
+      true,
+    );
+    for row in [
+      MapRow::Get,
+      MapRow::GetMut,
+      MapRow::ContainsKey,
+      MapRow::Remove,
+    ] {
+      field
+        .families_mut()
+        .map_mut()
+        .row_mut(row)
+        .set_enabled(false);
+    }
+    field
+  };
+  let negated = field("negated", "BTreeMap<[u8; !(usize::MAX)], fn(&str)>");
+  let qualified = field("qualified", "BTreeMap<[u8; self::T], fn(&str)>");
+  let marker = with_families(
+    named("marker", "::core::marker::PhantomData<T>"),
+    |families| families.with_skip_all(true),
+  );
+  let mut generics: Generics = parse_quote!(<T>);
+  let predicates = &mut generics.make_where_clause().predicates;
+  predicates.push(parse_quote!(BTreeMap<[u8; !(usize::MAX)], fn(&str)>: ::vitrina::Mapping));
+  predicates.push(parse_quote!(BTreeMap<[u8; self::T], fn(&str)>: ::vitrina::Mapping));
+  let text = golden(
+    "negation_and_qualified_constants_name_no_parameter",
+    &model(vec![negated, qualified, marker]).with_generics(generics),
+  );
+  for method in [
+    "negated_len",
+    "negated_is_empty",
+    "insert_negated",
+    "negated_extend",
+    "negated_retain",
+    "clear_negated",
+    "take_negated",
+    "qualified_len",
+    "insert_qualified",
+    "clear_qualified",
+    "take_qualified",
+  ] {
+    let compact = method_text(&text, method);
+    assert!(
+      !compact.contains("fn(&str)>:::vitrina::Mapping"),
+      "{method}"
+    );
+    assert!(!compact.contains("__private::TakeDefault,"), "{method}");
+  }
 }

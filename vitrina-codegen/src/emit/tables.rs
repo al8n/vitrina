@@ -5,15 +5,17 @@
 //! and carries `F: MapLookup<__VitrinaI>` or `F: SetLookup<__VitrinaI>` on every field, so that a
 //! form the key does not borrow as refuses the call and never the struct.
 //!
-//! A non-lookup row carries the field's shape trait when the field mentions an item parameter;
-//! lookup rows always carry the lookup trait. A stated type is equated to the associated type
+//! A non-lookup row carries the field's shape trait when the field's type names an item
+//! parameter, read precisely (`FieldModel::names_item_param`); lookup rows always carry the lookup
+//! trait. A stated type is equated to the associated type
 //! through a context-dependent identity witness. This leaves name and projection resolution to
 //! rustc, while requiring an exact match instead of a coercion. Signatures use the associated type
 //! aliases whether the model states a type or not.
 //!
 //! Each row bounds its named associated types `Sized` through that witness. For stated types it
-//! also bounds the nested elements whose well-formedness requires `Sized` and the referents of
-//! explicit references, except where the bound would let a bound lifetime escape.
+//! also bounds the part that can be unsized of each nested element whose well-formedness requires
+//! `Sized`, and the referents of explicit references, except where the bound would let a bound
+//! lifetime escape.
 
 use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::{ToTokens, quote};
@@ -146,7 +148,7 @@ impl Scope<'_> {
 
 /// The bounds the well-formedness of `ty` needs, wherever it nests: an array's or a slice's
 /// element, each element of a tuple but the last, and each parenthesized trait argument but the
-/// last must be `Sized`. rustc refuses an unsized one even where the type is only borrowed, or
+/// last must be `Sized`, which [`sized_part`] bounds through the part that can be unsized. rustc refuses an unsized one even where the type is only borrowed, or
 /// inside a function pointer, and `[T; 2]: Sized` does not bound `T`. A referent must outlive its
 /// reference when both can be named outside their binders. Bare function-pointer arguments and
 /// returns, other type arguments, and associated type bindings do not themselves ask for `Sized`.
@@ -264,15 +266,37 @@ fn bounds_well_formed<P>(
 }
 
 /// `ty` in a place that needs it `Sized`, an array's element or a tuple's but the last, and well
-/// formed. An element that names a lifetime a binder around it binds, or one that may hide such a
-/// lifetime in a path in a signature, is not bounded outside that binder. The elements nested in
-/// it still need their bounds.
+/// formed: [`sized_part`] bounds the part of it that can be unsized, and the walk bounds the
+/// elements nested in it.
 fn element(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
-  if !escapes_scope(ty, scope) {
-    let subject = predicate_subject(ty);
-    push_unique_tokens(out, quote!(#subject: ::core::marker::Sized));
-  }
+  sized_part(ty, scope, out);
   well_formed(ty, scope, out);
+}
+
+/// Bounds `Sized` the part of `ty` that decides whether it is `Sized`. A tuple is `Sized` when its
+/// last element is, so the bound goes on that element, recursively. A reference, a pointer, a
+/// function pointer and an array always are, and need none: the walk bounds an array's element
+/// where it nests. A bound on a whole tuple would carry the lifetimes of its other elements, and
+/// two such bounds that differ only in a lifetime leave rustc unable to infer one (E0282). A part
+/// that names a lifetime a binder around it binds, or one that may hide such a lifetime in a path
+/// in a signature, is not bounded outside that binder.
+fn sized_part(ty: &Type, scope: &Scope<'_>, out: &mut Vec<TokenStream>) {
+  match ty {
+    Type::Group(group) => sized_part(&group.elem, scope, out),
+    Type::Paren(paren) => sized_part(&paren.elem, scope, out),
+    Type::Tuple(tuple) => {
+      if let Some(last) = tuple.elems.last() {
+        sized_part(last, scope, out);
+      }
+    }
+    Type::Reference(_) | Type::Ptr(_) | Type::FnPtr(_) | Type::Array(_) | Type::Never(_) => {}
+    _ => {
+      if !escapes_scope(ty, scope) {
+        let subject = predicate_subject(ty);
+        push_unique_tokens(out, quote!(#subject: ::core::marker::Sized));
+      }
+    }
+  }
 }
 
 /// Whether a predicate on `ty` could name a lifetime bound in the scope it leaves.
@@ -431,7 +455,7 @@ fn map_rows(
   let c = cx.item.crate_path;
   let ty = cx.ty();
   let subject = predicate_subject(ty);
-  let generic = cx.field.mentions_generic(cx.item.generics);
+  let generic = cx.field.names_item_param(cx.item.generics);
   let item = Ident::new(GeneratedParam::Item.name(), Span::call_site());
   let singular = shape.singular().map(unraw);
 
@@ -651,7 +675,7 @@ fn members_rows(
   let c = cx.item.crate_path;
   let ty = cx.ty();
   let subject = predicate_subject(ty);
-  let generic = cx.field.mentions_generic(cx.item.generics);
+  let generic = cx.field.names_item_param(cx.item.generics);
   let item = Ident::new(GeneratedParam::Item.name(), Span::call_site());
   let singular = shape.singular().map(unraw);
 

@@ -134,6 +134,13 @@ impl FieldModel {
   pub(crate) fn mentions_generic(&self, generics: &Generics) -> bool {
     generics::mentions_generic(&self.ty, generics)
   }
+
+  /// Returns whether the field's type names a type, const or lifetime parameter of `generics` as
+  /// the `map` and `members` tables read it, precisely where the tokens show the answer: the rows,
+  /// `clear`, `without` and `take` of such a field carry their storage predicate.
+  pub(crate) fn names_item_param(&self, generics: &Generics) -> bool {
+    generics::names_item_param(&self.ty, generics)
+  }
 }
 
 /// What identifies a field: its name, or its position in a tuple struct.

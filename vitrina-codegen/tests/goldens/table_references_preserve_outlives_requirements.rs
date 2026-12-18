@@ -62,7 +62,6 @@ impl<'a, 'b, T, M, N, C, F> S<'a, 'b, T, M, N, C, F> {
             (&'a T, &'a T, &'a &'b T),
             Out = ::vitrina::Value<N>,
         >,
-        &'a T: ::core::marker::Sized,
         T: 'a,
         &'b T: 'a,
         T: 'b,

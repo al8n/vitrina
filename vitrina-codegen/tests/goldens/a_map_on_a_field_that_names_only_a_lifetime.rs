@@ -5,9 +5,12 @@ impl<'a> S<'a> {
     /// Takes `words` out, leaving its default value.
     pub fn take_words(&mut self) -> HashMap<&'a str, u32>
     where
-        HashMap<&'a str, u32>: ::core::default::Default,
+        HashMap<&'a str, u32>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.words)
+        <HashMap<
+            &'a str,
+            u32,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.words)
     }
     /// Returns the number of entries in `words`.
     pub fn words_len(&self) -> ::core::primitive::usize

@@ -364,7 +364,7 @@ fn clear(
       } else {
         quote!(#c::Set)
       };
-      if cx.field.mentions_generic(cx.item.generics) {
+      if cx.field.names_item_param(cx.item.generics) {
         let subject = predicate_subject(ty);
         predicates.push(quote!(#subject: #shape_trait));
       }
@@ -534,6 +534,10 @@ fn maybe(
 }
 
 /// Emits `take_x`.
+///
+/// A `map` or `members` field takes through the runtime's `TakeDefault`, whose one impl covers
+/// every `T: Default`, so that the method's clause never repeats a `Default` predicate that the
+/// item states in another spelling of the field's type. Every other field takes as 0.1.0 does.
 fn take(
   cx: &FieldCx<'_>,
   names: &mut Registry,
@@ -542,11 +546,31 @@ fn take(
 ) -> Result<(), ModelError> {
   let ty = cx.ty();
   let mut predicates = Vec::new();
-  let generic = cx.field.mentions_generic(cx.item.generics);
-  if generic {
+  let table = matches!(
+    cx.field.shape(),
+    FieldShape::Map(_) | FieldShape::Members(_)
+  );
+  let take_default = {
+    let c = cx.item.crate_path;
+    quote!(#c::__private::TakeDefault)
+  };
+  if table {
+    if cx.field.names_item_param(cx.item.generics) {
+      let subject = predicate_subject(ty);
+      predicates.push(quote!(#subject: #take_default));
+    }
+  } else if cx.field.mentions_generic(cx.item.generics) {
     let subject = predicate_subject(ty);
     predicates.push(quote!(#subject: ::core::default::Default));
   }
+  let body = if table {
+    cx.ref_body(
+      true,
+      |place| quote!(<#ty as #take_default>::take_default(#place)),
+    )
+  } else {
+    cx.ref_body(true, |place| quote!(::core::mem::take(#place)))
+  };
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = entry_name(cx, common, take_name)?;
 
@@ -565,7 +589,7 @@ fn take(
       ret: quote!(-> #ty),
       predicates,
       attrs: Vec::new(),
-      body: cx.ref_body(true, |place| quote!(::core::mem::take(#place))),
+      body,
     },
   )
 }

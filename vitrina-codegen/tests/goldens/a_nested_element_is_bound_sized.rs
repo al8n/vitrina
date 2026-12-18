@@ -8,9 +8,9 @@ impl<T: ?Sized, M, B, N> S<T, M, B, N> {
     /// Takes `m` out, leaving its default value.
     pub fn take_m(&mut self) -> M
     where
-        M: ::core::default::Default,
+        M: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.m)
+        <M as ::vitrina::__private::TakeDefault>::take_default(&mut self.m)
     }
     /// Returns the number of entries in `m`.
     pub fn m_len(&self) -> ::core::primitive::usize
@@ -193,9 +193,9 @@ impl<T: ?Sized, M, B, N> S<T, M, B, N> {
     /// Takes `s` out, leaving its default value.
     pub fn take_s(&mut self) -> B
     where
-        B: ::core::default::Default,
+        B: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.s)
+        <B as ::vitrina::__private::TakeDefault>::take_default(&mut self.s)
     }
     /// Returns the number of members of `s`.
     pub fn s_len(&self) -> ::core::primitive::usize
@@ -302,9 +302,9 @@ impl<T: ?Sized, M, B, N> S<T, M, B, N> {
     /// Takes `n` out, leaving its default value.
     pub fn take_n(&mut self) -> N
     where
-        N: ::core::default::Default,
+        N: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.n)
+        <N as ::vitrina::__private::TakeDefault>::take_default(&mut self.n)
     }
     /// Returns the number of entries in `n`.
     pub fn n_len(&self) -> ::core::primitive::usize

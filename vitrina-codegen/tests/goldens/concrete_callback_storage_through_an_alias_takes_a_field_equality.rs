@@ -26,7 +26,10 @@ impl<T: ?Sized> S<T> {
     where
         BTreeMap<u8, Closed>: ::vitrina::Mapping<Value = fn(&T)>,
     {
-        ::core::mem::take(&mut self.closed)
+        <BTreeMap<
+            u8,
+            Closed,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.closed)
     }
     /// Returns the number of entries in `closed`.
     pub fn closed_len(&self) -> ::core::primitive::usize

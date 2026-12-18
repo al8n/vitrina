@@ -7,9 +7,12 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     /// Takes `m` out, leaving its default value.
     pub fn take_m(&mut self) -> HashMap<K::NonNull, V>
     where
-        HashMap<K::NonNull, V>: ::core::default::Default,
+        HashMap<K::NonNull, V>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.m)
+        <HashMap<
+            K::NonNull,
+            V,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.m)
     }
     /// Returns the number of entries in `m`.
     pub fn m_len(&self) -> ::core::primitive::usize
@@ -254,9 +257,11 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
     /// Takes `s` out, leaving its default value.
     pub fn take_s(&mut self) -> BTreeSet<K::NonNull>
     where
-        BTreeSet<K::NonNull>: ::core::default::Default,
+        BTreeSet<K::NonNull>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.s)
+        <BTreeSet<
+            K::NonNull,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.s)
     }
     /// Returns the number of members of `s`.
     pub fn s_len(&self) -> ::core::primitive::usize

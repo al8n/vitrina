@@ -7,9 +7,11 @@ impl<'a, T> S<'a, T> {
     /// Takes `s` out, leaving its default value.
     pub fn take_s(&mut self) -> BTreeSet<[T; (2)]>
     where
-        BTreeSet<[T; (2)]>: ::core::default::Default,
+        BTreeSet<[T; (2)]>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.s)
+        <BTreeSet<
+            [T; (2)],
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.s)
     }
     /// Returns the number of members of `s`.
     pub fn s_len(&self) -> ::core::primitive::usize
@@ -137,9 +139,12 @@ impl<'a, T> S<'a, T> {
     /// Takes `words` out, leaving its default value.
     pub fn take_words(&mut self) -> BTreeMap<&'r#a str, u8>
     where
-        BTreeMap<&'r#a str, u8>: ::core::default::Default,
+        BTreeMap<&'r#a str, u8>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.words)
+        <BTreeMap<
+            &'r#a str,
+            u8,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.words)
     }
     /// Returns the number of entries in `words`.
     pub fn words_len(&self) -> ::core::primitive::usize
@@ -373,7 +378,9 @@ impl<'a, T> S<'a, T> {
     }
     /// Takes `functions` out, leaving its default value.
     pub fn take_functions(&mut self) -> BTreeSet<fn(&str)> {
-        ::core::mem::take(&mut self.functions)
+        <BTreeSet<
+            fn(&str),
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.functions)
     }
     /// Returns the number of members of `functions`.
     pub fn functions_len(&self) -> ::core::primitive::usize {

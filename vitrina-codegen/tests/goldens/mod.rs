@@ -5777,7 +5777,7 @@ mod only_an_item_that_relaxes_sized_bounds_its_projections {
 }
 
 #[allow(clippy::type_complexity)]
-mod structural_sized_bounds_are_higher_ranked_over_lifetimes {
+mod a_wrapper_or_an_alias_takes_the_users_bound {
   use std::collections::{BTreeMap, BTreeSet};
 
   /// A wrapper around a lifetime and a type that may be unsized.
@@ -5787,7 +5787,7 @@ mod structural_sized_bounds_are_higher_ranked_over_lifetimes {
   /// The same pair through an alias.
   pub type A<'x, T> = (&'x (), T);
 
-  include!("structural_sized_bounds_are_higher_ranked_over_lifetimes.rs");
+  include!("a_wrapper_or_an_alias_takes_the_users_bound.rs");
 
   fn filled<'s, 't>(
     first: &'s (),
@@ -5826,7 +5826,7 @@ mod structural_sized_bounds_are_higher_ranked_over_lifetimes {
 }
 
 #[allow(clippy::type_complexity)]
-mod an_associated_type_keeps_its_lifetimes_exact {
+mod an_associated_type_takes_the_users_bound {
   use std::collections::BTreeSet;
 
   /// A trait implemented at `'static` alone, whose associated type may be unsized.
@@ -5842,7 +5842,7 @@ mod an_associated_type_keeps_its_lifetimes_exact {
   #[derive(PartialEq, Eq, PartialOrd, Ord)]
   pub struct W<'x, T: ?Sized>(&'x (), T);
 
-  include!("an_associated_type_keeps_its_lifetimes_exact.rs");
+  include!("an_associated_type_takes_the_users_bound.rs");
 
   /// A caller that knows `P: Tr<'a>` alone, and bounds the associated type itself.
   fn forward<'a, P: Tr<'a>, C>(
@@ -5873,5 +5873,140 @@ mod an_associated_type_keeps_its_lifetimes_exact {
     assert!(forward(&mut s, "b"));
     assert!(s.insert_wrap((W(u, "c"), W(u, "d"), ())));
     assert_eq!((s.pairs.len(), s.wrapped.len()), (2, 1));
+  }
+}
+
+#[allow(clippy::type_complexity)]
+mod only_a_relaxed_parameter_is_bound_sized {
+  use std::collections::BTreeSet;
+
+  /// A wrapper around a lifetime and a type that may be unsized.
+  #[derive(PartialEq, Eq, PartialOrd, Ord)]
+  pub struct W<'x, T: ?Sized>(&'x (), T);
+
+  include!("only_a_relaxed_parameter_is_bound_sized.rs");
+
+  #[test]
+  fn the_row_runs_with_the_users_bound() {
+    let u: &'static () = &();
+    let mut s: S<
+      'static,
+      u8,
+      u8,
+      Box<u8>,
+      BTreeSet<([u8; 1], [u8; 1], (u8, u8), W<'static, u8>, ())>,
+    > = S {
+      parts: BTreeSet::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_part(([1], [2], (3, 4), W(u, 5), ())));
+    assert_eq!(s.parts.len(), 1);
+  }
+}
+
+#[allow(clippy::type_complexity)]
+mod the_users_bound_sizes_what_vitrina_does_not {
+  use std::collections::{BTreeMap, BTreeSet};
+
+  /// A wrapper around a lifetime and a type that may be unsized.
+  #[derive(PartialEq, Eq, PartialOrd, Ord)]
+  pub struct W<'x, T: ?Sized>(&'x (), T);
+
+  /// Two aliases of one type.
+  pub type A<T> = (fn(&str), T);
+  pub type Al<T> = (fn(&str), T);
+
+  /// A trait implemented at `'static` alone, whose associated type is `Sized`.
+  pub trait Tr<'x> {
+    type Out;
+  }
+
+  impl Tr<'static> for () {
+    type Out = u8;
+  }
+
+  /// An alias of the associated type.
+  pub type Out<'x, P> = <P as Tr<'x>>::Out;
+
+  include!("the_users_bound_sizes_what_vitrina_does_not.rs");
+
+  fn ignore(_: &str) {}
+
+  /// A caller that knows `W<'a, T>: Sized`, and not `T: Sized`.
+  fn forward<'a, T: ?Sized, P: ::core::ops::Deref, Q: Tr<'a>, B, C, D, M>(
+    s: &mut S<'a, T, P, Q, B, C, D, M>,
+    member: (W<'a, T>, u8),
+  ) -> bool
+  where
+    W<'a, T>: Sized,
+    B: ::vitrina::Set<Member = (W<'a, T>, u8)>,
+    M: ::vitrina::Mapping<Key = (u8, P::Target)>,
+  {
+    s.insert_wrap(member)
+  }
+
+  #[test]
+  fn each_shape_runs_with_its_bound() {
+    let u: &'static () = &();
+    let callback: fn(&str) = ignore;
+    let mut s: S<
+      'static,
+      u8,
+      Box<u8>,
+      (),
+      BTreeSet<(W<'static, u8>, u8)>,
+      BTreeSet<(A<u8>, Al<u8>, ())>,
+      BTreeSet<(u8, u8)>,
+      BTreeMap<(u8, u8), u8>,
+    > = S {
+      wrapped: BTreeSet::new(),
+      aliased: BTreeSet::new(),
+      outs: BTreeSet::new(),
+      keyed: BTreeMap::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(forward(&mut s, (W(u, 1), 2)));
+    assert!(s.insert_alias(((callback, 1), (callback, 2), ())));
+    assert!(s.insert_out((3, 4)));
+    assert!(s.insert_key((5, 6), 7).is_none());
+    assert_eq!(
+      (
+        s.wrapped.len(),
+        s.aliased.len(),
+        s.outs.len(),
+        s.keyed.len()
+      ),
+      (1, 1, 1, 1)
+    );
+  }
+}
+
+// The array lengths are R11's inputs as Codex wrote them: a loop that breaks at once, by design.
+#[allow(clippy::type_complexity, clippy::never_loop)]
+mod a_label_or_a_const_path_names_no_parameter {
+  use std::collections::BTreeMap;
+
+  /// The type whose constant `N::SIZE` reads, named like the const parameter.
+  pub enum N {}
+
+  impl N {
+    pub const SIZE: usize = 1;
+  }
+
+  include!("a_label_or_a_const_path_names_no_parameter.rs");
+
+  fn ignore(_: &str) {}
+
+  #[test]
+  fn the_rows_run_beside_the_value_bound() {
+    let callback: fn(&str) = ignore;
+    let mut s = S::<'static, u8, 2> {
+      labeled: BTreeMap::new(),
+      sized: BTreeMap::new(),
+      marker: ::core::marker::PhantomData,
+    };
+    assert!(s.insert_labeled([], callback).is_none());
+    assert!(s.insert_sized([0], callback).is_none());
+    assert_eq!((s.labeled_len(), s.sized_len()), (1, 1));
   }
 }

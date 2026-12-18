@@ -261,3 +261,92 @@ fn an_item_relaxes_sized_inline_or_in_where() {
   predicates.push(parse_quote!(T: 'a));
   assert!(!relaxes_sized(&generics));
 }
+
+#[test]
+fn a_label_or_a_const_parameters_path_names_nothing_for_the_tables() {
+  // An expression's label, `'a: loop` or `break 'a`, does not use the lifetime `'a`, and `N::SIZE`
+  // names a type or a module `N`: a const parameter is a value, which no path goes on from.
+  let generics: Generics = parse_quote!(<'a, 'done, T, const N: usize>);
+  let names = |ty: Type| field("x", ty).names_item_param(&generics);
+  let mentions = |ty: Type| field("x", ty).mentions_generic(&generics);
+  for ty in [
+    parse_quote!(
+      [u8; {
+        'done: loop {
+          break 'done !(usize::MAX);
+        }
+      }]
+    ),
+    parse_quote!(
+      [u8; {
+        'a: loop {
+          break 'a 0;
+        }
+      }]
+    ),
+    parse_quote!([u8; { 'a: { break 'a 0 } }]),
+    parse_quote!(
+      [u8; {
+        'a: loop {
+          continue 'a;
+        }
+      }]
+    ),
+    parse_quote!([u8; N::SIZE]),
+    parse_quote!(Buf<{ N::SIZE }>),
+    parse_quote!(BTreeMap<[u8; N::SIZE], fn(&str)>),
+  ] {
+    let ty: Type = ty;
+    assert!(!names(ty.clone()), "{}", quote::quote!(#ty));
+    assert!(
+      mentions(ty.clone()),
+      "0.1.0's reading: {}",
+      quote::quote!(#ty)
+    );
+  }
+  for ty in [
+    parse_quote!(&'a str),
+    parse_quote!(Cow<'done, str>),
+    parse_quote!([u8; N]),
+    parse_quote!([u8; { N + 1 }]),
+    parse_quote!([u8; T::SIZE]),
+    parse_quote!([u8; <T as Trait>::SIZE]),
+    parse_quote!(
+      [u8; {
+        'a: loop {
+          break 'a N;
+        }
+      }]
+    ),
+  ] {
+    let ty: Type = ty;
+    assert!(names(ty.clone()), "{}", quote::quote!(#ty));
+  }
+}
+
+#[test]
+fn a_relaxed_parameter_is_one_declared_unsized() {
+  use crate::model::is_relaxed_param;
+
+  let mut generics: Generics = parse_quote!(<T: ?Sized, U, V: Clone, W>);
+  generics
+    .make_where_clause()
+    .predicates
+    .push(parse_quote!(W: ?Sized));
+  for ty in [parse_quote!(T), parse_quote!((T)), parse_quote!(W)] {
+    let ty: Type = ty;
+    assert!(is_relaxed_param(&ty, &generics), "{}", quote::quote!(#ty));
+  }
+  for ty in [
+    parse_quote!(U),
+    parse_quote!(V),
+    parse_quote!(Box<T>),
+    parse_quote!(T::Out),
+    parse_quote!(&'a T),
+    parse_quote!((u8, T)),
+    parse_quote!(X),
+  ] {
+    let ty: Type = ty;
+    assert!(!is_relaxed_param(&ty, &generics), "{}", quote::quote!(#ty));
+  }
+}

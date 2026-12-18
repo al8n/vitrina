@@ -11,7 +11,6 @@ impl<K, T: ?Sized, const N: usize> S<K, T, { N }> {
         __vitrina_value: ::vitrina::Value<BTreeMap<[u8; N::SIZE], Callback>>,
     ) -> ::core::option::Option<::vitrina::Value<BTreeMap<[u8; N::SIZE], Callback>>>
     where
-        BTreeMap<[u8; N::SIZE], Callback>: ::vitrina::Mapping,
         ::vitrina::__private::Via<
             ::vitrina::Key<BTreeMap<[u8; N::SIZE], Callback>>,
             (::vitrina::__private::KeyCtx<Self>,),

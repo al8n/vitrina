@@ -34,7 +34,7 @@ pub use field::{
   Families, FieldIdent, FieldModel, FieldShape, MapShape, OptionShape, SetShape, VecShape,
 };
 pub use generics::GeneratedParam;
-pub(crate) use generics::{is_bare_param, mentions_generic, relaxes_sized};
+pub(crate) use generics::{is_bare_param, is_relaxed_param, mentions_generic, relaxes_sized};
 pub use item::{DebugOut, EnumModel, ItemModel, StructModel, StructShape, ViewImpl};
 pub use map::{MapMethodSpec, MapTable};
 pub use set::{SetMethodSpec, SetTable};

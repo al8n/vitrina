@@ -50,7 +50,6 @@ impl<'a, T> S<'a, T> {
             ::vitrina::Member<BTreeSet<[T; 2]>>,
             Out = ::vitrina::Member<BTreeSet<[T; (2)]>>,
         >,
-        T: ::core::marker::Sized,
     {
         <BTreeSet<[T; (2)]> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member)
     }
@@ -66,7 +65,6 @@ impl<'a, T> S<'a, T> {
             ::vitrina::Member<BTreeSet<[T; 2]>>,
             Out = ::vitrina::Member<BTreeSet<[T; (2)]>>,
         >,
-        T: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
         <BTreeSet<[T; (2)]> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
@@ -85,7 +83,6 @@ impl<'a, T> S<'a, T> {
             ::vitrina::Member<BTreeSet<[T; 2]>>,
             Out = ::vitrina::Member<BTreeSet<[T; (2)]>>,
         >,
-        T: ::core::marker::Sized,
     {
         <BTreeSet<[T; (2)]> as ::vitrina::Set>::extend_from(&mut self.s, __vitrina_iter);
         self
@@ -115,7 +112,6 @@ impl<'a, T> S<'a, T> {
             ::vitrina::Member<BTreeSet<[T; 2]>>,
             Out = ::vitrina::Member<BTreeSet<[T; (2)]>>,
         >,
-        T: ::core::marker::Sized,
     {
         <BTreeSet<[T; (2)]> as ::vitrina::Set>::retain(&mut self.s, __vitrina_f);
         self

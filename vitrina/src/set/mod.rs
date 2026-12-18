@@ -60,6 +60,24 @@ pub trait Set {
       self.insert(member);
     }
   }
+
+  /// Reserves capacity for at least `additional` more members to be inserted.
+  ///
+  /// This is an advisory hint, never a correctness requirement: a caller must not rely on a
+  /// specific post-call capacity, and a set that does not pre-allocate (such as a tree set) may
+  /// leave it as a no-op. The provided body does nothing.
+  ///
+  /// `HashSet` (std) and `IndexSet` (feature `indexmap_2`) override it with their own `reserve`.
+  /// `BTreeSet` keeps the default no-op.
+  ///
+  /// # Panics
+  ///
+  /// Implementations that allocate (such as `HashSet` and `IndexSet`) may panic when the new
+  /// capacity overflows `usize` or exceeds `isize::MAX` bytes, as their inherent `reserve` does.
+  /// Callers reading an untrusted length should bound `additional` before calling this method.
+  fn reserve(&mut self, additional: usize) {
+    let _ = additional;
+  }
 }
 
 /// The type of a member that [`Set`] names.
@@ -114,6 +132,10 @@ where
 
   fn extend_from<I: IntoIterator<Item = T>>(&mut self, iter: I) {
     <HashSet<T, S> as Extend<T>>::extend(self, iter)
+  }
+
+  fn reserve(&mut self, additional: usize) {
+    HashSet::<T, S>::reserve(self, additional)
   }
 }
 
@@ -216,6 +238,10 @@ where
 
   fn extend_from<I: IntoIterator<Item = T>>(&mut self, iter: I) {
     <IndexSet<T, S> as Extend<T>>::extend(self, iter)
+  }
+
+  fn reserve(&mut self, additional: usize) {
+    IndexSet::<T, S>::reserve(self, additional)
   }
 }
 

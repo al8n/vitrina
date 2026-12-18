@@ -133,6 +133,109 @@ sequence_tests!(smallvec, smallvec_1::SmallVec<[u8; 4]>);
 #[cfg(feature = "arrayvec_0_7")]
 sequence_tests!(arrayvec, arrayvec_0_7::ArrayVec<u8, 8>);
 
+#[cfg(any(feature = "std", feature = "alloc"))]
+mod vec_reservation {
+  use std::vec::Vec;
+
+  use crate::Sequence;
+
+  #[test]
+  fn reserve_exact_grows_capacity() {
+    let mut list = Vec::<u8>::new();
+    assert_eq!(list.capacity(), 0);
+    <Vec<u8> as Sequence>::reserve_exact(&mut list, 0);
+    assert_eq!(list.capacity(), 0);
+    <Vec<u8> as Sequence>::reserve_exact(&mut list, 16);
+    assert!(list.capacity() >= 16);
+    <Vec<u8> as Sequence>::extend_from(&mut list, [1, 2, 3, 4]);
+    <Vec<u8> as Sequence>::reserve_exact(&mut list, 32);
+    assert!(list.capacity() >= 36);
+    assert_eq!(&list[..], &[1, 2, 3, 4]);
+  }
+
+  #[test]
+  fn remaining_capacity_is_none() {
+    let mut list = Vec::<u8>::new();
+    assert_eq!(<Vec<u8> as Sequence>::remaining_capacity(&list), None);
+    <Vec<u8> as Sequence>::push(&mut list, 1);
+    assert_eq!(<Vec<u8> as Sequence>::remaining_capacity(&list), None);
+  }
+}
+
+#[cfg(feature = "smallvec_1")]
+mod smallvec_reservation {
+  use crate::Sequence;
+
+  type List = smallvec_1::SmallVec<[u8; 4]>;
+
+  #[test]
+  fn reserve_exact_stays_inline_then_spills() {
+    let mut list = List::new();
+    assert!(!list.spilled());
+    assert_eq!(list.capacity(), 4);
+    <List as Sequence>::reserve_exact(&mut list, 4);
+    assert!(!list.spilled());
+    assert_eq!(list.capacity(), 4);
+    <List as Sequence>::reserve_exact(&mut list, 16);
+    assert!(list.spilled());
+    assert!(list.capacity() >= 16);
+    <List as Sequence>::extend_from(&mut list, [1, 2, 3]);
+    <List as Sequence>::reserve_exact(&mut list, 32);
+    assert!(list.capacity() >= 35);
+    assert_eq!(&list[..], &[1, 2, 3]);
+  }
+
+  #[test]
+  fn remaining_capacity_is_none() {
+    let mut list = List::new();
+    assert_eq!(<List as Sequence>::remaining_capacity(&list), None);
+    <List as Sequence>::push(&mut list, 1);
+    assert_eq!(<List as Sequence>::remaining_capacity(&list), None);
+    <List as Sequence>::reserve_exact(&mut list, 16);
+    assert!(list.spilled());
+    assert_eq!(<List as Sequence>::remaining_capacity(&list), None);
+  }
+}
+
+#[cfg(feature = "arrayvec_0_7")]
+mod arrayvec_reservation {
+  use arrayvec_0_7::ArrayVec;
+
+  use crate::Sequence;
+
+  type List = ArrayVec<u8, 4>;
+
+  #[test]
+  fn remaining_capacity_tracks_len() {
+    let mut list = List::new();
+    assert_eq!(<List as Sequence>::remaining_capacity(&list), Some(4));
+    <List as Sequence>::push(&mut list, 1);
+    assert_eq!(<List as Sequence>::remaining_capacity(&list), Some(3));
+    <List as Sequence>::extend_from(&mut list, [2, 3, 4]);
+    assert_eq!(<List as Sequence>::remaining_capacity(&list), Some(0));
+    assert_eq!(<List as Sequence>::pop(&mut list), Some(4));
+    assert_eq!(<List as Sequence>::remaining_capacity(&list), Some(1));
+    <List as Sequence>::truncate(&mut list, 1);
+    assert_eq!(<List as Sequence>::remaining_capacity(&list), Some(3));
+
+    let empty = ArrayVec::<u8, 0>::new();
+    assert_eq!(
+      <ArrayVec<u8, 0> as Sequence>::remaining_capacity(&empty),
+      Some(0)
+    );
+  }
+
+  #[test]
+  fn reserve_exact_is_a_no_op() {
+    let mut list = List::new();
+    <List as Sequence>::push(&mut list, 1);
+    <List as Sequence>::reserve_exact(&mut list, 100);
+    <List as Sequence>::reserve_exact(&mut list, usize::MAX);
+    assert_eq!(&list[..], &[1]);
+    assert_eq!(<List as Sequence>::remaining_capacity(&list), Some(3));
+  }
+}
+
 // `SmallVec` spills to the heap past its inline capacity, and the methods go on working there.
 #[cfg(feature = "smallvec_1")]
 #[test]
@@ -253,5 +356,18 @@ mod provided {
     <Counting as Sequence>::extend_from(&mut list, [1u8, 2, 3]);
     assert_eq!(list.pushes, 3);
     assert_eq!(<Counting as Sequence>::as_slice(&list), &[1, 2, 3]);
+  }
+
+  #[test]
+  fn reserve_exact_and_remaining_capacity_use_defaults() {
+    let mut list = Counting {
+      items: Vec::new(),
+      pushes: 0,
+    };
+    assert_eq!(<Counting as Sequence>::remaining_capacity(&list), None);
+    <Counting as Sequence>::reserve_exact(&mut list, 100);
+    <Counting as Sequence>::reserve_exact(&mut list, usize::MAX);
+    assert_eq!(list.items.capacity(), 0);
+    assert_eq!(list.pushes, 0);
   }
 }

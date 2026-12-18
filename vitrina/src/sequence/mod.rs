@@ -88,6 +88,39 @@ pub trait Sequence {
       self.push(item)
     }
   }
+
+  /// Reserves capacity for at least `additional` more items to be inserted, without deliberately
+  /// over-allocating.
+  ///
+  /// This is an advisory hint, never a correctness requirement: a caller must not rely on a
+  /// specific post-call capacity, and an implementation that does not pre-allocate (such as a
+  /// fixed-capacity list) may leave it as a no-op. The provided body does nothing.
+  ///
+  /// `Vec` and `SmallVec` (`smallvec_1`) override it with their own `reserve_exact`. `ArrayVec`
+  /// (`arrayvec_0_7`) keeps the default no-op.
+  ///
+  /// # Panics
+  ///
+  /// Implementations that allocate (such as `Vec` and `SmallVec`) may panic when the new capacity
+  /// overflows `usize` or exceeds `isize::MAX` bytes, as their inherent `reserve_exact` does.
+  /// Callers reading an untrusted length should bound `additional` before calling this method.
+  fn reserve_exact(&mut self, additional: usize) {
+    let _ = additional;
+  }
+
+  /// Returns how many more items a fixed-capacity list can hold without overflowing, or `None`
+  /// when the list can grow.
+  ///
+  /// This is an advisory hint, never a correctness requirement: `Some(n)` lets a caller refuse an
+  /// oversized batch before pushing, while `None` does not guarantee that arbitrary growth will
+  /// succeed (an allocation can still fail, or a custom bounded type that keeps the default can
+  /// still panic on `push`). The provided body returns `None`.
+  ///
+  /// `ArrayVec` (`arrayvec_0_7`) overrides it to return `Some(self.capacity() - self.len())`.
+  /// `Vec` and `SmallVec` (`smallvec_1`) keep the default `None`.
+  fn remaining_capacity(&self) -> Option<usize> {
+    None
+  }
 }
 
 /// The type of an item that [`Sequence`] names.
@@ -135,6 +168,10 @@ impl<T> Sequence for Vec<T> {
   fn extend_from<I: IntoIterator<Item = T>>(&mut self, iter: I) {
     <Vec<T> as Extend<T>>::extend(self, iter)
   }
+
+  fn reserve_exact(&mut self, additional: usize) {
+    Vec::<T>::reserve_exact(self, additional)
+  }
 }
 
 // `SmallVec::retain` passes `&mut Item` to its predicate.
@@ -177,6 +214,10 @@ impl<A: Array> Sequence for SmallVec<A> {
 
   fn extend_from<I: IntoIterator<Item = A::Item>>(&mut self, iter: I) {
     <SmallVec<A> as Extend<A::Item>>::extend(self, iter)
+  }
+
+  fn reserve_exact(&mut self, additional: usize) {
+    SmallVec::<A>::reserve_exact(self, additional)
   }
 }
 
@@ -221,6 +262,10 @@ impl<T, const N: usize> Sequence for ArrayVec<T, N> {
 
   fn extend_from<I: IntoIterator<Item = T>>(&mut self, iter: I) {
     <ArrayVec<T, N> as Extend<T>>::extend(self, iter)
+  }
+
+  fn remaining_capacity(&self) -> Option<usize> {
+    Some(ArrayVec::<T, N>::remaining_capacity(self))
   }
 }
 

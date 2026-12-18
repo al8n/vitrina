@@ -158,6 +158,58 @@ borrowed_lookup_tests!(
   indexmap_2::IndexSet<std::string::String, crate::test_hasher::State>
 );
 
+#[allow(unused_macros)]
+macro_rules! hash_reserve_tests {
+  ($name:ident, $set:ty) => {
+    mod $name {
+      use crate::Set;
+
+      type Members = $set;
+
+      #[test]
+      fn reserve_grows_capacity() {
+        let mut set = Members::default();
+        assert_eq!(Members::capacity(&set), 0);
+        <Members as Set>::reserve(&mut set, 0);
+        assert_eq!(Members::capacity(&set), 0);
+        <Members as Set>::reserve(&mut set, 32);
+        assert!(Members::capacity(&set) >= 32);
+        <Members as Set>::insert(&mut set, 1);
+        <Members as Set>::insert(&mut set, 2);
+        <Members as Set>::reserve(&mut set, 64);
+        assert!(Members::capacity(&set) >= 66);
+        assert!(Members::contains(&set, &1));
+        assert!(Members::contains(&set, &2));
+      }
+    }
+  };
+}
+
+#[cfg(feature = "std")]
+hash_reserve_tests!(hash_set_reserve, std::collections::HashSet<u8>);
+
+#[cfg(feature = "indexmap_2")]
+hash_reserve_tests!(
+  index_set_reserve,
+  indexmap_2::IndexSet<u8, crate::test_hasher::State>
+);
+
+#[cfg(any(feature = "std", feature = "alloc"))]
+#[test]
+fn btree_set_reserve_is_a_no_op() {
+  use std::collections::BTreeSet;
+
+  use crate::Set;
+
+  let mut set = BTreeSet::<u8>::new();
+  <BTreeSet<u8> as Set>::reserve(&mut set, 100);
+  <BTreeSet<u8> as Set>::reserve(&mut set, usize::MAX);
+  assert!(set.is_empty());
+  set.insert(1);
+  <BTreeSet<u8> as Set>::reserve(&mut set, usize::MAX);
+  assert!(set.contains(&1));
+}
+
 // `remove` is `shift_remove`, and the rest keep their order. `swap_remove`, one call away on the
 // set itself, moves the last member into the gap.
 #[cfg(feature = "indexmap_2")]
@@ -246,5 +298,17 @@ mod provided {
     assert_eq!(set.members, [2]);
     <Distinct as Set>::clear(&mut set);
     assert!(<Distinct as Set>::is_empty(&set));
+  }
+
+  #[test]
+  fn reserve_defaults_to_a_no_op() {
+    let mut set = Distinct {
+      members: Vec::new(),
+      inserts: 0,
+    };
+    <Distinct as Set>::reserve(&mut set, 100);
+    <Distinct as Set>::reserve(&mut set, usize::MAX);
+    assert_eq!(set.members.capacity(), 0);
+    assert_eq!(set.inserts, 0);
   }
 }

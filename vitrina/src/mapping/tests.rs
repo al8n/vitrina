@@ -179,6 +179,58 @@ borrowed_lookup_tests!(
   indexmap_2::IndexMap<std::string::String, u8, crate::test_hasher::State>
 );
 
+#[allow(unused_macros)]
+macro_rules! hash_reserve_tests {
+  ($name:ident, $map:ty) => {
+    mod $name {
+      use crate::Mapping;
+
+      type Map = $map;
+
+      #[test]
+      fn reserve_grows_capacity() {
+        let mut map = Map::default();
+        assert_eq!(Map::capacity(&map), 0);
+        <Map as Mapping>::reserve(&mut map, 0);
+        assert_eq!(Map::capacity(&map), 0);
+        <Map as Mapping>::reserve(&mut map, 32);
+        assert!(Map::capacity(&map) >= 32);
+        <Map as Mapping>::insert(&mut map, 1, 10);
+        <Map as Mapping>::insert(&mut map, 2, 20);
+        <Map as Mapping>::reserve(&mut map, 64);
+        assert!(Map::capacity(&map) >= 66);
+        assert_eq!(Map::get(&map, &1), Some(&10));
+        assert_eq!(Map::get(&map, &2), Some(&20));
+      }
+    }
+  };
+}
+
+#[cfg(feature = "std")]
+hash_reserve_tests!(hash_map_reserve, std::collections::HashMap<u8, u8>);
+
+#[cfg(feature = "indexmap_2")]
+hash_reserve_tests!(
+  index_map_reserve,
+  indexmap_2::IndexMap<u8, u8, crate::test_hasher::State>
+);
+
+#[cfg(any(feature = "std", feature = "alloc"))]
+#[test]
+fn btree_map_reserve_is_a_no_op() {
+  use std::collections::BTreeMap;
+
+  use crate::Mapping;
+
+  let mut map = BTreeMap::<u8, u8>::new();
+  <BTreeMap<u8, u8> as Mapping>::reserve(&mut map, 100);
+  <BTreeMap<u8, u8> as Mapping>::reserve(&mut map, usize::MAX);
+  assert!(map.is_empty());
+  map.insert(1, 10);
+  <BTreeMap<u8, u8> as Mapping>::reserve(&mut map, usize::MAX);
+  assert_eq!(map.get(&1), Some(&10));
+}
+
 // `remove` is `shift_remove`, and the rest keep their order. `swap_remove`, one call away on the
 // map itself, moves the last entry into the gap.
 #[cfg(feature = "indexmap_2")]
@@ -272,5 +324,17 @@ mod provided {
     assert_eq!(map.entries, [(2, 20)]);
     <Pairs as Mapping>::clear(&mut map);
     assert!(<Pairs as Mapping>::is_empty(&map));
+  }
+
+  #[test]
+  fn reserve_defaults_to_a_no_op() {
+    let mut map = Pairs {
+      entries: Vec::new(),
+      inserts: 0,
+    };
+    <Pairs as Mapping>::reserve(&mut map, 100);
+    <Pairs as Mapping>::reserve(&mut map, usize::MAX);
+    assert_eq!(map.entries.capacity(), 0);
+    assert_eq!(map.inserts, 0);
   }
 }

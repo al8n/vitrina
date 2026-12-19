@@ -132,10 +132,545 @@ where
   }
 }
 
+/// Private projection and forwarding bridge for [`OptionalSequence`].
+///
+/// Generated `option_vec` methods on generic items bound and project through this trait (via
+/// `Via<FieldTy, (Self,)>`) instead of repeating `FieldTy: OptionalSequence`, so methods stay
+/// conditional on unconstrained generic fields without introducing a second `OptionalSequence`
+/// predicate that competes with an enclosing higher-ranked `for<'b> P::Field<'b>: OptionalSequence`
+/// bound.
+pub trait OptionalSequenceOps {
+  type Item: ?::core::marker::Sized;
+  type Collection: ?::core::marker::Sized;
+
+  fn map<'a, R, F>(this: &'a Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R;
+
+  fn map_or<'a, R, F>(this: &'a Self, default: R, f: F) -> R
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R;
+
+  fn map_or_else<'a, R, D, F>(this: &'a Self, default: D, f: F) -> R
+  where
+    Self::Collection: 'a,
+    D: ::core::ops::FnOnce() -> R,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R;
+
+  fn is_some_and<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool;
+
+  fn is_none_or<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool;
+
+  fn map_mut<'a, R, F>(this: &'a mut Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a mut Self::Collection) -> R;
+
+  fn map_each<F>(this: &mut Self, f: F)
+  where
+    F: ::core::ops::FnMut(&mut Self::Item);
+
+  fn map_into<'a, B, U, F>(this: &'a Self, f: F) -> ::core::option::Option<B>
+  where
+    Self::Collection: 'a,
+    Self::Item: 'a,
+    F: ::core::ops::FnMut(&'a Self::Item) -> U,
+    B: ::core::iter::FromIterator<U>;
+
+  fn or_empty(this: &Self) -> &[Self::Item]
+  where
+    Self::Item: ::core::marker::Sized;
+
+  fn as_deref(this: &Self) -> ::core::option::Option<&[Self::Item]>
+  where
+    Self::Item: ::core::marker::Sized;
+
+  fn as_deref_mut(this: &mut Self) -> ::core::option::Option<&mut [Self::Item]>
+  where
+    Self::Item: ::core::marker::Sized;
+
+  fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
+  where
+    Self::Collection: ::core::marker::Sized,
+    F: ::core::ops::FnOnce() -> Self::Collection;
+
+  fn is_none_or_empty(this: &Self) -> bool;
+
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
+  where
+    Self::Collection: ::core::marker::Sized;
+
+  fn set_none(this: &mut Self);
+}
+
+impl<S: OptionalSequence + ?::core::marker::Sized> OptionalSequenceOps for S {
+  type Item = S::Item;
+  type Collection = S::Collection;
+
+  #[inline]
+  fn map<'a, R, F>(this: &'a Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R,
+  {
+    <S as OptionalSequence>::map(this, f)
+  }
+
+  #[inline]
+  fn map_or<'a, R, F>(this: &'a Self, default: R, f: F) -> R
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R,
+  {
+    <S as OptionalSequence>::map_or(this, default, f)
+  }
+
+  #[inline]
+  fn map_or_else<'a, R, D, F>(this: &'a Self, default: D, f: F) -> R
+  where
+    Self::Collection: 'a,
+    D: ::core::ops::FnOnce() -> R,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R,
+  {
+    <S as OptionalSequence>::map_or_else(this, default, f)
+  }
+
+  #[inline]
+  fn is_some_and<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool,
+  {
+    <S as OptionalSequence>::is_some_and(this, f)
+  }
+
+  #[inline]
+  fn is_none_or<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool,
+  {
+    <S as OptionalSequence>::is_none_or(this, f)
+  }
+
+  #[inline]
+  fn map_mut<'a, R, F>(this: &'a mut Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a mut Self::Collection) -> R,
+  {
+    <S as OptionalSequence>::map_mut(this, f)
+  }
+
+  #[inline]
+  fn map_each<F>(this: &mut Self, f: F)
+  where
+    F: ::core::ops::FnMut(&mut Self::Item),
+  {
+    <S as OptionalSequence>::map_each(this, f)
+  }
+
+  #[inline]
+  fn map_into<'a, B, U, F>(this: &'a Self, f: F) -> ::core::option::Option<B>
+  where
+    Self::Collection: 'a,
+    Self::Item: 'a,
+    F: ::core::ops::FnMut(&'a Self::Item) -> U,
+    B: ::core::iter::FromIterator<U>,
+  {
+    <S as OptionalSequence>::map_into(this, f)
+  }
+
+  #[inline]
+  fn or_empty(this: &Self) -> &[Self::Item]
+  where
+    Self::Item: ::core::marker::Sized,
+  {
+    <S as OptionalSequence>::or_empty(this)
+  }
+
+  #[inline]
+  fn as_deref(this: &Self) -> ::core::option::Option<&[Self::Item]>
+  where
+    Self::Item: ::core::marker::Sized,
+  {
+    <S as OptionalSequence>::as_deref(this)
+  }
+
+  #[inline]
+  fn as_deref_mut(this: &mut Self) -> ::core::option::Option<&mut [Self::Item]>
+  where
+    Self::Item: ::core::marker::Sized,
+  {
+    <S as OptionalSequence>::as_deref_mut(this)
+  }
+
+  #[inline]
+  fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
+  where
+    Self::Collection: ::core::marker::Sized,
+    F: ::core::ops::FnOnce() -> Self::Collection,
+  {
+    <S as OptionalSequence>::or_insert_with(this, f)
+  }
+
+  #[inline]
+  fn is_none_or_empty(this: &Self) -> bool {
+    <S as OptionalSequence>::is_none_or_empty(this)
+  }
+
+  #[inline]
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
+  where
+    Self::Collection: ::core::marker::Sized,
+  {
+    <S as OptionalSequence>::replace(this, new)
+  }
+
+  #[inline]
+  fn set_none(this: &mut Self) {
+    <S as OptionalSequence>::set_none(this)
+  }
+}
+
+/// [`OptionalSequenceOps`] for [`OptionalMapping`].
+pub trait OptionalMappingOps {
+  type Key: ?::core::marker::Sized;
+  type Value: ?::core::marker::Sized;
+  type Collection: ?::core::marker::Sized;
+
+  fn map<'a, R, F>(this: &'a Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R;
+
+  fn map_or<'a, R, F>(this: &'a Self, default: R, f: F) -> R
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R;
+
+  fn map_or_else<'a, R, D, F>(this: &'a Self, default: D, f: F) -> R
+  where
+    Self::Collection: 'a,
+    D: ::core::ops::FnOnce() -> R,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R;
+
+  fn is_some_and<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool;
+
+  fn is_none_or<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool;
+
+  fn map_mut<'a, R, F>(this: &'a mut Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a mut Self::Collection) -> R;
+
+  fn map_each<F>(this: &mut Self, f: F)
+  where
+    F: ::core::ops::FnMut(&Self::Key, &mut Self::Value);
+
+  fn as_deref(this: &Self) -> ::core::option::Option<&Self::Collection>;
+
+  fn as_deref_mut(this: &mut Self) -> ::core::option::Option<&mut Self::Collection>;
+
+  fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
+  where
+    Self::Collection: ::core::marker::Sized,
+    F: ::core::ops::FnOnce() -> Self::Collection;
+
+  fn is_none_or_empty(this: &Self) -> bool;
+
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
+  where
+    Self::Collection: ::core::marker::Sized;
+
+  fn set_none(this: &mut Self);
+}
+
+impl<S: OptionalMapping + ?::core::marker::Sized> OptionalMappingOps for S {
+  type Key = S::Key;
+  type Value = S::Value;
+  type Collection = S::Collection;
+
+  #[inline]
+  fn map<'a, R, F>(this: &'a Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R,
+  {
+    <S as OptionalMapping>::map(this, f)
+  }
+
+  #[inline]
+  fn map_or<'a, R, F>(this: &'a Self, default: R, f: F) -> R
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R,
+  {
+    <S as OptionalMapping>::map_or(this, default, f)
+  }
+
+  #[inline]
+  fn map_or_else<'a, R, D, F>(this: &'a Self, default: D, f: F) -> R
+  where
+    Self::Collection: 'a,
+    D: ::core::ops::FnOnce() -> R,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R,
+  {
+    <S as OptionalMapping>::map_or_else(this, default, f)
+  }
+
+  #[inline]
+  fn is_some_and<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool,
+  {
+    <S as OptionalMapping>::is_some_and(this, f)
+  }
+
+  #[inline]
+  fn is_none_or<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool,
+  {
+    <S as OptionalMapping>::is_none_or(this, f)
+  }
+
+  #[inline]
+  fn map_mut<'a, R, F>(this: &'a mut Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a mut Self::Collection) -> R,
+  {
+    <S as OptionalMapping>::map_mut(this, f)
+  }
+
+  #[inline]
+  fn map_each<F>(this: &mut Self, f: F)
+  where
+    F: ::core::ops::FnMut(&Self::Key, &mut Self::Value),
+  {
+    <S as OptionalMapping>::map_each(this, f)
+  }
+
+  #[inline]
+  fn as_deref(this: &Self) -> ::core::option::Option<&Self::Collection> {
+    <S as OptionalMapping>::as_deref(this)
+  }
+
+  #[inline]
+  fn as_deref_mut(this: &mut Self) -> ::core::option::Option<&mut Self::Collection> {
+    <S as OptionalMapping>::as_deref_mut(this)
+  }
+
+  #[inline]
+  fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
+  where
+    Self::Collection: ::core::marker::Sized,
+    F: ::core::ops::FnOnce() -> Self::Collection,
+  {
+    <S as OptionalMapping>::or_insert_with(this, f)
+  }
+
+  #[inline]
+  fn is_none_or_empty(this: &Self) -> bool {
+    <S as OptionalMapping>::is_none_or_empty(this)
+  }
+
+  #[inline]
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
+  where
+    Self::Collection: ::core::marker::Sized,
+  {
+    <S as OptionalMapping>::replace(this, new)
+  }
+
+  #[inline]
+  fn set_none(this: &mut Self) {
+    <S as OptionalMapping>::set_none(this)
+  }
+}
+
+/// [`OptionalSequenceOps`] for [`OptionalSet`].
+pub trait OptionalSetOps {
+  type Member: ?::core::marker::Sized;
+  type Collection: ?::core::marker::Sized;
+
+  fn map<'a, R, F>(this: &'a Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R;
+
+  fn map_or<'a, R, F>(this: &'a Self, default: R, f: F) -> R
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R;
+
+  fn map_or_else<'a, R, D, F>(this: &'a Self, default: D, f: F) -> R
+  where
+    Self::Collection: 'a,
+    D: ::core::ops::FnOnce() -> R,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R;
+
+  fn is_some_and<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool;
+
+  fn is_none_or<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool;
+
+  fn map_mut<'a, R, F>(this: &'a mut Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a mut Self::Collection) -> R;
+
+  fn as_deref(this: &Self) -> ::core::option::Option<&Self::Collection>;
+
+  fn as_deref_mut(this: &mut Self) -> ::core::option::Option<&mut Self::Collection>;
+
+  fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
+  where
+    Self::Collection: ::core::marker::Sized,
+    F: ::core::ops::FnOnce() -> Self::Collection;
+
+  fn is_none_or_empty(this: &Self) -> bool;
+
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
+  where
+    Self::Collection: ::core::marker::Sized;
+
+  fn set_none(this: &mut Self);
+}
+
+impl<S: OptionalSet + ?::core::marker::Sized> OptionalSetOps for S {
+  type Member = S::Member;
+  type Collection = S::Collection;
+
+  #[inline]
+  fn map<'a, R, F>(this: &'a Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R,
+  {
+    <S as OptionalSet>::map(this, f)
+  }
+
+  #[inline]
+  fn map_or<'a, R, F>(this: &'a Self, default: R, f: F) -> R
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R,
+  {
+    <S as OptionalSet>::map_or(this, default, f)
+  }
+
+  #[inline]
+  fn map_or_else<'a, R, D, F>(this: &'a Self, default: D, f: F) -> R
+  where
+    Self::Collection: 'a,
+    D: ::core::ops::FnOnce() -> R,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> R,
+  {
+    <S as OptionalSet>::map_or_else(this, default, f)
+  }
+
+  #[inline]
+  fn is_some_and<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool,
+  {
+    <S as OptionalSet>::is_some_and(this, f)
+  }
+
+  #[inline]
+  fn is_none_or<'a, F>(this: &'a Self, f: F) -> bool
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a Self::Collection) -> bool,
+  {
+    <S as OptionalSet>::is_none_or(this, f)
+  }
+
+  #[inline]
+  fn map_mut<'a, R, F>(this: &'a mut Self, f: F) -> ::core::option::Option<R>
+  where
+    Self::Collection: 'a,
+    F: ::core::ops::FnOnce(&'a mut Self::Collection) -> R,
+  {
+    <S as OptionalSet>::map_mut(this, f)
+  }
+
+  #[inline]
+  fn as_deref(this: &Self) -> ::core::option::Option<&Self::Collection> {
+    <S as OptionalSet>::as_deref(this)
+  }
+
+  #[inline]
+  fn as_deref_mut(this: &mut Self) -> ::core::option::Option<&mut Self::Collection> {
+    <S as OptionalSet>::as_deref_mut(this)
+  }
+
+  #[inline]
+  fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
+  where
+    Self::Collection: ::core::marker::Sized,
+    F: ::core::ops::FnOnce() -> Self::Collection,
+  {
+    <S as OptionalSet>::or_insert_with(this, f)
+  }
+
+  #[inline]
+  fn is_none_or_empty(this: &Self) -> bool {
+    <S as OptionalSet>::is_none_or_empty(this)
+  }
+
+  #[inline]
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
+  where
+    Self::Collection: ::core::marker::Sized,
+  {
+    <S as OptionalSet>::replace(this, new)
+  }
+
+  #[inline]
+  fn set_none(this: &mut Self) {
+    <S as OptionalSet>::set_none(this)
+  }
+}
+
+/// Associated-type projections through [`Via`] and [`OptionalSequenceOps`] / [`OptionalMappingOps`]
+/// / [`OptionalSetOps`], keeping generated signatures flat and free of `clippy::type_complexity`.
+pub type OptionalSequenceCol<F, C> = <Via<F, (C,)> as OptionalSequenceOps>::Collection;
+pub type OptionalSequenceItem<F, C> = <Via<F, (C,)> as OptionalSequenceOps>::Item;
+pub type OptionalMappingCol<F, C> = <Via<F, (C,)> as OptionalMappingOps>::Collection;
+pub type OptionalMappingKey<F, C> = <Via<F, (C,)> as OptionalMappingOps>::Key;
+pub type OptionalMappingValue<F, C> = <Via<F, (C,)> as OptionalMappingOps>::Value;
+pub type OptionalSetCol<F, C> = <Via<F, (C,)> as OptionalSetOps>::Collection;
+pub type OptionalSetMember<F, C> = <Via<F, (C,)> as OptionalSetOps>::Member;
+
 /// Forwards [`OptionalMapping::map_into`] without repeating a lifetime-specific `IntoIterator`
 /// predicate on generated methods (which would compete with a higher-ranked
 /// `for<'a> &'a C: IntoIterator<…>` bound on the enclosing item), while keeping `K` and `V`
-/// `?Sized` in the method signature.
+/// `?Sized` in both the trait and its blanket impl.
 pub trait OptionalMappingIter<'a, K: ?::core::marker::Sized, V: ?::core::marker::Sized> {
   fn map_into<B, U, F>(this: &'a Self, f: F) -> ::core::option::Option<B>
   where
@@ -145,9 +680,10 @@ pub trait OptionalMappingIter<'a, K: ?::core::marker::Sized, V: ?::core::marker:
     B: ::core::iter::FromIterator<U>;
 }
 
-impl<'a, S, K, V> OptionalMappingIter<'a, K, V> for S
+impl<'a, S: ?::core::marker::Sized, K: ?::core::marker::Sized, V: ?::core::marker::Sized>
+  OptionalMappingIter<'a, K, V> for S
 where
-  S: OptionalMapping<Key = K, Value = V> + ?::core::marker::Sized,
+  S: OptionalMapping<Key = K, Value = V>,
   S::Collection: 'a,
   K: 'a,
   V: 'a,
@@ -168,7 +704,7 @@ where
 /// Forwards [`OptionalSet::map_into`] without repeating a lifetime-specific `IntoIterator`
 /// predicate on generated methods (which would compete with a higher-ranked
 /// `for<'a> &'a C: IntoIterator<…>` bound on the enclosing item), while keeping `M` `?Sized` in
-/// the method signature.
+/// both the trait and its blanket impl.
 pub trait OptionalSetIter<'a, M: ?::core::marker::Sized> {
   fn map_into<B, U, F>(this: &'a Self, f: F) -> ::core::option::Option<B>
   where
@@ -177,9 +713,9 @@ pub trait OptionalSetIter<'a, M: ?::core::marker::Sized> {
     B: ::core::iter::FromIterator<U>;
 }
 
-impl<'a, S, M> OptionalSetIter<'a, M> for S
+impl<'a, S: ?::core::marker::Sized, M: ?::core::marker::Sized> OptionalSetIter<'a, M> for S
 where
-  S: OptionalSet<Member = M> + ?::core::marker::Sized,
+  S: OptionalSet<Member = M>,
   S::Collection: 'a,
   M: 'a,
   &'a S::Collection: ::core::iter::IntoIterator<Item = &'a M>,
@@ -202,9 +738,9 @@ pub trait OptionalSequenceDefault<C: ?::core::marker::Sized> {
   fn or_insert_default(this: &mut Self) -> &mut C;
 }
 
-impl<S, C> OptionalSequenceDefault<C> for S
+impl<S: ?::core::marker::Sized, C> OptionalSequenceDefault<C> for S
 where
-  S: OptionalSequence<Collection = C> + ?::core::marker::Sized,
+  S: OptionalSequence<Collection = C>,
   C: ::core::default::Default,
 {
   #[inline]
@@ -218,9 +754,9 @@ pub trait OptionalMappingDefault<C: ?::core::marker::Sized> {
   fn or_insert_default(this: &mut Self) -> &mut C;
 }
 
-impl<S, C> OptionalMappingDefault<C> for S
+impl<S: ?::core::marker::Sized, C> OptionalMappingDefault<C> for S
 where
-  S: OptionalMapping<Collection = C> + ?::core::marker::Sized,
+  S: OptionalMapping<Collection = C>,
   C: ::core::default::Default,
 {
   #[inline]
@@ -234,9 +770,9 @@ pub trait OptionalSetDefault<C: ?::core::marker::Sized> {
   fn or_insert_default(this: &mut Self) -> &mut C;
 }
 
-impl<S, C> OptionalSetDefault<C> for S
+impl<S: ?::core::marker::Sized, C> OptionalSetDefault<C> for S
 where
-  S: OptionalSet<Collection = C> + ?::core::marker::Sized,
+  S: OptionalSet<Collection = C>,
   C: ::core::default::Default,
 {
   #[inline]

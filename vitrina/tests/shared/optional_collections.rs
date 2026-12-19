@@ -682,6 +682,244 @@ fn generic_higher_ranked_equated_and_unsized_optional_collections_compile_and_ru
   us_set.data_or_insert_default().insert(String::from("z"));
   let members: Option<Vec<&str>> = us_set.data_map_into(|m| m.as_str());
   assert_eq!(members, Some(vec!["z"]));
+
+  // Unsized element call sites (`M: ?Sized`, `K: ?Sized`, `V: ?Sized`) on `Option<C>`.
+  assert_eq!(call_unsized_member_set(&hr_set), Some(vec![1, 1]));
+  assert_eq!(call_unsized_kv_map(&hr_map), Some(vec![1]));
+
+  // Higher-ranked enclosing `Optional*` bounds on associated field types.
+  let mut hr_provider = HrProviderHolder::<'_, ConcreteProvider> {
+    tags: Some(vec![String::from("alpha")]),
+    scores: Some(BTreeMap::from([(String::from("k"), 3)])),
+    flags: Some(BTreeSet::from([String::from("f")])),
+  };
+  assert!(!check_hr_provider(&hr_provider));
+  assert_eq!(hr_provider.tags_or_empty(), &[String::from("alpha")]);
+  hr_provider.tags_map_each(|s| s.make_ascii_uppercase());
+  assert_eq!(hr_provider.tags_or_empty(), &[String::from("ALPHA")]);
+  hr_provider.scores_set_none();
+  assert!(hr_provider.scores_is_none_or_empty());
+  hr_provider.flags_set_none();
+  assert!(hr_provider.flags_is_none_or_empty());
+
+  // Concrete field aliases equated to `?Sized` item parameters.
+  let mut alias_item = AliasItemPanel::<String> {
+    tags: Some(vec![String::from("hi")]),
+    _marker: core::marker::PhantomData,
+  };
+  assert_eq!(alias_item.tags_or_empty(), &[String::from("hi")]);
+  assert_eq!(alias_item.tags_as_deref(), Some(&[String::from("hi")][..]));
+  alias_item.tags_set_none();
+  assert!(alias_item.tags_is_none_or_empty());
+
+  let mut alias_col = AliasColPanel::<Vec<String>> {
+    tags: None,
+    _marker: core::marker::PhantomData,
+  };
+  insert_alias_col_default(&mut alias_col).push(String::from("ok"));
+  assert_eq!(
+    alias_col.tags_replace(vec![String::from("next")]),
+    Some(vec![String::from("ok")])
+  );
+
+  type StrMap = BTreeMap<String, u32>;
+  type StrSet = BTreeSet<String>;
+  let mut alias_ms = AliasMapSetColPanel::<StrMap, StrSet> {
+    scores: None,
+    flags: None,
+    _marker: core::marker::PhantomData,
+  };
+  alias_ms
+    .scores_or_insert_default()
+    .insert(String::from("a"), 2);
+  alias_ms.flags_or_insert_default().insert(String::from("b"));
+  assert!(!alias_ms.scores_is_none_or_empty());
+  assert!(!alias_ms.flags_is_none_or_empty());
+}
+
+fn call_unsized_member_set<C, M>(holder: &HigherRankedSetHolder<Option<C>>) -> Option<Vec<usize>>
+where
+  C: Set<Member = M>,
+  M: ?Sized,
+  for<'a> &'a C: IntoIterator<Item = &'a M>,
+{
+  holder.data_map_into(|_| 1)
+}
+
+fn call_unsized_kv_map<C, K, V>(holder: &HigherRankedMapHolder<Option<C>>) -> Option<Vec<usize>>
+where
+  C: Mapping<Key = K, Value = V>,
+  K: ?Sized,
+  V: ?Sized,
+  for<'a> &'a C: IntoIterator<Item = (&'a K, &'a V)>,
+{
+  holder.data_map_into(|_, _| 1)
+}
+
+pub trait FieldProvider {
+  type SeqField<'a>;
+  type MapField<'a>;
+  type SetField<'a>;
+}
+
+pub struct ConcreteProvider;
+
+impl FieldProvider for ConcreteProvider {
+  type SeqField<'a> = Option<Vec<String>>;
+  type MapField<'a> = Option<BTreeMap<String, u32>>;
+  type SetField<'a> = Option<BTreeSet<String>>;
+}
+
+#[derive(View)]
+pub struct HrProviderHolder<'s, P: FieldProvider>
+where
+  for<'b> P::SeqField<'b>: OptionalSequence,
+  for<'b> P::MapField<'b>: OptionalMapping,
+  for<'b> P::SetField<'b>: OptionalSet,
+{
+  #[view(
+    skip(get),
+    option_vec(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  tags: P::SeqField<'s>,
+  #[view(
+    skip(get),
+    option_map(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  scores: P::MapField<'s>,
+  #[view(
+    skip(get),
+    option_members(
+      map_mut,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  flags: P::SetField<'s>,
+}
+
+fn check_hr_provider<'s, P: FieldProvider>(holder: &HrProviderHolder<'s, P>) -> bool
+where
+  for<'b> P::SeqField<'b>: OptionalSequence,
+  for<'b> P::MapField<'b>: OptionalMapping,
+  for<'b> P::SetField<'b>: OptionalSet,
+{
+  let _ = holder.tags_or_empty();
+  let _ = holder.tags_as_deref();
+  let _ = holder.tags_map(|_| ());
+  let _: Option<Vec<()>> = holder.tags_map_into(|_| ());
+  holder.tags_is_none_or_empty()
+    && holder.scores_is_none_or_empty()
+    && holder.flags_is_none_or_empty()
+}
+
+pub type AliasTags = Option<Vec<String>>;
+pub type AliasScores = Option<BTreeMap<String, u32>>;
+pub type AliasFlags = Option<BTreeSet<String>>;
+
+#[derive(View)]
+pub struct AliasItemPanel<T: ?Sized>
+where
+  AliasTags: OptionalSequence<Item = T>,
+{
+  #[view(
+    skip(get),
+    option_vec(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  tags: AliasTags,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<*const T>,
+}
+
+#[derive(View)]
+pub struct AliasColPanel<T: ?Sized>
+where
+  AliasTags: OptionalSequence<Collection = T>,
+{
+  #[view(
+    skip(get),
+    option_vec(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  tags: AliasTags,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<*const T>,
+}
+
+fn insert_alias_col_default<T: Default>(panel: &mut AliasColPanel<T>) -> &mut T
+where
+  AliasTags: OptionalSequence<Collection = T>,
+{
+  panel.tags_or_insert_default()
+}
+
+#[derive(View)]
+pub struct AliasMapSetColPanel<M: ?Sized, S: ?Sized>
+where
+  AliasScores: OptionalMapping<Collection = M>,
+  AliasFlags: OptionalSet<Collection = S>,
+{
+  #[view(
+    skip(get),
+    option_map(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  scores: AliasScores,
+  #[view(
+    skip(get),
+    option_members(
+      map_mut,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  flags: AliasFlags,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<(*const M, *const S)>,
 }
 
 mod msrv_wildcard_copy_option_resolution {

@@ -2612,9 +2612,13 @@ fn option_collections_defaults_and_generic() {
     "pubfntags_or_empty(",
     "pubfntags_as_deref(",
     "pubfntags_is_none_or_empty(",
-    "Option<C>:::vitrina::OptionalSequence",
-    "Option<BTreeMap<&'astr,V>>:::vitrina::OptionalMapping",
-    "Option<BTreeSet<K>>:::vitrina::OptionalSet",
+    "::vitrina::__private::OptionalSequenceOps",
+    "::vitrina::__private::OptionalMappingOps",
+    "::vitrina::__private::OptionalSetOps",
+    "::vitrina::__private::OptionalMappingIter<",
+    "::vitrina::__private::OptionalSetIter<",
+    "::vitrina::__private::OptionalMappingDefault<",
+    "::vitrina::__private::OptionalSetDefault<",
   ] {
     assert!(compact.contains(part), "missing {part}");
   }

@@ -1044,6 +1044,7 @@ fn emit_option_row(
   let ty = cx.ty();
   let subject = predicate_subject(ty);
   let generic = cx.field.names_item_param(cx.item.generics);
+  let relaxes_sized = generic && crate::model::relaxes_sized(cx.item.generics);
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = match common.rename() {
     Some(rename) => rename.clone(),
@@ -1197,61 +1198,84 @@ fn emit_option_row(
     }
     OptRow::MapInto => {
       generics = quote!(<#lt, #b_param, #u_param, #f_param>);
-      predicates.push(quote!(#col: #lt));
-      match kind {
+      let call = match kind {
         OptKind::Vec => {
+          predicates.push(quote!(#col: #lt));
           predicates.push(quote!(#c::OptionalItem<#ty>: #lt));
           predicates.push(quote!(
             #f_param: ::core::ops::FnMut(&#lt #c::OptionalItem<#ty>) -> #u_param
           ));
+          cx.ref_body(
+            false,
+            |place| quote!(<#ty as #trait_path>::map_into(#place, __vitrina_f)),
+          )
         }
         OptKind::Map => {
+          let iter_trait = quote!(
+            #c::__private::OptionalMappingIter<#lt, #c::OptionalKey<#ty>, #c::OptionalValue<#ty>>
+          );
           predicates.push(quote!(#c::OptionalKey<#ty>: #lt));
           predicates.push(quote!(#c::OptionalValue<#ty>: #lt));
-          predicates.push(quote!(
-            &#lt #col: ::core::iter::IntoIterator<
-              Item = (&#lt #c::OptionalKey<#ty>, &#lt #c::OptionalValue<#ty>),
-            >
-          ));
+          predicates.push(quote!(#subject: #iter_trait));
           predicates.push(quote!(
             #f_param: ::core::ops::FnMut(&#lt #c::OptionalKey<#ty>, &#lt #c::OptionalValue<#ty>) -> #u_param
           ));
+          cx.ref_body(
+            false,
+            |place| quote!(<#ty as #iter_trait>::map_into(#place, __vitrina_f)),
+          )
         }
         OptKind::Members => {
+          let iter_trait = quote!(
+            #c::__private::OptionalSetIter<#lt, #c::OptionalMember<#ty>>
+          );
           predicates.push(quote!(#c::OptionalMember<#ty>: #lt));
-          predicates.push(quote!(
-            &#lt #col: ::core::iter::IntoIterator<Item = &#lt #c::OptionalMember<#ty>>
-          ));
+          predicates.push(quote!(#subject: #iter_trait));
           predicates.push(quote!(
             #f_param: ::core::ops::FnMut(&#lt #c::OptionalMember<#ty>) -> #u_param
           ));
+          cx.ref_body(
+            false,
+            |place| quote!(<#ty as #iter_trait>::map_into(#place, __vitrina_f)),
+          )
         }
-      }
+      };
       predicates.push(quote!(#b_param: ::core::iter::FromIterator<#u_param>));
       (
         Receiver::RefNamed,
         quote!(__vitrina_f: #f_param),
         quote!(-> ::core::option::Option<#b_param>),
-        cx.ref_body(
-          false,
-          |place| quote!(<#ty as #trait_path>::map_into(#place, __vitrina_f)),
-        ),
+        call,
         format!("Maps every element of `{label}` with `f` into `B`, preserving `None` vs `Some`."),
       )
     }
-    OptRow::OrEmpty => (
-      Receiver::Ref,
-      TokenStream::new(),
-      quote!(-> &[#c::OptionalItem<#ty>]),
-      cx.ref_body(
-        false,
-        |place| quote!(<#ty as #trait_path>::or_empty(#place)),
-      ),
-      format!("Returns `{label}` as a slice, or an empty slice when absent."),
-    ),
+    OptRow::OrEmpty => {
+      if relaxes_sized {
+        predicates.push(quote!(
+          #c::__private::Via<#c::OptionalItem<#ty>, (Self,)>: ::core::marker::Sized
+        ));
+      }
+      (
+        Receiver::Ref,
+        TokenStream::new(),
+        quote!(-> &[#c::OptionalItem<#ty>]),
+        cx.ref_body(
+          false,
+          |place| quote!(<#ty as #trait_path>::or_empty(#place)),
+        ),
+        format!("Returns `{label}` as a slice, or an empty slice when absent."),
+      )
+    }
     OptRow::AsDeref => {
       let ret = match kind {
-        OptKind::Vec => quote!(-> ::core::option::Option<&[#c::OptionalItem<#ty>]>),
+        OptKind::Vec => {
+          if relaxes_sized {
+            predicates.push(quote!(
+              #c::__private::Via<#c::OptionalItem<#ty>, (Self,)>: ::core::marker::Sized
+            ));
+          }
+          quote!(-> ::core::option::Option<&[#c::OptionalItem<#ty>]>)
+        }
         OptKind::Map | OptKind::Members => quote!(-> ::core::option::Option<&#col>),
       };
       (
@@ -1267,7 +1291,14 @@ fn emit_option_row(
     }
     OptRow::AsDerefMut => {
       let ret = match kind {
-        OptKind::Vec => quote!(-> ::core::option::Option<&mut [#c::OptionalItem<#ty>]>),
+        OptKind::Vec => {
+          if relaxes_sized {
+            predicates.push(quote!(
+              #c::__private::Via<#c::OptionalItem<#ty>, (Self,)>: ::core::marker::Sized
+            ));
+          }
+          quote!(-> ::core::option::Option<&mut [#c::OptionalItem<#ty>]>)
+        }
         OptKind::Map | OptKind::Members => quote!(-> ::core::option::Option<&mut #col>),
       };
       (
@@ -1282,17 +1313,28 @@ fn emit_option_row(
       )
     }
     OptRow::OrInsertDefault => {
-      if generic {
-        predicates.push(quote!(#col: ::core::default::Default));
-      }
+      let body = if generic {
+        let default_trait = match kind {
+          OptKind::Vec => quote!(#c::__private::OptionalSequenceDefault<#col>),
+          OptKind::Map => quote!(#c::__private::OptionalMappingDefault<#col>),
+          OptKind::Members => quote!(#c::__private::OptionalSetDefault<#col>),
+        };
+        predicates.push(quote!(#subject: #default_trait));
+        cx.ref_body(
+          true,
+          |place| quote!(<#ty as #default_trait>::or_insert_default(#place)),
+        )
+      } else {
+        cx.ref_body(
+          true,
+          |place| quote!(<#ty as #trait_path>::or_insert_default(#place)),
+        )
+      };
       (
         Receiver::Mut,
         TokenStream::new(),
         quote!(-> &mut #col),
-        cx.ref_body(
-          true,
-          |place| quote!(<#ty as #trait_path>::or_insert_default(#place)),
-        ),
+        body,
         format!(
           "Inserts an empty collection into `{label}` if absent and returns a mutable borrow."
         ),
@@ -1300,6 +1342,11 @@ fn emit_option_row(
     }
     OptRow::OrInsertWith => {
       generics = quote!(<#f_param>);
+      if relaxes_sized {
+        predicates.push(quote!(
+          #c::__private::Via<#col, (Self,)>: ::core::marker::Sized
+        ));
+      }
       predicates.push(quote!(#f_param: ::core::ops::FnOnce() -> #col));
       (
         Receiver::Mut,
@@ -1325,16 +1372,23 @@ fn emit_option_row(
       ),
       format!("Returns whether `{label}` is absent or empty."),
     ),
-    OptRow::Replace => (
-      Receiver::Mut,
-      quote!(__vitrina_new: #col),
-      quote!(-> ::core::option::Option<#col>),
-      cx.ref_body(
-        true,
-        |place| quote!(<#ty as #trait_path>::replace(#place, __vitrina_new)),
-      ),
-      format!("Replaces `{label}` with `Some(new)` and returns the previous value."),
-    ),
+    OptRow::Replace => {
+      if relaxes_sized {
+        predicates.push(quote!(
+          #c::__private::Via<#col, (Self,)>: ::core::marker::Sized
+        ));
+      }
+      (
+        Receiver::Mut,
+        quote!(__vitrina_new: #col),
+        quote!(-> ::core::option::Option<#col>),
+        cx.ref_body(
+          true,
+          |place| quote!(<#ty as #trait_path>::replace(#place, __vitrina_new)),
+        ),
+        format!("Replaces `{label}` with `Some(new)` and returns the previous value."),
+      )
+    }
     OptRow::SetNone => {
       let call = cx.mutate_stmt(|place| quote!(<#ty as #trait_path>::set_none(#place);));
       (

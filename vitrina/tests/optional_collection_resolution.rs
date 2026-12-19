@@ -300,22 +300,22 @@ fn generic_callers_work_for_bare_and_optional_custom_collections() {
   let mut opt_seq: Option<CustomSeq> = None;
   assert_eq!(Sequence::remaining_capacity(&opt_seq), Some(16));
   assert_eq!(seq_roundtrip(&mut opt_seq), (2, Some(10), Some(15)));
-  assert_eq!(opt_seq.or_empty(), &[5]);
-  opt_seq.map_each(|x| *x += 1);
-  assert_eq!(opt_seq.or_empty(), &[6]);
-  assert!(!opt_seq.is_none_or_empty());
-  opt_seq.set_none();
-  assert!(opt_seq.is_none_or_empty());
+  assert_eq!(OptionalSequence::or_empty(&opt_seq), &[5]);
+  OptionalSequence::map_each(&mut opt_seq, |x| *x += 1);
+  assert_eq!(OptionalSequence::or_empty(&opt_seq), &[6]);
+  assert!(!OptionalSequence::is_none_or_empty(&opt_seq));
+  OptionalSequence::set_none(&mut opt_seq);
+  assert!(OptionalSequence::is_none_or_empty(&opt_seq));
 
   let mut bare_map = CustomMap::default();
   assert_eq!(map_roundtrip(&mut bare_map), (1, Some(10)));
 
   let mut opt_map: Option<CustomMap> = None;
   assert_eq!(map_roundtrip(&mut opt_map), (1, Some(10)));
-  opt_map.map_each(|_, v| *v *= 2);
+  OptionalMapping::map_each(&mut opt_map, |_, v| *v *= 2);
   assert_eq!(MapLookup::get(&opt_map, &1), Some(&20));
-  opt_map.set_none();
-  assert!(opt_map.is_none_or_empty());
+  OptionalMapping::set_none(&mut opt_map);
+  assert!(OptionalMapping::is_none_or_empty(&opt_map));
 
   let mut bare_set = CustomSet::default();
   assert_eq!(set_roundtrip(&mut bare_set), (1, true));
@@ -323,14 +323,14 @@ fn generic_callers_work_for_bare_and_optional_custom_collections() {
   let mut opt_set: Option<CustomSet> = None;
   assert_eq!(set_roundtrip(&mut opt_set), (1, true));
   assert_eq!(OptionalSet::as_deref(&opt_set).map(Set::len), Some(1));
-  opt_set.set_none();
-  assert!(opt_set.is_none_or_empty());
+  OptionalSet::set_none(&mut opt_set);
+  assert!(OptionalSet::is_none_or_empty(&opt_set));
 
   // `OptionalSequence` works without `Default`.
   let mut nd: Option<NonDefaultSeq> = None;
-  assert!(nd.or_empty().is_empty());
-  nd.or_insert_with(|| NonDefaultSeq(vec![4, 5]));
-  let doubled: Option<Vec<u8>> = nd.map_into(|x| *x * 2);
+  assert!(OptionalSequence::or_empty(&nd).is_empty());
+  OptionalSequence::or_insert_with(&mut nd, || NonDefaultSeq(vec![4, 5]));
+  let doubled: Option<Vec<u8>> = OptionalSequence::map_into(&nd, |x| *x * 2);
   assert_eq!(doubled, Some(vec![8, 10]));
 }
 
@@ -343,21 +343,21 @@ fn alloc_collections_optional_resolution() {
   assert_eq!(seq_roundtrip(&mut vec), (2, Some(10), None));
   let mut opt_vec: Option<Vec<u8>> = None;
   assert_eq!(seq_roundtrip(&mut opt_vec), (2, Some(10), None));
-  let mapped: Option<Vec<u16>> = opt_vec.map_into(|x| u16::from(*x));
+  let mapped: Option<Vec<u16>> = OptionalSequence::map_into(&opt_vec, |x| u16::from(*x));
   assert_eq!(mapped, Some(vec![5]));
 
   let mut map: BTreeMap<u8, u8> = BTreeMap::new();
   assert_eq!(map_roundtrip(&mut map), (1, Some(10)));
   let mut opt_map: Option<BTreeMap<u8, u8>> = None;
   assert_eq!(map_roundtrip(&mut opt_map), (1, Some(10)));
-  let pairs: Option<Vec<(u8, u8)>> = opt_map.map_into(|k, v| (*k, *v));
+  let pairs: Option<Vec<(u8, u8)>> = OptionalMapping::map_into(&opt_map, |k, v| (*k, *v));
   assert_eq!(pairs, Some(vec![(1, 10)]));
 
   let mut set: BTreeSet<u8> = BTreeSet::new();
   assert_eq!(set_roundtrip(&mut set), (1, true));
   let mut opt_set: Option<BTreeSet<u8>> = None;
   assert_eq!(set_roundtrip(&mut opt_set), (1, true));
-  let members: Option<Vec<u8>> = opt_set.map_into(|m| *m);
+  let members: Option<Vec<u8>> = OptionalSet::map_into(&opt_set, |m| *m);
   assert_eq!(members, Some(vec![7]));
 }
 
@@ -368,11 +368,11 @@ fn std_hash_collections_optional_resolution() {
 
   let mut opt_map: Option<HashMap<u8, u8>> = None;
   assert_eq!(map_roundtrip(&mut opt_map), (1, Some(10)));
-  assert!(!opt_map.is_none_or_empty());
+  assert!(!OptionalMapping::is_none_or_empty(&opt_map));
 
   let mut opt_set: Option<HashSet<u8>> = None;
   assert_eq!(set_roundtrip(&mut opt_set), (1, true));
-  assert!(!opt_set.is_none_or_empty());
+  assert!(!OptionalSet::is_none_or_empty(&opt_set));
 }
 
 #[cfg(feature = "smallvec_1")]
@@ -380,7 +380,7 @@ fn std_hash_collections_optional_resolution() {
 fn smallvec_optional_resolution() {
   let mut opt: Option<smallvec_1::SmallVec<[u8; 4]>> = None;
   assert_eq!(seq_roundtrip(&mut opt), (2, Some(10), None));
-  assert_eq!(opt.or_empty(), &[5]);
+  assert_eq!(OptionalSequence::or_empty(&opt), &[5]);
 }
 
 #[cfg(feature = "arrayvec_0_7")]
@@ -389,7 +389,7 @@ fn arrayvec_optional_resolution() {
   let mut opt: Option<arrayvec_0_7::ArrayVec<u8, 8>> = None;
   assert_eq!(Sequence::remaining_capacity(&opt), Some(8));
   assert_eq!(seq_roundtrip(&mut opt), (2, Some(10), Some(7)));
-  assert_eq!(opt.or_empty(), &[5]);
+  assert_eq!(OptionalSequence::or_empty(&opt), &[5]);
 }
 
 #[cfg(feature = "indexmap_2")]
@@ -421,9 +421,216 @@ fn indexmap_optional_resolution() {
 
   let mut opt_map: Option<indexmap_2::IndexMap<u8, u8, State>> = None;
   assert_eq!(map_roundtrip(&mut opt_map), (1, Some(10)));
-  assert!(!opt_map.is_none_or_empty());
+  assert!(!OptionalMapping::is_none_or_empty(&opt_map));
 
   let mut opt_set: Option<indexmap_2::IndexSet<u8, State>> = None;
   assert_eq!(set_roundtrip(&mut opt_set), (1, true));
-  assert!(!opt_set.is_none_or_empty());
+  assert!(!OptionalSet::is_none_or_empty(&opt_set));
+}
+
+mod wildcard_copy_option_resolution {
+  use vitrina::*;
+
+  #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+  struct CopySeq {
+    buf: [u64; 4],
+    len: usize,
+  }
+
+  impl Sequence for CopySeq {
+    type Item = u64;
+
+    fn as_slice(&self) -> &[u64] {
+      &self.buf[..self.len]
+    }
+
+    fn as_mut_slice(&mut self) -> &mut [u64] {
+      &mut self.buf[..self.len]
+    }
+
+    fn push(&mut self, item: u64) {
+      self.buf[self.len] = item;
+      self.len += 1;
+    }
+
+    fn insert(&mut self, index: usize, item: u64) {
+      assert!(index <= self.len);
+      self.buf.copy_within(index..self.len, index + 1);
+      self.buf[index] = item;
+      self.len += 1;
+    }
+
+    fn remove(&mut self, index: usize) -> u64 {
+      assert!(index < self.len);
+      let out = self.buf[index];
+      self.buf.copy_within(index + 1..self.len, index);
+      self.len -= 1;
+      out
+    }
+
+    fn pop(&mut self) -> Option<u64> {
+      if self.len == 0 {
+        return None;
+      }
+      self.len -= 1;
+      Some(self.buf[self.len])
+    }
+
+    fn retain<P: FnMut(&u64) -> bool>(&mut self, mut pred: P) {
+      let mut write = 0;
+      let mut read = 0;
+      while read < self.len {
+        if pred(&self.buf[read]) {
+          self.buf[write] = self.buf[read];
+          write += 1;
+        }
+        read += 1;
+      }
+      self.len = write;
+    }
+
+    fn truncate(&mut self, len: usize) {
+      if len < self.len {
+        self.len = len;
+      }
+    }
+  }
+
+  #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+  struct CopyMap {
+    keys: [u64; 4],
+    vals: [u64; 4],
+    len: usize,
+  }
+
+  impl Mapping for CopyMap {
+    type Key = u64;
+    type Value = u64;
+
+    fn len(&self) -> usize {
+      self.len
+    }
+
+    fn insert(&mut self, key: u64, value: u64) -> Option<u64> {
+      let mut idx = 0;
+      while idx < self.len {
+        if self.keys[idx] == key {
+          return Some(core::mem::replace(&mut self.vals[idx], value));
+        }
+        idx += 1;
+      }
+      self.keys[self.len] = key;
+      self.vals[self.len] = value;
+      self.len += 1;
+      None
+    }
+
+    fn retain<P: FnMut(&u64, &mut u64) -> bool>(&mut self, mut pred: P) {
+      let mut write = 0;
+      let mut read = 0;
+      while read < self.len {
+        let mut val = self.vals[read];
+        if pred(&self.keys[read], &mut val) {
+          self.keys[write] = self.keys[read];
+          self.vals[write] = val;
+          write += 1;
+        }
+        read += 1;
+      }
+      self.len = write;
+    }
+
+    fn clear(&mut self) {
+      self.len = 0;
+    }
+  }
+
+  #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+  struct CopySet {
+    buf: [u64; 4],
+    len: usize,
+  }
+
+  impl Set for CopySet {
+    type Member = u64;
+
+    fn len(&self) -> usize {
+      self.len
+    }
+
+    fn insert(&mut self, member: u64) -> bool {
+      if self.buf[..self.len].contains(&member) {
+        return false;
+      }
+      self.buf[self.len] = member;
+      self.len += 1;
+      true
+    }
+
+    fn retain<P: FnMut(&u64) -> bool>(&mut self, mut pred: P) {
+      let mut write = 0;
+      let mut read = 0;
+      while read < self.len {
+        if pred(&self.buf[read]) {
+          self.buf[write] = self.buf[read];
+          write += 1;
+        }
+        read += 1;
+      }
+      self.len = write;
+    }
+
+    fn clear(&mut self) {
+      self.len = 0;
+    }
+  }
+
+  #[test]
+  fn ref_option_copy_collections_resolve_to_inherent_option_methods() {
+    let seq_opt: Option<CopySeq> = Some(CopySeq {
+      buf: [1, 0, 0, 0],
+      len: 1,
+    });
+    let seq_ref: &Option<CopySeq> = &seq_opt;
+    assert_eq!(
+      seq_ref.map(|v| core::mem::size_of_val(&v)),
+      Some(core::mem::size_of::<CopySeq>())
+    );
+    assert_eq!(seq_ref.map(|v: CopySeq| v.len), Some(1));
+    assert_eq!(seq_ref.map_or(0, |v: CopySeq| v.len), 1);
+    assert_eq!(seq_ref.map_or_else(|| 0, |v: CopySeq| v.len), 1);
+    assert!(seq_ref.is_some_and(|v: CopySeq| v.len == 1));
+    assert!(seq_ref.is_none_or(|v: CopySeq| v.len == 1));
+
+    let map_opt: Option<CopyMap> = Some(CopyMap {
+      keys: [1, 0, 0, 0],
+      vals: [9, 0, 0, 0],
+      len: 1,
+    });
+    let map_ref: &Option<CopyMap> = &map_opt;
+    assert_eq!(
+      map_ref.map(|v| core::mem::size_of_val(&v)),
+      Some(core::mem::size_of::<CopyMap>())
+    );
+    assert_eq!(map_ref.map(|v: CopyMap| v.len), Some(1));
+    assert_eq!(map_ref.map_or(0, |v: CopyMap| v.len), 1);
+    assert_eq!(map_ref.map_or_else(|| 0, |v: CopyMap| v.len), 1);
+    assert!(map_ref.is_some_and(|v: CopyMap| v.len == 1));
+    assert!(map_ref.is_none_or(|v: CopyMap| v.len == 1));
+
+    let set_opt: Option<CopySet> = Some(CopySet {
+      buf: [7, 0, 0, 0],
+      len: 1,
+    });
+    let set_ref: &Option<CopySet> = &set_opt;
+    assert_eq!(
+      set_ref.map(|v| core::mem::size_of_val(&v)),
+      Some(core::mem::size_of::<CopySet>())
+    );
+    assert_eq!(set_ref.map(|v: CopySet| v.len), Some(1));
+    assert_eq!(set_ref.map_or(0, |v: CopySet| v.len), 1);
+    assert_eq!(set_ref.map_or_else(|| 0, |v: CopySet| v.len), 1);
+    assert!(set_ref.is_some_and(|v: CopySet| v.len == 1));
+    assert!(set_ref.is_none_or(|v: CopySet| v.len == 1));
+  }
 }

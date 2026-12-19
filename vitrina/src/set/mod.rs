@@ -330,10 +330,12 @@ where
 
 /// Accessors exclusive to an optional [`Set`], for the rows of the `option_members` table.
 ///
-/// Implemented for `Option<C>` whenever `C: Set`. Every accessor is a provided method built on
-/// [`as_option`](Self::as_option) and [`as_option_mut`](Self::as_option_mut), so generated
-/// `option_members` rows forward to a single UFCS call and keep absent (`None`) distinct from
-/// present-and-empty (`Some(empty)`).
+/// Implemented for `Option<C>` whenever `C: Set`. Every operation is an associated function taking
+/// `this: &Self` or `this: &mut Self` built on [`as_option`](Self::as_option) and
+/// [`as_option_mut`](Self::as_option_mut), so generated `option_members` rows forward to a single
+/// UFCS call, absent (`None`) stays distinct from present-and-empty (`Some(empty)`), and importing
+/// this trait never changes dot-method resolution on `Option<C>` or `&Option<C>` (including when
+/// `C: Copy`).
 ///
 /// Set members cannot be mutated in place without breaking hashing or ordering invariants, so
 /// `map_each` is omitted; [`map_into`](Self::map_into) transforms every `&Member` into any target
@@ -347,142 +349,146 @@ where
   note = "`option_members` is written on a field whose type has no `OptionalSet` impl: use `Option<C>` where `C: Set`, or implement `vitrina::OptionalSet` for the type"
 )]
 pub trait OptionalSet {
+  /// The member type of [`Collection`](Self::Collection).
+  type Member;
+
   /// The underlying [`Set`] inside the `Option`.
-  type Collection: Set;
+  type Collection: Set<Member = Self::Member>;
 
   /// Borrows the inner set, if present.
-  fn as_option(&self) -> Option<&Self::Collection>;
+  fn as_option(this: &Self) -> Option<&Self::Collection>;
 
   /// Borrows the enclosing `Option` mutably.
-  fn as_option_mut(&mut self) -> &mut Option<Self::Collection>;
+  fn as_option_mut(this: &mut Self) -> &mut Option<Self::Collection>;
 
   /// Applies `f` to a shared reference to the inner set if present, returning `None` when absent.
-  fn map<'a, R, F>(&'a self, f: F) -> Option<R>
+  fn map<'a, R, F>(this: &'a Self, f: F) -> Option<R>
   where
     Self::Collection: 'a,
     F: FnOnce(&'a Self::Collection) -> R,
   {
-    Option::map(self.as_option(), f)
+    Option::map(Self::as_option(this), f)
   }
 
   /// Applies `f` to a shared reference to the inner set if present, or returns `default`.
-  fn map_or<'a, R, F>(&'a self, default: R, f: F) -> R
+  fn map_or<'a, R, F>(this: &'a Self, default: R, f: F) -> R
   where
     Self::Collection: 'a,
     F: FnOnce(&'a Self::Collection) -> R,
   {
-    Option::map_or(self.as_option(), default, f)
+    Option::map_or(Self::as_option(this), default, f)
   }
 
   /// Applies `f` to a shared reference to the inner set if present, or computes a fallback with
   /// `default`.
-  fn map_or_else<'a, R, D, F>(&'a self, default: D, f: F) -> R
+  fn map_or_else<'a, R, D, F>(this: &'a Self, default: D, f: F) -> R
   where
     Self::Collection: 'a,
     D: FnOnce() -> R,
     F: FnOnce(&'a Self::Collection) -> R,
   {
-    Option::map_or_else(self.as_option(), default, f)
+    Option::map_or_else(Self::as_option(this), default, f)
   }
 
   /// Returns `true` if the set is present and satisfies `f`, or `false` when absent.
-  fn is_some_and<'a, F>(&'a self, f: F) -> bool
+  fn is_some_and<'a, F>(this: &'a Self, f: F) -> bool
   where
     Self::Collection: 'a,
     F: FnOnce(&'a Self::Collection) -> bool,
   {
-    Option::is_some_and(self.as_option(), f)
+    Option::is_some_and(Self::as_option(this), f)
   }
 
   /// Returns `true` if the set is absent or satisfies `f`.
-  fn is_none_or<'a, F>(&'a self, f: F) -> bool
+  fn is_none_or<'a, F>(this: &'a Self, f: F) -> bool
   where
     Self::Collection: 'a,
     F: FnOnce(&'a Self::Collection) -> bool,
   {
-    Option::is_none_or(self.as_option(), f)
+    Option::is_none_or(Self::as_option(this), f)
   }
 
   /// Applies `f` to a mutable reference to the inner set if present, and does nothing on `None`
   /// without creating a set.
-  fn map_mut<'a, R, F>(&'a mut self, f: F) -> Option<R>
+  fn map_mut<'a, R, F>(this: &'a mut Self, f: F) -> Option<R>
   where
     Self::Collection: 'a,
     F: FnOnce(&'a mut Self::Collection) -> R,
   {
-    Option::map(Option::as_mut(self.as_option_mut()), f)
+    Option::map(Option::as_mut(Self::as_option_mut(this)), f)
   }
 
   /// Maps every `&Member` of the inner set with `f` and collects into `B`, preserving presence:
   /// `None` stays `None` and `Some(s)` becomes `Some(s.into_iter().map(f).collect())`.
-  fn map_into<'a, B, U, F>(&'a self, f: F) -> Option<B>
+  fn map_into<'a, B, U, F>(this: &'a Self, f: F) -> Option<B>
   where
     Self::Collection: 'a,
-    Member<Self::Collection>: 'a,
-    &'a Self::Collection: IntoIterator<Item = &'a Member<Self::Collection>>,
-    F: FnMut(&'a Member<Self::Collection>) -> U,
+    Self::Member: 'a,
+    &'a Self::Collection: IntoIterator<Item = &'a Self::Member>,
+    F: FnMut(&'a Self::Member) -> U,
     B: FromIterator<U>,
   {
-    Option::map(self.as_option(), |collection| {
+    Option::map(Self::as_option(this), |collection| {
       collection.into_iter().map(f).collect()
     })
   }
 
   /// Borrows the inner set if present, or returns `None`.
-  fn as_deref(&self) -> Option<&Self::Collection> {
-    self.as_option()
+  fn as_deref(this: &Self) -> Option<&Self::Collection> {
+    Self::as_option(this)
   }
 
   /// Mutably borrows the inner set if present, or returns `None` without creating one.
-  fn as_deref_mut(&mut self) -> Option<&mut Self::Collection> {
-    Option::as_mut(self.as_option_mut())
+  fn as_deref_mut(this: &mut Self) -> Option<&mut Self::Collection> {
+    Option::as_mut(Self::as_option_mut(this))
   }
 
   /// Inserts `Self::Collection::default()` if absent, and returns a mutable reference to the inner
   /// set.
-  fn or_insert_default(&mut self) -> &mut Self::Collection
+  fn or_insert_default(this: &mut Self) -> &mut Self::Collection
   where
     Self::Collection: Default,
   {
-    Option::get_or_insert_with(self.as_option_mut(), Self::Collection::default)
+    Option::get_or_insert_with(Self::as_option_mut(this), Self::Collection::default)
   }
 
   /// Inserts the set computed by `f` if absent, and returns a mutable reference to it.
-  fn or_insert_with<F>(&mut self, f: F) -> &mut Self::Collection
+  fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
   where
     F: FnOnce() -> Self::Collection,
   {
-    Option::get_or_insert_with(self.as_option_mut(), f)
+    Option::get_or_insert_with(Self::as_option_mut(this), f)
   }
 
   /// Returns `true` if the set is absent or contains no members.
-  fn is_none_or_empty(&self) -> bool {
-    Option::is_none_or(self.as_option(), <Self::Collection as Set>::is_empty)
+  fn is_none_or_empty(this: &Self) -> bool {
+    Option::is_none_or(Self::as_option(this), <Self::Collection as Set>::is_empty)
   }
 
   /// Replaces the inner set with `new`, returning the previous `Option`.
-  fn replace(&mut self, new: Self::Collection) -> Option<Self::Collection> {
-    Option::replace(self.as_option_mut(), new)
+  fn replace(this: &mut Self, new: Self::Collection) -> Option<Self::Collection> {
+    Option::replace(Self::as_option_mut(this), new)
   }
 
   /// Sets the value to `None`, dropping any present set.
-  fn set_none(&mut self) {
-    *self.as_option_mut() = None;
+  fn set_none(this: &mut Self) {
+    *Self::as_option_mut(this) = None;
   }
 }
 
 /// The member type of an [`OptionalSet`]'s inner [`Set`].
-pub type OptionalMember<F> = Member<<F as OptionalSet>::Collection>;
+pub type OptionalMember<F> = <F as OptionalSet>::Member;
 
 impl<C: Set> OptionalSet for Option<C> {
+  type Member = C::Member;
   type Collection = C;
 
-  fn as_option(&self) -> Option<&C> {
-    Option::as_ref(self)
+  fn as_option(this: &Self) -> Option<&C> {
+    Option::as_ref(this)
   }
 
-  fn as_option_mut(&mut self) -> &mut Option<C> {
-    self
+  fn as_option_mut(this: &mut Self) -> &mut Option<C> {
+    this
   }
 }
 

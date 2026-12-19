@@ -98,7 +98,7 @@ pub trait UseLt<'a> {}
 
 impl<T: ?::core::marker::Sized> UseLt<'_> for T {}
 
-use crate::{Optional, Sequence};
+use crate::{Optional, OptionalMapping, OptionalSequence, OptionalSet, Sequence};
 
 /// Asserts that `F` is an [`Optional`], so that a generated method whose signature does not name
 /// `Inner<F>` still reports a field that is not an `Option` with `Optional`'s diagnostic. It is a
@@ -129,6 +129,119 @@ where
 {
   fn contains(&self, value: &T) -> bool {
     <[T]>::contains(<S as Sequence>::as_slice(self), value)
+  }
+}
+
+/// Forwards [`OptionalMapping::map_into`] without repeating a lifetime-specific `IntoIterator`
+/// predicate on generated methods (which would compete with a higher-ranked
+/// `for<'a> &'a C: IntoIterator<…>` bound on the enclosing item), while keeping `K` and `V`
+/// `?Sized` in the method signature.
+pub trait OptionalMappingIter<'a, K: ?::core::marker::Sized, V: ?::core::marker::Sized> {
+  fn map_into<B, U, F>(this: &'a Self, f: F) -> ::core::option::Option<B>
+  where
+    K: 'a,
+    V: 'a,
+    F: ::core::ops::FnMut(&'a K, &'a V) -> U,
+    B: ::core::iter::FromIterator<U>;
+}
+
+impl<'a, S, K, V> OptionalMappingIter<'a, K, V> for S
+where
+  S: OptionalMapping<Key = K, Value = V> + ?::core::marker::Sized,
+  S::Collection: 'a,
+  K: 'a,
+  V: 'a,
+  &'a S::Collection: ::core::iter::IntoIterator<Item = (&'a K, &'a V)>,
+{
+  #[inline]
+  fn map_into<B, U, F>(this: &'a Self, f: F) -> ::core::option::Option<B>
+  where
+    K: 'a,
+    V: 'a,
+    F: ::core::ops::FnMut(&'a K, &'a V) -> U,
+    B: ::core::iter::FromIterator<U>,
+  {
+    <S as OptionalMapping>::map_into(this, f)
+  }
+}
+
+/// Forwards [`OptionalSet::map_into`] without repeating a lifetime-specific `IntoIterator`
+/// predicate on generated methods (which would compete with a higher-ranked
+/// `for<'a> &'a C: IntoIterator<…>` bound on the enclosing item), while keeping `M` `?Sized` in
+/// the method signature.
+pub trait OptionalSetIter<'a, M: ?::core::marker::Sized> {
+  fn map_into<B, U, F>(this: &'a Self, f: F) -> ::core::option::Option<B>
+  where
+    M: 'a,
+    F: ::core::ops::FnMut(&'a M) -> U,
+    B: ::core::iter::FromIterator<U>;
+}
+
+impl<'a, S, M> OptionalSetIter<'a, M> for S
+where
+  S: OptionalSet<Member = M> + ?::core::marker::Sized,
+  S::Collection: 'a,
+  M: 'a,
+  &'a S::Collection: ::core::iter::IntoIterator<Item = &'a M>,
+{
+  #[inline]
+  fn map_into<B, U, F>(this: &'a Self, f: F) -> ::core::option::Option<B>
+  where
+    M: 'a,
+    F: ::core::ops::FnMut(&'a M) -> U,
+    B: ::core::iter::FromIterator<U>,
+  {
+    <S as OptionalSet>::map_into(this, f)
+  }
+}
+
+/// Forwards [`OptionalSequence::or_insert_default`] without repeating a `Default` predicate that
+/// the item may state in another spelling of the collection type, while keeping `C` `?Sized` in
+/// the method signature.
+pub trait OptionalSequenceDefault<C: ?::core::marker::Sized> {
+  fn or_insert_default(this: &mut Self) -> &mut C;
+}
+
+impl<S, C> OptionalSequenceDefault<C> for S
+where
+  S: OptionalSequence<Collection = C> + ?::core::marker::Sized,
+  C: ::core::default::Default,
+{
+  #[inline]
+  fn or_insert_default(this: &mut Self) -> &mut C {
+    <S as OptionalSequence>::or_insert_default(this)
+  }
+}
+
+/// [`OptionalSequenceDefault`] for [`OptionalMapping`].
+pub trait OptionalMappingDefault<C: ?::core::marker::Sized> {
+  fn or_insert_default(this: &mut Self) -> &mut C;
+}
+
+impl<S, C> OptionalMappingDefault<C> for S
+where
+  S: OptionalMapping<Collection = C> + ?::core::marker::Sized,
+  C: ::core::default::Default,
+{
+  #[inline]
+  fn or_insert_default(this: &mut Self) -> &mut C {
+    <S as OptionalMapping>::or_insert_default(this)
+  }
+}
+
+/// [`OptionalSequenceDefault`] for [`OptionalSet`].
+pub trait OptionalSetDefault<C: ?::core::marker::Sized> {
+  fn or_insert_default(this: &mut Self) -> &mut C;
+}
+
+impl<S, C> OptionalSetDefault<C> for S
+where
+  S: OptionalSet<Collection = C> + ?::core::marker::Sized,
+  C: ::core::default::Default,
+{
+  #[inline]
+  fn or_insert_default(this: &mut Self) -> &mut C {
+    <S as OptionalSet>::or_insert_default(this)
   }
 }
 

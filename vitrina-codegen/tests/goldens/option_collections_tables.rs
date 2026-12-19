@@ -640,18 +640,14 @@ impl S {
         __vitrina_f: __VitrinaF,
     ) -> ::core::option::Option<__VitrinaB>
     where
-        <Option<
-            BTreeMap<String, u32>,
-        > as ::vitrina::OptionalMapping>::Collection: '__vitrina,
         ::vitrina::OptionalKey<Option<BTreeMap<String, u32>>>: '__vitrina,
         ::vitrina::OptionalValue<Option<BTreeMap<String, u32>>>: '__vitrina,
-        &'__vitrina <Option<
+        Option<
             BTreeMap<String, u32>,
-        > as ::vitrina::OptionalMapping>::Collection: ::core::iter::IntoIterator<
-            Item = (
-                &'__vitrina ::vitrina::OptionalKey<Option<BTreeMap<String, u32>>>,
-                &'__vitrina ::vitrina::OptionalValue<Option<BTreeMap<String, u32>>>,
-            ),
+        >: ::vitrina::__private::OptionalMappingIter<
+            '__vitrina,
+            ::vitrina::OptionalKey<Option<BTreeMap<String, u32>>>,
+            ::vitrina::OptionalValue<Option<BTreeMap<String, u32>>>,
         >,
         __VitrinaF: ::core::ops::FnMut(
             &'__vitrina ::vitrina::OptionalKey<Option<BTreeMap<String, u32>>>,
@@ -661,7 +657,11 @@ impl S {
     {
         <Option<
             BTreeMap<String, u32>,
-        > as ::vitrina::OptionalMapping>::map_into(&self.scores, __vitrina_f)
+        > as ::vitrina::__private::OptionalMappingIter<
+            '__vitrina,
+            ::vitrina::OptionalKey<Option<BTreeMap<String, u32>>>,
+            ::vitrina::OptionalValue<Option<BTreeMap<String, u32>>>,
+        >>::map_into(&self.scores, __vitrina_f)
     }
     /// Borrows `scores` when present, or returns `None`.
     pub fn scores_as_deref(
@@ -928,12 +928,12 @@ impl S {
         __vitrina_f: __VitrinaF,
     ) -> ::core::option::Option<__VitrinaB>
     where
-        <Option<BTreeSet<String>> as ::vitrina::OptionalSet>::Collection: '__vitrina,
         ::vitrina::OptionalMember<Option<BTreeSet<String>>>: '__vitrina,
-        &'__vitrina <Option<
+        Option<
             BTreeSet<String>,
-        > as ::vitrina::OptionalSet>::Collection: ::core::iter::IntoIterator<
-            Item = &'__vitrina ::vitrina::OptionalMember<Option<BTreeSet<String>>>,
+        >: ::vitrina::__private::OptionalSetIter<
+            '__vitrina,
+            ::vitrina::OptionalMember<Option<BTreeSet<String>>>,
         >,
         __VitrinaF: ::core::ops::FnMut(
             &'__vitrina ::vitrina::OptionalMember<Option<BTreeSet<String>>>,
@@ -942,7 +942,10 @@ impl S {
     {
         <Option<
             BTreeSet<String>,
-        > as ::vitrina::OptionalSet>::map_into(&self.flags, __vitrina_f)
+        > as ::vitrina::__private::OptionalSetIter<
+            '__vitrina,
+            ::vitrina::OptionalMember<Option<BTreeSet<String>>>,
+        >>::map_into(&self.flags, __vitrina_f)
     }
     /// Borrows `flags` when present, or returns `None`.
     pub fn flags_as_deref(

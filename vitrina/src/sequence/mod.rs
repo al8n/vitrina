@@ -345,90 +345,95 @@ impl<C: Sequence + Default> Sequence for Option<C> {
 
 /// Accessors exclusive to an optional [`Sequence`], for the rows of the `option_vec` table.
 ///
-/// Implemented for `Option<C>` whenever `C: Sequence`. Every accessor is a provided method built
-/// on [`as_option`](Self::as_option) and [`as_option_mut`](Self::as_option_mut), so generated
-/// `option_vec` rows forward to a single UFCS call and keep absent (`None`) distinct from
-/// present-and-empty (`Some(empty)`).
+/// Implemented for `Option<C>` whenever `C: Sequence`. Every operation is an associated function
+/// taking `this: &Self` or `this: &mut Self` built on [`as_option`](Self::as_option) and
+/// [`as_option_mut`](Self::as_option_mut), so generated `option_vec` rows forward to a single UFCS
+/// call, absent (`None`) stays distinct from present-and-empty (`Some(empty)`), and importing this
+/// trait never changes dot-method resolution on `Option<C>` or `&Option<C>` (including when `C:
+/// Copy`).
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a `vitrina::OptionalSequence`",
   label = "this type is not an optional sequence",
   note = "`option_vec` is written on a field whose type has no `OptionalSequence` impl: use `Option<C>` where `C: Sequence`, or implement `vitrina::OptionalSequence` for the type"
 )]
 pub trait OptionalSequence {
+  /// The item type of [`Collection`](Self::Collection).
+  type Item;
+
   /// The underlying [`Sequence`] inside the `Option`.
-  type Collection: Sequence;
+  type Collection: Sequence<Item = Self::Item>;
 
   /// Borrows the inner sequence, if present.
-  fn as_option(&self) -> Option<&Self::Collection>;
+  fn as_option(this: &Self) -> Option<&Self::Collection>;
 
   /// Borrows the enclosing `Option` mutably.
-  fn as_option_mut(&mut self) -> &mut Option<Self::Collection>;
+  fn as_option_mut(this: &mut Self) -> &mut Option<Self::Collection>;
 
   /// Applies `f` to a shared reference to the inner sequence if present, returning `None` when
   /// absent.
-  fn map<'a, R, F>(&'a self, f: F) -> Option<R>
+  fn map<'a, R, F>(this: &'a Self, f: F) -> Option<R>
   where
     Self::Collection: 'a,
     F: FnOnce(&'a Self::Collection) -> R,
   {
-    Option::map(self.as_option(), f)
+    Option::map(Self::as_option(this), f)
   }
 
   /// Applies `f` to a shared reference to the inner sequence if present, or returns `default`.
-  fn map_or<'a, R, F>(&'a self, default: R, f: F) -> R
+  fn map_or<'a, R, F>(this: &'a Self, default: R, f: F) -> R
   where
     Self::Collection: 'a,
     F: FnOnce(&'a Self::Collection) -> R,
   {
-    Option::map_or(self.as_option(), default, f)
+    Option::map_or(Self::as_option(this), default, f)
   }
 
   /// Applies `f` to a shared reference to the inner sequence if present, or computes a fallback
   /// with `default`.
-  fn map_or_else<'a, R, D, F>(&'a self, default: D, f: F) -> R
+  fn map_or_else<'a, R, D, F>(this: &'a Self, default: D, f: F) -> R
   where
     Self::Collection: 'a,
     D: FnOnce() -> R,
     F: FnOnce(&'a Self::Collection) -> R,
   {
-    Option::map_or_else(self.as_option(), default, f)
+    Option::map_or_else(Self::as_option(this), default, f)
   }
 
   /// Returns `true` if the sequence is present and satisfies `f`, or `false` when absent.
-  fn is_some_and<'a, F>(&'a self, f: F) -> bool
+  fn is_some_and<'a, F>(this: &'a Self, f: F) -> bool
   where
     Self::Collection: 'a,
     F: FnOnce(&'a Self::Collection) -> bool,
   {
-    Option::is_some_and(self.as_option(), f)
+    Option::is_some_and(Self::as_option(this), f)
   }
 
   /// Returns `true` if the sequence is absent or satisfies `f`.
-  fn is_none_or<'a, F>(&'a self, f: F) -> bool
+  fn is_none_or<'a, F>(this: &'a Self, f: F) -> bool
   where
     Self::Collection: 'a,
     F: FnOnce(&'a Self::Collection) -> bool,
   {
-    Option::is_none_or(self.as_option(), f)
+    Option::is_none_or(Self::as_option(this), f)
   }
 
   /// Applies `f` to a mutable reference to the inner sequence if present, and does nothing on
   /// `None` without creating a collection.
-  fn map_mut<'a, R, F>(&'a mut self, f: F) -> Option<R>
+  fn map_mut<'a, R, F>(this: &'a mut Self, f: F) -> Option<R>
   where
     Self::Collection: 'a,
     F: FnOnce(&'a mut Self::Collection) -> R,
   {
-    Option::map(Option::as_mut(self.as_option_mut()), f)
+    Option::map(Option::as_mut(Self::as_option_mut(this)), f)
   }
 
   /// Edits every item of the inner sequence in place with `f`, and does nothing on `None` without
   /// creating a collection.
-  fn map_each<F>(&mut self, mut f: F)
+  fn map_each<F>(this: &mut Self, mut f: F)
   where
-    F: FnMut(&mut Item<Self::Collection>),
+    F: FnMut(&mut Self::Item),
   {
-    if let Some(collection) = Option::as_mut(self.as_option_mut()) {
+    if let Some(collection) = Option::as_mut(Self::as_option_mut(this)) {
       for item in <Self::Collection as Sequence>::as_mut_slice(collection) {
         f(item);
       }
@@ -437,14 +442,14 @@ pub trait OptionalSequence {
 
   /// Maps every item of the inner sequence with `f` and collects into `B`, preserving presence:
   /// `None` stays `None` and `Some(c)` becomes `Some(c.as_slice().iter().map(f).collect())`.
-  fn map_into<'a, B, U, F>(&'a self, f: F) -> Option<B>
+  fn map_into<'a, B, U, F>(this: &'a Self, f: F) -> Option<B>
   where
     Self::Collection: 'a,
-    Item<Self::Collection>: 'a,
-    F: FnMut(&'a Item<Self::Collection>) -> U,
+    Self::Item: 'a,
+    F: FnMut(&'a Self::Item) -> U,
     B: FromIterator<U>,
   {
-    Option::map(self.as_option(), |collection| {
+    Option::map(Self::as_option(this), |collection| {
       <Self::Collection as Sequence>::as_slice(collection)
         .iter()
         .map(f)
@@ -453,75 +458,79 @@ pub trait OptionalSequence {
   }
 
   /// Returns the items as a slice, or `&[]` when absent.
-  fn or_empty(&self) -> &[Item<Self::Collection>] {
+  fn or_empty(this: &Self) -> &[Self::Item] {
     Option::map_or(
-      self.as_option(),
+      Self::as_option(this),
       &[],
       <Self::Collection as Sequence>::as_slice,
     )
   }
 
   /// Borrows the inner sequence as a slice if present, or returns `None`.
-  fn as_deref(&self) -> Option<&[Item<Self::Collection>]> {
-    Option::map(self.as_option(), <Self::Collection as Sequence>::as_slice)
+  fn as_deref(this: &Self) -> Option<&[Self::Item]> {
+    Option::map(
+      Self::as_option(this),
+      <Self::Collection as Sequence>::as_slice,
+    )
   }
 
   /// Mutably borrows the inner sequence as a slice if present, or returns `None` without creating
   /// a collection.
-  fn as_deref_mut(&mut self) -> Option<&mut [Item<Self::Collection>]> {
+  fn as_deref_mut(this: &mut Self) -> Option<&mut [Self::Item]> {
     Option::map(
-      Option::as_mut(self.as_option_mut()),
+      Option::as_mut(Self::as_option_mut(this)),
       <Self::Collection as Sequence>::as_mut_slice,
     )
   }
 
   /// Inserts `Self::Collection::default()` if absent, and returns a mutable reference to the
   /// inner sequence.
-  fn or_insert_default(&mut self) -> &mut Self::Collection
+  fn or_insert_default(this: &mut Self) -> &mut Self::Collection
   where
     Self::Collection: Default,
   {
-    Option::get_or_insert_with(self.as_option_mut(), Self::Collection::default)
+    Option::get_or_insert_with(Self::as_option_mut(this), Self::Collection::default)
   }
 
   /// Inserts the sequence computed by `f` if absent, and returns a mutable reference to it.
-  fn or_insert_with<F>(&mut self, f: F) -> &mut Self::Collection
+  fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
   where
     F: FnOnce() -> Self::Collection,
   {
-    Option::get_or_insert_with(self.as_option_mut(), f)
+    Option::get_or_insert_with(Self::as_option_mut(this), f)
   }
 
   /// Returns `true` if the sequence is absent or contains no items.
-  fn is_none_or_empty(&self) -> bool {
-    Option::is_none_or(self.as_option(), |collection| {
+  fn is_none_or_empty(this: &Self) -> bool {
+    Option::is_none_or(Self::as_option(this), |collection| {
       <Self::Collection as Sequence>::as_slice(collection).is_empty()
     })
   }
 
   /// Replaces the inner sequence with `new`, returning the previous `Option`.
-  fn replace(&mut self, new: Self::Collection) -> Option<Self::Collection> {
-    Option::replace(self.as_option_mut(), new)
+  fn replace(this: &mut Self, new: Self::Collection) -> Option<Self::Collection> {
+    Option::replace(Self::as_option_mut(this), new)
   }
 
   /// Sets the value to `None`, dropping any present sequence.
-  fn set_none(&mut self) {
-    *self.as_option_mut() = None;
+  fn set_none(this: &mut Self) {
+    *Self::as_option_mut(this) = None;
   }
 }
 
 /// The item type of an [`OptionalSequence`]'s inner [`Sequence`].
-pub type OptionalItem<F> = Item<<F as OptionalSequence>::Collection>;
+pub type OptionalItem<F> = <F as OptionalSequence>::Item;
 
 impl<C: Sequence> OptionalSequence for Option<C> {
+  type Item = C::Item;
   type Collection = C;
 
-  fn as_option(&self) -> Option<&C> {
-    Option::as_ref(self)
+  fn as_option(this: &Self) -> Option<&C> {
+    Option::as_ref(this)
   }
 
-  fn as_option_mut(&mut self) -> &mut Option<C> {
-    self
+  fn as_option_mut(this: &mut Self) -> &mut Option<C> {
+    this
   }
 }
 

@@ -5,8 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use vitrina::{
-  MapLookup, Mapping, OptionalMapping, OptionalSequence, OptionalSet, Sequence, Set, SetLookup,
-  View,
+  MapLookup, Mapping, OptionalKey, OptionalMapping, OptionalMember, OptionalSequence, OptionalSet,
+  OptionalValue, Sequence, Set, SetLookup, View,
 };
 
 // ---------------------------------------------------------------------------
@@ -405,4 +405,340 @@ fn optional_members_three_state_semantics_across_every_row() {
   assert!(s.flags.is_none());
   s.flags_or_insert_with(|| BTreeSet::from([String::from("k")]));
   assert!(s.contains_flag("k"));
+}
+
+// ---------------------------------------------------------------------------
+// Generic bounds: higher-ranked iterators, equated collections, and `?Sized`
+// ---------------------------------------------------------------------------
+
+#[derive(View)]
+pub struct HigherRankedSetHolder<G>
+where
+  G: OptionalSet,
+  for<'a> &'a G::Collection: IntoIterator<Item = &'a OptionalMember<G>>,
+{
+  #[view(skip(get), option_members)]
+  data: G,
+}
+
+#[derive(View)]
+pub struct HigherRankedMapHolder<G>
+where
+  G: OptionalMapping,
+  for<'a> &'a G::Collection: IntoIterator<Item = (&'a OptionalKey<G>, &'a OptionalValue<G>)>,
+{
+  #[view(skip(get), option_map)]
+  data: G,
+}
+
+fn count_hr_set<G>(holder: &HigherRankedSetHolder<G>) -> Option<usize>
+where
+  G: OptionalSet,
+  for<'a> &'a G::Collection: IntoIterator<Item = &'a OptionalMember<G>>,
+{
+  holder
+    .data_map_into::<Vec<()>, _, _>(|_| ())
+    .map(|items| items.len())
+}
+
+fn count_hr_map<G>(holder: &HigherRankedMapHolder<G>) -> Option<usize>
+where
+  G: OptionalMapping,
+  for<'a> &'a G::Collection: IntoIterator<Item = (&'a OptionalKey<G>, &'a OptionalValue<G>)>,
+{
+  holder
+    .data_map_into::<Vec<()>, _, _>(|_, _| ())
+    .map(|items| items.len())
+}
+
+#[derive(View)]
+pub struct EquatedSeqBatch<T, G: OptionalSequence<Collection = T>> {
+  #[view(
+    skip(get),
+    option_vec(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  data: G,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<*const T>,
+}
+
+#[derive(View)]
+pub struct EquatedMapBatch<T, G: OptionalMapping<Collection = T>> {
+  #[view(
+    skip(get),
+    option_map(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  data: G,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<*const T>,
+}
+
+#[derive(View)]
+pub struct EquatedSetBatch<T, G: OptionalSet<Collection = T>> {
+  #[view(
+    skip(get),
+    option_members(
+      map_mut,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  data: G,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<*const T>,
+}
+
+#[derive(View)]
+pub struct EquatedDefaultSeqBatch<T: Default, G: OptionalSequence<Collection = T>> {
+  #[view(skip(get), option_vec(or_insert_default))]
+  data: G,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<*const T>,
+}
+
+fn insert_default_equated<T: Default, G: OptionalSequence<Collection = T>>(
+  batch: &mut EquatedDefaultSeqBatch<T, G>,
+) -> &mut T {
+  batch.data_or_insert_default()
+}
+
+#[derive(View)]
+pub struct UnsizedSeqItemHolder<T: ?Sized, G: OptionalSequence<Item = T>> {
+  #[view(
+    skip(get),
+    option_vec(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  data: G,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<*const T>,
+}
+
+#[derive(View)]
+pub struct UnsizedSeqColHolder<C: ?Sized, G: OptionalSequence<Collection = C>> {
+  #[view(
+    skip(get),
+    option_vec(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  data: G,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<*const C>,
+}
+
+#[derive(View)]
+pub struct UnsizedMapHolder<
+  C: ?Sized,
+  K: ?Sized,
+  V: ?Sized,
+  G: OptionalMapping<Collection = C, Key = K, Value = V>,
+> {
+  #[view(
+    skip(get),
+    option_map(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  data: G,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<(*const C, *const K, *const V)>,
+}
+
+#[derive(View)]
+pub struct UnsizedSetHolder<C: ?Sized, M: ?Sized, G: OptionalSet<Collection = C, Member = M>> {
+  #[view(
+    skip(get),
+    option_members(
+      map_mut,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  data: G,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<(*const C, *const M)>,
+}
+
+#[test]
+fn generic_higher_ranked_equated_and_unsized_optional_collections_compile_and_run() {
+  let hr_set = HigherRankedSetHolder {
+    data: Some(BTreeSet::from([String::from("a"), String::from("b")])),
+  };
+  assert_eq!(count_hr_set(&hr_set), Some(2));
+  let hr_set_none = HigherRankedSetHolder::<Option<BTreeSet<String>>> { data: None };
+  assert_eq!(count_hr_set(&hr_set_none), None);
+
+  let hr_map = HigherRankedMapHolder {
+    data: Some(BTreeMap::from([(String::from("k"), 1u32)])),
+  };
+  assert_eq!(count_hr_map(&hr_map), Some(1));
+
+  let mut eq_seq: EquatedSeqBatch<Vec<u32>, Option<Vec<u32>>> = EquatedSeqBatch {
+    data: Some(vec![1, 2]),
+    _marker: core::marker::PhantomData,
+  };
+  eq_seq.data_map_each(|x| *x *= 2);
+  let doubled: Option<Vec<u32>> = eq_seq.data_map_into(|x| *x + 1);
+  assert_eq!(doubled, Some(vec![3, 5]));
+  assert_eq!(eq_seq.data_or_empty(), &[2, 4]);
+
+  let mut eq_map: EquatedMapBatch<BTreeMap<String, u32>, Option<BTreeMap<String, u32>>> =
+    EquatedMapBatch {
+      data: Some(BTreeMap::from([(String::from("x"), 5)])),
+      _marker: core::marker::PhantomData,
+    };
+  eq_map.data_map_each(|_, v| *v += 1);
+  let pairs: Option<Vec<(&str, u32)>> = eq_map.data_map_into(|k, v| (k.as_str(), *v));
+  assert_eq!(pairs, Some(vec![("x", 6)]));
+
+  let mut eq_set: EquatedSetBatch<BTreeSet<String>, Option<BTreeSet<String>>> = EquatedSetBatch {
+    data: Some(BTreeSet::from([String::from("m")])),
+    _marker: core::marker::PhantomData,
+  };
+  let lens: Option<Vec<usize>> = eq_set.data_map_into(|m| m.len());
+  assert_eq!(lens, Some(vec![1]));
+  eq_set.data_set_none();
+  assert!(eq_set.data_is_none_or_empty());
+
+  let mut eq_def: EquatedDefaultSeqBatch<Vec<u8>, Option<Vec<u8>>> = EquatedDefaultSeqBatch {
+    data: None,
+    _marker: core::marker::PhantomData,
+  };
+  insert_default_equated(&mut eq_def).push(7);
+  assert_eq!(eq_def.data_or_empty(), &[7]);
+
+  let mut us_item: UnsizedSeqItemHolder<u8, Option<Vec<u8>>> = UnsizedSeqItemHolder {
+    data: Some(vec![3]),
+    _marker: core::marker::PhantomData,
+  };
+  assert_eq!(us_item.data_or_empty(), &[3]);
+  assert_eq!(us_item.data_as_deref(), Some(&[3u8][..]));
+  assert_eq!(us_item.data_as_deref_mut(), Some(&mut [3u8][..]));
+
+  let mut us_col: UnsizedSeqColHolder<Vec<u8>, Option<Vec<u8>>> = UnsizedSeqColHolder {
+    data: None,
+    _marker: core::marker::PhantomData,
+  };
+  us_col.data_or_insert_with(|| vec![9]);
+  assert_eq!(us_col.data_replace(vec![4]), Some(vec![9]));
+  assert_eq!(us_col.data_or_empty(), &[4]);
+
+  let mut us_map: UnsizedMapHolder<
+    BTreeMap<String, u32>,
+    String,
+    u32,
+    Option<BTreeMap<String, u32>>,
+  > = UnsizedMapHolder {
+    data: None,
+    _marker: core::marker::PhantomData,
+  };
+  us_map.data_or_insert_default().insert(String::from("a"), 1);
+  let entries: Option<Vec<(&str, u32)>> = us_map.data_map_into(|k, v| (k.as_str(), *v));
+  assert_eq!(entries, Some(vec![("a", 1)]));
+
+  let mut us_set: UnsizedSetHolder<BTreeSet<String>, String, Option<BTreeSet<String>>> =
+    UnsizedSetHolder {
+      data: None,
+      _marker: core::marker::PhantomData,
+    };
+  us_set.data_or_insert_default().insert(String::from("z"));
+  let members: Option<Vec<&str>> = us_set.data_map_into(|m| m.as_str());
+  assert_eq!(members, Some(vec!["z"]));
+}
+
+mod msrv_wildcard_copy_option_resolution {
+  use vitrina::*;
+
+  #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+  struct CopySet([u64; 4], usize);
+
+  impl Set for CopySet {
+    type Member = u64;
+
+    fn len(&self) -> usize {
+      self.1
+    }
+
+    fn insert(&mut self, member: u64) -> bool {
+      if self.0[..self.1].contains(&member) {
+        return false;
+      }
+      self.0[self.1] = member;
+      self.1 += 1;
+      true
+    }
+
+    fn retain<P: FnMut(&u64) -> bool>(&mut self, mut pred: P) {
+      let mut write = 0;
+      let mut read = 0;
+      while read < self.1 {
+        if pred(&self.0[read]) {
+          self.0[write] = self.0[read];
+          write += 1;
+        }
+        read += 1;
+      }
+      self.1 = write;
+    }
+
+    fn clear(&mut self) {
+      self.1 = 0;
+    }
+  }
+
+  #[test]
+  fn wildcard_import_preserves_inherent_option_resolution_on_ref_copy_collection() {
+    let opt = Some(CopySet([1, 0, 0, 0], 1));
+    let xs: &Option<CopySet> = &opt;
+    assert_eq!(
+      xs.map(|v| core::mem::size_of_val(&v)),
+      Some(core::mem::size_of::<CopySet>())
+    );
+    assert_eq!(xs.map_or(0, |v: CopySet| v.1), 1);
+    assert_eq!(xs.map_or_else(|| 0, |v: CopySet| v.1), 1);
+    assert!(xs.is_some_and(|v: CopySet| v.1 == 1));
+    assert!(xs.is_none_or(|v: CopySet| v.1 == 1));
+  }
 }

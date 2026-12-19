@@ -272,9 +272,7 @@ impl<'a, K, V, C> S<'a, K, V, C> {
         Option<BTreeMap<&'a str, V>>: ::vitrina::__private::OptionalMappingOps,
         __VitrinaF: ::core::ops::FnMut(
             &::vitrina::__private::OptionalMappingKey<Option<BTreeMap<&'a str, V>>>,
-            &mut ::vitrina::__private::OptionalMappingValue<
-                Option<BTreeMap<&'a str, V>>,
-            >,
+            &mut ::vitrina::__private::OptionalMappingValue<Option<BTreeMap<&'a str, V>>>,
         ),
     {
         <Option<

@@ -665,12 +665,8 @@ fn generic_higher_ranked_equated_and_unsized_optional_collections_compile_and_ru
   assert_eq!(us_col.data_replace(vec![4]), Some(vec![9]));
   assert_eq!(us_col.data_or_empty(), &[4]);
 
-  let mut us_map: UnsizedMapHolder<
-    BTreeMap<String, u32>,
-    String,
-    u32,
-    Option<BTreeMap<String, u32>>,
-  > = UnsizedMapHolder {
+  type StrU32Map = BTreeMap<String, u32>;
+  let mut us_map: UnsizedMapHolder<StrU32Map, String, u32, Option<StrU32Map>> = UnsizedMapHolder {
     data: None,
     _marker: core::marker::PhantomData,
   };

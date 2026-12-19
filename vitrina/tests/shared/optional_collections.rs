@@ -656,6 +656,7 @@ fn generic_higher_ranked_equated_and_unsized_optional_collections_compile_and_ru
   assert_eq!(us_item.data_or_empty(), &[3]);
   assert_eq!(us_item.data_as_deref(), Some(&[3u8][..]));
   assert_eq!(us_item.data_as_deref_mut(), Some(&mut [3u8][..]));
+  assert!(!check_unsized_seq_generic(&us_item));
 
   let mut us_col: UnsizedSeqColHolder<Vec<u8>, Option<Vec<u8>>> = UnsizedSeqColHolder {
     data: None,
@@ -735,6 +736,23 @@ fn generic_higher_ranked_equated_and_unsized_optional_collections_compile_and_ru
   alias_ms.flags_or_insert_default().insert(String::from("b"));
   assert!(!alias_ms.scores_is_none_or_empty());
   assert!(!alias_ms.flags_is_none_or_empty());
+
+  let mut alias_elems = AliasMapSetElemPanel::<String, u32, String> {
+    scores: Some(BTreeMap::from([(String::from("x"), 4)])),
+    flags: Some(BTreeSet::from([String::from("y")])),
+    _marker: core::marker::PhantomData,
+  };
+  alias_elems.scores_map_each(|_, v| *v += 1);
+  let pairs: Option<Vec<(&str, u32)>> = alias_elems.scores_map_into(|k, v| (k.as_str(), *v));
+  assert_eq!(pairs, Some(vec![("x", 5)]));
+  let flag_lens: Option<Vec<usize>> = alias_elems.flags_map_into(|m| m.len());
+  assert_eq!(flag_lens, Some(vec![1]));
+}
+
+fn check_unsized_seq_generic<T: ?Sized, G: OptionalSequence<Item = T>>(
+  holder: &UnsizedSeqItemHolder<T, G>,
+) -> bool {
+  holder.data_is_none_or_empty()
 }
 
 fn call_unsized_member_set<C, M>(holder: &HigherRankedSetHolder<Option<C>>) -> Option<Vec<usize>>
@@ -817,7 +835,7 @@ where
   flags: P::SetField<'s>,
 }
 
-fn check_hr_provider<'s, P: FieldProvider>(holder: &HrProviderHolder<'s, P>) -> bool
+fn check_hr_provider<P: FieldProvider>(holder: &HrProviderHolder<'_, P>) -> bool
 where
   for<'b> P::SeqField<'b>: OptionalSequence,
   for<'b> P::MapField<'b>: OptionalMapping,
@@ -827,6 +845,10 @@ where
   let _ = holder.tags_as_deref();
   let _ = holder.tags_map(|_| ());
   let _: Option<Vec<()>> = holder.tags_map_into(|_| ());
+  let _ = holder.scores_as_deref();
+  let _ = holder.scores_map(|_| ());
+  let _ = holder.flags_as_deref();
+  let _ = holder.flags_map(|_| ());
   holder.tags_is_none_or_empty()
     && holder.scores_is_none_or_empty()
     && holder.flags_is_none_or_empty()
@@ -920,6 +942,41 @@ where
   flags: AliasFlags,
   #[view(skip)]
   _marker: core::marker::PhantomData<(*const M, *const S)>,
+}
+
+#[derive(View)]
+pub struct AliasMapSetElemPanel<K: ?Sized, V: ?Sized, M: ?Sized>
+where
+  AliasScores: OptionalMapping<Key = K, Value = V>,
+  AliasFlags: OptionalSet<Member = M>,
+{
+  #[view(
+    skip(get),
+    option_map(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  scores: AliasScores,
+  #[view(
+    skip(get),
+    option_members(
+      map_mut,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  flags: AliasFlags,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<(*const K, *const V, *const M)>,
 }
 
 mod msrv_wildcard_copy_option_resolution {

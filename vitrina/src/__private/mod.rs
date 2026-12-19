@@ -134,14 +134,13 @@ where
 
 /// Private projection and forwarding bridge for [`OptionalSequence`].
 ///
-/// Generated `option_vec` methods on generic items bound and project through this trait (via
-/// `Via<FieldTy, (Self,)>`) instead of repeating `FieldTy: OptionalSequence`, so methods stay
-/// conditional on unconstrained generic fields without introducing a second `OptionalSequence`
-/// predicate that competes with an enclosing higher-ranked `for<'b> P::Field<'b>: OptionalSequence`
-/// bound.
+/// Generated `option_vec` methods on fields that name an item parameter bound and project through
+/// this trait instead of repeating `FieldTy: OptionalSequence`, so methods stay conditional on
+/// unconstrained generic fields without introducing a second `OptionalSequence` predicate that
+/// competes with an enclosing higher-ranked `for<'b> P::Field<'b>: OptionalSequence` bound.
 pub trait OptionalSequenceOps {
-  type Item: ?::core::marker::Sized;
-  type Collection: ?::core::marker::Sized;
+  type Item;
+  type Collection;
 
   fn map<'a, R, F>(this: &'a Self, f: F) -> ::core::option::Option<R>
   where
@@ -185,28 +184,19 @@ pub trait OptionalSequenceOps {
     F: ::core::ops::FnMut(&'a Self::Item) -> U,
     B: ::core::iter::FromIterator<U>;
 
-  fn or_empty(this: &Self) -> &[Self::Item]
-  where
-    Self::Item: ::core::marker::Sized;
+  fn or_empty(this: &Self) -> &[Self::Item];
 
-  fn as_deref(this: &Self) -> ::core::option::Option<&[Self::Item]>
-  where
-    Self::Item: ::core::marker::Sized;
+  fn as_deref(this: &Self) -> ::core::option::Option<&[Self::Item]>;
 
-  fn as_deref_mut(this: &mut Self) -> ::core::option::Option<&mut [Self::Item]>
-  where
-    Self::Item: ::core::marker::Sized;
+  fn as_deref_mut(this: &mut Self) -> ::core::option::Option<&mut [Self::Item]>;
 
   fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
   where
-    Self::Collection: ::core::marker::Sized,
     F: ::core::ops::FnOnce() -> Self::Collection;
 
   fn is_none_or_empty(this: &Self) -> bool;
 
-  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
-  where
-    Self::Collection: ::core::marker::Sized;
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>;
 
   fn set_none(this: &mut Self);
 }
@@ -290,33 +280,23 @@ impl<S: OptionalSequence + ?::core::marker::Sized> OptionalSequenceOps for S {
   }
 
   #[inline]
-  fn or_empty(this: &Self) -> &[Self::Item]
-  where
-    Self::Item: ::core::marker::Sized,
-  {
+  fn or_empty(this: &Self) -> &[Self::Item] {
     <S as OptionalSequence>::or_empty(this)
   }
 
   #[inline]
-  fn as_deref(this: &Self) -> ::core::option::Option<&[Self::Item]>
-  where
-    Self::Item: ::core::marker::Sized,
-  {
+  fn as_deref(this: &Self) -> ::core::option::Option<&[Self::Item]> {
     <S as OptionalSequence>::as_deref(this)
   }
 
   #[inline]
-  fn as_deref_mut(this: &mut Self) -> ::core::option::Option<&mut [Self::Item]>
-  where
-    Self::Item: ::core::marker::Sized,
-  {
+  fn as_deref_mut(this: &mut Self) -> ::core::option::Option<&mut [Self::Item]> {
     <S as OptionalSequence>::as_deref_mut(this)
   }
 
   #[inline]
   fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
   where
-    Self::Collection: ::core::marker::Sized,
     F: ::core::ops::FnOnce() -> Self::Collection,
   {
     <S as OptionalSequence>::or_insert_with(this, f)
@@ -328,10 +308,7 @@ impl<S: OptionalSequence + ?::core::marker::Sized> OptionalSequenceOps for S {
   }
 
   #[inline]
-  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
-  where
-    Self::Collection: ::core::marker::Sized,
-  {
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection> {
     <S as OptionalSequence>::replace(this, new)
   }
 
@@ -343,9 +320,9 @@ impl<S: OptionalSequence + ?::core::marker::Sized> OptionalSequenceOps for S {
 
 /// [`OptionalSequenceOps`] for [`OptionalMapping`].
 pub trait OptionalMappingOps {
-  type Key: ?::core::marker::Sized;
-  type Value: ?::core::marker::Sized;
-  type Collection: ?::core::marker::Sized;
+  type Key;
+  type Value;
+  type Collection;
 
   fn map<'a, R, F>(this: &'a Self, f: F) -> ::core::option::Option<R>
   where
@@ -388,14 +365,11 @@ pub trait OptionalMappingOps {
 
   fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
   where
-    Self::Collection: ::core::marker::Sized,
     F: ::core::ops::FnOnce() -> Self::Collection;
 
   fn is_none_or_empty(this: &Self) -> bool;
 
-  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
-  where
-    Self::Collection: ::core::marker::Sized;
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>;
 
   fn set_none(this: &mut Self);
 }
@@ -481,7 +455,6 @@ impl<S: OptionalMapping + ?::core::marker::Sized> OptionalMappingOps for S {
   #[inline]
   fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
   where
-    Self::Collection: ::core::marker::Sized,
     F: ::core::ops::FnOnce() -> Self::Collection,
   {
     <S as OptionalMapping>::or_insert_with(this, f)
@@ -493,10 +466,7 @@ impl<S: OptionalMapping + ?::core::marker::Sized> OptionalMappingOps for S {
   }
 
   #[inline]
-  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
-  where
-    Self::Collection: ::core::marker::Sized,
-  {
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection> {
     <S as OptionalMapping>::replace(this, new)
   }
 
@@ -508,8 +478,8 @@ impl<S: OptionalMapping + ?::core::marker::Sized> OptionalMappingOps for S {
 
 /// [`OptionalSequenceOps`] for [`OptionalSet`].
 pub trait OptionalSetOps {
-  type Member: ?::core::marker::Sized;
-  type Collection: ?::core::marker::Sized;
+  type Member;
+  type Collection;
 
   fn map<'a, R, F>(this: &'a Self, f: F) -> ::core::option::Option<R>
   where
@@ -548,14 +518,11 @@ pub trait OptionalSetOps {
 
   fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
   where
-    Self::Collection: ::core::marker::Sized,
     F: ::core::ops::FnOnce() -> Self::Collection;
 
   fn is_none_or_empty(this: &Self) -> bool;
 
-  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
-  where
-    Self::Collection: ::core::marker::Sized;
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>;
 
   fn set_none(this: &mut Self);
 }
@@ -632,7 +599,6 @@ impl<S: OptionalSet + ?::core::marker::Sized> OptionalSetOps for S {
   #[inline]
   fn or_insert_with<F>(this: &mut Self, f: F) -> &mut Self::Collection
   where
-    Self::Collection: ::core::marker::Sized,
     F: ::core::ops::FnOnce() -> Self::Collection,
   {
     <S as OptionalSet>::or_insert_with(this, f)
@@ -644,10 +610,7 @@ impl<S: OptionalSet + ?::core::marker::Sized> OptionalSetOps for S {
   }
 
   #[inline]
-  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection>
-  where
-    Self::Collection: ::core::marker::Sized,
-  {
+  fn replace(this: &mut Self, new: Self::Collection) -> ::core::option::Option<Self::Collection> {
     <S as OptionalSet>::replace(this, new)
   }
 
@@ -657,15 +620,15 @@ impl<S: OptionalSet + ?::core::marker::Sized> OptionalSetOps for S {
   }
 }
 
-/// Associated-type projections through [`Via`] and [`OptionalSequenceOps`] / [`OptionalMappingOps`]
-/// / [`OptionalSetOps`], keeping generated signatures flat and free of `clippy::type_complexity`.
-pub type OptionalSequenceCol<F, C> = <Via<F, (C,)> as OptionalSequenceOps>::Collection;
-pub type OptionalSequenceItem<F, C> = <Via<F, (C,)> as OptionalSequenceOps>::Item;
-pub type OptionalMappingCol<F, C> = <Via<F, (C,)> as OptionalMappingOps>::Collection;
-pub type OptionalMappingKey<F, C> = <Via<F, (C,)> as OptionalMappingOps>::Key;
-pub type OptionalMappingValue<F, C> = <Via<F, (C,)> as OptionalMappingOps>::Value;
-pub type OptionalSetCol<F, C> = <Via<F, (C,)> as OptionalSetOps>::Collection;
-pub type OptionalSetMember<F, C> = <Via<F, (C,)> as OptionalSetOps>::Member;
+/// Associated-type projections through [`OptionalSequenceOps`] / [`OptionalMappingOps`] /
+/// [`OptionalSetOps`], keeping generated signatures flat and free of `clippy::type_complexity`.
+pub type OptionalSequenceCol<F> = <F as OptionalSequenceOps>::Collection;
+pub type OptionalSequenceItem<F> = <F as OptionalSequenceOps>::Item;
+pub type OptionalMappingCol<F> = <F as OptionalMappingOps>::Collection;
+pub type OptionalMappingKey<F> = <F as OptionalMappingOps>::Key;
+pub type OptionalMappingValue<F> = <F as OptionalMappingOps>::Value;
+pub type OptionalSetCol<F> = <F as OptionalSetOps>::Collection;
+pub type OptionalSetMember<F> = <F as OptionalSetOps>::Member;
 
 /// Forwards [`OptionalMapping::map_into`] without repeating a lifetime-specific `IntoIterator`
 /// predicate on generated methods (which would compete with a higher-ranked

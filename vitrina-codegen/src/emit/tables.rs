@@ -1032,12 +1032,14 @@ fn option_members_rows(
 
 /// Emits one row of `option_vec`, `option_map` or `option_members` as a thin UFCS forwarding call.
 ///
-/// On generic items (`cx.item.generic`), methods bound and project through the private
-/// `Optional{Sequence,Mapping,Set}Ops` bridge via `Via<#ty, (Self,)>` instead of repeating
-/// `#ty: Optional*`, so methods stay conditional on unconstrained generic fields and never
-/// introduce a second `Optional*` predicate that competes with an enclosing higher-ranked bound or
-/// bypass projection witnesses on concrete type aliases whose projections are equated to a generic
-/// parameter.
+/// Fields that name an item parameter (`cx.field.names_item_param(cx.item.generics)`) bound and
+/// project through the private `Optional{Sequence,Mapping,Set}Ops` bridge instead of repeating
+/// `#ty: Optional*`, so methods stay conditional on unconstrained generic fields without
+/// introducing a second `Optional*` predicate that competes with an enclosing higher-ranked bound.
+/// Concrete fields on generic items keep direct `Optional*` projections, add `Via<…, (Self,)>`
+/// sizing witnesses whenever the item declares a `?Sized` parameter, and defer `or_insert_default`
+/// through `Optional*Default<Via<Collection, (Self,)>>` so enclosing equalities never require
+/// `Sized` or `Default` at definition time.
 fn emit_option_row(
   cx: &FieldCx<'_>,
   names: &mut Registry,
@@ -1049,58 +1051,56 @@ fn emit_option_row(
 ) -> Result<(), ModelError> {
   let c = cx.item.crate_path;
   let ty = cx.ty();
+  let field_generic = cx.field.names_item_param(cx.item.generics);
   let item_generic = cx.item.generic;
+  let need_sizing_witness = !field_generic && crate::model::relaxes_sized(cx.item.generics);
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = match common.rename() {
     Some(rename) => rename.clone(),
     None => method_ident(&default_name(cx.stem()?), cx.span()),
   };
 
-  let (target_ty, target_subject, trait_path, col, item_ty, key_ty, value_ty, member_ty) =
-    if item_generic {
-      let via = quote!(#c::__private::Via<#ty, (Self,)>);
-      let (trait_path, col) = match kind {
-        OptKind::Vec => (
-          quote!(#c::__private::OptionalSequenceOps),
-          quote!(#c::__private::OptionalSequenceCol<#ty, Self>),
-        ),
-        OptKind::Map => (
-          quote!(#c::__private::OptionalMappingOps),
-          quote!(#c::__private::OptionalMappingCol<#ty, Self>),
-        ),
-        OptKind::Members => (
-          quote!(#c::__private::OptionalSetOps),
-          quote!(#c::__private::OptionalSetCol<#ty, Self>),
-        ),
-      };
-      (
-        via.clone(),
-        via,
-        trait_path,
-        col,
-        quote!(#c::__private::OptionalSequenceItem<#ty, Self>),
-        quote!(#c::__private::OptionalMappingKey<#ty, Self>),
-        quote!(#c::__private::OptionalMappingValue<#ty, Self>),
-        quote!(#c::__private::OptionalSetMember<#ty, Self>),
-      )
-    } else {
-      let trait_path = match kind {
-        OptKind::Vec => quote!(#c::OptionalSequence),
-        OptKind::Map => quote!(#c::OptionalMapping),
-        OptKind::Members => quote!(#c::OptionalSet),
-      };
-      (
-        quote!(#ty),
-        predicate_subject(ty),
-        trait_path.clone(),
-        quote!(<#ty as #trait_path>::Collection),
-        quote!(#c::OptionalItem<#ty>),
-        quote!(#c::OptionalKey<#ty>),
-        quote!(#c::OptionalValue<#ty>),
-        quote!(#c::OptionalMember<#ty>),
-      )
+  let target_ty = quote!(#ty);
+  let target_subject = predicate_subject(ty);
+  let (trait_path, col, item_ty, key_ty, value_ty, member_ty) = if field_generic {
+    let (trait_path, col) = match kind {
+      OptKind::Vec => (
+        quote!(#c::__private::OptionalSequenceOps),
+        quote!(#c::__private::OptionalSequenceCol<#ty>),
+      ),
+      OptKind::Map => (
+        quote!(#c::__private::OptionalMappingOps),
+        quote!(#c::__private::OptionalMappingCol<#ty>),
+      ),
+      OptKind::Members => (
+        quote!(#c::__private::OptionalSetOps),
+        quote!(#c::__private::OptionalSetCol<#ty>),
+      ),
     };
-  let trait_bound = item_generic.then(|| quote!(#target_subject: #trait_path));
+    (
+      trait_path,
+      col,
+      quote!(#c::__private::OptionalSequenceItem<#ty>),
+      quote!(#c::__private::OptionalMappingKey<#ty>),
+      quote!(#c::__private::OptionalMappingValue<#ty>),
+      quote!(#c::__private::OptionalSetMember<#ty>),
+    )
+  } else {
+    let trait_path = match kind {
+      OptKind::Vec => quote!(#c::OptionalSequence),
+      OptKind::Map => quote!(#c::OptionalMapping),
+      OptKind::Members => quote!(#c::OptionalSet),
+    };
+    (
+      trait_path.clone(),
+      quote!(<#ty as #trait_path>::Collection),
+      quote!(#c::OptionalItem<#ty>),
+      quote!(#c::OptionalKey<#ty>),
+      quote!(#c::OptionalValue<#ty>),
+      quote!(#c::OptionalMember<#ty>),
+    )
+  };
+  let trait_bound = field_generic.then(|| quote!(#target_subject: #trait_path));
 
   let lt = syn::Lifetime::new(GeneratedParam::Lifetime.name(), Span::call_site());
   let r_param = Ident::new("__VitrinaR", Span::call_site());
@@ -1293,7 +1293,7 @@ fn emit_option_row(
       )
     }
     OptRow::OrEmpty => {
-      if item_generic {
+      if need_sizing_witness {
         predicates.push(quote!(
           #c::__private::Via<#item_ty, (Self,)>: ::core::marker::Sized
         ));
@@ -1312,7 +1312,7 @@ fn emit_option_row(
     OptRow::AsDeref => {
       let ret = match kind {
         OptKind::Vec => {
-          if item_generic {
+          if need_sizing_witness {
             predicates.push(quote!(
               #c::__private::Via<#item_ty, (Self,)>: ::core::marker::Sized
             ));
@@ -1335,7 +1335,7 @@ fn emit_option_row(
     OptRow::AsDerefMut => {
       let ret = match kind {
         OptKind::Vec => {
-          if item_generic {
+          if need_sizing_witness {
             predicates.push(quote!(
               #c::__private::Via<#item_ty, (Self,)>: ::core::marker::Sized
             ));
@@ -1357,10 +1357,15 @@ fn emit_option_row(
     }
     OptRow::OrInsertDefault => {
       let body = if item_generic {
+        let default_col = if field_generic {
+          col.clone()
+        } else {
+          quote!(#c::__private::Via<#col, (Self,)>)
+        };
         let default_trait = match kind {
-          OptKind::Vec => quote!(#c::__private::OptionalSequenceDefault<#col>),
-          OptKind::Map => quote!(#c::__private::OptionalMappingDefault<#col>),
-          OptKind::Members => quote!(#c::__private::OptionalSetDefault<#col>),
+          OptKind::Vec => quote!(#c::__private::OptionalSequenceDefault<#default_col>),
+          OptKind::Map => quote!(#c::__private::OptionalMappingDefault<#default_col>),
+          OptKind::Members => quote!(#c::__private::OptionalSetDefault<#default_col>),
         };
         predicates.push(quote!(#target_subject: #default_trait));
         cx.ref_body(
@@ -1385,7 +1390,7 @@ fn emit_option_row(
     }
     OptRow::OrInsertWith => {
       generics = quote!(<#f_param>);
-      if item_generic {
+      if need_sizing_witness {
         predicates.push(quote!(
           #c::__private::Via<#col, (Self,)>: ::core::marker::Sized
         ));
@@ -1416,7 +1421,7 @@ fn emit_option_row(
       format!("Returns whether `{label}` is absent or empty."),
     ),
     OptRow::Replace => {
-      if item_generic {
+      if need_sizing_witness {
         predicates.push(quote!(
           #c::__private::Via<#col, (Self,)>: ::core::marker::Sized
         ));

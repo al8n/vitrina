@@ -6,8 +6,9 @@ use std::path::Path;
 use syn::{DeriveInput, parse_quote};
 use vitrina_codegen::{
   Conversion, DebugOut, DefaultMode, DefaultSource, EnumModel, Family, FieldIdent, FieldShape,
-  FromStrMode, Init, ItemModel, MapRow, RenameRule, SetRow, StructModel, StructShape,
-  VariantFamily, VariantShape, VecKey, ViewImpl, ViewSpec,
+  FromStrMode, Init, ItemModel, MapRow, OptionCollection, OptionMapRow, OptionSetRow, OptionVecRow,
+  RenameRule, SetRow, StructModel, StructShape, VariantFamily, VariantShape, VecKey, ViewImpl,
+  ViewSpec,
 };
 use vitrina_grammar::parse;
 
@@ -3404,6 +3405,237 @@ fn a_table_rows_name_joins_the_collision_check() {
     err
       .to_string()
       .contains("two generated methods are named `add`"),
+    "got: {err}"
+  );
+}
+
+#[test]
+fn option_collection_tables_parse_inherit_and_skip() {
+  let model = parse_struct(
+    r#"
+    #[view(
+      skip(is_none_or),
+      option_vec(map_mut, map = false),
+      option_map(set_none),
+      option_members(or_insert_default),
+    )]
+    pub struct S {
+      #[view(vec(item = tag), option_vec(map_each, or_empty(rename = tags_slice)))]
+      #[view(option_vec(set_none))]
+      tags: Option<Vec<String>>,
+      #[view(map(item = score), option_map(map_each))]
+      scores: Option<BTreeMap<String, u32>>,
+      #[view(members(item = flag), option_members)]
+      flags: Option<BTreeSet<String>>,
+      #[view(option, option_vec(map_mut = false))]
+      notes: Option<Vec<String>>,
+      #[view(option_map)]
+      standalone: Option<HashMap<String, u32>>,
+    }
+    "#,
+  );
+
+  assert_eq!(
+    model.fields()[0].option_collection(),
+    Some(OptionCollection::Vec)
+  );
+  assert_eq!(
+    model.fields()[1].option_collection(),
+    Some(OptionCollection::Map)
+  );
+  assert_eq!(
+    model.fields()[2].option_collection(),
+    Some(OptionCollection::Members)
+  );
+  assert_eq!(
+    model.fields()[3].option_collection(),
+    Some(OptionCollection::Vec)
+  );
+  assert_eq!(
+    model.fields()[4].option_collection(),
+    Some(OptionCollection::Map)
+  );
+
+  let merged0 = model.merge_field(0).unwrap();
+  let ov = merged0.families().option_vec();
+  assert_eq!(ov.row(OptionVecRow::Map).enabled(), Some(false));
+  assert_eq!(ov.row(OptionVecRow::IsNoneOr).enabled(), Some(false));
+  assert_eq!(ov.row(OptionVecRow::MapMut).enabled(), Some(true));
+  assert_eq!(ov.row(OptionVecRow::MapEach).enabled(), Some(true));
+  assert_eq!(ov.row(OptionVecRow::SetNone).enabled(), Some(true));
+  assert_eq!(ov.row(OptionVecRow::OrEmpty).enabled(), Some(true));
+  assert_eq!(
+    ov.row(OptionVecRow::OrEmpty)
+      .common()
+      .rename()
+      .map(ToString::to_string)
+      .as_deref(),
+    Some("tags_slice")
+  );
+  assert_eq!(ov.row(OptionVecRow::Replace).enabled(), Some(false));
+
+  let merged1 = model.merge_field(1).unwrap();
+  let om = merged1.families().option_map();
+  assert_eq!(om.row(OptionMapRow::SetNone).enabled(), Some(true));
+  assert_eq!(om.row(OptionMapRow::MapEach).enabled(), Some(true));
+  assert_eq!(om.row(OptionMapRow::IsNoneOr).enabled(), Some(false));
+  assert_eq!(om.row(OptionMapRow::Map).enabled(), Some(true));
+  assert_eq!(om.row(OptionMapRow::Replace).enabled(), Some(false));
+
+  let merged2 = model.merge_field(2).unwrap();
+  let os = merged2.families().option_members();
+  assert_eq!(os.row(OptionSetRow::OrInsertDefault).enabled(), Some(true));
+  assert_eq!(os.row(OptionSetRow::Map).enabled(), Some(true));
+  assert_eq!(os.row(OptionSetRow::Replace).enabled(), Some(false));
+
+  let merged3 = model.merge_field(3).unwrap();
+  assert_eq!(
+    merged3
+      .families()
+      .option_vec()
+      .row(OptionVecRow::MapMut)
+      .enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    merged3
+      .families()
+      .option_vec()
+      .row(OptionVecRow::Map)
+      .enabled(),
+    Some(false)
+  );
+
+  let merged4 = model.merge_field(4).unwrap();
+  assert_eq!(
+    merged4
+      .families()
+      .option_map()
+      .row(OptionMapRow::SetNone)
+      .enabled(),
+    Some(true)
+  );
+}
+
+#[test]
+fn option_collection_refusals_with_spans() {
+  for (src, message, token) in [
+    (
+      "pub struct S { #[view(map, option_vec)] x: Option<Vec<u8>> }",
+      "`map` and `option_vec` on one field",
+      "option_vec",
+    ),
+    (
+      "pub struct S { #[view(option_vec, map)] x: Option<Vec<u8>> }",
+      "`option_vec` and `map` on one field",
+      "map",
+    ),
+    (
+      "pub struct S { #[view(vec, option_map)] x: Option<Vec<u8>> }",
+      "`vec` and `option_map` on one field",
+      "option_map",
+    ),
+    (
+      "pub struct S { #[view(option_map, vec)] x: Option<Vec<u8>> }",
+      "`option_map` and `vec` on one field",
+      "vec",
+    ),
+    (
+      "pub struct S { #[view(members, option_vec)] x: Option<Vec<u8>> }",
+      "`members` and `option_vec` on one field",
+      "option_vec",
+    ),
+    (
+      "pub struct S { #[view(option_vec, option_map)] x: Option<Vec<u8>> }",
+      "`option_vec` and `option_map` on one field",
+      "option_map",
+    ),
+    (
+      "pub struct S { #[view(option_map(or_empty))] x: Option<BTreeMap<u8, u8>> }",
+      "`or_empty` is not a key of `option_map(...)`",
+      "or_empty",
+    ),
+    (
+      "pub struct S { #[view(option_members(map_each))] x: Option<BTreeSet<u8>> }",
+      "`map_each` is not a key of `option_members(...)`",
+      "map_each",
+    ),
+    (
+      "pub struct S { #[view(option_vec(item = tag))] x: Option<Vec<u8>> }",
+      "`item` is not a key of `option_vec(...)`",
+      "item",
+    ),
+    (
+      "pub struct S { #[view(option_vec(take = false))] x: Option<Vec<u8>> }",
+      "`take` is not a key of `option_vec(...)`",
+      "take",
+    ),
+    (
+      "#[view(option_vec(map(vis = pub)))] pub struct S { #[view(option_vec)] x: Option<Vec<u8>> }",
+      "at type level `option_vec(...)` takes switches only",
+      "vis",
+    ),
+    (
+      "pub struct S { #[view(option_vec(map(const)))] x: Option<Vec<u8>> }",
+      "the `option_vec` methods are never const, and `map` asks for `const`",
+      "const",
+    ),
+    (
+      "pub struct S { #[view(option_vec(map, map))] x: Option<Vec<u8>> }",
+      "`map` is given twice",
+      "map",
+    ),
+    (
+      "pub struct S { #[view(skip(map), option_vec(map))] x: Option<Vec<u8>> }",
+      "`skip` switches `map` off",
+      "map",
+    ),
+    (
+      "pub struct S { #[view(option_vec(map(name = f)))] x: Option<Vec<u8>> }",
+      "`name` is not allowed",
+      "name",
+    ),
+    (
+      "#[view(option_vec(map = false))] pub struct U;",
+      "a unit struct has no fields for `option_vec` to act on",
+      "option_vec",
+    ),
+    (
+      "#[view(option_map)] pub enum E { A }",
+      "`option_map` does not apply to this kind of item",
+      "option_map",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains(message), "{src}: {err}");
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+
+  // Type-level `skip(map)` alongside `option_vec(map)` points at the `map` inside `option_vec`.
+  let src =
+    "#[view(skip(map), option_vec(map))] pub struct S { #[view(option_vec)] x: Option<Vec<u8>> }";
+  let err = parse_err(src);
+  assert!(
+    err.to_string().contains("`skip` switches `map` off"),
+    "{err}"
+  );
+  assert_eq!(span_text(src, &err), "map");
+}
+
+#[test]
+fn option_collection_row_name_joins_the_collision_check() {
+  let src = r#"
+    pub struct S {
+      #[view(option_vec(or_empty(rename = items)))]
+      tags: Option<Vec<String>>,
+      items: u8,
+    }
+  "#;
+  let err = parse_err(src);
+  assert!(
+    err
+      .to_string()
+      .contains("two generated methods are named `items`"),
     "got: {err}"
   );
 }

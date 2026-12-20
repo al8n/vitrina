@@ -528,13 +528,32 @@ impl fmt::Display for Rule {
         "the append builder `with_<item>` needs a singular name: write `item = ...` in the \
          field's table, as `vec(item = ...)`, `map(item = ...)` or `members(item = ...)`",
       ),
-      Self::TwoShapeWords(first, second) => write!(
-        f,
-        "`{}` and `{}` on one field: a field has one shape, and a nullable map or set takes \
-         `option` alone",
-        first.word(),
-        second.word()
-      ),
+      Self::TwoShapeWords(first, second) => {
+        if matches!(
+          first,
+          ShapeWord::OptionVec | ShapeWord::OptionMap | ShapeWord::OptionMembers
+        ) || matches!(
+          second,
+          ShapeWord::OptionVec | ShapeWord::OptionMap | ShapeWord::OptionMembers
+        ) {
+          write!(
+            f,
+            "`{}` and `{}` on one field: an optional-collection table combines only with its \
+             matching collection shape (`vec` with `option_vec`, `map` with `option_map`, \
+             `members` with `option_members`) or `option`",
+            first.word(),
+            second.word()
+          )
+        } else {
+          write!(
+            f,
+            "`{}` and `{}` on one field: a field has one shape, and a nullable map or set takes \
+             `option` alone",
+            first.word(),
+            second.word()
+          )
+        }
+      }
       Self::NeedsShape(word, row) => {
         let word = word.word();
         write!(
@@ -545,12 +564,20 @@ impl fmt::Display for Rule {
       Self::UnknownTableKey(word, key) => {
         write!(f, "`{key}` is not a key of `{}(...)`", word.word())
       }
-      Self::TableOptionAtTypeLevel(word, option) => write!(
-        f,
-        "at type level `{}(...)` takes switches only, such as `len` or `remove = false`: \
-         `{option}` belongs on a field",
-        word.word()
-      ),
+      Self::TableOptionAtTypeLevel(word, option) => {
+        let example = match word {
+          ShapeWord::OptionVec | ShapeWord::OptionMap | ShapeWord::OptionMembers => {
+            "`map = false` or `set_none`"
+          }
+          _ => "`len` or `remove = false`",
+        };
+        write!(
+          f,
+          "at type level `{}(...)` takes switches only, such as {example}: `{option}` belongs on \
+           a field",
+          word.word()
+        )
+      }
       Self::ConstTableMethod(word, key) => write!(
         f,
         "the `{}` methods are never const, and `{key}` asks for `const`: the const reads are \

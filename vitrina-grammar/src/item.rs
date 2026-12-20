@@ -9,7 +9,7 @@ use vitrina_codegen::{EnumModel, Family, ItemModel, Rule, StructModel, StructSha
 
 use crate::{
   conflict,
-  entry::{self, Table},
+  entry::{self, OptionTable, Table},
   field,
   spans::{SpanMap, TargetKey},
   value, variant, words,
@@ -81,6 +81,9 @@ struct StructTypeState {
   seen_vec_keys: Vec<&'static str>,
   seen_map_keys: Vec<&'static str>,
   seen_members_keys: Vec<&'static str>,
+  seen_option_vec_keys: Vec<&'static str>,
+  seen_option_map_keys: Vec<&'static str>,
+  seen_option_members_keys: Vec<&'static str>,
   take_enabled_span: Option<Span>,
 }
 
@@ -146,6 +149,28 @@ fn parse_struct_view_list(
             model.defaults_mut(),
             seen_keys,
             &mut state.take_enabled_span,
+            spans,
+          )?;
+        }
+        "option_vec" | "option_map" | "option_members" => {
+          let (table, seen_keys) = match word.as_str() {
+            "option_vec" => (OptionTable::Vec, &mut state.seen_option_vec_keys),
+            "option_map" => (OptionTable::Map, &mut state.seen_option_map_keys),
+            "option_members" => (OptionTable::Members, &mut state.seen_option_members_keys),
+            _ => unreachable!(),
+          };
+          if shape == StructShape::Unit {
+            return Err(syn::Error::new(
+              word_span,
+              Rule::FamilyOnUnitStruct(table.word().word()),
+            ));
+          }
+          entry::parse_option_table_type_level(
+            table,
+            word_span,
+            input,
+            model.defaults_mut(),
+            seen_keys,
             spans,
           )?;
         }

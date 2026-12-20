@@ -15,8 +15,8 @@ use proc_macro2::{Ident, Span};
 use syn::{Fields, Token, Variant, ext::IdentExt, punctuated::Punctuated};
 use vitrina_codegen::{
   CommonOptions, Conversion, CtorRole, EntrySite, EnumModel, Family, FieldIdent, FieldModel,
-  FieldShape, MapRow, ModelError, NameCollision, Rule, SetRow, ShapeWord, Site, StructModel,
-  StructShape, VariantFamily, VariantModel, VecKey,
+  FieldShape, MapRow, ModelError, NameCollision, OptionMapRow, OptionSetRow, OptionVecRow, Rule,
+  SetRow, ShapeWord, Site, StructModel, StructShape, VariantFamily, VariantModel, VecKey,
 };
 
 use crate::{
@@ -465,6 +465,33 @@ pub(crate) fn check_struct(
       };
       let word = table_span_word(ShapeWord::Members, row.key());
       take_family(spec.common(), word, default_name, row_stem)?;
+    }
+    for &row in OptionVecRow::ALL {
+      let spec = families.option_vec().row(row);
+      if spec.enabled() != Some(true) {
+        continue;
+      }
+      let default_name = stem.as_deref().map(|s| row.method_name(s));
+      let word = table_span_word(ShapeWord::OptionVec, row.key());
+      take_family(spec.common(), word, default_name, field.rename())?;
+    }
+    for &row in OptionMapRow::ALL {
+      let spec = families.option_map().row(row);
+      if spec.enabled() != Some(true) {
+        continue;
+      }
+      let default_name = stem.as_deref().map(|s| row.method_name(s));
+      let word = table_span_word(ShapeWord::OptionMap, row.key());
+      take_family(spec.common(), word, default_name, field.rename())?;
+    }
+    for &row in OptionSetRow::ALL {
+      let spec = families.option_members().row(row);
+      if spec.enabled() != Some(true) {
+        continue;
+      }
+      let default_name = stem.as_deref().map(|s| row.method_name(s));
+      let word = table_span_word(ShapeWord::OptionMembers, row.key());
+      take_family(spec.common(), word, default_name, field.rename())?;
     }
   }
 

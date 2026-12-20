@@ -14,6 +14,8 @@ pub(crate) enum Receiver {
   None,
   /// `&self`.
   Ref,
+  /// `&'__vitrina self`: the receiver of a method whose where-clause names its lifetime.
+  RefNamed,
   /// `&mut self`.
   Mut,
   /// `&'__vitrina mut self`: the receiver of a method whose where-clause names its lifetime.
@@ -29,6 +31,13 @@ impl ToTokens for Receiver {
     match self {
       Self::None => {}
       Self::Ref => quote!(&self).to_tokens(tokens),
+      Self::RefNamed => {
+        let lifetime = syn::Lifetime::new(
+          crate::model::GeneratedParam::Lifetime.name(),
+          proc_macro2::Span::call_site(),
+        );
+        quote!(&#lifetime self).to_tokens(tokens);
+      }
       Self::Mut => quote!(&mut self).to_tokens(tokens),
       Self::MutNamed => {
         let lifetime = syn::Lifetime::new(

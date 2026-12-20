@@ -1050,6 +1050,8 @@ where
   _marker: core::marker::PhantomData<(T, M, S)>,
 }
 
+pub type StrLenFn = fn(&str) -> usize;
+
 #[derive(View)]
 pub struct GenericConcreteCallbackPanel<T> {
   #[view(
@@ -1064,7 +1066,7 @@ pub struct GenericConcreteCallbackPanel<T> {
       set_none
     )
   )]
-  handlers: Option<Vec<fn(&str) -> usize>>,
+  handlers: Option<Vec<StrLenFn>>,
   #[view(skip)]
   _marker: core::marker::PhantomData<T>,
 }

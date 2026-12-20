@@ -381,6 +381,12 @@ where
   }
 }
 
+fn empty_mapping<C: Mapping + Default>() -> C {
+  let mut inner = C::default();
+  <C as Mapping>::clear(&mut inner);
+  inner
+}
+
 impl<C: Mapping + Default> Mapping for Option<C> {
   type Key = C::Key;
   type Value = C::Value;
@@ -394,7 +400,15 @@ impl<C: Mapping + Default> Mapping for Option<C> {
   }
 
   fn insert(&mut self, key: C::Key, value: C::Value) -> Option<C::Value> {
-    <C as Mapping>::insert(Option::get_or_insert_with(self, C::default), key, value)
+    match self {
+      Some(inner) => <C as Mapping>::insert(inner, key, value),
+      None => {
+        let mut inner = empty_mapping::<C>();
+        let previous = <C as Mapping>::insert(&mut inner, key, value);
+        *self = Some(inner);
+        previous
+      }
+    }
   }
 
   fn retain<P: FnMut(&C::Key, &mut C::Value) -> bool>(&mut self, pred: P) {
@@ -410,7 +424,14 @@ impl<C: Mapping + Default> Mapping for Option<C> {
   }
 
   fn extend_from<I: IntoIterator<Item = (C::Key, C::Value)>>(&mut self, iter: I) {
-    <C as Mapping>::extend_from(Option::get_or_insert_with(self, C::default), iter);
+    match self {
+      Some(inner) => <C as Mapping>::extend_from(inner, iter),
+      None => {
+        let mut inner = empty_mapping::<C>();
+        <C as Mapping>::extend_from(&mut inner, iter);
+        *self = Some(inner);
+      }
+    }
   }
 
   fn reserve(&mut self, additional: usize) {

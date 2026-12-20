@@ -979,6 +979,349 @@ where
   _marker: core::marker::PhantomData<(*const K, *const V, *const M)>,
 }
 
+#[derive(View)]
+pub struct AliasDerefItemPanel<T: core::ops::Deref>
+where
+  AliasTags: OptionalSequence<Item = T::Target>,
+{
+  #[view(
+    skip(get),
+    option_vec(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  tags: AliasTags,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<T>,
+}
+
+#[derive(View)]
+pub struct AliasDerefColPanel<T: core::ops::Deref, M: core::ops::Deref, S: core::ops::Deref>
+where
+  AliasTags: OptionalSequence<Collection = T::Target>,
+  AliasScores: OptionalMapping<Collection = M::Target>,
+  AliasFlags: OptionalSet<Collection = S::Target>,
+{
+  #[view(
+    skip(get),
+    option_vec(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  tags: AliasTags,
+  #[view(
+    skip(get),
+    option_map(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  scores: AliasScores,
+  #[view(
+    skip(get),
+    option_members(
+      map_mut,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  flags: AliasFlags,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<(T, M, S)>,
+}
+
+#[derive(View)]
+pub struct GenericConcreteCallbackPanel<T> {
+  #[view(
+    skip(get),
+    option_vec(
+      map_mut,
+      map_each,
+      as_deref_mut,
+      or_insert_default,
+      or_insert_with,
+      replace,
+      set_none
+    )
+  )]
+  handlers: Option<Vec<fn(&str) -> usize>>,
+  #[view(skip)]
+  _marker: core::marker::PhantomData<T>,
+}
+
+#[test]
+fn concrete_aliases_with_deref_target_projections_and_callbacks_compile_and_run() {
+  let mut item_panel = AliasDerefItemPanel::<Box<String>> {
+    tags: Some(vec![String::from("one")]),
+    _marker: core::marker::PhantomData,
+  };
+  assert_eq!(item_panel.tags_or_empty(), &[String::from("one")]);
+  assert_eq!(item_panel.tags_as_deref(), Some(&[String::from("one")][..]));
+  assert_eq!(
+    item_panel.tags_as_deref_mut(),
+    Some(&mut [String::from("one")][..])
+  );
+
+  type BoxVec = Box<Vec<String>>;
+  type BoxMap = Box<BTreeMap<String, u32>>;
+  type BoxSet = Box<BTreeSet<String>>;
+  let mut col_panel = AliasDerefColPanel::<BoxVec, BoxMap, BoxSet> {
+    tags: None,
+    scores: None,
+    flags: None,
+    _marker: core::marker::PhantomData,
+  };
+  col_panel.tags_or_insert_with(|| vec![String::from("a")]);
+  assert_eq!(
+    col_panel.tags_replace(vec![String::from("b")]),
+    Some(vec![String::from("a")])
+  );
+  col_panel.scores_or_insert_with(|| BTreeMap::from([(String::from("k"), 1)]));
+  assert_eq!(
+    col_panel.scores_replace(BTreeMap::from([(String::from("k"), 2)])),
+    Some(BTreeMap::from([(String::from("k"), 1)]))
+  );
+  col_panel.flags_or_insert_with(|| BTreeSet::from([String::from("f")]));
+  assert_eq!(
+    col_panel.flags_replace(BTreeSet::from([String::from("g")])),
+    Some(BTreeSet::from([String::from("f")]))
+  );
+
+  let mut cb_panel = GenericConcreteCallbackPanel::<u8> {
+    handlers: Some(vec![str::len]),
+    _marker: core::marker::PhantomData,
+  };
+  assert_eq!(cb_panel.handlers_or_empty().len(), 1);
+  assert_eq!(cb_panel.handlers_or_empty()[0]("hello"), 5);
+  cb_panel.handlers_set_none();
+  assert!(cb_panel.handlers_is_none_or_empty());
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct PreseededSeq {
+  items: Vec<u32>,
+  cap: usize,
+}
+
+impl Default for PreseededSeq {
+  fn default() -> Self {
+    Self {
+      items: vec![7],
+      cap: 4,
+    }
+  }
+}
+
+impl Sequence for PreseededSeq {
+  type Item = u32;
+
+  fn as_slice(&self) -> &[u32] {
+    &self.items
+  }
+
+  fn as_mut_slice(&mut self) -> &mut [u32] {
+    &mut self.items
+  }
+
+  fn push(&mut self, item: u32) {
+    self.items.push(item);
+  }
+
+  fn insert(&mut self, index: usize, item: u32) {
+    self.items.insert(index, item);
+  }
+
+  fn remove(&mut self, index: usize) -> u32 {
+    self.items.remove(index)
+  }
+
+  fn pop(&mut self) -> Option<u32> {
+    self.items.pop()
+  }
+
+  fn retain<P: FnMut(&u32) -> bool>(&mut self, pred: P) {
+    self.items.retain(pred);
+  }
+
+  fn truncate(&mut self, len: usize) {
+    self.items.truncate(len);
+  }
+
+  fn remaining_capacity(&self) -> Option<usize> {
+    Some(self.cap.saturating_sub(self.items.len()))
+  }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct PreseededMap(BTreeMap<u32, u32>);
+
+impl Default for PreseededMap {
+  fn default() -> Self {
+    Self(BTreeMap::from([(7, 42), (99, 1)]))
+  }
+}
+
+impl Mapping for PreseededMap {
+  type Key = u32;
+  type Value = u32;
+
+  fn len(&self) -> usize {
+    self.0.len()
+  }
+
+  fn insert(&mut self, key: u32, value: u32) -> Option<u32> {
+    self.0.insert(key, value)
+  }
+
+  fn retain<P: FnMut(&u32, &mut u32) -> bool>(&mut self, pred: P) {
+    self.0.retain(pred);
+  }
+
+  fn clear(&mut self) {
+    self.0.clear();
+  }
+}
+
+impl MapLookup<u32> for PreseededMap {
+  fn get(&self, key: &u32) -> Option<&u32> {
+    self.0.get(key)
+  }
+
+  fn get_mut(&mut self, key: &u32) -> Option<&mut u32> {
+    self.0.get_mut(key)
+  }
+
+  fn contains_key(&self, key: &u32) -> bool {
+    self.0.contains_key(key)
+  }
+
+  fn remove(&mut self, key: &u32) -> Option<u32> {
+    self.0.remove(key)
+  }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct PreseededSet(BTreeSet<u32>);
+
+impl Default for PreseededSet {
+  fn default() -> Self {
+    Self(BTreeSet::from([7, 99]))
+  }
+}
+
+impl Set for PreseededSet {
+  type Member = u32;
+
+  fn len(&self) -> usize {
+    self.0.len()
+  }
+
+  fn insert(&mut self, member: u32) -> bool {
+    self.0.insert(member)
+  }
+
+  fn retain<P: FnMut(&u32) -> bool>(&mut self, pred: P) {
+    self.0.retain(pred);
+  }
+
+  fn clear(&mut self) {
+    self.0.clear();
+  }
+}
+
+impl SetLookup<u32> for PreseededSet {
+  fn contains(&self, member: &u32) -> bool {
+    self.0.contains(member)
+  }
+
+  fn remove(&mut self, member: &u32) -> bool {
+    self.0.remove(member)
+  }
+}
+
+#[test]
+fn non_empty_default_collections_initialize_logically_empty() {
+  // Sequence: `None` has empty capacity baseline, rejects index 1 without mutating `None`,
+  // and `extend_from(empty)` / `push` never leak default elements.
+  let mut seq: Option<PreseededSeq> = None;
+  assert_eq!(Sequence::remaining_capacity(&seq), Some(4));
+  Sequence::extend_from(&mut seq, core::iter::empty());
+  assert!(seq.is_some());
+  assert_eq!(Sequence::as_slice(&seq), &[]);
+
+  let mut seq_oob: Option<PreseededSeq> = None;
+  let oob = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    Sequence::insert(&mut seq_oob, 1, 9);
+  }));
+  assert!(oob.is_err());
+  assert!(seq_oob.is_none());
+  Sequence::push(&mut seq_oob, 9);
+  assert_eq!(Sequence::as_slice(&seq_oob), &[9]);
+
+  // Explicit `OptionalSequence::or_insert_default` preserves `Default::default()`.
+  let mut seq_def: Option<PreseededSeq> = None;
+  assert_eq!(
+    OptionalSequence::or_insert_default(&mut seq_def).items,
+    vec![7]
+  );
+
+  // Mapping: `insert` and `extend_from` on `None` never observe default entries.
+  let mut map: Option<PreseededMap> = None;
+  assert_eq!(Mapping::len(&map), 0);
+  assert_eq!(MapLookup::get(&map, &7), None);
+  assert_eq!(Mapping::insert(&mut map, 7, 1), None);
+  assert_eq!(Mapping::len(&map), 1);
+  assert_eq!(MapLookup::get(&map, &7), Some(&1));
+  assert_eq!(MapLookup::get(&map, &99), None);
+
+  let mut map_ext: Option<PreseededMap> = None;
+  Mapping::extend_from(&mut map_ext, core::iter::empty());
+  assert!(map_ext.is_some());
+  assert_eq!(Mapping::len(&map_ext), 0);
+
+  let mut map_def: Option<PreseededMap> = None;
+  assert_eq!(
+    OptionalMapping::or_insert_default(&mut map_def).0.get(&7),
+    Some(&42)
+  );
+
+  // Set: `insert` and `extend_from` on `None` never observe default members.
+  let mut set: Option<PreseededSet> = None;
+  assert_eq!(Set::len(&set), 0);
+  assert!(Set::insert(&mut set, 7));
+  assert_eq!(Set::len(&set), 1);
+  assert!(SetLookup::contains(&set, &7));
+  assert!(!SetLookup::contains(&set, &99));
+
+  let mut set_ext: Option<PreseededSet> = None;
+  Set::extend_from(&mut set_ext, core::iter::empty());
+  assert!(set_ext.is_some());
+  assert_eq!(Set::len(&set_ext), 0);
+
+  let mut set_def: Option<PreseededSet> = None;
+  assert!(OptionalSet::or_insert_default(&mut set_def).0.contains(&7));
+}
+
 mod msrv_wildcard_copy_option_resolution {
   use vitrina::*;
 

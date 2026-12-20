@@ -277,6 +277,12 @@ impl<T, const N: usize> Sequence for ArrayVec<T, N> {
   }
 }
 
+fn empty_sequence<C: Sequence + Default>() -> C {
+  let mut inner = C::default();
+  <C as Sequence>::truncate(&mut inner, 0);
+  inner
+}
+
 impl<C: Sequence + Default> Sequence for Option<C> {
   type Item = C::Item;
 
@@ -295,11 +301,25 @@ impl<C: Sequence + Default> Sequence for Option<C> {
   }
 
   fn push(&mut self, item: C::Item) {
-    <C as Sequence>::push(Option::get_or_insert_with(self, C::default), item);
+    match self {
+      Some(inner) => <C as Sequence>::push(inner, item),
+      None => {
+        let mut inner = empty_sequence::<C>();
+        <C as Sequence>::push(&mut inner, item);
+        *self = Some(inner);
+      }
+    }
   }
 
   fn insert(&mut self, index: usize, item: C::Item) {
-    <C as Sequence>::insert(Option::get_or_insert_with(self, C::default), index, item);
+    match self {
+      Some(inner) => <C as Sequence>::insert(inner, index, item),
+      None => {
+        let mut inner = empty_sequence::<C>();
+        <C as Sequence>::insert(&mut inner, index, item);
+        *self = Some(inner);
+      }
+    }
   }
 
   fn remove(&mut self, index: usize) -> C::Item {
@@ -326,7 +346,14 @@ impl<C: Sequence + Default> Sequence for Option<C> {
   }
 
   fn extend_from<I: IntoIterator<Item = C::Item>>(&mut self, iter: I) {
-    <C as Sequence>::extend_from(Option::get_or_insert_with(self, C::default), iter);
+    match self {
+      Some(inner) => <C as Sequence>::extend_from(inner, iter),
+      None => {
+        let mut inner = empty_sequence::<C>();
+        <C as Sequence>::extend_from(&mut inner, iter);
+        *self = Some(inner);
+      }
+    }
   }
 
   fn reserve_exact(&mut self, additional: usize) {
@@ -338,7 +365,7 @@ impl<C: Sequence + Default> Sequence for Option<C> {
   fn remaining_capacity(&self) -> Option<usize> {
     match self {
       Some(inner) => <C as Sequence>::remaining_capacity(inner),
-      None => <C as Sequence>::remaining_capacity(&C::default()),
+      None => <C as Sequence>::remaining_capacity(&empty_sequence::<C>()),
     }
   }
 }

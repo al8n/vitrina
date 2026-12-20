@@ -1037,9 +1037,10 @@ fn option_members_rows(
 /// `#ty: Optional*`, so methods stay conditional on unconstrained generic fields without
 /// introducing a second `Optional*` predicate that competes with an enclosing higher-ranked bound.
 /// Concrete fields on generic items keep direct `Optional*` projections, add `Via<…, (Self,)>`
-/// sizing witnesses whenever the item declares a `?Sized` parameter, and defer `or_insert_default`
-/// through `Optional*Default<Via<Collection, (Self,)>>` so enclosing equalities never require
-/// `Sized` or `Default` at definition time.
+/// sizing witnesses (covering both `?Sized` parameters and potentially unsized associated
+/// projections such as `T::Target`), and defer `or_insert_default` through
+/// `Optional*Default<Via<Collection, (Self,)>>` so enclosing equalities never require `Sized` or
+/// `Default` at definition time.
 fn emit_option_row(
   cx: &FieldCx<'_>,
   names: &mut Registry,
@@ -1053,7 +1054,7 @@ fn emit_option_row(
   let ty = cx.ty();
   let field_generic = cx.field.names_item_param(cx.item.generics);
   let item_generic = cx.item.generic;
-  let need_sizing_witness = !field_generic && crate::model::relaxes_sized(cx.item.generics);
+  let need_sizing_witness = !field_generic && item_generic;
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = match common.rename() {
     Some(rename) => rename.clone(),

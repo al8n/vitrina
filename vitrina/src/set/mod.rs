@@ -272,6 +272,12 @@ where
   }
 }
 
+fn empty_set<C: Set + Default>() -> C {
+  let mut inner = C::default();
+  <C as Set>::clear(&mut inner);
+  inner
+}
+
 impl<C: Set + Default> Set for Option<C> {
   type Member = C::Member;
 
@@ -284,7 +290,15 @@ impl<C: Set + Default> Set for Option<C> {
   }
 
   fn insert(&mut self, member: C::Member) -> bool {
-    <C as Set>::insert(Option::get_or_insert_with(self, C::default), member)
+    match self {
+      Some(inner) => <C as Set>::insert(inner, member),
+      None => {
+        let mut inner = empty_set::<C>();
+        let inserted = <C as Set>::insert(&mut inner, member);
+        *self = Some(inner);
+        inserted
+      }
+    }
   }
 
   fn retain<P: FnMut(&C::Member) -> bool>(&mut self, pred: P) {
@@ -300,7 +314,14 @@ impl<C: Set + Default> Set for Option<C> {
   }
 
   fn extend_from<I: IntoIterator<Item = C::Member>>(&mut self, iter: I) {
-    <C as Set>::extend_from(Option::get_or_insert_with(self, C::default), iter);
+    match self {
+      Some(inner) => <C as Set>::extend_from(inner, iter),
+      None => {
+        let mut inner = empty_set::<C>();
+        <C as Set>::extend_from(&mut inner, iter);
+        *self = Some(inner);
+      }
+    }
   }
 
   fn reserve(&mut self, additional: usize) {

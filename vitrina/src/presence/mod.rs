@@ -1,19 +1,22 @@
 //! `Presence`, what an input says about one field, and its views.
 
+#[cfg(feature = "serde_1")]
+mod serde;
+
 use core::ops::Deref;
 
 use crate::{View, ViewMut, Viewable, ViewableMut};
 
 /// What an input says about one field: nothing, null, or a value.
 ///
-/// Under serde, every field of this type takes this attribute:
+/// Under serde (feature `serde_1`), every field of this type takes this attribute:
 ///
 /// ```text
 /// #[serde(default, skip_serializing_if = "::vitrina::Presence::is_absent")]
 /// ```
 ///
 /// `default` reads a missing field as [`Absent`](Self::Absent), and `skip_serializing_if` leaves
-/// an absent field out.
+/// an absent field out. Without the attribute, both are errors.
 ///
 /// # Why not an `Option`
 ///
@@ -66,6 +69,42 @@ use crate::{View, ViewMut, Viewable, ViewableMut};
 /// `Presence<T>` has the runtime views that `T` has, inside the same case: the view of a
 /// `Presence<String>` is a `Presence<&str>`. It has no `const` view: a `const` getter takes
 /// `get(by = ref, const)`.
+///
+/// # serde
+///
+/// The feature `serde_1` implements `Serialize` and `Deserialize`, where `T` has them.
+///
+#[cfg_attr(feature = "serde_1", doc = "```")]
+#[cfg_attr(not(feature = "serde_1"), doc = "```ignore")]
+/// use serde::{Deserialize, Serialize};
+/// use vitrina::Presence;
+///
+/// #[derive(Serialize, Deserialize)]
+/// struct Patch {
+///   #[serde(default, skip_serializing_if = "::vitrina::Presence::is_absent")]
+///   bio: Presence<String>,
+/// }
+///
+/// let patch: Patch = serde_json::from_str("{}").unwrap();
+/// assert_eq!(patch.bio, Presence::Absent);
+/// assert_eq!(serde_json::to_string(&patch).unwrap(), "{}");
+///
+/// let patch: Patch = serde_json::from_str(r#"{"bio":null}"#).unwrap();
+/// assert_eq!(patch.bio, Presence::Null);
+/// assert_eq!(serde_json::to_string(&patch).unwrap(), r#"{"bio":null}"#);
+/// ```
+///
+/// - **The shape** is a newtype struct named `Presence` around an optional value. Most formats
+///   write a newtype struct as its content, so what they write is what they write for an
+///   `Option<T>`.
+/// - **A forgotten attribute is an error.** Without `default`, a missing field is serde's error
+///   "missing field". Without `skip_serializing_if`, writing an absent field is an error that
+///   names the attribute.
+/// - **A format that is not self-describing** has no place for an absent field, and
+///   `skip_serializing_if` must not be used with it.
+/// - **A format without a null** drops one: TOML and URL-encoded forms leave a none out, so
+///   `Null` returns as `Absent`.
+/// - **`#[serde(flatten)]`** does not go on a field of this type: reading one is an error.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Presence<T> {
   /// The field was not written.

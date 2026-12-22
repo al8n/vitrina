@@ -5,10 +5,11 @@
 //! user's code depends on: the traits that choose the most effective view of a field, and the
 //! viewers that read one in a `const fn`. It also holds the shape traits that the methods of a
 //! field's shape word call, [`Optional`], [`Sequence`], [`Mapping`], [`Set`],
-//! [`OptionalSequence`], [`OptionalMapping`] and [`OptionalSet`], and [`Nullness`],
-//! the non-null form of a type argument. With the default `derive` feature it also re-exports
-//! the `View` derive macro. It shares its name with the `View<'a, T>` type alias. One
-//! `use vitrina::View` brings both into scope.
+//! [`OptionalSequence`], [`OptionalMapping`] and [`OptionalSet`]; [`Nullness`], the non-null
+//! form of a type argument; [`Presence`], what an input says about one field; and [`Layer`],
+//! [`Nested`] and [`Keyed`], which say what a type is a layer around. With the default `derive`
+//! feature it also re-exports the `View` derive macro. It shares its name with the `View<'a, T>`
+//! type alias. One `use vitrina::View` brings both into scope.
 //!
 //! The crate follows the house feature tiers: with no feature it is `no_std` and allocates
 //! nothing, `alloc` adds the heap types, and `std` adds the standard library. `std` and `alloc`
@@ -26,9 +27,11 @@ extern crate alloc as std;
 extern crate std;
 
 mod impls;
+mod layers;
 mod macros;
 mod mapping;
 mod nullness;
+mod presence;
 mod sequence;
 mod set;
 mod traits;
@@ -40,8 +43,10 @@ mod test_hasher;
 #[doc(hidden)]
 pub mod __private;
 
+pub use layers::{Keyed, Layer, Nested, layer};
 pub use mapping::{Key, MapLookup, Mapping, OptionalKey, OptionalMapping, OptionalValue, Value};
 pub use nullness::Nullness;
+pub use presence::Presence;
 pub use sequence::{Item, OptionalItem, OptionalSequence, Sequence};
 pub use set::{Member, OptionalMember, OptionalSet, Set, SetLookup};
 pub use traits::{

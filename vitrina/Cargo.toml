@@ -23,8 +23,9 @@ std = [
   "compact_str_0_10?/std",
   "uuid_1?/std",
   "indexmap_2?/std",
+  "serde_1?/std",
 ]
-alloc = ["cower/alloc"]
+alloc = ["cower/alloc", "serde_1?/alloc"]
 derive = ["dep:vitrina-derive"]
 debug = ["vitrina-derive?/debug"]
 
@@ -37,6 +38,7 @@ arrayvec_0_7 = ["dep:arrayvec_0_7"]
 compact_str_0_10 = ["dep:compact_str_0_10"]
 uuid_1 = ["dep:uuid_1"]
 indexmap_2 = ["dep:indexmap_2"]
+serde_1 = ["dep:serde_1"]
 
 [dependencies]
 cower = { version = "0.1", default-features = false }
@@ -55,6 +57,13 @@ uuid_1 = { package = "uuid", version = "1", default-features = false, optional =
 # indexmap links `alloc` itself, so its impls need no tier. Without `std` it has no default hasher,
 # and every impl here is generic over the hasher.
 indexmap_2 = { package = "indexmap", version = "2", default-features = false, optional = true }
+# The traits alone. serde's derive names them through `serde`, which re-exports them.
+serde_1 = { package = "serde_core", version = "1", default-features = false, optional = true }
+
+[dev-dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_test = "1"
 
 [[test]]
 name = "msrv_consumer"

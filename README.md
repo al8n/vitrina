@@ -28,8 +28,9 @@ model API for code generators, which build the model directly and ask for the co
 the case.
 
 The `vitrina` runtime holds the view traits and viewers, the shape traits `Optional`, `Sequence`,
-`Mapping` and `Set`, the non-null projection `Nullness`, `viewable!`, and the impls for the types
-of `core`, `alloc`, `std` and eight ecosystem crates, two versions of one of them. The derive
+`Mapping` and `Set`, the non-null projection `Nullness`, the input type `Presence`, the layer
+traits `Layer`, `Nested` and `Keyed`, `viewable!`, and the impls for the types of `core`, `alloc`,
+`std` and eight ecosystem crates, two versions of one of them. The derive
 documents every family and option, and what it supports; the codegen model documents the same
 surface for code generators.
 
@@ -52,6 +53,26 @@ assert_eq!(board.get_score("ada"), Some(&3));
 
 `Nullness<S>` is the non-null form of a type argument, which GraphQL writes `T!`: generated code
 reads `T::NonNull` under `T: Nullness<Scope>`, and vitrina implements it for `Option<T>` alone.
+
+`Presence<T>` is what an input says about one field: `Absent`, `Null` or `Value(T)`, where an
+`Option<T>` merges the first two. With the `serde_1` feature it reads and writes through serde, and
+every such field takes this attribute. Without it, a missing field and an absent one are errors.
+
+```rust,ignore
+use serde::{Deserialize, Serialize};
+use vitrina::Presence;
+
+#[derive(Serialize, Deserialize)]
+struct UserPatch {
+    #[serde(default, skip_serializing_if = "::vitrina::Presence::is_absent")]
+    bio: Presence<String>,
+}
+```
+
+`Layer`, `Nested` and `Keyed` say what a type is a layer around: its kind (`layer::Nullable`,
+`layer::List`, `layer::Set`, `layer::Map` or `layer::Pointer`), the type or the key and value
+inside, and a walk over them. They answer from the type, so an alias does not hide its layers from
+generated code.
 
 A field can declare bounds for its generated methods, constructors and `Default` without constraining
 the type itself or the methods of other fields. This cache exposes a copying getter when `T: Copy`.
@@ -97,6 +118,7 @@ to this file.
 | `derive` | yes | the `View` derive macro, re-exported from `vitrina-derive` |
 | `debug` | no | enables pretty-printing of requested derive debug output when `derive` is enabled |
 | `indexmap_2` | no | `Mapping` and `Set` for indexmap 2's `IndexMap` and `IndexSet`, and their views; indexmap 2.15 needs Rust 1.85 |
+| `serde_1` | no | `Serialize` and `Deserialize` for `Presence`, through `serde_core` 1 alone; it needs Rust 1.71 |
 
 With neither `std` nor `alloc` the crate is `no_std` and allocates nothing. The two are independent:
 `std` does not imply `alloc`, and all four combinations are valid builds, with and without `derive`.

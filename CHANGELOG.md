@@ -9,6 +9,23 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+- `Presence<T>`, what an input says about one field: `Absent`, `Null` or `Value(T)`. It has
+  `is_absent`, `is_null`, `is_value`, `as_ref`, `as_mut`, `as_deref` and `map`, `From<T>`, and the
+  runtime views that `T` has. It has no conversion from or into `Option<T>`, no comparison with one,
+  and no `Deref`, `IntoIterator` or order.
+- Feature `serde_1`, off by default: `Serialize` and `Deserialize` for `Presence<T>`, through
+  `serde_core` alone, as a newtype struct around an optional value. A field takes
+  `#[serde(default, skip_serializing_if = "::vitrina::Presence::is_absent")]`; without it, a missing
+  field and an absent one are errors.
+- The layer traits `Layer`, `Nested` and `Keyed`, and the module `layer` of their kinds, `Nullable`,
+  `List`, `Set`, `Map` and `Pointer`:
+  - `Nested` names the type inside, and `Keyed` the key and the value of a map.
+  - `visit` walks the values inside until the closure answers `true`. It takes `this` and is not a
+    method, so importing the traits changes no method call.
+  - Implemented for `Option`, slices, arrays, `&T` and `&mut T`; under `std` or `alloc` for `Vec`,
+    `BTreeSet`, `BTreeMap`, `Box`, `Rc` and `Arc`; under `std` for `HashSet` and `HashMap`; and for
+    `SmallVec` (`smallvec_1`), `ArrayVec` (`arrayvec_0_7`), and `IndexSet` and `IndexMap`
+    (`indexmap_2`).
 - `Sequence`, `Mapping`, `MapLookup<Q>`, `Set` and `SetLookup<Q>` implementations for `Option<C>`
   where `C` implements the corresponding trait and `Default`, enabling existing `vec`, `map` and
   `members` tables to operate directly on optional collections while keeping absent (`None`)

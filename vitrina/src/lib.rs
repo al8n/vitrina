@@ -5,10 +5,10 @@
 //! user's code depends on: the traits that choose the most effective view of a field, and the
 //! viewers that read one in a `const fn`. It also holds the shape traits that the methods of a
 //! field's shape word call, [`Optional`], [`Sequence`], [`Mapping`], [`Set`],
-//! [`OptionalSequence`], [`OptionalMapping`] and [`OptionalSet`], and [`Nullness`],
-//! the non-null form of a type argument. With the default `derive` feature it also re-exports
-//! the `View` derive macro. It shares its name with the `View<'a, T>` type alias. One
-//! `use vitrina::View` brings both into scope.
+//! [`OptionalSequence`], [`OptionalMapping`] and [`OptionalSet`]; [`Nullness`], the non-null
+//! form of a type argument; and [`Presence`], what an input says about one field. With the
+//! default `derive` feature it also re-exports the `View` derive macro. It shares its name with
+//! the `View<'a, T>` type alias. One `use vitrina::View` brings both into scope.
 //!
 //! The crate follows the house feature tiers: with no feature it is `no_std` and allocates
 //! nothing, `alloc` adds the heap types, and `std` adds the standard library. `std` and `alloc`
@@ -29,6 +29,7 @@ mod impls;
 mod macros;
 mod mapping;
 mod nullness;
+mod presence;
 mod sequence;
 mod set;
 mod traits;
@@ -42,6 +43,7 @@ pub mod __private;
 
 pub use mapping::{Key, MapLookup, Mapping, OptionalKey, OptionalMapping, OptionalValue, Value};
 pub use nullness::Nullness;
+pub use presence::Presence;
 pub use sequence::{Item, OptionalItem, OptionalSequence, Sequence};
 pub use set::{Member, OptionalMember, OptionalSet, Set, SetLookup};
 pub use traits::{

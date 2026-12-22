@@ -9,6 +9,8 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+## 0.1.3 (2026-12-23)
+
 - `Presence<T>`, what an input says about one field: `Absent`, `Null` or `Value(T)`. It has
   `is_absent`, `is_null`, `is_value`, `as_ref`, `as_mut`, `as_deref` and `map`, `From<T>`, and the
   runtime views that `T` has. It has no conversion from or into `Option<T>`, no comparison with one,

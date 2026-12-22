@@ -8,16 +8,16 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 rust-version = "1.87"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/al8n/vitrina"
 
 [workspace.dependencies]
-vitrina-codegen = { path = "vitrina-codegen", version = "0.1.2" }
-vitrina-derive = { path = "vitrina-derive", version = "0.1.2" }
-vitrina-grammar = { path = "vitrina-grammar", version = "0.1.2" }
+vitrina-codegen = { path = "vitrina-codegen", version = "0.1.3" }
+vitrina-derive = { path = "vitrina-derive", version = "0.1.3" }
+vitrina-grammar = { path = "vitrina-grammar", version = "0.1.3" }
 
 syn = { version = "3", features = ["full", "extra-traits"] }
 quote = "1"

@@ -17,7 +17,8 @@
 //! One module per family of methods, each consuming a merged field; `tables` holds the rows of the
 //! `map` and `members` tables. `names` holds the method names and the registry that refuses two
 //! methods with one name, `method` assembles one method, `item` writes the item, and `views` writes
-//! the impls of the view traits for the item itself.
+//! the impls of the view traits for the item itself. `variants` stands apart: it rewrites an enum so
+//! that its variants hold structs, and leaves their impls to `#[derive(View)]`.
 
 mod ctors;
 mod debug;
@@ -32,6 +33,7 @@ mod names;
 mod options;
 mod setters;
 mod tables;
+mod variants;
 mod views;
 
 use proc_macro2::{Delimiter, Ident, Span, TokenStream, TokenTree};

@@ -22,6 +22,7 @@ mod set;
 mod spec;
 pub(crate) mod strings;
 mod variant;
+mod variants;
 mod vec;
 mod words;
 
@@ -35,7 +36,10 @@ pub use field::{
   Families, FieldIdent, FieldModel, FieldShape, MapShape, OptionShape, SetShape, VecShape,
 };
 pub use generics::GeneratedParam;
-pub(crate) use generics::{is_bare_param, is_relaxed_param, mentions_generic, relaxes_sized};
+pub(crate) use generics::{
+  follows_apostrophe, follows_path_separator, is_bare_param, is_relaxed_param, mentions_generic,
+  precedes_path_separator, relaxes_sized,
+};
 pub use item::{DebugOut, EnumModel, ItemModel, StructModel, StructShape, ViewImpl};
 pub use map::{MapMethodSpec, MapTable};
 pub use option_collection::{
@@ -50,6 +54,7 @@ pub use spec::{
 };
 pub use strings::{AsStrSpec, FromStrMode, FromStrSpec, RenameRule};
 pub use variant::{IsSpec, TryUnwrapSpec, UnwrapSpec, VariantFamilies, VariantModel, VariantShape};
+pub use variants::{VariantStructSpec, VariantStructs};
 pub use vec::{VecMethodSpec, VecTable};
 pub use words::{
   Family, MapRow, OptionMapRow, OptionSetRow, OptionVecRow, SetRow, ShapeWord, VariantFamily,

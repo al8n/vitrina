@@ -9,6 +9,8 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+## 0.1.4 (2026-12-24)
+
 - `#[vitrina::variants]`, an attribute macro on an enum, with the `derive` feature. Each variant with
   named fields becomes a newtype variant around a generated struct with private fields:
   `KeySize { has: usize }` becomes `KeySize(KeySize)`.

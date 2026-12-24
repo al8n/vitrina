@@ -257,8 +257,7 @@ goes off with `= false`, as in `get(const = false)`.
 ## Versions, features and the reference
 
 - `map` and `members` need 0.1.1; the words on an `Option` of a collection, and `option_vec`,
-  `option_map` and `option_members`, need 0.1.3. **`#[vitrina::variants]` is not in 0.1.3**: it needs
-  a later release. Look at the version in `Cargo.lock` first.
+  `option_map` and `option_members`, need 0.1.3. **`#[vitrina::variants]` needs 0.1.4.** Look at the version in `Cargo.lock` first.
 - `std` and `derive` are on by default. `derive` brings `View` and `variants`. Without `std`, `alloc`
   gives the heap types. With neither, the crate is `no_std` and allocates nothing.
 - A library with tiers of its own passes each one on, since `std` does not imply `alloc`:

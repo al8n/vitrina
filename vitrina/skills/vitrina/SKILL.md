@@ -28,11 +28,24 @@ go together in one attribute: `#[view(set, with(into), clear)]`.
 | `fn x(&self) -> &T` | `get(by = ref)` |
 | `fn x(&self) -> T` for a `Copy` type | `get(by = copy)` |
 | `const fn x(&self)` | `get(const)` |
+| all of them `const` and by copy, for a small value type | `get(by = copy, const)` on the type; for a field `value: T`, `get(by = copy, const, bound = "T: Copy")` |
+| `fn x(&self) -> Option<&str>` on an `Option<String>`: an `Option` of the inner view | none: on by default |
+| `const fn x(&self) -> Option<&U>` on an `Option<U>`, whatever `U` is | `get(by = as_ref)`, `const` unless `const = false`; beside the default getter, `option` adds it as `x_ref` |
+| `fn x(&self) -> R { f(&self.x) }`, in place of the default getter | `get(type = R, fn = f)` |
 | `fn is_exact(&self) -> bool` on the field `exact` | `get(rename = is_exact)` |
 | a second getter, `fn n(&self) -> R { f(&self.x) }` | `get(name = n, type = R, fn = f)` |
 | `fn x_mut(&mut self)`: `&mut str` for a `String` | `mut` |
 | `fn x_ref(&self) -> &T`, `fn x_ref_mut(&mut self) -> &mut T`: the storage itself | `ref`, `ref_mut` |
 | `fn into_x(self) -> T` | `into` |
+| `fn inner(&self)` on a newtype, `struct Id(u64)` | none: the only field is called `inner` |
+| `fn get(&self) -> u64` on that newtype | `struct Id(#[view(get(rename = get, by = copy))] u64);` |
+
+A getter takes `&self`, for a `Copy` type too. If yours must take `self`, write it by hand.
+
+**Docs.** Every method of a field starts with the field's own `///`, and a generated sentence follows,
+such as "Returns a copy of `x`.". `doc = "…"` in an entry replaces that sentence and nothing else. A
+second getter starts with the field's docs too, so a predicate made with `get(name = …)` reads badly
+on a documented field: write that one by hand.
 
 ### Write a field
 
@@ -98,6 +111,26 @@ add rows for one.
 
 ```rust
 #[derive(vitrina::View)]
+#[view(view = none, new(const), get(by = copy, const, bound = "T: Copy"))]
+pub struct Cell<T> {
+  /// The row, from zero.
+  row: u32,
+  value: T,
+  #[view(get(by = as_ref))]
+  tag: Option<[u8; 2]>,
+}
+
+#[derive(vitrina::View)]
+pub struct Id(#[view(get(rename = get, by = copy, const))] u64);
+
+const CELL: Cell<char> = Cell::new(1, 'a', Some([1, 2]));
+const VALUE: char = CELL.value();
+assert_eq!((CELL.row(), VALUE, CELL.tag()), (1, 'a', Some(&[1, 2])));
+assert_eq!(Id(7).get(), 7);
+```
+
+```rust
+#[derive(vitrina::View)]
 #[view(new, set, with)]
 pub struct Column {
   #[view(set(into), with(into), new(into))]
@@ -112,8 +145,7 @@ pub struct Column {
 }
 
 let mut column = Column::new("id", true, [1, 2]).with_name("key").with_width(8);
-assert_eq!((column.name(), column.is_exact()), ("key", true));
-assert_eq!((column.width(), column.origin()), (Some(8), &[1, 2]));
+assert_eq!((column.name(), column.width(), column.origin()), ("key", Some(8), &[1, 2]));
 column.set_exact(false).maybe_set_width(Some(9)).clear_width();
 assert_eq!((column.is_exact(), column.width()), (false, None));
 ```
@@ -135,11 +167,9 @@ pub struct Request {
 
 let request = Request::default()
   .with_header(String::from("accept"))
-  .with_header(String::from("host"))
   .with_score(String::from("ada"), 3)
   .with_tag(String::from("new"));
-assert_eq!(request.headers_len(), 2);
-assert_eq!(request.get_score("ada"), Some(&3));
+assert_eq!((request.headers_len(), request.get_score("ada")), (1, Some(&3)));
 assert!(request.contains_score("ada") && request.contains_tag("new"));
 ```
 
@@ -189,6 +219,12 @@ assert_eq!(error.unwrap_key_size().definition(), "user");
 `extend`, `remove`, `retain`, `take` and, with an `item`, `with`; on `vec` also `push`, `pop` and
 `truncate`.
 
+**The derive also implements vitrina's view traits for the type itself**, `Viewable` and its
+relatives, so that a field of this type has a default getter in another type. Those impls are part of
+your public API. By default the view is `&Self`. On the type, `view = copy` makes it a copy, for a
+`Copy` type, and **`view = none` writes no impl: take it when a public API must not change.** A field
+of this type elsewhere then needs `get(by = ref)` or `get(by = copy)`.
+
 Everything else is off until you ask. To switch off what nobody calls:
 
 | Where | Write |
@@ -224,8 +260,10 @@ goes off with `= false`, as in `get(const = false)`.
   `option_map` and `option_members`, need 0.1.3. **`#[vitrina::variants]` is not in 0.1.3**: it needs
   a later release. Look at the version in `Cargo.lock` first.
 - `std` and `derive` are on by default. `derive` brings `View` and `variants`. Without `std`, `alloc`
-  gives the heap types: `default-features = false, features = ["alloc", "derive"]`. With neither, the
-  crate is `no_std` and allocates nothing.
+  gives the heap types. With neither, the crate is `no_std` and allocates nothing.
+- A library with tiers of its own passes each one on, since `std` does not imply `alloc`:
+  `std = ["vitrina/std"]` and `alloc = ["vitrina/alloc"]`, over the dependency
+  `vitrina = { version = "0.1", default-features = false, features = ["derive"] }`.
 - The whole reference, with every option and limit, is the documentation of the `View` derive macro
   and of the `variants` attribute macro: <https://docs.rs/vitrina>, or `src/lib.rs` of the
   `vitrina-derive` crate in the registry's sources. If an option is not there, it does not exist.

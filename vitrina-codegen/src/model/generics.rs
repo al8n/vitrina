@@ -286,7 +286,7 @@ fn is_label(tokens: &[TokenTree], index: usize) -> bool {
 
 /// Whether the identifier at `index` follows an apostrophe, and so is a lifetime or a label:
 /// `done` in `'done: loop` or `break 'done`.
-fn follows_apostrophe(tokens: &[TokenTree], index: usize) -> bool {
+pub(crate) fn follows_apostrophe(tokens: &[TokenTree], index: usize) -> bool {
   index
     .checked_sub(1)
     .and_then(|before| tokens.get(before))
@@ -294,7 +294,7 @@ fn follows_apostrophe(tokens: &[TokenTree], index: usize) -> bool {
 }
 
 /// Whether a path separator, `::`, follows the identifier at `index`, as `N` in `N::SIZE`.
-fn precedes_path_separator(tokens: &[TokenTree], index: usize) -> bool {
+pub(crate) fn precedes_path_separator(tokens: &[TokenTree], index: usize) -> bool {
   matches!(
     tokens.get(index + 1),
     Some(TokenTree::Punct(punct)) if punct.as_char() == ':' && punct.spacing() == Spacing::Joint
@@ -306,7 +306,7 @@ fn precedes_path_separator(tokens: &[TokenTree], index: usize) -> bool {
 
 /// Whether the identifier at `index` follows a path separator, `::`, and so is not the first
 /// segment of its path: `T` in `crate::T`, `::T` or `<X as Y>::T`.
-fn follows_path_separator(tokens: &[TokenTree], index: usize) -> bool {
+pub(crate) fn follows_path_separator(tokens: &[TokenTree], index: usize) -> bool {
   index >= 2
     && matches!(&tokens[index - 1], TokenTree::Punct(punct) if punct.as_char() == ':')
     && matches!(

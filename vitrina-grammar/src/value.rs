@@ -631,13 +631,15 @@ pub(crate) fn first_view_attr_span(attrs: &[Attribute]) -> Option<Span> {
     if path_is_ident_unraw(attr.path(), "view") {
       Some(attr.span())
     } else {
-      view_meta_span(&attr.meta)
+      attr_meta_span(&attr.meta, "view")
     }
   })
 }
 
-fn view_meta_span(meta: &Meta) -> Option<Span> {
-  if path_is_ident_unraw(meta.path(), "view") {
+/// Returns the span of the attribute `name` in `meta`: `meta` itself, or one nested in its
+/// `cfg_attr`.
+pub(crate) fn attr_meta_span(meta: &Meta, name: &str) -> Option<Span> {
+  if path_is_ident_unraw(meta.path(), name) {
     return Some(meta.span());
   }
   let Meta::List(list) = meta else {
@@ -647,7 +649,9 @@ fn view_meta_span(meta: &Meta) -> Option<Span> {
     return None;
   }
   let CfgAttr { metas, .. } = parse_cfg_attr(&list.tokens);
-  metas.into_iter().find_map(|inner| view_meta_span(&inner))
+  metas
+    .into_iter()
+    .find_map(|inner| attr_meta_span(&inner, name))
 }
 
 /// Refuses any attribute path in `attrs` (direct, nested in `cfg_attr`, or inside `derive(...)`)

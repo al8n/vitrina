@@ -10,3 +10,5 @@ pub mod field_bounds;
 pub mod lexical;
 #[path = "shared/optional_collections.rs"]
 pub mod optional_collections;
+#[path = "shared/variants.rs"]
+pub mod variants;

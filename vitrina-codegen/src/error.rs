@@ -410,6 +410,24 @@ pub enum Rule {
   /// joining of its words spells it.
   UnparsableString(String),
 
+  // ---- structs of variants ----
+  /// `#[variants]` on an item that is not an enum (grammar).
+  VariantsOnNonEnum,
+  /// A variant with braces and no field, which would give an empty struct.
+  EmptyNamedVariant,
+  /// `#[non_exhaustive]`, plain or in a `cfg_attr`, on a variant whose fields become a struct.
+  NonExhaustiveVariant,
+  /// A visibility on a variant (grammar), or on a field of one whose fields become a struct.
+  VisibilityInVariant,
+  /// `#[variant(...)]` on a unit or a tuple variant, which gets no struct.
+  VariantStructWithoutFields,
+  /// The struct of a variant would have the name of the enum, which the module already holds, or
+  /// of a type or const parameter of it, which would hide the struct in the variant.
+  VariantStructNameTaken(Ident),
+  /// Two variants, under the same `cfg`s or one of them under none, would each give a struct of
+  /// this name.
+  DuplicateVariantStruct(Ident),
+
   // ---- values ----
   /// A string literal with a suffix in a vitrina value, `"copy"const`: Rust reads it as one
   /// literal, and the suffix would be dropped. The suffix is an identifier with the literal's
@@ -706,6 +724,35 @@ impl fmt::Display for Rule {
         "`from_str(ignore_case)` cannot parse \"{value}\" back: it accepts the words of a string \
          joined by nothing, `_`, `-` or a space; use `strict`, or a string whose words are so \
          joined"
+      ),
+      Self::VariantsOnNonEnum => f.write_str(
+        "`#[variants]` takes an enum, and gives each variant with named fields a struct: remove it \
+         from this item",
+      ),
+      Self::EmptyNamedVariant => {
+        f.write_str("this variant has braces and no field: write it as a unit variant")
+      }
+      Self::NonExhaustiveVariant => f.write_str(
+        "the fields of this variant become the private fields of a struct, which already leaves it \
+         open: remove `#[non_exhaustive]`",
+      ),
+      Self::VisibilityInVariant => f.write_str(
+        "a variant and its fields take no visibility: remove it. The struct of a variant has the \
+         enum's visibility, and its fields are private",
+      ),
+      Self::VariantStructWithoutFields => f.write_str(
+        "`#[variant(...)]` configures the struct of a variant with named fields, and this variant \
+         has none: remove it",
+      ),
+      Self::VariantStructNameTaken(name) => write!(
+        f,
+        "the struct of this variant would be named `{name}`, like the enum or a generic parameter \
+         of it: write `#[variant(rename = ...)]`, or `prefix` or `suffix` on the enum"
+      ),
+      Self::DuplicateVariantStruct(name) => write!(
+        f,
+        "two variants would each give a struct named `{name}`: write `#[variant(rename = ...)]` on \
+         one of them"
       ),
       Self::LiteralSuffix(suffix) => write!(
         f,

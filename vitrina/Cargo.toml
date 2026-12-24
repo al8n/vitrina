@@ -70,6 +70,11 @@ name = "msrv_consumer"
 path = "tests/msrv_consumer.rs"
 required-features = ["std", "derive"]
 
+[[test]]
+name = "variants_no_std"
+path = "tests/variants_no_std.rs"
+required-features = ["derive"]
+
 [lints]
 workspace = true
 

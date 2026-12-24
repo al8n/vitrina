@@ -1,4 +1,4 @@
-//! The `#[view(...)]` attribute grammar.
+//! The `#[view(...)]` attribute grammar, and that of `#[vitrina::variants]`.
 //!
 //! This crate parses the words and value forms of the `#[view(...)]` attribute into a
 //! `vitrina-codegen` model. Errors carry the span of the author's token. The parser lives apart
@@ -14,11 +14,12 @@ mod item;
 mod spans;
 mod value;
 mod variant;
+mod variants;
 mod words;
 
-use proc_macro2::Span;
+use proc_macro2::{Span, TokenStream};
 use syn::{DeriveInput, Result};
-use vitrina_codegen::ItemModel;
+use vitrina_codegen::{ItemModel, VariantStructs};
 
 type ParsedWithSpans<F> = Result<(ItemModel, F)>;
 
@@ -56,6 +57,20 @@ type ParsedWithSpans<F> = Result<(ItemModel, F)>;
 pub fn parse(input: &DeriveInput) -> Result<ItemModel> {
   let mut spans = spans::SpanMap::new(input.ident.span());
   item::parse_input(input, &mut spans)
+}
+
+/// Parses an enum under `#[variants(args)]` into a checked [`VariantStructs`].
+///
+/// `args` is what stands between the parentheses of the attribute, and is empty for a bare one.
+/// The options of a variant's own `#[variant(...)]` are read into the model, and the attribute is
+/// taken away from the enum it holds.
+///
+/// # Errors
+///
+/// Returns a [`syn::Error`] pointing at the offending item, option, variant, attribute or
+/// visibility.
+pub fn parse_variants(args: TokenStream, item: TokenStream) -> Result<VariantStructs> {
+  variants::parse(args, item)
 }
 
 /// Parses an item and retains literal spans for deferred derive diagnostics.

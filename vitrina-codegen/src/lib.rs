@@ -19,6 +19,9 @@
 //! variant with its own, and then the same impls: the mode of a code generator that writes the
 //! type itself. Both check the model against every rule first.
 //!
+//! [`VariantStructs`] is another model, of an enum alone: its `emit_item` writes the enum with a
+//! struct in each variant that had named fields, and the structs, which derive `View`.
+//!
 //! Generated code never uses method-call syntax on the runtime and never a relative path, so
 //! nothing in the user's scope can change what it means: every runtime name goes through the
 //! model's crate path, and every other one is absolute. A field's getters are `const fn`s through
@@ -132,6 +135,6 @@ pub use model::{
   PinnedView, RefMutSpec, RefSpec, RenameRule, SetIfSpec, SetMethodSpec, SetRow, SetShape,
   SetTable, SetterSpec, ShapeWord, StructModel, StructShape, TakeSpec, ToggleSpec,
   TryIntoConversion, TryUnwrapSpec, UnwrapSpec, UpdateSpec, VariantFamilies, VariantFamily,
-  VariantModel, VariantShape, VecKey, VecMethodSpec, VecShape, VecTable, ViewImpl, ViewSpec,
-  WithIfSpec, WithSpec, WithoutSpec,
+  VariantModel, VariantShape, VariantStructSpec, VariantStructs, VecKey, VecMethodSpec, VecShape,
+  VecTable, ViewImpl, ViewSpec, WithIfSpec, WithSpec, WithoutSpec,
 };

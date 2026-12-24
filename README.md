@@ -89,6 +89,25 @@ struct Cache<T> {
 The field's default function and constant receive the same bounds. A field's `cfg` gates its bounds
 on constructors and `Default`.
 
+`#[vitrina::variants]` gives each variant with named fields a struct of its own. The fields become
+private, and the struct has the getters and the constructor of `#[derive(View)]`. Write it above the
+derives.
+
+```rust,ignore
+#[vitrina::variants]
+#[derive(Clone, Debug, PartialEq, Eq, vitrina::View)]
+#[view(unwrap)]
+pub enum ModelError {
+    /// The key has another size than was said.
+    KeySize { definition: String, has: usize },
+    Empty,
+}
+
+// The variant is now `KeySize(KeySize)`.
+let error = ModelError::KeySize(KeySize::new(String::from("user"), 3));
+assert_eq!(error.unwrap_key_size().definition(), "user");
+```
+
 ## Installation
 
 ```toml
@@ -102,7 +121,7 @@ vitrina = { version = "0.1", features = ["derive"] }
 | --- | --- |
 | [`vitrina`](vitrina) | The runtime: the view traits and viewers, and the re-exported derive. The crate users depend on. |
 | [`vitrina-derive`](vitrina-derive) | The proc-macro entry points only. Use it through `vitrina`. |
-| [`vitrina-grammar`](vitrina-grammar) | The `#[view(...)]` parser, whose output is the codegen model. Shared by the derive and by other proc-macros. |
+| [`vitrina-grammar`](vitrina-grammar) | The `#[view(...)]` and `#[variants(...)]` parser, whose output is the codegen model. Shared by the derive and by other proc-macros. |
 | [`vitrina-codegen`](vitrina-codegen) | The model and emitters for generators that build a model directly. |
 
 They live side by side at the repository root, and are published in the order `vitrina-codegen`,
@@ -115,7 +134,7 @@ to this file.
 | --- | --- | --- |
 | `std` | yes | the standard library |
 | `alloc` | no | the heap types, without the standard library |
-| `derive` | yes | the `View` derive macro, re-exported from `vitrina-derive` |
+| `derive` | yes | the `View` derive macro and the `variants` attribute macro, re-exported from `vitrina-derive` |
 | `debug` | no | enables pretty-printing of requested derive debug output when `derive` is enabled |
 | `indexmap_2` | no | `Mapping` and `Set` for indexmap 2's `IndexMap` and `IndexSet`, and their views; indexmap 2.15 needs Rust 1.85 |
 | `serde_1` | no | `Serialize` and `Deserialize` for `Presence`, through `serde_core` 1 alone; it needs Rust 1.71 |

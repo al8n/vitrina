@@ -16,3 +16,4 @@ mod options;
 mod rules;
 mod setters;
 mod tables;
+mod variants;

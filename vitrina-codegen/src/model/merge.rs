@@ -393,21 +393,12 @@ impl StructModel {
     let ctors = self.ctors();
     // Two constructors with one name collide under the same `cfg` text, or when either has none.
     // They may share a name under `cfg`s the user makes exclusive.
-    let cfg_text = |ctor: &CtorModel| {
-      let mut text: Vec<String> = crate::emit::existence_predicates(&[ctor.common().attrs()])
-        .iter()
-        .map(ToString::to_string)
-        .collect();
-      text.sort();
-      text.dedup();
-      text
-    };
     for (index, ctor) in ctors.iter().enumerate() {
       let at = EntrySite::new("new", index);
       let ctor_name = ctor.name().unraw();
-      let cfgs = cfg_text(ctor);
+      let cfgs = cfg_text(ctor.common().attrs());
       if ctors[..index].iter().any(|other| {
-        let other_cfgs = cfg_text(other);
+        let other_cfgs = cfg_text(other.common().attrs());
         other.name().unraw() == ctor_name
           && (cfgs.is_empty() || other_cfgs.is_empty() || cfgs == other_cfgs)
       }) {
@@ -1597,6 +1588,17 @@ fn check_stated_lifetimes(
     }
   }
   Ok(())
+}
+
+/// The text of the predicates that `attrs` gate an item by, sorted and without repeats.
+pub(super) fn cfg_text(attrs: &[Attribute]) -> Vec<String> {
+  let mut text: Vec<String> = crate::emit::existence_predicates(&[attrs])
+    .iter()
+    .map(ToString::to_string)
+    .collect();
+  text.sort();
+  text.dedup();
+  text
 }
 
 /// A type's actual AST binders, including nested ones; macro tokens have no visible AST.

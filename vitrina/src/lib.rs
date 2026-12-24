@@ -74,3 +74,8 @@ pub use core::marker::PhantomData as __PhantomData;
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
 pub use vitrina_derive::{View, variants};
+
+/// Compiles the examples of the skill that ships with the crate.
+#[cfg(all(doctest, feature = "std", feature = "derive"))]
+#[doc = include_str!("../skills/vitrina/SKILL.md")]
+mod skill {}

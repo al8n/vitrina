@@ -20,6 +20,8 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 - `vitrina-codegen`: `VariantStructs` and `VariantStructSpec`, the model of that rewriting, with
   `emit_item`, and the rules it refuses by. `vitrina-grammar`: `parse_variants`, which reads the
   attribute into it.
+- The package of `vitrina` has a skill for coding agents, `skills/vitrina/SKILL.md`: which attribute
+  writes which method, what is on by default, and what the common errors mean.
 
 ## 0.1.3 (2026-12-23)
 

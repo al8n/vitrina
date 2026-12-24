@@ -20,6 +20,10 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 - `vitrina-codegen`: `VariantStructs` and `VariantStructSpec`, the model of that rewriting, with
   `emit_item`, and the rules it refuses by. `vitrina-grammar`: `parse_variants`, which reads the
   attribute into it.
+- The package of `vitrina` has a skill for coding agents, `skills/vitrina/SKILL.md`: which attribute
+  writes which method, what is on by default, and what the common errors mean.
+- The docs of `#[derive(View)]` have a table of the `vec` rows, and say how a method's docs are made,
+  what `get(by = as_ref)` returns, and that the only field of a tuple struct is called `inner`.
 
 ## 0.1.3 (2026-12-23)
 

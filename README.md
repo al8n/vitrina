@@ -115,6 +115,20 @@ assert_eq!(error.unwrap_key_size().definition(), "user");
 vitrina = { version = "0.1", features = ["derive"] }
 ```
 
+## A skill for coding agents
+
+The crate ships a skill, [`skills/vitrina/SKILL.md`](https://github.com/al8n/vitrina/blob/main/vitrina/skills/vitrina/SKILL.md),
+which tells a coding agent which attribute writes which method, so that it does not write accessors
+and builders by hand. Copy or link the directory into the place where your agent looks for skills.
+For Claude Code, in your project:
+
+```sh
+mkdir -p .claude/skills
+cp -R "$(dirname "$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name == "vitrina") | .manifest_path')")/skills/vitrina" .claude/skills/
+```
+
+This copies the skill of the version that your project uses. Copy it again after an update.
+
 ## Crates
 
 | Crate | Holds |

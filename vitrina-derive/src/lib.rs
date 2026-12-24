@@ -86,6 +86,8 @@ use vitrina_codegen::ItemModel;
 /// |---|---|
 /// | `get` | `fn x(&self) -> View<'_, T>`, the most effective view of the field: `&str` for a `String`, `&[T]` for a `Vec<T>`, a copy for a `u64`. With `const`, a `const fn`. |
 /// | `get(by = ref)`, `get(by = copy)` | the field by reference, or by copy, bypassing the view traits |
+/// | `get(by = as_ref)` | `fn x(&self) -> Option<&U>` for an `Option<U>`, whatever `U` is; a `const fn` unless `const = false` |
+/// | `get(type = R, fn = f)` | `fn x(&self) -> R { f(&self.x) }`, in place of the view |
 /// | `get(name = n, type = R, fn = f)` | another getter, `fn n(&self) -> R { f(&self.x) }` |
 /// | `mut` | `fn x_mut(&mut self) -> ViewMut<'_, T>`, the mutable view: `&mut str` for a `String` |
 /// | `ref`, `ref_mut` | `fn x_ref(&self)` and `fn x_ref_mut(&mut self)`, the storage itself: `&String` |
@@ -114,8 +116,17 @@ use vitrina_codegen::ItemModel;
 /// assert_eq!(user.into_name(), "ADA");
 /// ```
 ///
-/// A field whose type is a type parameter of the item, `value: T`, has no `const` getter: `T`'s
-/// view cannot be named in a `const fn`, and a `const` there is refused.
+/// A field whose type is a type parameter of the item, `value: T`, has no `const` getter through its
+/// view: `T`'s view cannot be named in a `const fn`, and a `const` there is refused. A `const` getter
+/// that bypasses the view traits works, such as `get(by = copy, const, bound = "T: Copy")`.
+///
+/// The only field of a tuple struct is called `inner`, so its getter is `inner()`, and `rename`
+/// changes that. With several fields, each one that generates a method needs a `rename`.
+///
+/// # The docs of a method
+///
+/// Each method of a field starts with the field's own docs. A generated sentence follows, such as
+/// "Returns the view of `name`.", and an entry's `doc = "…"` replaces that sentence only.
 ///
 /// # Setters and builders
 ///
@@ -188,6 +199,28 @@ use vitrina_codegen::ItemModel;
 ///   with `vec(pop = false)` and takes `vis`, `attrs`, `doc`, `rename` and `bound`.
 /// - **Flags:** `toggle` flips a `bool`; `set_if` and `with_if` set it to `true` when their
 ///   argument is.
+///
+/// `tags: Vec<String>` under `vec(item = tag)` gets these rows. Without `item` each row is
+/// `tags_<key>`, as `tags_push` and `tags_at`, `take` is still `take_tags`, and there is no `with`:
+///
+/// | Key | Method | Returns |
+/// |---|---|---|
+/// | `len`, `is_empty` | `tags_len(&self)`, `tags_is_empty(&self)` | `usize`, `bool` |
+/// | `at`, `at_mut` | `tag_at(&self, index: usize)`, `tag_at_mut(&mut self, index: usize)` | `Option<&String>`, `Option<&mut String>` |
+/// | `contains` | `contains_tag(&self, value: &String)` | `bool` |
+/// | `iter`, `iter_mut` | `tags_iter(&self)`, `tags_iter_mut(&mut self)` | the slice's iterators |
+/// | `push` | `push_tag(&mut self, value: String)` | `&mut Self` |
+/// | `with` | `with_tag(self, value: String)`, which appends | `Self` |
+/// | `extend` | `tags_extend(&mut self, iter)` | `&mut Self` |
+/// | `insert` | `insert_tag(&mut self, index: usize, value: String)` | `&mut Self` |
+/// | `remove` | `remove_tag(&mut self, index: usize)` | `String`, the item removed |
+/// | `pop` | `pop_tag(&mut self)` | `Option<String>` |
+/// | `retain` | `tags_retain(&mut self, f: impl FnMut(&String) -> bool)` | `&mut Self` |
+/// | `truncate` | `tags_truncate(&mut self, len: usize)` | `&mut Self` |
+/// | `take` | `take_tags(&mut self)` | the list |
+///
+/// `skip(with)` switches off the setter family's `with_tags`. The append builder, in this table and
+/// in those of `map` and `members`, goes off with `vec(with = false)`.
 ///
 /// ```
 /// # extern crate vitrina_runtime as vitrina;
@@ -544,7 +577,8 @@ use vitrina_codegen::ItemModel;
 /// - `crate = path` sets the path to the runtime, for a crate that reaches vitrina through a
 ///   re-export: `crate = my_crate::vitrina`.
 /// - `view = ref | copy | none` chooses the type's own view, so that a field of this type has one:
-///   `&Self` by default, a copy, or no impl for one written by hand.
+///   `&Self` by default, a copy, or no impl for one written by hand. The impls of the view traits
+///   are part of the type's public API, and `view = none` leaves them out.
 /// - `debug = stdout | stderr | "path"` prints the expansion.
 ///
 /// # What the derive supports

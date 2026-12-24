@@ -9,7 +9,8 @@
 //! form of a type argument; [`Presence`], what an input says about one field; and [`Layer`],
 //! [`Nested`] and [`Keyed`], which say what a type is a layer around. With the default `derive`
 //! feature it also re-exports the `View` derive macro. It shares its name with the `View<'a, T>`
-//! type alias. One `use vitrina::View` brings both into scope.
+//! type alias. One `use vitrina::View` brings both into scope. The attribute macro `variants` comes
+//! with it, and gives the variants of an enum with named fields structs of their own.
 //!
 //! The crate follows the house feature tiers: with no feature it is `no_std` and allocates
 //! nothing, `alloc` adds the heap types, and `std` adds the standard library. `std` and `alloc`
@@ -72,4 +73,4 @@ pub use core::marker::PhantomData as __PhantomData;
 
 #[cfg(feature = "derive")]
 #[cfg_attr(docsrs, doc(cfg(feature = "derive")))]
-pub use vitrina_derive::View;
+pub use vitrina_derive::{View, variants};

@@ -9,6 +9,18 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+- `#[vitrina::variants]`, an attribute macro on an enum, with the `derive` feature. Each variant with
+  named fields becomes a newtype variant around a generated struct with private fields:
+  `KeySize { has: usize }` becomes `KeySize(KeySize)`.
+  - The struct has the enum's visibility, the variant's docs, the generic parameters its fields use,
+    the enum's derives of `Clone`, `Copy`, `Debug`, `PartialEq`, `Eq`, `PartialOrd`, `Ord` and
+    `Hash`, and `View` with a `pub(crate)` `new`.
+  - `prefix`, `suffix`, `derive(...)`, `view(...)` and `crate` on the attribute, and `rename`,
+    `derive(...)` and `view(...)` in `#[variant(...)]` on a variant, change what it writes.
+- `vitrina-codegen`: `VariantStructs` and `VariantStructSpec`, the model of that rewriting, with
+  `emit_item`, and the rules it refuses by. `vitrina-grammar`: `parse_variants`, which reads the
+  attribute into it.
+
 ## 0.1.3 (2026-12-23)
 
 - `Presence<T>`, what an input says about one field: `Absent`, `Null` or `Value(T)`. It has

@@ -1,0 +1,59 @@
+error: `#[variants]` takes an enum, and gives each variant with named fields a struct: remove it from this item
+ --> tests/ui/fail/variants_refused.rs:6:1
+  |
+6 | struct Struct {
+  | ^^^^^^
+
+error: `#[variants]` takes an enum, and gives each variant with named fields a struct: remove it from this item
+  --> tests/ui/fail/variants_refused.rs:11:1
+   |
+11 | union Union {
+   | ^^^^^
+
+error: `names` is not a vitrina word
+  --> tests/ui/fail/variants_refused.rs:15:12
+   |
+15 | #[variants(names = X)]
+   |            ^^^^^
+
+error: this variant has braces and no field: write it as a unit variant
+  --> tests/ui/fail/variants_refused.rs:22:5
+   |
+22 |   A {},
+   |     ^^
+
+error: the fields of this variant become the private fields of a struct, which already leaves it open: remove `#[non_exhaustive]`
+  --> tests/ui/fail/variants_refused.rs:27:5
+   |
+27 |   #[non_exhaustive]
+   |     ^^^^^^^^^^^^^^
+
+error: a variant and its fields take no visibility: remove it. The struct of a variant has the enum's visibility, and its fields are private
+  --> tests/ui/fail/variants_refused.rs:33:7
+   |
+33 |   A { pub a: u8 },
+   |       ^^^
+
+error: a variant and its fields take no visibility: remove it. The struct of a variant has the enum's visibility, and its fields are private
+  --> tests/ui/fail/variants_refused.rs:38:3
+   |
+38 |   pub A { a: u8 },
+   |   ^^^
+
+error: `#[variant(...)]` configures the struct of a variant with named fields, and this variant has none: remove it
+  --> tests/ui/fail/variants_refused.rs:43:5
+   |
+43 |   #[variant(rename = X)]
+   |     ^^^^^^^
+
+error: the struct of this variant would be named `Named`, like the enum or a generic parameter of it: write `#[variant(rename = ...)]`, or `prefix` or `suffix` on the enum
+  --> tests/ui/fail/variants_refused.rs:49:3
+   |
+49 |   Named { a: u8 },
+   |   ^^^^^
+
+error: two variants would each give a struct named `A`: write `#[variant(rename = ...)]` on one of them
+  --> tests/ui/fail/variants_refused.rs:56:3
+   |
+56 |   B { b: u8 },
+   |   ^

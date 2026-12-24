@@ -3,8 +3,8 @@
 //! This crate holds the entry points and nothing else: it parses the input with `syn`, hands the
 //! `#[view(...)]` attributes to `vitrina-grammar`, asks `vitrina-codegen` to emit the code of
 //! the model that comes back, and returns the tokens. A proc-macro crate cannot be linked by a
-//! library, so the parser and the emitters live in crates of their own. Use the derive through
-//! the `vitrina` crate, which re-exports it.
+//! library, so the parser and the emitters live in crates of their own. Use the derive and the
+//! attribute macro [`macro@variants`] through the `vitrina` crate, which re-exports them.
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
@@ -674,4 +674,148 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     ItemModel::Enum(model) => model.emit_impls_with_spans(&lookup),
   };
   emitted.map_err(|err| syn::Error::new(input.ident.span(), err))
+}
+
+/// Gives each variant with named fields a struct of its own, with private fields, and makes the
+/// variant a newtype around it.
+///
+/// The fields of a variant are as public as its enum. This macro keeps the short way of writing
+/// them, and moves them into a struct whose surface `#[derive(View)]` writes.
+///
+/// ```
+/// # extern crate vitrina_runtime as vitrina;
+/// use vitrina::View;
+///
+/// #[vitrina::variants]
+/// #[derive(Clone, Debug, PartialEq, Eq, View)]
+/// #[view(unwrap, try_unwrap)]
+/// pub enum ModelError {
+///   /// The key has another size than was said.
+///   KeySize { definition: String, has: usize },
+///   Empty,
+///   Io(std::io::ErrorKind),
+/// }
+///
+/// let error = ModelError::KeySize(KeySize::new(String::from("user"), 3));
+/// assert!(error.is_key_size());
+/// let key_size = error.unwrap_key_size();
+/// assert_eq!((key_size.definition(), key_size.has()), ("user", 3));
+/// ```
+///
+/// The macro writes this enum and this struct:
+///
+/// ```
+/// # extern crate vitrina_runtime as vitrina;
+/// # use vitrina::View;
+/// #[derive(Clone, Debug, PartialEq, Eq, View)]
+/// #[view(unwrap, try_unwrap)]
+/// pub enum ModelError {
+///   /// The key has another size than was said.
+///   KeySize(KeySize),
+///   Empty,
+///   Io(std::io::ErrorKind),
+/// }
+///
+/// /// The key has another size than was said.
+/// #[derive(Clone, Debug, PartialEq, Eq, ::vitrina::View)]
+/// #[view(new(vis = pub(crate)))]
+/// pub struct KeySize {
+///   definition: String,
+///   has: usize,
+/// }
+/// ```
+///
+/// **Write the attribute above the derives.** A derive above it reads the enum as it was written,
+/// and its impls do not fit the enum that this macro writes.
+///
+/// Unit and tuple variants stay as they are. The enum need not derive `View`: the macro adds
+/// nothing to it, and its `is_x` and `unwrap_x` come from `View` alone.
+///
+/// # The struct
+///
+/// - It has the enum's visibility and the variant's docs. Its fields are private, and keep their
+///   own docs and attributes. A `#[view(...)]` on a field belongs to the struct's `View`, and one on
+///   the variant to the enum's.
+/// - Of the enum's derives it takes `Clone`, `Copy`, `Debug`, `PartialEq`, `Eq`, `PartialOrd`, `Ord`
+///   and `Hash`, and `derive(...)` adds others.
+/// - It derives `View` with `#[view(new(vis = pub(crate)))]`, unless `view(...)` says otherwise.
+///   Each field then has a getter, so a field whose type has no view takes
+///   `#[view(get(by = ref))]` or `#[view(get(by = copy))]`.
+/// - It takes the parameters of the enum that its fields use, in the enum's order. Of their bounds,
+///   their defaults and the `where` clause it takes what names no other parameter.
+/// - `Self` in a field, as in `Box<Self>`, is the enum.
+/// - It takes the `cfg`s of the enum and of the variant, and their `allow`, `warn`, `deny` and
+///   `forbid`. Every other attribute stays on the enum or the variant.
+///
+/// # Options
+///
+/// They stand on the attribute, and on a variant in `#[variant(...)]`:
+///
+/// | Option | On the enum | On a variant |
+/// |---|---|---|
+/// | `prefix = X`, `suffix = X` | go around the variant's name in the struct's name | |
+/// | `rename = X` | | the struct's whole name |
+/// | `derive(...)` | more derives, for every struct | more derives, for this one |
+/// | `view(...)` | replaces `new(vis = pub(crate))` in every struct's `#[view(...)]` | replaces it, or the enum's `view(...)`, for this one |
+/// | `crate = path` | the path to the runtime, as in `#[view]` | |
+///
+/// A name or a path is written bare or quoted, as in `#[view]`.
+///
+/// ```
+/// # extern crate vitrina_runtime as vitrina;
+/// #[vitrina::variants(suffix = Shape, derive(Default), view(new))]
+/// #[derive(Clone, Copy, Debug, PartialEq)]
+/// pub enum Shape<T> {
+///   Circle {
+///     #[view(get(by = ref))]
+///     radius: T,
+///   },
+///   #[variant(rename = Oblong, view(new, with))]
+///   Rectangle { width: u32, height: u32 },
+/// }
+///
+/// let circle: Shape<f32> = Shape::Circle(CircleShape::new(1.5));
+/// assert!(matches!(circle, Shape::Circle(circle) if *circle.radius() == 1.5));
+/// // `Oblong` uses no `T`, so it has no parameter.
+/// let oblong: Oblong = Oblong::default().with_width(2);
+/// assert_eq!((oblong.width(), oblong.height()), (2, 0));
+/// ```
+///
+/// # What it refuses
+///
+/// An item that is not an enum; a variant with braces and no field; `#[non_exhaustive]` on a variant
+/// with named fields; a visibility on a variant or on a field of one that gets a struct;
+/// `#[variant(...)]` on a unit or a tuple variant; an option it does not know; and a struct named
+/// like the enum, like a type or const parameter of it, or like another of the structs, unless their
+/// variants are under different `cfg`s.
+///
+/// # What to know
+///
+/// - A struct is an item beside the enum, so its name must be free there. One named like a type of
+///   the prelude, such as `String`, hides that type in the module, its own fields included.
+/// - An attribute of another derive on the variant, such as serde's or thiserror's, now stands on a
+///   variant with one unnamed field.
+/// - rustc reports a generated method that nothing can reach and nothing calls (`dead_code`): a
+///   getter of a struct that is not public, or a `pub(crate)` `new`. An `#[allow(dead_code)]` on the enum or the variant
+///   reaches the struct.
+/// - rustc refuses a parameter that only a field turned off by a `cfg` uses (E0392), and the macro
+///   cannot tell which parameters a type macro uses beyond those its tokens name.
+/// - A field that needs a bound naming a parameter it does not use, as `I::Item` does under
+///   `I: Lookup<K>`, does not compile in the struct.
+#[proc_macro_attribute]
+pub fn variants(args: TokenStream, item: TokenStream) -> TokenStream {
+  match expand_variants(args.into(), item.into()) {
+    Ok(tokens) => tokens.into(),
+    Err(err) => err.to_compile_error().into(),
+  }
+}
+
+fn expand_variants(
+  args: proc_macro2::TokenStream,
+  item: proc_macro2::TokenStream,
+) -> syn::Result<proc_macro2::TokenStream> {
+  let model = vitrina_grammar::parse_variants(args, item)?;
+  model
+    .emit_item()
+    .map_err(|err| syn::Error::new(model.item().ident.span(), err))
 }

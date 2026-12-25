@@ -573,8 +573,9 @@ fn take(
     )
   } else {
     let take_span = cx.span().resolved_at(Span::call_site());
-    cx.ref_body(
+    cx.ref_body_spanned(
       true,
+      take_span,
       |place| quote_spanned!(take_span=> ::core::mem::take(#place)),
     )
   };

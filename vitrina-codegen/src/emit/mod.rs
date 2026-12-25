@@ -37,7 +37,7 @@ mod variants;
 mod views;
 
 use proc_macro2::{Delimiter, Ident, Span, TokenStream, TokenTree};
-use quote::{ToTokens, quote};
+use quote::{ToTokens, quote, quote_spanned};
 use syn::{
   Attribute, ExprPath, GenericParam, Generics, Index, Lifetime, Meta, Path, Type, Visibility,
   WherePredicate, parse_quote,
@@ -440,6 +440,31 @@ impl FieldCx<'_> {
       quote!(&mut #access)
     } else {
       quote!(&#access)
+    };
+    make(allow_dep_expr(allow.as_ref(), expr))
+  }
+
+  /// Like [`ref_body`](Self::ref_body), but places `span` on the borrow and `self` so trait-bound
+  /// errors on the borrowed field point directly at the field.
+  pub(crate) fn ref_body_spanned(
+    &self,
+    write: bool,
+    span: Span,
+    make: impl Fn(TokenStream) -> TokenStream,
+  ) -> TokenStream {
+    let self_ident = Ident::new("self", span);
+    let access = match self.field.ident() {
+      FieldIdent::Named(name) => quote_spanned!(span=> #self_ident.#name),
+      FieldIdent::Index(position) => {
+        let position = Index::from(*position as usize);
+        quote_spanned!(span=> #self_ident.#position)
+      }
+    };
+    let allow = self.access_dep_allow();
+    let expr = if write {
+      quote_spanned!(span=> &mut #access)
+    } else {
+      quote_spanned!(span=> &#access)
     };
     make(allow_dep_expr(allow.as_ref(), expr))
   }

@@ -148,6 +148,7 @@ to this file.
 | --- | --- | --- |
 | `std` | yes | the standard library |
 | `alloc` | no | the heap types, without the standard library |
+| `allocator_api` | no | generalizes `Vec<T, A>` and `Box<T, A>` impls, viewers and layers over any `core::alloc::Allocator`; needs Rust 1.100 |
 | `derive` | yes | the `View` derive macro and the `variants` attribute macro, re-exported from `vitrina-derive` |
 | `debug` | no | enables pretty-printing of requested derive debug output when `derive` is enabled |
 | `indexmap_2` | no | `Mapping` and `Set` for indexmap 2's `IndexMap` and `IndexSet`, and their views; indexmap 2.15 needs Rust 1.85 |
@@ -165,8 +166,8 @@ the emitted tokens cannot be parsed as a file.
 Rust 1.87, on edition 2024. It is the first release in which `String::as_str` and `Vec::as_slice`
 are `const`. `ci.yml` builds every tier at the declared floor, which is read from
 `rust-version` in the workspace `Cargo.toml`, with the ecosystem features that build there,
-`indexmap_2` among them. The ecosystem features with a newer Rust (`smol_str_0_3` and `uuid_1`,
-1.89, and `hipstr_0_9`, 1.100) are the exception.
+`indexmap_2` among them. The features with a newer Rust (`smol_str_0_3` and `uuid_1`, 1.89, and
+`hipstr_0_9` and `allocator_api`, 1.100) are the exception.
 
 ## Development
 

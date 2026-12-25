@@ -456,6 +456,12 @@ use vitrina_codegen::ItemModel;
 /// it from an `args` parameter. A type or const parameter of the item named like a constructor
 /// parameter is refused.
 ///
+/// A field with `default` constructs its initial value through `Default::default()`. On a type
+/// carrying an allocator parameter (`struct Custom<A: Allocator = Lane>`), a `Vec<T, A>` only
+/// implements `Default` for `Global`, so a constructor that fills such a list by itself is
+/// unavailable for a custom allocator `Lane`: omit `default` (or use `new(arg)`) so the caller
+/// passes the list to `new`.
+///
 /// # `Default`
 ///
 /// A type-level `default` generates `impl Default`:

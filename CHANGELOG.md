@@ -9,6 +9,19 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+- Feature `allocator_api` on `vitrina` (off by default; requires Rust 1.100 for
+  `core::alloc::Allocator`; crate `rust-version` remains 1.87):
+  - Generalizes every `Vec<T>` and `Box<T>` impl in `vitrina` to `Vec<T, A>` and `Box<T, A>` for
+    any `A: core::alloc::Allocator` (`Viewable`, `ViewableMut`, `ConstViewable`,
+    `ConstViewableMut`, `ConstOptionViewable`, `ConstOptionViewableMut`, `Sequence`, `Layer` and
+    `Nested`), without requiring `A: Clone`.
+  - Generalizes the `const` viewers `SliceViewer`, `SliceMutViewer`, `BoxViewer`, `BoxMutViewer`,
+    `OptionSliceViewer`, `OptionSliceMutViewer`, `OptionBoxViewer` and `OptionBoxMutViewer` with a
+    second `A: core::alloc::Allocator` type parameter on their `view*` methods when `allocator_api`
+    is enabled. Note: explicit turbofish calls such as `SliceViewer::view::<T>(&SliceViewer, v)`
+    will need the allocator type argument when `allocator_api` is enabled anywhere in the dependency
+    graph; inferred calls and generated getters are unaffected.
+  - With `allocator_api` disabled, generated tokens and signatures are unchanged.
 - `Family::Replace`, the opt-in type-blind `replace` family: `fn replace_<stem>(&mut self, value: T) -> T`
   through `core::mem::replace`, with no `Default` bound and `const` support when requested.
   - Also accepted as an opt-in key of `vec`, `map` and `members` (`vec(take = false, replace)`,

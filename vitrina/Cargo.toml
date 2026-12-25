@@ -26,6 +26,7 @@ std = [
   "serde_1?/std",
 ]
 alloc = ["cower/alloc", "serde_1?/alloc"]
+allocator_api = []
 derive = ["dep:vitrina-derive"]
 debug = ["vitrina-derive?/debug"]
 

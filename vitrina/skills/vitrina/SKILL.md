@@ -264,7 +264,10 @@ goes off with `= false`, as in `get(const = false)`.
 - `map` and `members` need 0.1.1; the words on an `Option` of a collection, and `option_vec`,
   `option_map` and `option_members`, need 0.1.3. **`#[vitrina::variants]` needs 0.1.4.** Look at the version in `Cargo.lock` first.
 - `std` and `derive` are on by default. `derive` brings `View` and `variants`. Without `std`, `alloc`
-  gives the heap types. With neither, the crate is `no_std` and allocates nothing.
+  gives the heap types. With neither, the crate is `no_std` and allocates nothing. `allocator_api`
+  (Rust 1.100+) generalizes `Vec<T, A>` and `Box<T, A>` views, viewers, `Sequence`, `Layer` and
+  `Nested` over any `core::alloc::Allocator` (pass the list to `new` rather than `default` for
+  non-`Global` allocators, and write `vec(take = false, replace)` when `A` has no `Default`).
 - A library with tiers of its own passes each one on, since `std` does not imply `alloc`:
   `std = ["vitrina/std"]` and `alloc = ["vitrina/alloc"]`, over the dependency
   `vitrina = { version = "0.1", default-features = false, features = ["derive"] }`.

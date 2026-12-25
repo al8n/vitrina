@@ -105,7 +105,7 @@ fn allocator_api_ui() {
     .env("CARGO_TARGET_DIR", &scratch_target)
     .env("CARGO_INCREMENTAL", "0")
     .env_remove("RUSTFLAGS")
-    .env_remove("CARGO_ENCODED_RUSTFLAGS")
+    .env("CARGO_ENCODED_RUSTFLAGS", "--diagnostic-width=140")
     .args([
       "check",
       "--offline",
@@ -114,7 +114,6 @@ fn allocator_api_ui() {
       "--quiet",
       "--color=never",
       "--message-format=json",
-      "--config=build.rustflags=[\"--diagnostic-width=140\"]",
     ])
     .output()
     .expect("run cargo check for allocator_api UI tests");

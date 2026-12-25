@@ -738,6 +738,16 @@ impl SpanMap {
       TargetKey::Variant(_) => None,
     };
     if let Some(families) = families {
+      if key == "replace"
+        && families.skips_family(Family::Replace)
+        && (!families.replaces().is_empty()
+          || (target == TargetKey::Item
+            && (families.vec().replace()
+              || families.map().replace()
+              || families.members().replace())))
+      {
+        return self.span_for_site(site);
+      }
       if let Some(&row) = OptionVecRow::ALL.iter().find(|row| row.key() == key) {
         if families.option_vec().row(row).enabled() == Some(true)
           && families.skips_family(Family::OptionVec(row))

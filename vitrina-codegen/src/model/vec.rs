@@ -53,6 +53,7 @@ impl Default for VecMethodSpec {
 pub struct VecTable {
   rows: Box<[VecMethodSpec; VecKey::COUNT]>,
   take: bool,
+  replace: bool,
 }
 
 impl VecTable {
@@ -61,6 +62,7 @@ impl VecTable {
     Self {
       rows: Box::new([const { VecMethodSpec::new() }; VecKey::COUNT]),
       take: true,
+      replace: false,
     }
   }
 
@@ -81,6 +83,26 @@ impl VecTable {
   #[must_use]
   pub fn with_take(mut self, take: bool) -> Self {
     self.take = take;
+    self
+  }
+
+  /// At type level, whether the `vec` word switches the `replace` family on for a `vec` field
+  /// (`false` by default): `vec(replace)` turns it on for every `vec` field. A field's own
+  /// `skip(replace)` or `vec(replace = false)` turns it off.
+  pub const fn replace(&self) -> bool {
+    self.replace
+  }
+
+  /// Sets whether the `vec` word switches the `replace` family on.
+  pub fn set_replace(&mut self, replace: bool) -> &mut Self {
+    self.replace = replace;
+    self
+  }
+
+  /// Sets whether the `vec` word switches the `replace` family on, and returns `self`.
+  #[must_use]
+  pub fn with_replace(mut self, replace: bool) -> Self {
+    self.replace = replace;
     self
   }
 

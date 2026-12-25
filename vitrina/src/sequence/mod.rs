@@ -137,50 +137,62 @@ pub type Item<F> = <F as Sequence>::Item;
 // `Type::method` names the inherent method, which wins over a trait method of the same name, and
 // `<Type as Extend<_>>::extend` is the one `Extend` impl.
 #[cfg(any(feature = "std", feature = "alloc"))]
-#[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
-impl<T> Sequence for Vec<T> {
-  type Item = T;
+macro_rules! impl_vec_sequence {
+  ([$($g:tt)*] $vec:ty) => {
+    #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+    impl<$($g)*> Sequence for $vec {
+      type Item = T;
 
-  fn as_slice(&self) -> &[T] {
-    Vec::<T>::as_slice(self)
-  }
+      fn as_slice(&self) -> &[T] {
+        <$vec>::as_slice(self)
+      }
 
-  fn as_mut_slice(&mut self) -> &mut [T] {
-    Vec::<T>::as_mut_slice(self)
-  }
+      fn as_mut_slice(&mut self) -> &mut [T] {
+        <$vec>::as_mut_slice(self)
+      }
 
-  fn push(&mut self, item: T) {
-    Vec::<T>::push(self, item)
-  }
+      fn push(&mut self, item: T) {
+        <$vec>::push(self, item)
+      }
 
-  fn insert(&mut self, index: usize, item: T) {
-    Vec::<T>::insert(self, index, item)
-  }
+      fn insert(&mut self, index: usize, item: T) {
+        <$vec>::insert(self, index, item)
+      }
 
-  fn remove(&mut self, index: usize) -> T {
-    Vec::<T>::remove(self, index)
-  }
+      fn remove(&mut self, index: usize) -> T {
+        <$vec>::remove(self, index)
+      }
 
-  fn pop(&mut self) -> Option<T> {
-    Vec::<T>::pop(self)
-  }
+      fn pop(&mut self) -> Option<T> {
+        <$vec>::pop(self)
+      }
 
-  fn retain<P: FnMut(&T) -> bool>(&mut self, pred: P) {
-    Vec::<T>::retain(self, pred)
-  }
+      fn retain<P: FnMut(&T) -> bool>(&mut self, pred: P) {
+        <$vec>::retain(self, pred)
+      }
 
-  fn truncate(&mut self, len: usize) {
-    Vec::<T>::truncate(self, len)
-  }
+      fn truncate(&mut self, len: usize) {
+        <$vec>::truncate(self, len)
+      }
 
-  fn extend_from<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-    <Vec<T> as Extend<T>>::extend(self, iter)
-  }
+      fn extend_from<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        <$vec as Extend<T>>::extend(self, iter)
+      }
 
-  fn reserve_exact(&mut self, additional: usize) {
-    Vec::<T>::reserve_exact(self, additional)
-  }
+      fn reserve_exact(&mut self, additional: usize) {
+        <$vec>::reserve_exact(self, additional)
+      }
+    }
+  };
 }
+
+#[cfg(all(
+  any(feature = "std", feature = "alloc"),
+  not(feature = "allocator_api")
+))]
+impl_vec_sequence!([T] Vec<T>);
+#[cfg(all(any(feature = "std", feature = "alloc"), feature = "allocator_api"))]
+impl_vec_sequence!([T, A: core::alloc::Allocator] Vec<T, A>);
 
 // `SmallVec::retain` passes `&mut Item` to its predicate.
 #[cfg(feature = "smallvec_1")]

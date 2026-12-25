@@ -35,6 +35,8 @@ pub enum Family {
   Without,
   /// `take`: `take_x(&mut self)`, through `core::mem::take`.
   Take,
+  /// `replace`: `replace_x(&mut self, v)`, through `core::mem::replace`.
+  Replace,
   /// `toggle`: `toggle_x(&mut self)`, for a `bool`.
   Toggle,
   /// `set_if`: `set_x_if(&mut self, cond)`, for a `bool`.
@@ -57,7 +59,14 @@ pub enum Family {
 }
 
 impl Family {
-  /// The families that are not rows of a table, in the order of the attribute's words.
+  /// The sixteen non-table families of 0.1.0.
+  ///
+  /// Its type cannot grow, so it no longer lists every non-table family: [`ALL_WORDS`](Self::ALL_WORDS)
+  /// does.
+  #[deprecated(
+    since = "0.1.5",
+    note = "`Family::ALL_WORDS` lists every non-table family"
+  )]
   pub const WORDS: [Self; 16] = [
     Self::Get,
     Self::Mut,
@@ -72,6 +81,29 @@ impl Family {
     Self::MaybeWith,
     Self::Without,
     Self::Take,
+    Self::Toggle,
+    Self::SetIf,
+    Self::WithIf,
+  ];
+
+  /// The families that are not rows of a table, in the order of the attribute's words.
+  ///
+  /// It is a slice, so that a family added later changes no type.
+  pub const ALL_WORDS: &'static [Self] = &[
+    Self::Get,
+    Self::Mut,
+    Self::Ref,
+    Self::RefMut,
+    Self::Into,
+    Self::Set,
+    Self::With,
+    Self::Clear,
+    Self::Update,
+    Self::MaybeSet,
+    Self::MaybeWith,
+    Self::Without,
+    Self::Take,
+    Self::Replace,
     Self::Toggle,
     Self::SetIf,
     Self::WithIf,
@@ -94,6 +126,7 @@ impl Family {
       Self::MaybeWith => "maybe_with",
       Self::Without => "without",
       Self::Take => "take",
+      Self::Replace => "replace",
       Self::Toggle => "toggle",
       Self::SetIf => "set_if",
       Self::WithIf => "with_if",
@@ -150,10 +183,11 @@ impl VariantFamily {
 
 /// A row of the `vec` table: the methods that a `vec` field gets beside its ordinary families.
 ///
-/// The table has sixteen keys. Fifteen are here; the sixteenth, `take`, is the type-blind `take`
-/// family ([`Family::Take`]), which the `vec` word switches on. On a field `vec(take = false)` is
-/// `skip(take)`; at type level it switches that default off for the `vec` fields
-/// ([`VecTable::take`](crate::VecTable::take)).
+/// Fifteen keys are here; `take` ([`Family::Take`], on by default) and `replace`
+/// ([`Family::Replace`], opt-in) are type-blind families also accepted as keys of `vec(...)`. On a
+/// field `vec(take = false)` is `skip(take)` and `vec(replace)` adds `replace_<stem>`; at type
+/// level `take` and `replace` set those defaults for the `vec` fields
+/// ([`VecTable::take`](crate::VecTable::take), [`VecTable::replace`](crate::VecTable::replace)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum VecKey {
@@ -306,10 +340,11 @@ impl VecKey {
 
 /// A row of the `map` table: the methods that a `map` field gets beside its ordinary families.
 ///
-/// The table has eleven keys. Ten are here; the eleventh, `take`, is the type-blind `take` family
-/// ([`Family::Take`]), which the `map` word switches on. On a field `map(take = false)` is
-/// `skip(take)`; at type level it switches that default off for the `map` fields
-/// ([`MapTable::take`](crate::MapTable::take)).
+/// Ten keys are here; `take` ([`Family::Take`], on by default) and `replace`
+/// ([`Family::Replace`], opt-in) are type-blind families also accepted as keys of `map(...)`. On a
+/// field `map(take = false)` is `skip(take)` and `map(replace)` adds `replace_<stem>`; at type
+/// level `take` and `replace` set those defaults for the `map` fields
+/// ([`MapTable::take`](crate::MapTable::take), [`MapTable::replace`](crate::MapTable::replace)).
 ///
 /// It is a row, and not a key, since a map has keys of its own. The names below are those of a
 /// field `scores`, with the singular `score` where given.
@@ -430,10 +465,12 @@ impl MapRow {
 /// A row of the `members` table: the methods that a `members` field gets beside its ordinary
 /// families.
 ///
-/// The table has nine keys. Eight are here; the ninth, `take`, is the type-blind `take` family
-/// ([`Family::Take`]), which the `members` word switches on. On a field `members(take = false)`
-/// is `skip(take)`; at type level it switches that default off for the `members` fields
-/// ([`SetTable::take`](crate::SetTable::take)).
+/// Eight keys are here; `take` ([`Family::Take`], on by default) and `replace`
+/// ([`Family::Replace`], opt-in) are type-blind families also accepted as keys of `members(...)`.
+/// On a field `members(take = false)` is `skip(take)` and `members(replace)` adds
+/// `replace_<stem>`; at type level `take` and `replace` set those defaults for the `members`
+/// fields ([`SetTable::take`](crate::SetTable::take),
+/// [`SetTable::replace`](crate::SetTable::replace)).
 ///
 /// The names below are those of a field `tags`, with the singular `tag` where given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -578,7 +615,8 @@ pub enum OptionVecRow {
   OrInsertWith,
   /// `is_none_or_empty`: `tags_is_none_or_empty(&self) -> bool`.
   IsNoneOrEmpty,
-  /// `replace`: `tags_replace(&mut self, new) -> Option<Collection>`.
+  /// `replace`: `tags_replace(&mut self, new) -> Option<Collection>` (wraps `new` in `Some`;
+  /// distinct from the type-blind `replace` family's `replace_tags(&mut self, value: Option<Collection>) -> Option<Collection>`).
   Replace,
   /// `set_none`: `tags_set_none(&mut self) -> &mut Self`.
   SetNone,
@@ -701,7 +739,8 @@ pub enum OptionMapRow {
   OrInsertWith,
   /// `is_none_or_empty`: `scores_is_none_or_empty(&self) -> bool`.
   IsNoneOrEmpty,
-  /// `replace`: `scores_replace(&mut self, new) -> Option<Collection>`.
+  /// `replace`: `scores_replace(&mut self, new) -> Option<Collection>` (wraps `new` in `Some`;
+  /// distinct from the type-blind `replace` family's `replace_scores(&mut self, value: Option<Collection>) -> Option<Collection>`).
   Replace,
   /// `set_none`: `scores_set_none(&mut self) -> &mut Self`.
   SetNone,
@@ -818,7 +857,8 @@ pub enum OptionSetRow {
   OrInsertWith,
   /// `is_none_or_empty`: `tags_is_none_or_empty(&self) -> bool`.
   IsNoneOrEmpty,
-  /// `replace`: `tags_replace(&mut self, new) -> Option<Collection>`.
+  /// `replace`: `tags_replace(&mut self, new) -> Option<Collection>` (wraps `new` in `Some`;
+  /// distinct from the type-blind `replace` family's `replace_tags(&mut self, value: Option<Collection>) -> Option<Collection>`).
   Replace,
   /// `set_none`: `tags_set_none(&mut self) -> &mut Self`.
   SetNone,

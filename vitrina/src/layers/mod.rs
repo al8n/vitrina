@@ -215,18 +215,44 @@ pointers! {
   [T: ?Sized] &mut T => T;
 }
 
-#[cfg(any(feature = "std", feature = "alloc"))]
+#[cfg(all(
+  any(feature = "std", feature = "alloc"),
+  not(feature = "allocator_api")
+))]
 containers! {
   #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
   [T] std::vec::Vec<T>: List of T;
+}
+
+#[cfg(all(any(feature = "std", feature = "alloc"), feature = "allocator_api"))]
+containers! {
+  #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+  [T, A: core::alloc::Allocator] std::vec::Vec<T, A>: List of T;
+}
+
+#[cfg(any(feature = "std", feature = "alloc"))]
+containers! {
   #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
   [T] std::collections::BTreeSet<T>: Set of T;
 }
 
-#[cfg(any(feature = "std", feature = "alloc"))]
+#[cfg(all(
+  any(feature = "std", feature = "alloc"),
+  not(feature = "allocator_api")
+))]
 pointers! {
   #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
   [T: ?Sized] std::boxed::Box<T> => T;
+}
+
+#[cfg(all(any(feature = "std", feature = "alloc"), feature = "allocator_api"))]
+pointers! {
+  #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
+  [T: ?Sized, A: core::alloc::Allocator] std::boxed::Box<T, A> => T;
+}
+
+#[cfg(any(feature = "std", feature = "alloc"))]
+pointers! {
   #[cfg_attr(docsrs, doc(cfg(any(feature = "std", feature = "alloc"))))]
   [T: ?Sized] std::rc::Rc<T> => T;
 }

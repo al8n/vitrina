@@ -56,6 +56,7 @@ impl Default for MapMethodSpec {
 pub struct MapTable {
   rows: Box<[MapMethodSpec; ROWS]>,
   take: bool,
+  replace: bool,
 }
 
 impl MapTable {
@@ -64,6 +65,7 @@ impl MapTable {
     Self {
       rows: Box::new([const { MapMethodSpec::new() }; ROWS]),
       take: true,
+      replace: false,
     }
   }
 
@@ -87,6 +89,26 @@ impl MapTable {
   #[must_use]
   pub fn with_take(mut self, take: bool) -> Self {
     self.take = take;
+    self
+  }
+
+  /// At type level, whether the `map` word switches the `replace` family on for a `map` field
+  /// (`false` by default): `map(replace)` turns it on for every `map` field. A field's own
+  /// `skip(replace)` or `map(replace = false)` turns it off.
+  pub const fn replace(&self) -> bool {
+    self.replace
+  }
+
+  /// Sets whether the `map` word switches the `replace` family on.
+  pub fn set_replace(&mut self, replace: bool) -> &mut Self {
+    self.replace = replace;
+    self
+  }
+
+  /// Sets whether the `map` word switches the `replace` family on, and returns `self`.
+  #[must_use]
+  pub fn with_replace(mut self, replace: bool) -> Self {
+    self.replace = replace;
     self
   }
 

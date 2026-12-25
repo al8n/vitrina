@@ -269,6 +269,16 @@ fn the_map_and_members_shapes_and_families_parts() {
   assert_eq!(families.map().row(MapRow::Len).enabled(), Some(true));
   assert!(!families.members().take());
   assert!(families.vec().take(), "the parts are distinct");
+  assert!(!families.vec().replace());
+  assert!(!families.map().replace());
+  assert!(!families.members().replace());
+  let families = families
+    .with_vec(VecTable::new().with_replace(true))
+    .with_map(MapTable::new().with_replace(true))
+    .with_members(SetTable::new().with_replace(true));
+  assert!(families.vec().replace());
+  assert!(families.map().replace());
+  assert!(families.members().replace());
 }
 
 #[test]

@@ -81,133 +81,153 @@ impl ConstOptionViewableMut for String {
   const OPTION_VIEWER_MUT: OptionStrMutViewer = OptionStrMutViewer;
 }
 
-// `Vec<T>`: the view is `&[T]`, and the mutable view `&mut [T]`.
-impl<T> Viewable for Vec<T> {
-  type View<'a>
-    = &'a [T]
-  where
-    Self: 'a;
-  type Ref<'a>
-    = &'a Vec<T>
-  where
-    Self: 'a;
+// `Vec<T>` (or `Vec<T, A>` under `allocator_api`): the view is `&[T]`, and the mutable view
+// `&mut [T]`.
+macro_rules! impl_vec_views {
+  ([$($g:tt)*] $vec:ty) => {
+    impl<$($g)*> Viewable for $vec {
+      type View<'a>
+        = &'a [T]
+      where
+        Self: 'a;
+      type Ref<'a>
+        = &'a $vec
+      where
+        Self: 'a;
 
-  fn view(&self) -> <Self as Viewable>::View<'_> {
-    self
-  }
+      fn view(&self) -> <Self as Viewable>::View<'_> {
+        self
+      }
 
-  fn view_ref(&self) -> <Self as Viewable>::Ref<'_> {
-    self
-  }
+      fn view_ref(&self) -> <Self as Viewable>::Ref<'_> {
+        self
+      }
+    }
+
+    impl<$($g)*> ViewableMut for $vec {
+      type ViewMut<'a>
+        = &'a mut [T]
+      where
+        Self: 'a;
+      type RefMut<'a>
+        = &'a mut $vec
+      where
+        Self: 'a;
+
+      fn view_mut(&mut self) -> <Self as ViewableMut>::ViewMut<'_> {
+        self
+      }
+
+      fn view_ref_mut(&mut self) -> <Self as ViewableMut>::RefMut<'_> {
+        self
+      }
+    }
+
+    impl<$($g)*> ConstViewable for $vec {
+      type Viewer = SliceViewer;
+
+      const VIEWER: SliceViewer = SliceViewer;
+    }
+
+    impl<$($g)*> ConstViewableMut for $vec {
+      type ViewerMut = SliceMutViewer;
+
+      const VIEWER_MUT: SliceMutViewer = SliceMutViewer;
+    }
+
+    impl<$($g)*> ConstOptionViewable for $vec {
+      type OptionViewer = OptionSliceViewer;
+
+      const OPTION_VIEWER: OptionSliceViewer = OptionSliceViewer;
+    }
+
+    impl<$($g)*> ConstOptionViewableMut for $vec {
+      type OptionViewerMut = OptionSliceMutViewer;
+
+      const OPTION_VIEWER_MUT: OptionSliceMutViewer = OptionSliceMutViewer;
+    }
+  };
 }
 
-impl<T> ViewableMut for Vec<T> {
-  type ViewMut<'a>
-    = &'a mut [T]
-  where
-    Self: 'a;
-  type RefMut<'a>
-    = &'a mut Vec<T>
-  where
-    Self: 'a;
+#[cfg(not(feature = "allocator_api"))]
+impl_vec_views!([T] Vec<T>);
+#[cfg(feature = "allocator_api")]
+impl_vec_views!([T, A: core::alloc::Allocator] Vec<T, A>);
 
-  fn view_mut(&mut self) -> <Self as ViewableMut>::ViewMut<'_> {
-    self
-  }
+// `Box<T>` (or `Box<T, A>` under `allocator_api`): the view is `&T`, and the mutable view `&mut T`.
+// `Box<str>` and `Box<[T]>` are the instances `T = str` and `T = [T]`, and need no impl of their
+// own.
+macro_rules! impl_box_views {
+  ([$($g:tt)*] $boxed:ty) => {
+    #[allow(clippy::borrowed_box)]
+    impl<$($g)*> Viewable for $boxed {
+      type View<'a>
+        = &'a T
+      where
+        Self: 'a;
+      type Ref<'a>
+        = &'a $boxed
+      where
+        Self: 'a;
 
-  fn view_ref_mut(&mut self) -> <Self as ViewableMut>::RefMut<'_> {
-    self
-  }
+      fn view(&self) -> <Self as Viewable>::View<'_> {
+        self
+      }
+
+      fn view_ref(&self) -> <Self as Viewable>::Ref<'_> {
+        self
+      }
+    }
+
+    impl<$($g)*> ViewableMut for $boxed {
+      type ViewMut<'a>
+        = &'a mut T
+      where
+        Self: 'a;
+      type RefMut<'a>
+        = &'a mut $boxed
+      where
+        Self: 'a;
+
+      fn view_mut(&mut self) -> <Self as ViewableMut>::ViewMut<'_> {
+        self
+      }
+
+      fn view_ref_mut(&mut self) -> <Self as ViewableMut>::RefMut<'_> {
+        self
+      }
+    }
+
+    impl<$($g)*> ConstViewable for $boxed {
+      type Viewer = BoxViewer;
+
+      const VIEWER: BoxViewer = BoxViewer;
+    }
+
+    impl<$($g)*> ConstViewableMut for $boxed {
+      type ViewerMut = BoxMutViewer;
+
+      const VIEWER_MUT: BoxMutViewer = BoxMutViewer;
+    }
+
+    impl<$($g)*> ConstOptionViewable for $boxed {
+      type OptionViewer = OptionBoxViewer;
+
+      const OPTION_VIEWER: OptionBoxViewer = OptionBoxViewer;
+    }
+
+    impl<$($g)*> ConstOptionViewableMut for $boxed {
+      type OptionViewerMut = OptionBoxMutViewer;
+
+      const OPTION_VIEWER_MUT: OptionBoxMutViewer = OptionBoxMutViewer;
+    }
+  };
 }
 
-impl<T> ConstViewable for Vec<T> {
-  type Viewer = SliceViewer;
-
-  const VIEWER: SliceViewer = SliceViewer;
-}
-
-impl<T> ConstViewableMut for Vec<T> {
-  type ViewerMut = SliceMutViewer;
-
-  const VIEWER_MUT: SliceMutViewer = SliceMutViewer;
-}
-
-impl<T> ConstOptionViewable for Vec<T> {
-  type OptionViewer = OptionSliceViewer;
-
-  const OPTION_VIEWER: OptionSliceViewer = OptionSliceViewer;
-}
-
-impl<T> ConstOptionViewableMut for Vec<T> {
-  type OptionViewerMut = OptionSliceMutViewer;
-
-  const OPTION_VIEWER_MUT: OptionSliceMutViewer = OptionSliceMutViewer;
-}
-
-// `Box<T>`: the view is `&T`, and the mutable view `&mut T`. `Box<str>` and `Box<[T]>` are the
-// instances `T = str` and `T = [T]`, and need no impl of their own.
-#[allow(clippy::borrowed_box)]
-impl<T: ?Sized> Viewable for Box<T> {
-  type View<'a>
-    = &'a T
-  where
-    Self: 'a;
-  type Ref<'a>
-    = &'a Box<T>
-  where
-    Self: 'a;
-
-  fn view(&self) -> <Self as Viewable>::View<'_> {
-    self
-  }
-
-  fn view_ref(&self) -> <Self as Viewable>::Ref<'_> {
-    self
-  }
-}
-
-impl<T: ?Sized> ViewableMut for Box<T> {
-  type ViewMut<'a>
-    = &'a mut T
-  where
-    Self: 'a;
-  type RefMut<'a>
-    = &'a mut Box<T>
-  where
-    Self: 'a;
-
-  fn view_mut(&mut self) -> <Self as ViewableMut>::ViewMut<'_> {
-    self
-  }
-
-  fn view_ref_mut(&mut self) -> <Self as ViewableMut>::RefMut<'_> {
-    self
-  }
-}
-
-impl<T: ?Sized> ConstViewable for Box<T> {
-  type Viewer = BoxViewer;
-
-  const VIEWER: BoxViewer = BoxViewer;
-}
-
-impl<T: ?Sized> ConstViewableMut for Box<T> {
-  type ViewerMut = BoxMutViewer;
-
-  const VIEWER_MUT: BoxMutViewer = BoxMutViewer;
-}
-
-impl<T: ?Sized> ConstOptionViewable for Box<T> {
-  type OptionViewer = OptionBoxViewer;
-
-  const OPTION_VIEWER: OptionBoxViewer = OptionBoxViewer;
-}
-
-impl<T: ?Sized> ConstOptionViewableMut for Box<T> {
-  type OptionViewerMut = OptionBoxMutViewer;
-
-  const OPTION_VIEWER_MUT: OptionBoxMutViewer = OptionBoxMutViewer;
-}
+#[cfg(not(feature = "allocator_api"))]
+impl_box_views!([T: ?Sized] Box<T>);
+#[cfg(feature = "allocator_api")]
+impl_box_views!([T: ?Sized, A: core::alloc::Allocator] Box<T, A>);
 
 // `Rc<T>`: the view is `&T`, but `Deref` is not `const`, so only the mutable side, `&mut Rc<T>`,
 // has a const view.

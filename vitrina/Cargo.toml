@@ -26,6 +26,7 @@ std = [
   "serde_1?/std",
 ]
 alloc = ["cower/alloc", "serde_1?/alloc"]
+allocator_api = []
 derive = ["dep:vitrina-derive"]
 debug = ["vitrina-derive?/debug"]
 
@@ -74,6 +75,21 @@ required-features = ["std", "derive"]
 name = "variants_no_std"
 path = "tests/variants_no_std.rs"
 required-features = ["derive"]
+
+[[test]]
+name = "allocator_api"
+path = "tests/allocator_api.rs"
+required-features = ["std", "derive", "allocator_api"]
+
+[[test]]
+name = "allocator_api_no_std"
+path = "tests/allocator_api_no_std.rs"
+required-features = ["alloc", "derive", "allocator_api"]
+
+[[test]]
+name = "allocator_api_ui"
+path = "tests/allocator_api_ui.rs"
+required-features = ["std", "derive", "allocator_api"]
 
 [lints]
 workspace = true

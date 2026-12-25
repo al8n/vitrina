@@ -1063,6 +1063,13 @@ fn merge_field(
     }
   }
   let takes = family!(Family::Take, takes, matches!(table_take, Some((_, true))));
+  let table_replace = match field.shape() {
+    FieldShape::Vec(_) => defaults.vec().replace(),
+    FieldShape::Map(_) => defaults.map().replace(),
+    FieldShape::Members(_) => defaults.members().replace(),
+    FieldShape::Plain | FieldShape::Option(_) => false,
+  };
+  let replaces = family!(Family::Replace, replaces, table_replace);
   let toggles = family!(Family::Toggle, toggles, false);
   let set_ifs = family!(Family::SetIf, set_ifs, false);
   let with_ifs = family!(Family::WithIf, with_ifs, false);
@@ -1100,6 +1107,7 @@ fn merge_field(
     .set_maybe_withs(specs(maybe_withs))
     .set_withouts(specs(withouts))
     .set_takes(specs(takes))
+    .set_replaces(specs(replaces))
     .set_toggles(specs(toggles))
     .set_set_ifs(specs(set_ifs))
     .set_with_ifs(specs(with_ifs))
@@ -1292,6 +1300,7 @@ fn merge_vec(
     _ => None,
   };
   let mut table = VecTable::new();
+
   for key in VecKey::ALL {
     let row = own.vec().row(key);
     let word = key.key();
@@ -1785,9 +1794,29 @@ fn check_type_level(defaults: &Families) -> Result<(), ModelError> {
   )?;
   type_level_family(defaults.withouts(), defaults.skips_family(Family::Without))?;
   type_level_family(defaults.takes(), defaults.skips_family(Family::Take))?;
+  type_level_family(defaults.replaces(), defaults.skips_family(Family::Replace))?;
   type_level_family(defaults.toggles(), defaults.skips_family(Family::Toggle))?;
   type_level_family(defaults.set_ifs(), defaults.skips_family(Family::SetIf))?;
   type_level_family(defaults.with_ifs(), defaults.skips_family(Family::WithIf))?;
+
+  if defaults.vec().replace() && defaults.skips_family(Family::Replace) {
+    return Err(ModelError::new(
+      Site::item().with_entry(EntrySite::new("vec", 0).with_option("replace")),
+      Rule::SkipWithEntry("replace"),
+    ));
+  }
+  if defaults.map().replace() && defaults.skips_family(Family::Replace) {
+    return Err(ModelError::new(
+      Site::item().with_entry(EntrySite::new("map", 0).with_option("replace")),
+      Rule::SkipWithEntry("replace"),
+    ));
+  }
+  if defaults.members().replace() && defaults.skips_family(Family::Replace) {
+    return Err(ModelError::new(
+      Site::item().with_entry(EntrySite::new("members", 0).with_option("replace")),
+      Rule::SkipWithEntry("replace"),
+    ));
+  }
 
   for key in VecKey::ALL {
     let row = defaults.vec().row(key);
@@ -2512,6 +2541,7 @@ fn families_syntax(families: &Families, site: &Site, out: &mut Vec<CheckedSyntax
   entries_syntax(families.maybe_withs(), site, out);
   entries_syntax(families.withouts(), site, out);
   entries_syntax(families.takes(), site, out);
+  entries_syntax(families.replaces(), site, out);
   entries_syntax(families.toggles(), site, out);
   entries_syntax(families.set_ifs(), site, out);
   entries_syntax(families.with_ifs(), site, out);
@@ -2605,6 +2635,7 @@ fn family_names(families: &Families) -> Vec<(EntrySite, &Ident)> {
     .chain(entry_names(families.maybe_withs()))
     .chain(entry_names(families.withouts()))
     .chain(entry_names(families.takes()))
+    .chain(entry_names(families.replaces()))
     .chain(entry_names(families.toggles()))
     .chain(entry_names(families.set_ifs()))
     .chain(entry_names(families.with_ifs()))
@@ -2782,6 +2813,7 @@ fn generates_any(families: &Families) -> bool {
     families.maybe_withs().is_empty(),
     families.withouts().is_empty(),
     families.takes().is_empty(),
+    families.replaces().is_empty(),
     families.toggles().is_empty(),
     families.set_ifs().is_empty(),
     families.with_ifs().is_empty(),
@@ -2824,6 +2856,7 @@ fn first_written_family(defaults: &Families) -> Option<&'static str> {
     (!defaults.maybe_withs().is_empty(), Family::MaybeWith),
     (!defaults.withouts().is_empty(), Family::Without),
     (!defaults.takes().is_empty(), Family::Take),
+    (!defaults.replaces().is_empty(), Family::Replace),
     (!defaults.toggles().is_empty(), Family::Toggle),
     (!defaults.set_ifs().is_empty(), Family::SetIf),
     (!defaults.with_ifs().is_empty(), Family::WithIf),
@@ -2831,9 +2864,11 @@ fn first_written_family(defaults: &Families) -> Option<&'static str> {
   written
     .into_iter()
     .find_map(|(written, family)| written.then_some(family.word()))
-    .or_else(|| defaults.vec().is_written().then_some("vec"))
-    .or_else(|| defaults.map().is_written().then_some("map"))
-    .or_else(|| defaults.members().is_written().then_some("members"))
+    .or_else(|| (defaults.vec().is_written() || defaults.vec().replace()).then_some("vec"))
+    .or_else(|| (defaults.map().is_written() || defaults.map().replace()).then_some("map"))
+    .or_else(|| {
+      (defaults.members().is_written() || defaults.members().replace()).then_some("members")
+    })
     .or_else(|| defaults.option_vec().is_written().then_some("option_vec"))
     .or_else(|| defaults.option_map().is_written().then_some("option_map"))
     .or_else(|| {

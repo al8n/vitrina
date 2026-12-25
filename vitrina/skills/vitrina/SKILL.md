@@ -62,6 +62,7 @@ on a documented field: write that one by hand.
 | `without_x(self) -> Self` for an `Option` | `option, without` |
 | `update_x(&mut self, f: impl FnOnce(&mut T))` | `update` |
 | `take_x(&mut self) -> T`, leaving the default | `take` |
+| `replace_x(&mut self, v: T) -> T`, with no `Default` bound (`const` when asked) | `replace` |
 | `toggle_x`, `set_x_if(cond)`, `with_x_if(cond)` for a `bool` | `toggle`, `set_if`, `with_if` |
 
 ### Add to a list, a map or a set, and look up
@@ -81,7 +82,11 @@ one element.** Without `item` there is no such builder, and the other rows are `
 
 A map or set lookup takes any form the key borrows as: `get_score("ada")` for a `String` key. The
 words work on an `Option` of a collection too, and `option_vec`, `option_map` and `option_members`
-add rows for one.
+add rows for one (note that their `replace` row generates `<stem>_replace(&mut self, new: C) ->
+Option<C>`, wrapping `new` in `Some`, whereas the type-blind `replace` family generates
+`replace_<stem>(&mut self, v: T) -> T`). On a field whose collection has no `Default` (such as a
+fixed allocator or a non-`Default` hasher), write `vec(take = false, replace)`,
+`map(take = false, replace)` or `members(take = false, replace)`.
 
 ### Construct
 
@@ -257,9 +262,13 @@ goes off with `= false`, as in `get(const = false)`.
 ## Versions, features and the reference
 
 - `map` and `members` need 0.1.1; the words on an `Option` of a collection, and `option_vec`,
-  `option_map` and `option_members`, need 0.1.3. **`#[vitrina::variants]` needs 0.1.4.** Look at the version in `Cargo.lock` first.
+  `option_map` and `option_members`, need 0.1.3. **`#[vitrina::variants]` needs 0.1.4,**
+  and `replace` and the feature `allocator_api` need 0.1.5. Look at the version in `Cargo.lock` first.
 - `std` and `derive` are on by default. `derive` brings `View` and `variants`. Without `std`, `alloc`
-  gives the heap types. With neither, the crate is `no_std` and allocates nothing.
+  gives the heap types. With neither, the crate is `no_std` and allocates nothing. `allocator_api`
+  (Rust 1.100+) generalizes `Vec<T, A>` and `Box<T, A>` views, viewers, `Sequence`, `Layer` and
+  `Nested` over any `core::alloc::Allocator` (pass the list to `new` rather than `default` for
+  non-`Global` allocators, and write `vec(take = false, replace)` when `A` has no `Default`).
 - A library with tiers of its own passes each one on, since `std` does not imply `alloc`:
   `std = ["vitrina/std"]` and `alloc = ["vitrina/alloc"]`, over the dependency
   `vitrina = { version = "0.1", default-features = false, features = ["derive"] }`.

@@ -9,6 +9,33 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+## 0.1.5 (2026-12-25)
+
+- Feature `allocator_api` on `vitrina` (off by default; requires Rust 1.100 for
+  `core::alloc::Allocator`; crate `rust-version` remains 1.87):
+  - Generalizes every `Vec<T>` and `Box<T>` impl in `vitrina` to `Vec<T, A>` and `Box<T, A>` for
+    any `A: core::alloc::Allocator` (`Viewable`, `ViewableMut`, `ConstViewable`,
+    `ConstViewableMut`, `ConstOptionViewable`, `ConstOptionViewableMut`, `Sequence`, `Layer` and
+    `Nested`), without requiring `A: Clone`.
+  - Generalizes the `const` viewers `SliceViewer`, `SliceMutViewer`, `BoxViewer`, `BoxMutViewer`,
+    `OptionSliceViewer`, `OptionSliceMutViewer`, `OptionBoxViewer` and `OptionBoxMutViewer` with a
+    second `A: core::alloc::Allocator` type parameter on their `view*` methods when `allocator_api`
+    is enabled. Note: explicit turbofish calls such as `SliceViewer::view::<T>(&SliceViewer, v)`
+    will need the allocator type argument when `allocator_api` is enabled anywhere in the dependency
+    graph; inferred calls and generated getters are unaffected.
+  - With `allocator_api` disabled, generated tokens and signatures are unchanged.
+- `Family::Replace`, the opt-in type-blind `replace` family: `fn replace_<stem>(&mut self, value: T) -> T`
+  through `core::mem::replace`, with no `Default` bound and `const` support when requested.
+  - Also accepted as an opt-in key of `vec`, `map` and `members` (`vec(take = false, replace)`,
+    `map(...)`, `members(...)`), for collections whose allocator or hasher does not implement `Default`.
+  - Distinct from `option_vec`/`option_map`/`option_members`'s `<stem>_replace(&mut self, new: C) -> Option<C>`,
+    which wraps `new` in `Some`; both can be enabled together on one `Option<C>` field.
+  - `vitrina-codegen`: added `Family::Replace`, `Family::ALL_WORDS` (a `&'static [Family]` slice;
+    `Family::WORDS` is kept at `[Family; 16]` and deprecated), `ReplaceSpec`, `Families::replaces*`,
+    and `replace`/`set_replace`/`with_replace` on `VecTable`, `MapTable` and `SetTable`.
+  - Pointed `core::mem::take` in generated `take_<stem>` methods at the field's span (with call-site
+    hygiene) so `E0277` highlights the field directly without changing generated tokens.
+
 ## 0.1.4 (2026-12-24)
 
 - `#[vitrina::variants]`, an attribute macro on an enum, with the `derive` feature. Each variant with

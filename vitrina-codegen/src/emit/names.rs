@@ -110,6 +110,11 @@ pub(crate) fn take_name(stem: &str) -> String {
   format!("take_{stem}")
 }
 
+/// Returns the default name of a `replace` method for a field whose stem is `stem`.
+pub(crate) fn replace_name(stem: &str) -> String {
+  format!("replace_{stem}")
+}
+
 /// Returns the default name of a `toggle` method for a field whose stem is `stem`.
 pub(crate) fn toggle_name(stem: &str) -> String {
   format!("toggle_{stem}")

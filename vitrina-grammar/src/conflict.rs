@@ -377,6 +377,14 @@ pub(crate) fn check_struct(
         field.rename(),
       )?;
     }
+    for spec in families.replaces() {
+      take_family(
+        spec.common(),
+        Family::Replace.word(),
+        stem.as_deref().map(|s| format!("replace_{s}")),
+        field.rename(),
+      )?;
+    }
     for spec in families.toggles() {
       take_family(
         spec.common(),

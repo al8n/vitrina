@@ -282,89 +282,129 @@ mod heap {
     }
   }
 
-  /// The viewer of `Vec<T>`: the view is `&'a [T]`.
+  /// The viewer of `Vec<T>` (or `Vec<T, A>` with feature `allocator_api`): the view is `&'a [T]`.
   ///
-  /// `view` returns `&'a [T]` and `view_ref` returns `&'a Vec<T>`.
+  /// `view` returns `&'a [T]` and `view_ref` returns `&'a Vec<T>` (or `&'a Vec<T, A>`).
   #[derive(Clone, Copy, Debug, Default)]
   pub struct SliceViewer;
 
-  #[allow(clippy::ptr_arg)]
-  impl SliceViewer {
-    /// Returns the slice of `value`.
-    pub const fn view<'a, T>(&self, value: &'a Vec<T>) -> &'a [T] {
-      value.as_slice()
-    }
+  macro_rules! impl_slice_viewer {
+    ([$($g:tt)*] $vec:ty) => {
+      #[allow(clippy::ptr_arg)]
+      impl SliceViewer {
+        /// Returns the slice of `value`.
+        pub const fn view<'a, $($g)*>(&self, value: &'a $vec) -> &'a [T] {
+          value.as_slice()
+        }
 
-    /// Returns `value`.
-    pub const fn view_ref<'a, T>(&self, value: &'a Vec<T>) -> &'a Vec<T> {
-      value
-    }
+        /// Returns `value`.
+        pub const fn view_ref<'a, $($g)*>(&self, value: &'a $vec) -> &'a $vec {
+          value
+        }
+      }
+    };
   }
 
-  /// The mutable viewer of `Vec<T>`: the mutable view is `&'a mut [T]`.
+  #[cfg(not(feature = "allocator_api"))]
+  impl_slice_viewer!([T] Vec<T>);
+  #[cfg(feature = "allocator_api")]
+  impl_slice_viewer!([T, A: core::alloc::Allocator] Vec<T, A>);
+
+  /// The mutable viewer of `Vec<T>` (or `Vec<T, A>` with feature `allocator_api`): the mutable
+  /// view is `&'a mut [T]`.
   ///
-  /// `view_mut` returns `&'a mut [T]` and `view_ref_mut` returns `&'a mut Vec<T>`.
+  /// `view_mut` returns `&'a mut [T]` and `view_ref_mut` returns `&'a mut Vec<T>` (or
+  /// `&'a mut Vec<T, A>`).
   #[derive(Clone, Copy, Debug, Default)]
   pub struct SliceMutViewer;
 
-  #[allow(clippy::ptr_arg)]
-  impl SliceMutViewer {
-    /// Returns the mutable slice of `value`.
-    pub const fn view_mut<'a, T>(&self, value: &'a mut Vec<T>) -> &'a mut [T] {
-      value.as_mut_slice()
-    }
+  macro_rules! impl_slice_mut_viewer {
+    ([$($g:tt)*] $vec:ty) => {
+      #[allow(clippy::ptr_arg)]
+      impl SliceMutViewer {
+        /// Returns the mutable slice of `value`.
+        pub const fn view_mut<'a, $($g)*>(&self, value: &'a mut $vec) -> &'a mut [T] {
+          value.as_mut_slice()
+        }
 
-    /// Returns `value`.
-    pub const fn view_ref_mut<'a, T>(&self, value: &'a mut Vec<T>) -> &'a mut Vec<T> {
-      value
-    }
+        /// Returns `value`.
+        pub const fn view_ref_mut<'a, $($g)*>(&self, value: &'a mut $vec) -> &'a mut $vec {
+          value
+        }
+      }
+    };
   }
 
-  /// The viewer of `Box<T>`: the view is `&'a T`.
+  #[cfg(not(feature = "allocator_api"))]
+  impl_slice_mut_viewer!([T] Vec<T>);
+  #[cfg(feature = "allocator_api")]
+  impl_slice_mut_viewer!([T, A: core::alloc::Allocator] Vec<T, A>);
+
+  /// The viewer of `Box<T>` (or `Box<T, A>` with feature `allocator_api`): the view is `&'a T`.
   ///
-  /// `view` returns `&'a T` and `view_ref` returns `&'a Box<T>`.
+  /// `view` returns `&'a T` and `view_ref` returns `&'a Box<T>` (or `&'a Box<T, A>`).
   #[derive(Clone, Copy, Debug, Default)]
   pub struct BoxViewer;
 
-  #[allow(
-    clippy::borrowed_box,
-    clippy::explicit_auto_deref,
-    clippy::borrow_deref_ref
-  )]
-  impl BoxViewer {
-    /// Returns the value inside the box.
-    pub const fn view<'a, T: ?Sized>(&self, value: &'a Box<T>) -> &'a T {
-      &**value
-    }
+  macro_rules! impl_box_viewer {
+    ([$($g:tt)*] $boxed:ty) => {
+      #[allow(
+        clippy::borrowed_box,
+        clippy::explicit_auto_deref,
+        clippy::borrow_deref_ref
+      )]
+      impl BoxViewer {
+        /// Returns the value inside the box.
+        pub const fn view<'a, $($g)*>(&self, value: &'a $boxed) -> &'a T {
+          &**value
+        }
 
-    /// Returns `value`.
-    pub const fn view_ref<'a, T: ?Sized>(&self, value: &'a Box<T>) -> &'a Box<T> {
-      value
-    }
+        /// Returns `value`.
+        pub const fn view_ref<'a, $($g)*>(&self, value: &'a $boxed) -> &'a $boxed {
+          value
+        }
+      }
+    };
   }
 
-  /// The mutable viewer of `Box<T>`: the mutable view is `&'a mut T`.
+  #[cfg(not(feature = "allocator_api"))]
+  impl_box_viewer!([T: ?Sized] Box<T>);
+  #[cfg(feature = "allocator_api")]
+  impl_box_viewer!([T: ?Sized, A: core::alloc::Allocator] Box<T, A>);
+
+  /// The mutable viewer of `Box<T>` (or `Box<T, A>` with feature `allocator_api`): the mutable
+  /// view is `&'a mut T`.
   ///
-  /// `view_mut` returns `&'a mut T` and `view_ref_mut` returns `&'a mut Box<T>`.
+  /// `view_mut` returns `&'a mut T` and `view_ref_mut` returns `&'a mut Box<T>` (or
+  /// `&'a mut Box<T, A>`).
   #[derive(Clone, Copy, Debug, Default)]
   pub struct BoxMutViewer;
 
-  #[allow(
-    clippy::borrowed_box,
-    clippy::explicit_auto_deref,
-    clippy::borrow_deref_ref
-  )]
-  impl BoxMutViewer {
-    /// Returns the value inside the box.
-    pub const fn view_mut<'a, T: ?Sized>(&self, value: &'a mut Box<T>) -> &'a mut T {
-      &mut **value
-    }
+  macro_rules! impl_box_mut_viewer {
+    ([$($g:tt)*] $boxed:ty) => {
+      #[allow(
+        clippy::borrowed_box,
+        clippy::explicit_auto_deref,
+        clippy::borrow_deref_ref
+      )]
+      impl BoxMutViewer {
+        /// Returns the value inside the box.
+        pub const fn view_mut<'a, $($g)*>(&self, value: &'a mut $boxed) -> &'a mut T {
+          &mut **value
+        }
 
-    /// Returns `value`.
-    pub const fn view_ref_mut<'a, T: ?Sized>(&self, value: &'a mut Box<T>) -> &'a mut Box<T> {
-      value
-    }
+        /// Returns `value`.
+        pub const fn view_ref_mut<'a, $($g)*>(&self, value: &'a mut $boxed) -> &'a mut $boxed {
+          value
+        }
+      }
+    };
   }
+
+  #[cfg(not(feature = "allocator_api"))]
+  impl_box_mut_viewer!([T: ?Sized] Box<T>);
+  #[cfg(feature = "allocator_api")]
+  impl_box_mut_viewer!([T: ?Sized, A: core::alloc::Allocator] Box<T, A>);
 
   /// The viewer of `Option<String>`: the view is `Option<&'a str>`.
   ///
@@ -410,111 +450,155 @@ mod heap {
     }
   }
 
-  /// The viewer of `Option<Vec<T>>`: the view is `Option<&'a [T]>`.
+  /// The viewer of `Option<Vec<T>>` (or `Option<Vec<T, A>>` with feature `allocator_api`): the
+  /// view is `Option<&'a [T]>`.
   ///
-  /// `view` returns `Option<&'a [T]>` and `view_ref` returns `Option<&'a Vec<T>>`.
+  /// `view` returns `Option<&'a [T]>` and `view_ref` returns `Option<&'a Vec<T>>` (or
+  /// `Option<&'a Vec<T, A>>`).
   #[derive(Clone, Copy, Debug, Default)]
   pub struct OptionSliceViewer;
 
-  #[allow(clippy::manual_map)]
-  impl OptionSliceViewer {
-    /// Returns the slice inside the `Option`, if any.
-    pub const fn view<'a, T>(&self, value: &'a Option<Vec<T>>) -> Option<&'a [T]> {
-      match value {
-        Some(vec) => Some(vec.as_slice()),
-        None => None,
-      }
-    }
+  macro_rules! impl_option_slice_viewer {
+    ([$($g:tt)*] $vec:ty) => {
+      #[allow(clippy::manual_map)]
+      impl OptionSliceViewer {
+        /// Returns the slice inside the `Option`, if any.
+        pub const fn view<'a, $($g)*>(&self, value: &'a Option<$vec>) -> Option<&'a [T]> {
+          match value {
+            Some(vec) => Some(vec.as_slice()),
+            None => None,
+          }
+        }
 
-    /// Returns the value as an `Option` of a reference.
-    pub const fn view_ref<'a, T>(&self, value: &'a Option<Vec<T>>) -> Option<&'a Vec<T>> {
-      value.as_ref()
-    }
+        /// Returns the value as an `Option` of a reference.
+        pub const fn view_ref<'a, $($g)*>(&self, value: &'a Option<$vec>) -> Option<&'a $vec> {
+          value.as_ref()
+        }
+      }
+    };
   }
 
-  /// The mutable viewer of `Option<Vec<T>>`: the mutable view is `Option<&'a mut [T]>`.
+  #[cfg(not(feature = "allocator_api"))]
+  impl_option_slice_viewer!([T] Vec<T>);
+  #[cfg(feature = "allocator_api")]
+  impl_option_slice_viewer!([T, A: core::alloc::Allocator] Vec<T, A>);
+
+  /// The mutable viewer of `Option<Vec<T>>` (or `Option<Vec<T, A>>` with feature `allocator_api`):
+  /// the mutable view is `Option<&'a mut [T]>`.
   ///
-  /// `view_mut` returns `Option<&'a mut [T]>` and `view_ref_mut` returns `Option<&'a mut Vec<T>>`.
+  /// `view_mut` returns `Option<&'a mut [T]>` and `view_ref_mut` returns `Option<&'a mut Vec<T>>`
+  /// (or `Option<&'a mut Vec<T, A>>`).
   #[derive(Clone, Copy, Debug, Default)]
   pub struct OptionSliceMutViewer;
 
-  #[allow(clippy::manual_map)]
-  impl OptionSliceMutViewer {
-    /// Returns the mutable slice inside the `Option`, if any.
-    pub const fn view_mut<'a, T>(&self, value: &'a mut Option<Vec<T>>) -> Option<&'a mut [T]> {
-      match value {
-        Some(vec) => Some(vec.as_mut_slice()),
-        None => None,
-      }
-    }
+  macro_rules! impl_option_slice_mut_viewer {
+    ([$($g:tt)*] $vec:ty) => {
+      #[allow(clippy::manual_map)]
+      impl OptionSliceMutViewer {
+        /// Returns the mutable slice inside the `Option`, if any.
+        pub const fn view_mut<'a, $($g)*>(&self, value: &'a mut Option<$vec>) -> Option<&'a mut [T]> {
+          match value {
+            Some(vec) => Some(vec.as_mut_slice()),
+            None => None,
+          }
+        }
 
-    /// Returns the value as an `Option` of a mutable reference.
-    pub const fn view_ref_mut<'a, T>(
-      &self,
-      value: &'a mut Option<Vec<T>>,
-    ) -> Option<&'a mut Vec<T>> {
-      value.as_mut()
-    }
+        /// Returns the value as an `Option` of a mutable reference.
+        pub const fn view_ref_mut<'a, $($g)*>(
+          &self,
+          value: &'a mut Option<$vec>,
+        ) -> Option<&'a mut $vec> {
+          value.as_mut()
+        }
+      }
+    };
   }
 
-  /// The viewer of `Option<Box<T>>`: the view is `Option<&'a T>`.
+  #[cfg(not(feature = "allocator_api"))]
+  impl_option_slice_mut_viewer!([T] Vec<T>);
+  #[cfg(feature = "allocator_api")]
+  impl_option_slice_mut_viewer!([T, A: core::alloc::Allocator] Vec<T, A>);
+
+  /// The viewer of `Option<Box<T>>` (or `Option<Box<T, A>>` with feature `allocator_api`): the
+  /// view is `Option<&'a T>`.
   ///
-  /// `view` returns `Option<&'a T>` and `view_ref` returns `Option<&'a Box<T>>`.
+  /// `view` returns `Option<&'a T>` and `view_ref` returns `Option<&'a Box<T>>` (or
+  /// `Option<&'a Box<T, A>>`).
   #[derive(Clone, Copy, Debug, Default)]
   pub struct OptionBoxViewer;
 
-  #[allow(
-    clippy::borrowed_box,
-    clippy::manual_map,
-    clippy::explicit_auto_deref,
-    clippy::borrow_deref_ref
-  )]
-  impl OptionBoxViewer {
-    /// Returns the value inside the box inside the `Option`, if any.
-    pub const fn view<'a, T: ?Sized>(&self, value: &'a Option<Box<T>>) -> Option<&'a T> {
-      match value {
-        Some(boxed) => Some(&**boxed),
-        None => None,
-      }
-    }
+  macro_rules! impl_option_box_viewer {
+    ([$($g:tt)*] $boxed:ty) => {
+      #[allow(
+        clippy::borrowed_box,
+        clippy::manual_map,
+        clippy::explicit_auto_deref,
+        clippy::borrow_deref_ref
+      )]
+      impl OptionBoxViewer {
+        /// Returns the value inside the box inside the `Option`, if any.
+        pub const fn view<'a, $($g)*>(&self, value: &'a Option<$boxed>) -> Option<&'a T> {
+          match value {
+            Some(boxed) => Some(&**boxed),
+            None => None,
+          }
+        }
 
-    /// Returns the value as an `Option` of a reference.
-    pub const fn view_ref<'a, T: ?Sized>(&self, value: &'a Option<Box<T>>) -> Option<&'a Box<T>> {
-      value.as_ref()
-    }
+        /// Returns the value as an `Option` of a reference.
+        pub const fn view_ref<'a, $($g)*>(&self, value: &'a Option<$boxed>) -> Option<&'a $boxed> {
+          value.as_ref()
+        }
+      }
+    };
   }
 
-  /// The mutable viewer of `Option<Box<T>>`: the mutable view is `Option<&'a mut T>`.
+  #[cfg(not(feature = "allocator_api"))]
+  impl_option_box_viewer!([T: ?Sized] Box<T>);
+  #[cfg(feature = "allocator_api")]
+  impl_option_box_viewer!([T: ?Sized, A: core::alloc::Allocator] Box<T, A>);
+
+  /// The mutable viewer of `Option<Box<T>>` (or `Option<Box<T, A>>` with feature `allocator_api`):
+  /// the mutable view is `Option<&'a mut T>`.
   ///
-  /// `view_mut` returns `Option<&'a mut T>` and `view_ref_mut` returns `Option<&'a mut Box<T>>`.
+  /// `view_mut` returns `Option<&'a mut T>` and `view_ref_mut` returns `Option<&'a mut Box<T>>`
+  /// (or `Option<&'a mut Box<T, A>>`).
   #[derive(Clone, Copy, Debug, Default)]
   pub struct OptionBoxMutViewer;
 
-  #[allow(
-    clippy::manual_map,
-    clippy::explicit_auto_deref,
-    clippy::borrow_deref_ref
-  )]
-  impl OptionBoxMutViewer {
-    /// Returns the value inside the box inside the `Option`, if any.
-    pub const fn view_mut<'a, T: ?Sized>(
-      &self,
-      value: &'a mut Option<Box<T>>,
-    ) -> Option<&'a mut T> {
-      match value {
-        Some(boxed) => Some(&mut **boxed),
-        None => None,
-      }
-    }
+  macro_rules! impl_option_box_mut_viewer {
+    ([$($g:tt)*] $boxed:ty) => {
+      #[allow(
+        clippy::manual_map,
+        clippy::explicit_auto_deref,
+        clippy::borrow_deref_ref
+      )]
+      impl OptionBoxMutViewer {
+        /// Returns the value inside the box inside the `Option`, if any.
+        pub const fn view_mut<'a, $($g)*>(
+          &self,
+          value: &'a mut Option<$boxed>,
+        ) -> Option<&'a mut T> {
+          match value {
+            Some(boxed) => Some(&mut **boxed),
+            None => None,
+          }
+        }
 
-    /// Returns the value as an `Option` of a mutable reference.
-    pub const fn view_ref_mut<'a, T: ?Sized>(
-      &self,
-      value: &'a mut Option<Box<T>>,
-    ) -> Option<&'a mut Box<T>> {
-      value.as_mut()
-    }
+        /// Returns the value as an `Option` of a mutable reference.
+        pub const fn view_ref_mut<'a, $($g)*>(
+          &self,
+          value: &'a mut Option<$boxed>,
+        ) -> Option<&'a mut $boxed> {
+          value.as_mut()
+        }
+      }
+    };
   }
+
+  #[cfg(not(feature = "allocator_api"))]
+  impl_option_box_mut_viewer!([T: ?Sized] Box<T>);
+  #[cfg(feature = "allocator_api")]
+  impl_option_box_mut_viewer!([T: ?Sized, A: core::alloc::Allocator] Box<T, A>);
 }
 
 #[cfg(any(feature = "std", feature = "alloc"))]

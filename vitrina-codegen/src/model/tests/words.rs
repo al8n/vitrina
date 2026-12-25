@@ -170,7 +170,7 @@ fn every_family_names_the_word_it_needs() {
     .chain(OptionVecRow::ALL.iter().copied().map(Family::OptionVec))
     .chain(OptionMapRow::ALL.iter().copied().map(Family::OptionMap))
     .chain(OptionSetRow::ALL.iter().copied().map(Family::OptionMembers));
-  for family in Family::WORDS.into_iter().chain(rows) {
+  for family in Family::ALL_WORDS.iter().copied().chain(rows) {
     let needed = ShapeWord::WORDS
       .iter()
       .any(|word| word.needed_by().contains(&family));
@@ -334,7 +334,11 @@ fn the_vec_method_names() {
 
 #[test]
 fn the_family_words() {
-  let words: Vec<&str> = Family::WORDS.into_iter().map(Family::word).collect();
+  let words: Vec<&str> = Family::ALL_WORDS
+    .iter()
+    .copied()
+    .map(Family::word)
+    .collect();
   assert_eq!(
     words,
     [
@@ -351,11 +355,17 @@ fn the_family_words() {
       "maybe_with",
       "without",
       "take",
+      "replace",
       "toggle",
       "set_if",
       "with_if",
     ]
   );
+  // `WORDS` keeps 0.1.0's type and value: an array of the sixteen non-table families of 0.1.0.
+  #[allow(deprecated)]
+  let legacy: [Family; 16] = Family::WORDS;
+  assert_eq!(legacy.len(), 16);
+  assert!(!legacy.contains(&Family::Replace));
   let words: Vec<&str> = VariantFamily::ALL
     .into_iter()
     .map(VariantFamily::word)

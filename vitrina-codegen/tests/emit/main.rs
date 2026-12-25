@@ -5,6 +5,7 @@
 //! methods, against the real runtime, so the text that is compared is the text that is compiled.
 //! `VITRINA_BLESS=1 cargo test -p vitrina-codegen --test emit` rewrites the files.
 
+mod allocators;
 mod common;
 mod ctors;
 mod enums;

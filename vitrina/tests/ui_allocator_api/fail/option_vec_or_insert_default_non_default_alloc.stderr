@@ -1,0 +1,17 @@
+error[E0277]: the trait bound `Vec<u32, Lane>: Default` is not satisfied
+  --> tests/ui_allocator_api/fail/option_vec_or_insert_default_non_default_alloc.rs:30:13
+   |
+30 |   let _ = g.fills_or_insert_default();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `Vec<u32, Lane>`
+   |
+help: the trait `Default` is implemented for `Vec<T>`
+  --> $RUST/alloc/src/vec/mod.rs
+   = note: required for `Option<Vec<u32, Lane>>` to implement `vitrina::__private::OptionalSequenceDefault<Vec<u32, Lane>>`
+note: required by a bound in `OptionalLane::<A>::fills_or_insert_default`
+  --> tests/ui_allocator_api/fail/option_vec_or_insert_default_non_default_alloc.rs:22:10
+   |
+22 | #[derive(View)]
+   |          ^^^^ required by this bound in `OptionalLane::<A>::fills_or_insert_default`
+...
+25 |   fills: Option<Vec<u32, A>>,
+   = note: this error originates in the derive macro `View` (in Nightly builds, run with -Z macro-backtrace for more info)

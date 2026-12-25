@@ -982,3 +982,27 @@ fn fallible_fn_conversion_stays_in_the_assignment() {
     }
   }
 }
+
+#[test]
+fn replace_emits_mem_replace_without_default_bound() {
+  use vitrina_codegen::ReplaceSpec;
+
+  let plain = with_families(named("value", "T"), |f| {
+    f.with_replaces(vec![
+      ReplaceSpec::new().with_common(constant()),
+      ReplaceSpec::new().with_common(CommonOptions::new().with_name(ident("swap_value"))),
+    ])
+    .with_skips(vec![Family::Get])
+  });
+  let model = model(vec![plain]).with_generics(parse_quote!(<T: ?Sized>));
+  let text = pretty(model.emit_impls().unwrap());
+  for part in [
+    "pub const fn replace_value(&mut self, __vitrina_value: T) -> T",
+    "where\n        T: ::core::marker::Sized,",
+    "::core::mem::replace(&mut self.value, __vitrina_value)",
+    "pub fn swap_value(&mut self, __vitrina_value: T) -> T",
+  ] {
+    assert!(text.contains(part), "missing {part}\n{text}");
+  }
+  assert!(!text.contains("Default"), "no Default bound: {text}");
+}

@@ -5,28 +5,30 @@ use vitrina_codegen::{
   Family, MapRow, OptionMapRow, OptionSetRow, OptionVecRow, SetRow, VariantFamily, VecKey,
 };
 
-/// Looks up one of the 16 non-`vec` struct method families by its attribute word.
+/// Looks up one of the 17 non-table struct method families by its attribute word.
 pub(crate) fn family_from_word(word: &str) -> Option<Family> {
-  Family::WORDS
-    .into_iter()
+  Family::ALL_WORDS
+    .iter()
+    .copied()
     .find(|family| family.word() == word)
 }
 
 /// Looks up one of the 15 `VecKey` rows of the `vec` table by its key spelling.
 ///
-/// The 16th `vec` key, `take`, maps to `Family::Take` and is handled beside this lookup.
+/// `take` and `replace` map to `Family::Take` and `Family::Replace` and are handled beside this
+/// lookup.
 pub(crate) fn vec_key_from_word(word: &str) -> Option<VecKey> {
   VecKey::ALL.into_iter().find(|key| key.key() == word)
 }
 
-/// Looks up one of the 10 rows of the `map` table by its key spelling. The 11th key, `take`, maps
-/// to `Family::Take`, as the `vec` table's does.
+/// Looks up one of the 10 rows of the `map` table by its key spelling. `take` and `replace` map
+/// to `Family::Take` and `Family::Replace`, as the `vec` table's do.
 pub(crate) fn map_row_from_word(word: &str) -> Option<MapRow> {
   MapRow::ALL.iter().copied().find(|row| row.key() == word)
 }
 
-/// Looks up one of the 8 rows of the `members` table by its key spelling. The 9th key, `take`,
-/// maps to `Family::Take`.
+/// Looks up one of the 8 rows of the `members` table by its key spelling. `take` and `replace`
+/// map to `Family::Take` and `Family::Replace`.
 pub(crate) fn set_row_from_word(word: &str) -> Option<SetRow> {
   SetRow::ALL.iter().copied().find(|row| row.key() == word)
 }
@@ -55,11 +57,11 @@ pub(crate) fn option_set_row_from_word(word: &str) -> Option<OptionSetRow> {
     .find(|row| row.key() == word)
 }
 
-/// Looks up a struct `skip(...)` argument: one of the 16 field families, or the row of each table
+/// Looks up a struct `skip(...)` argument: one of the 17 field families, or the row of each table
 /// that has the key. A family wins where a key shares its spelling: `with` is `Family::With`, `get`
-/// is `Family::Get` and `take` is `Family::Take`. A key that several tables share, such as `insert`,
-/// names the row of each of them, and a field reaches the row of its own table. An unknown word
-/// gives no family.
+/// is `Family::Get`, `take` is `Family::Take` and `replace` is `Family::Replace`. A key that
+/// several tables share, such as `insert`, names the row of each of them, and a field reaches the
+/// row of its own table. An unknown word gives no family.
 pub(crate) fn skip_families_from_word(word: &str) -> Vec<Family> {
   if let Some(family) = family_from_word(word) {
     return vec![family];

@@ -7,9 +7,9 @@ use proc_macro2::{Ident, Span};
 use syn::{Field, Token, ext::IdentExt, parse::ParseStream, spanned::Spanned};
 use vitrina_codegen::{
   ClearSpec, Families, Family, FieldIdent, FieldModel, FieldShape, GetterSpec, IntoSpec, MapShape,
-  MaybeSetSpec, MaybeWithSpec, MutSpec, OptionCollection, OptionShape, RefMutSpec, RefSpec, Rule,
-  SetIfSpec, SetShape, SetterSpec, ShapeWord, TakeSpec, ToggleSpec, UpdateSpec, VecShape,
-  WithIfSpec, WithSpec, WithoutSpec,
+  MaybeSetSpec, MaybeWithSpec, MutSpec, OptionCollection, OptionShape, RefMutSpec, RefSpec,
+  ReplaceSpec, Rule, SetIfSpec, SetShape, SetterSpec, ShapeWord, TakeSpec, ToggleSpec, UpdateSpec,
+  VecShape, WithIfSpec, WithSpec, WithoutSpec,
 };
 
 use crate::{
@@ -577,7 +577,7 @@ fn parse_field_family(
   Ok(())
 }
 
-/// Parses one of the 16 non-`vec` struct method families and appends it to `families`.
+/// Parses one of the 17 non-table struct method families and appends it to `families`.
 pub(crate) fn parse_struct_family(
   family: Family,
   word_span: Span,
@@ -662,6 +662,7 @@ pub(crate) fn parse_struct_family(
     Family::MaybeWith => common_only!(maybe_withs, push_maybe_with, MaybeWithSpec),
     Family::Without => common_only!(withouts, push_without, WithoutSpec),
     Family::Take => common_only!(takes, push_take, TakeSpec),
+    Family::Replace => common_only!(replaces, push_replace, ReplaceSpec),
     Family::Toggle => common_only!(toggles, push_toggle, ToggleSpec),
     Family::SetIf => common_only!(set_ifs, push_set_if, SetIfSpec),
     Family::WithIf => common_only!(with_ifs, push_with_if, WithIfSpec),

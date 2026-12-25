@@ -7,8 +7,8 @@ use vitrina_codegen::{
   DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, Families, Family, FieldDefault,
   FnConversion, FromStrMode, FromStrSpec, Init, MapMethodSpec, MapRow, OptionCollection,
   OptionMapMethodSpec, OptionMapRow, OptionSetMethodSpec, OptionSetRow, OptionVecMethodSpec,
-  OptionVecRow, PinnedView, Rule, SetMethodSpec, SetRow, ShapeWord, TakeSpec, TryIntoConversion,
-  VariantFamilies, VecMethodSpec, VecShape, ViewSpec,
+  OptionVecRow, PinnedView, ReplaceSpec, Rule, SetMethodSpec, SetRow, ShapeWord, TakeSpec,
+  TryIntoConversion, VariantFamilies, VecMethodSpec, VecShape, ViewSpec,
 };
 
 use crate::{
@@ -282,7 +282,8 @@ fn unexpected_entry_option(opt_name: &str, opt_span: Span, at_type_level: bool) 
 }
 
 /// Parses an entry that takes only the common options (`into`, `clear`, `update`, `maybe_set`,
-/// `maybe_with`, `without`, `take`, `toggle`, `set_if`, `with_if`, `is`, `unwrap`, `try_unwrap`).
+/// `maybe_with`, `without`, `take`, `replace`, `toggle`, `set_if`, `with_if`, `is`, `unwrap`,
+/// `try_unwrap`).
 pub(crate) fn parse_common_only_entry(
   input: ParseStream<'_>,
   spans: &mut SpanMap,
@@ -1544,6 +1545,30 @@ pub(crate) fn parse_vec_type_level(
       if enabled {
         *take_enabled_span = Some(key_span);
       }
+    } else if key_name == "replace" {
+      if seen_keys.contains(&"replace") {
+        return Err(syn::Error::new(key_span, Rule::DuplicateOption("replace")));
+      }
+      seen_keys.push("replace");
+      if content.peek(token::Paren) {
+        let row_content;
+        let row_paren = parenthesized!(row_content in content);
+        if let Ok(first) = row_content.call(Ident::parse_any) {
+          let first_name = value::grammar_word(&first);
+          let option = vec_row_option_label(&first_name);
+          return Err(syn::Error::new(
+            first.span(),
+            Rule::VecOptionAtTypeLevel(option),
+          ));
+        }
+        return Err(syn::Error::new(
+          row_paren.span.join(),
+          Rule::VecOptionAtTypeLevel("replace"),
+        ));
+      }
+      let enabled = value::parse_bool_flag(&content)?;
+      spans.record_option(TargetKey::Item, "vec", 0, "replace", key_span);
+      defaults.vec_mut().set_replace(enabled);
     } else if let Some(vec_key) = words::vec_key_from_word(&key_name) {
       let key_str = vec_key.key();
       if seen_keys.contains(&key_str) {
@@ -1643,6 +1668,36 @@ pub(crate) fn parse_vec_field_level(
           families.push_skip(Family::Take);
         }
       }
+    } else if key_name == "replace" {
+      if seen_keys.contains(&"replace") {
+        return Err(syn::Error::new(key_span, Rule::DuplicateOption("replace")));
+      }
+      seen_keys.push("replace");
+      if content.peek(token::Paren) {
+        let replace_index = families.replaces().len();
+        spans.record_entry(target, "replace", replace_index, key_span);
+        let row_content;
+        let _row_paren = parenthesized!(row_content in content);
+        let ctx = EntryCtx {
+          target,
+          word: "replace",
+          index: replace_index,
+          at_type_level: false,
+        };
+        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+        spans.mark_unnamed(target, "replace", replace_index);
+        families.push_replace(ReplaceSpec::new().with_common(common));
+      } else {
+        let enabled = value::parse_bool_flag(&content)?;
+        if enabled {
+          let replace_index = families.replaces().len();
+          spans.record_entry(target, "replace", replace_index, key_span);
+          spans.mark_unnamed(target, "replace", replace_index);
+          families.push_replace(ReplaceSpec::new());
+        } else {
+          families.push_skip(Family::Replace);
+        }
+      }
     } else if let Some(vec_key) = words::vec_key_from_word(&key_name) {
       let key_str = vec_key.key();
       if seen_keys.contains(&key_str) {
@@ -1708,6 +1763,18 @@ impl Table {
       }
       Self::Members => {
         defaults.members_mut().set_take(take);
+      }
+    }
+  }
+
+  /// Sets whether the word switches the `replace` family on, at type level.
+  fn set_replace(self, defaults: &mut Families, replace: bool) {
+    match self {
+      Self::Map => {
+        defaults.map_mut().set_replace(replace);
+      }
+      Self::Members => {
+        defaults.members_mut().set_replace(replace);
       }
     }
   }
@@ -1821,6 +1888,30 @@ pub(crate) fn parse_table_type_level(
       if enabled {
         *take_enabled_span = Some(key_span);
       }
+    } else if key_name == "replace" {
+      if seen_keys.contains(&"replace") {
+        return Err(syn::Error::new(key_span, Rule::DuplicateOption("replace")));
+      }
+      seen_keys.push("replace");
+      if content.peek(token::Paren) {
+        let row_content;
+        let row_paren = parenthesized!(row_content in content);
+        if let Ok(first) = row_content.call(Ident::parse_any) {
+          let first_name = value::grammar_word(&first);
+          let option = vec_row_option_label(&first_name);
+          return Err(syn::Error::new(
+            first.span(),
+            Rule::TableOptionAtTypeLevel(word, option),
+          ));
+        }
+        return Err(syn::Error::new(
+          row_paren.span.join(),
+          Rule::TableOptionAtTypeLevel(word, "replace"),
+        ));
+      }
+      let enabled = value::parse_bool_flag(&content)?;
+      spans.record_option(TargetKey::Item, name, 0, "replace", key_span);
+      table.set_replace(defaults, enabled);
     } else if let Some(row) = table.row(&key_name) {
       let key = row.key();
       if seen_keys.contains(&key) {
@@ -1924,6 +2015,36 @@ pub(crate) fn parse_table_field_level(
           families.push_take(TakeSpec::new());
         } else {
           families.push_skip(Family::Take);
+        }
+      }
+    } else if key_name == "replace" {
+      if seen_keys.contains(&"replace") {
+        return Err(syn::Error::new(key_span, Rule::DuplicateOption("replace")));
+      }
+      seen_keys.push("replace");
+      if content.peek(token::Paren) {
+        let replace_index = families.replaces().len();
+        spans.record_entry(target, "replace", replace_index, key_span);
+        let row_content;
+        let _row_paren = parenthesized!(row_content in content);
+        let ctx = EntryCtx {
+          target,
+          word: "replace",
+          index: replace_index,
+          at_type_level: false,
+        };
+        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+        spans.mark_unnamed(target, "replace", replace_index);
+        families.push_replace(ReplaceSpec::new().with_common(common));
+      } else {
+        let enabled = value::parse_bool_flag(&content)?;
+        if enabled {
+          let replace_index = families.replaces().len();
+          spans.record_entry(target, "replace", replace_index, key_span);
+          spans.mark_unnamed(target, "replace", replace_index);
+          families.push_replace(ReplaceSpec::new());
+        } else {
+          families.push_skip(Family::Replace);
         }
       }
     } else if let Some(row) = table.row(&key_name) {

@@ -6,8 +6,8 @@ use syn::{Attribute, Generics, Type, WherePredicate};
 use super::{
   ClearSpec, CtorRole, Family, FieldDefault, GetterSpec, IntoSpec, MapTable, MaybeSetSpec,
   MaybeWithSpec, MutSpec, OptionCollection, OptionMapTable, OptionSetTable, OptionVecTable,
-  RefMutSpec, RefSpec, SetIfSpec, SetTable, SetterSpec, ShapeWord, TakeSpec, ToggleSpec,
-  UpdateSpec, VecTable, WithIfSpec, WithSpec, WithoutSpec, generics,
+  RefMutSpec, RefSpec, ReplaceSpec, SetIfSpec, SetTable, SetterSpec, ShapeWord, TakeSpec,
+  ToggleSpec, UpdateSpec, VecTable, WithIfSpec, WithSpec, WithoutSpec, generics,
 };
 
 /// A field: what identifies it, its type and shape, what the generated item keeps on it, and the
@@ -436,6 +436,7 @@ pub struct Families {
   maybe_withs: Vec<MaybeWithSpec>,
   withouts: Vec<WithoutSpec>,
   takes: Vec<TakeSpec>,
+  replaces: Vec<ReplaceSpec>,
   toggles: Vec<ToggleSpec>,
   set_ifs: Vec<SetIfSpec>,
   with_ifs: Vec<WithIfSpec>,
@@ -466,6 +467,7 @@ impl Families {
       maybe_withs: Vec::new(),
       withouts: Vec::new(),
       takes: Vec::new(),
+      replaces: Vec::new(),
       toggles: Vec::new(),
       set_ifs: Vec::new(),
       with_ifs: Vec::new(),
@@ -559,6 +561,11 @@ impl Families {
       takes_mut, set_takes, with_takes,
       push_take, with_take, takes_extend, insert_take, remove_take, pop_take,
       takes_retain, takes_truncate, take_takes;
+
+    list replaces: ReplaceSpec, "the `replace` entries" =>
+      replaces_mut, set_replaces, with_replaces,
+      push_replace, with_replace, replaces_extend, insert_replace, remove_replace, pop_replace,
+      replaces_retain, replaces_truncate, take_replaces;
 
     list toggles: ToggleSpec, "the `toggle` entries" =>
       toggles_mut, set_toggles, with_toggles,

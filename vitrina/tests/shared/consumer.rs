@@ -855,3 +855,161 @@ mod inactive_payload {
     exercise_payload_projections!(Status);
   }
 }
+
+mod replace_family {
+  use std::{
+    cell::Cell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+  };
+
+  use super::View;
+
+  #[derive(Debug, PartialEq, Eq)]
+  struct NoDefault(u32);
+
+  struct DropCounter {
+    id: u32,
+    drops: Rc<Cell<usize>>,
+  }
+
+  impl DropCounter {
+    fn new(id: u32, drops: &Rc<Cell<usize>>) -> Self {
+      Self {
+        id,
+        drops: Rc::clone(drops),
+      }
+    }
+  }
+
+  impl Drop for DropCounter {
+    fn drop(&mut self) {
+      self.drops.set(self.drops.get() + 1);
+    }
+  }
+
+  #[derive(View)]
+  #[view(view = none)]
+  struct Concrete {
+    #[view(get(by = ref), replace)]
+    non_list: NoDefault,
+    #[view(replace(const))]
+    const_val: u32,
+    #[view(get(by = ref), replace)]
+    counted: DropCounter,
+    #[view(vec(take = false, replace))]
+    items: Vec<u8>,
+    #[view(map(take = false, replace))]
+    scores: BTreeMap<u8, u8>,
+    #[view(members(take = false, replace))]
+    flags: BTreeSet<u8>,
+    #[view(replace, option_vec(replace))]
+    tags: Option<Vec<u8>>,
+  }
+
+  #[derive(View)]
+  #[view(view = none)]
+  struct Generic<T> {
+    #[view(get(by = ref), replace(const))]
+    value: T,
+  }
+
+  #[derive(View)]
+  #[view(view = none, vec(take = false, replace), map(take = false, replace), members(take = false, replace))]
+  struct TypeLevelTables {
+    #[view(vec)]
+    items: Vec<u8>,
+    #[view(map)]
+    scores: BTreeMap<u8, u8>,
+    #[view(members)]
+    flags: BTreeSet<u8>,
+    #[view(vec(replace = false))]
+    no_replace: Vec<u8>,
+  }
+
+  const fn swap_const(c: &mut Generic<u16>, next: u16) -> u16 {
+    c.replace_value(next)
+  }
+
+  #[test]
+  fn replace_works_for_non_default_const_drop_counted_tables_and_option_vec() {
+    const REPLACED: (u16, u16) = {
+      let mut g = Generic { value: 10 };
+      let old = swap_const(&mut g, 20);
+      (old, g.value)
+    };
+    assert_eq!(REPLACED, (10, 20));
+    let drops = Rc::new(Cell::new(0));
+    let mut c = Concrete {
+      non_list: NoDefault(1),
+      const_val: 7,
+      counted: DropCounter::new(10, &drops),
+      items: vec![1, 2],
+      scores: BTreeMap::from([(1, 10)]),
+      flags: BTreeSet::from([3]),
+      tags: Some(vec![9]),
+    };
+
+    assert_eq!(c.replace_non_list(NoDefault(2)), NoDefault(1));
+    assert_eq!(c.non_list.0, 2);
+
+    assert_eq!(c.replace_const_val(8), 7);
+    assert_eq!(c.const_val(), 8);
+
+    // Replacing moves the old value out without dropping it; dropping the returned value drops once.
+    let old_counted = c.replace_counted(DropCounter::new(20, &drops));
+    assert_eq!(old_counted.id, 10);
+    assert_eq!(drops.get(), 0);
+    drop(old_counted);
+    assert_eq!(drops.get(), 1);
+    assert_eq!(c.counted.id, 20);
+
+    // Collection tables (`vec`, `map`, `members`) with `take = false, replace`.
+    assert_eq!(c.replace_items(vec![4, 5]), vec![1, 2]);
+    assert_eq!(c.items(), &[4, 5]);
+    assert_eq!(
+      c.replace_scores(BTreeMap::from([(2, 20)])),
+      BTreeMap::from([(1, 10)])
+    );
+    assert_eq!(c.scores().get(&2), Some(&20));
+    assert_eq!(c.replace_flags(BTreeSet::from([4])), BTreeSet::from([3]));
+    assert!(c.flags().contains(&4));
+
+    // Coexistence of `Family::Replace` (`replace_tags`) and `option_vec(replace)` (`tags_replace`).
+    let prev_opt: Option<Vec<u8>> = c.replace_tags(None);
+    assert_eq!(prev_opt, Some(vec![9]));
+    assert_eq!(c.tags(), None);
+    let prev_from_option_vec: Option<Vec<u8>> = c.tags_replace(vec![5, 6]);
+    assert_eq!(prev_from_option_vec, None);
+    assert_eq!(c.tags(), Some(&[5, 6][..]));
+    let prev_opt2: Option<Vec<u8>> = c.replace_tags(Some(vec![7]));
+    assert_eq!(prev_opt2, Some(vec![5, 6]));
+    assert_eq!(c.tags(), Some(&[7][..]));
+
+    // Generic `!Default` struct.
+    let mut g = Generic {
+      value: NoDefault(11),
+    };
+    assert_eq!(g.replace_value(NoDefault(12)), NoDefault(11));
+    assert_eq!(g.value(), &NoDefault(12));
+
+    // Drop `c`: only the current `DropCounter` (id 20) drops now, total = 2 (never double-dropped).
+    drop(c);
+    assert_eq!(drops.get(), 2);
+
+    // Type-level table switches.
+    let mut tables = TypeLevelTables {
+      items: vec![1],
+      scores: BTreeMap::from([(1, 2)]),
+      flags: BTreeSet::from([3]),
+      no_replace: vec![4],
+    };
+    assert_eq!(tables.replace_items(vec![9]), vec![1]);
+    assert_eq!(
+      tables.replace_scores(BTreeMap::new()),
+      BTreeMap::from([(1, 2)])
+    );
+    assert_eq!(tables.replace_flags(BTreeSet::new()), BTreeSet::from([3]));
+    assert_eq!(tables.no_replace(), &[4]);
+  }
+}

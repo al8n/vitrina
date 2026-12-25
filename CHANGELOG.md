@@ -9,6 +9,18 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+- `Family::Replace`, the opt-in type-blind `replace` family: `fn replace_<stem>(&mut self, value: T) -> T`
+  through `core::mem::replace`, with no `Default` bound and `const` support when requested.
+  - Also accepted as an opt-in key of `vec`, `map` and `members` (`vec(take = false, replace)`,
+    `map(...)`, `members(...)`), for collections whose allocator or hasher does not implement `Default`.
+  - Distinct from `option_vec`/`option_map`/`option_members`'s `<stem>_replace(&mut self, new: C) -> Option<C>`,
+    which wraps `new` in `Some`; both can be enabled together on one `Option<C>` field.
+  - `vitrina-codegen`: added `Family::Replace`, `Family::ALL_WORDS` (a `&'static [Family]` slice;
+    `Family::WORDS` is kept at `[Family; 16]` and deprecated), `ReplaceSpec`, `Families::replaces*`,
+    and `replace`/`set_replace`/`with_replace` on `VecTable`, `MapTable` and `SetTable`.
+  - Pointed `core::mem::take` in generated `take_<stem>` methods at the field's span (with call-site
+    hygiene) so `E0277` highlights the field directly without changing generated tokens.
+
 ## 0.1.4 (2026-12-24)
 
 - `#[vitrina::variants]`, an attribute macro on an enum, with the `derive` feature. Each variant with

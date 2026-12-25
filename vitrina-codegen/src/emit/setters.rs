@@ -14,7 +14,7 @@
 //! neither asserts in its body through `__private::__assert_optional` or calls `Sequence` by path.
 
 use proc_macro2::{Ident, Span, TokenStream};
-use quote::{ToTokens, quote};
+use quote::{ToTokens, quote, quote_spanned};
 use syn::Lifetime;
 
 use super::{
@@ -24,8 +24,8 @@ use super::{
   lifetimes::{Elision, fill_elided, may_hide_lifetime},
   method::{Method, Receiver, method_docs},
   names::{
-    Registry, clear_name, maybe_set_name, maybe_with_name, method_ident, set_if_name, set_name,
-    take_name, toggle_name, unraw, update_name, with_if_name, with_name, without_name,
+    Registry, clear_name, maybe_set_name, maybe_with_name, method_ident, replace_name, set_if_name,
+    set_name, take_name, toggle_name, unraw, update_name, with_if_name, with_name, without_name,
   },
   predicate_subject, presence, push_unique_tokens, sized_bounds_of,
 };
@@ -80,6 +80,9 @@ pub(super) fn emit(
   }
   for spec in families.takes() {
     take(cx, names, out, spec.common())?;
+  }
+  for spec in families.replaces() {
+    replace(cx, names, out, spec.common())?;
   }
   for spec in families.toggles() {
     toggle(cx, names, out, spec.common())?;
@@ -569,7 +572,11 @@ fn take(
       |place| quote!(<#ty as #take_default>::take_default(#place)),
     )
   } else {
-    cx.ref_body(true, |place| quote!(::core::mem::take(#place)))
+    let take_span = cx.span().resolved_at(Span::call_site());
+    cx.ref_body(
+      true,
+      |place| quote_spanned!(take_span=> ::core::mem::take(#place)),
+    )
   };
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = entry_name(cx, common, take_name)?;
@@ -586,6 +593,42 @@ fn take(
       generics: TokenStream::new(),
       receiver: Receiver::Mut,
       params: TokenStream::new(),
+      ret: quote!(-> #ty),
+      predicates,
+      attrs: Vec::new(),
+      body,
+    },
+  )
+}
+
+/// Emits `replace_x`.
+fn replace(
+  cx: &FieldCx<'_>,
+  names: &mut Registry,
+  out: &mut Vec<TokenStream>,
+  common: &CommonOptions,
+) -> Result<(), ModelError> {
+  let ty = cx.ty();
+  let predicates = cx.sized_bounds();
+  let body = cx.ref_body(
+    true,
+    |place| quote!(::core::mem::replace(#place, __vitrina_value)),
+  );
+  let label = cx.stem.as_deref().unwrap_or("this field");
+  let name = entry_name(cx, common, replace_name)?;
+
+  finish(
+    cx,
+    names,
+    out,
+    Built {
+      common,
+      name,
+      summary: format!("Replaces `{label}` with `value`, returning the previous value."),
+      constness: common.constness().unwrap_or(false),
+      generics: TokenStream::new(),
+      receiver: Receiver::Mut,
+      params: quote!(__vitrina_value: #ty),
       ret: quote!(-> #ty),
       predicates,
       attrs: Vec::new(),

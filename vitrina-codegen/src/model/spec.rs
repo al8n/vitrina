@@ -619,8 +619,14 @@ common_spec! {
 
 common_spec! {
   /// An entry of `take`: `fn take_x(&mut self) -> F`, through `core::mem::take`, for any field
-  /// whose type is `Default`. Never `const`; the `vec` word switches it on.
+  /// whose type is `Default`. Never `const`; the `vec`, `map` and `members` words switch it on.
   TakeSpec, Family::Take.word()
+}
+
+common_spec! {
+  /// An entry of `replace`: `fn replace_x(&mut self, value: F) -> F`, through `core::mem::replace`,
+  /// for any field without a `Default` bound. Opt-in everywhere; `const` when requested.
+  ReplaceSpec, Family::Replace.word()
 }
 
 common_spec! {

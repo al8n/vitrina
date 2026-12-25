@@ -49,8 +49,8 @@ pub use option_collection::{
 pub use set::{SetMethodSpec, SetTable};
 pub use spec::{
   ClearSpec, Conversion, FnConversion, GetterSpec, IntoSpec, MaybeSetSpec, MaybeWithSpec, MutSpec,
-  PinnedView, RefMutSpec, RefSpec, SetIfSpec, SetterSpec, TakeSpec, ToggleSpec, TryIntoConversion,
-  UpdateSpec, ViewSpec, WithIfSpec, WithSpec, WithoutSpec,
+  PinnedView, RefMutSpec, RefSpec, ReplaceSpec, SetIfSpec, SetterSpec, TakeSpec, ToggleSpec,
+  TryIntoConversion, UpdateSpec, ViewSpec, WithIfSpec, WithSpec, WithoutSpec,
 };
 pub use strings::{AsStrSpec, FromStrMode, FromStrSpec, RenameRule};
 pub use variant::{IsSpec, TryUnwrapSpec, UnwrapSpec, VariantFamilies, VariantModel, VariantShape};

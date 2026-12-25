@@ -41,8 +41,9 @@ use vitrina_codegen::ItemModel;
 ///
 /// - **Words.** Each word is the name of a family of methods: `get`, `ref`, `mut`, `ref_mut`,
 ///   `into`, `set`, `with`, `clear`, `update`, `maybe_set`, `maybe_with`, `without`, `take`,
-///   `toggle`, `set_if` and `with_if` on a field; `is`, `unwrap` and `try_unwrap` on a variant; and
-///   `skip`, `new`, `try_new` and `default`. Keywords are words too: `ref`, `mut`, `fn`, `try`.
+///   `replace`, `toggle`, `set_if` and `with_if` on a field; `is`, `unwrap` and `try_unwrap` on a
+///   variant; and `skip`, `new`, `try_new` and `default`. Keywords are words too: `ref`, `mut`,
+///   `fn`, `try`.
 /// - **Entries.** An entry without `name` configures its family's default method, and `rename = n`
 ///   renames it. An entry with `name = n` adds another method of the family.
 /// - **Inheritance.** A type-level entry sets the defaults of every field or variant, and a field's
@@ -140,6 +141,7 @@ use vitrina_codegen::ItemModel;
 /// | `clear` | `fn clear_x(&mut self) -> &mut Self`, which assigns `Default::default()` |
 /// | `update` | `fn update_x(&mut self, f: impl FnOnce(&mut T)) -> &mut Self` |
 /// | `take` | `fn take_x(&mut self) -> T`, through `core::mem::take` |
+/// | `replace` | `fn replace_x(&mut self, v: T) -> T`, through `core::mem::replace`, with no `Default` bound; `const` when asked |
 ///
 /// `set` and `with` take these options as well: `type = A` with `fn = f`, to take an `A` and
 /// convert it; `into`, to take `impl Into<T>`; `try_into`, to take any `TryInto<T>` and return a
@@ -195,8 +197,10 @@ use vitrina_codegen::ItemModel;
 /// - **`vec`,** or `vec(item = singular)`: the table of list methods, through the runtime's
 ///   `Sequence`, and `clear` empties the list. On by default: `push`, `extend`, `insert`, `remove`,
 ///   `pop`, `retain`, `truncate`, `take`, and the append builder `with`, which needs a singular.
-///   Opt in: `len`, `is_empty`, `at`, `at_mut`, `contains`, `iter` and `iter_mut`. Each switches
-///   with `vec(pop = false)` and takes `vis`, `attrs`, `doc`, `rename` and `bound`.
+///   Opt in: `len`, `is_empty`, `at`, `at_mut`, `contains`, `iter`, `iter_mut` and `replace`. Each
+///   switches with `vec(pop = false)` and takes `vis`, `attrs`, `doc`, `rename` and `bound`.
+///   `take` needs `Default`; a list over a non-`Default` allocator writes
+///   `#[view(vec(take = false, replace))]`.
 /// - **Flags:** `toggle` flips a `bool`; `set_if` and `with_if` set it to `true` when their
 ///   argument is.
 ///
@@ -218,6 +222,7 @@ use vitrina_codegen::ItemModel;
 /// | `retain` | `tags_retain(&mut self, f: impl FnMut(&String) -> bool)` | `&mut Self` |
 /// | `truncate` | `tags_truncate(&mut self, len: usize)` | `&mut Self` |
 /// | `take` | `take_tags(&mut self)` | the list |
+/// | `replace` | `replace_tags(&mut self, value: Vec<String>)` | the previous list (opt in) |
 ///
 /// `skip(with)` switches off the setter family's `with_tags`. The append builder, in this table and
 /// in those of `map` and `members`, goes off with `vec(with = false)`.
@@ -256,20 +261,20 @@ use vitrina_codegen::ItemModel;
 /// - **`map`,** or `map(item = singular)`: the table of map methods, through the runtime's
 ///   `Mapping` and `MapLookup`, for a `HashMap`, a `BTreeMap`, or an `IndexMap` under the runtime's
 ///   `indexmap_2` feature. On by default: `insert`, `extend`, `remove`, `retain`, `take`, and the
-///   append builder `with`, which needs a singular. Opt in: `len`, `is_empty`, `get`, `get_mut` and
-///   `contains_key`. `clear` and `without` empty the map.
+///   append builder `with`, which needs a singular. Opt in: `len`, `is_empty`, `get`, `get_mut`,
+///   `contains_key` and `replace`. `clear` and `without` empty the map.
 /// - **`members`,** or `members(item = singular)`: the set's table, through `Set` and
 ///   `SetLookup`, for a `HashSet`, a `BTreeSet` or an `IndexSet`. On by default: `insert`,
-///   `extend`, `remove`, `retain`, `take` and `with`. Opt in: `len`, `is_empty` and `contains`.
-///   The word is not `set`, which is the setter family's.
+///   `extend`, `remove`, `retain`, `take` and `with`. Opt in: `len`, `is_empty`, `contains` and
+///   `replace`. The word is not `set`, which is the setter family's.
 /// - **The rows.** A lookup takes any form the key or member borrows as, `get_score("ada")` for a
 ///   `String` key. `insert` and `remove` return what the collection's own methods return, and the
 ///   append builder drops a value it replaces. On an `IndexMap` or `IndexSet`, `remove` keeps the
 ///   order of the rest; `x_ref_mut().swap_remove(&k)` is the O(1) form. Each row switches with
 ///   `map(remove = false)` and takes `vis`, `attrs`, `doc`, `rename` and `bound`, and
 ///   `skip(insert)` switches off the row of each table that has the key.
-/// - **`take`** needs the field's type to be `Default`: a map whose hasher has none writes
-///   `map(take = false)`.
+/// - **`take`** needs the field's type to be `Default`: a map or set whose hasher has none writes
+///   `map(take = false, replace)` or `members(take = false, replace)`.
 ///
 /// `scores: HashMap<String, u32>` under `map(item = score)` gets these rows. Without `item` each
 /// row is `scores_<key>`, as `scores_get` and `scores_contains_key`, and there is no `with`:
@@ -285,6 +290,7 @@ use vitrina_codegen::ItemModel;
 /// | `remove` | `remove_score(&mut self, key: &Q)` | `Option<u32>`, the value removed |
 /// | `retain` | `scores_retain(&mut self, f: impl FnMut(&String, &mut u32) -> bool)` | `&mut Self` |
 /// | `take` | `take_scores(&mut self)` | the map |
+/// | `replace` | `replace_scores(&mut self, value: HashMap<String, u32>)` | the previous map (opt in) |
 ///
 /// ```
 /// # extern crate vitrina_runtime as vitrina;
@@ -352,7 +358,10 @@ use vitrina_codegen::ItemModel;
 ///   - Read rows (on by default): `map`, `map_or`, `map_or_else`, `is_some_and`, `is_none_or`,
 ///     `map_into`, `as_deref`, `is_none_or_empty`, plus `or_empty` on `option_vec`.
 ///   - Mutating rows (opt in): `map_mut`, `as_deref_mut`, `or_insert_default`, `or_insert_with`,
-///     `replace`, `set_none`, plus `map_each` on `option_vec` and `option_map`.
+///     `replace`, `set_none`, plus `map_each` on `option_vec` and `option_map`. In these tables,
+///     `replace` writes `<stem>_replace(&mut self, new: Collection) -> Option<Collection>` (wrapping
+///     `new` in `Some`), distinct from the type-blind `replace` family's
+///     `replace_<stem>(&mut self, value: Option<Collection>) -> Option<Collection>`.
 /// - **Composition:** each optional-collection word may stand alone, beside `option`, or beside its
 ///   matching collection word (`vec` + `option_vec`, `map` + `option_map`, `members` +
 ///   `option_members`). Mismatched pairs such as `map` + `option_vec` are refused.

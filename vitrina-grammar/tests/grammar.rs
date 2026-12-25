@@ -3639,3 +3639,135 @@ fn option_collection_row_name_joins_the_collision_check() {
     "got: {err}"
   );
 }
+
+#[test]
+fn replace_family_and_table_switches_parse_merge_and_refuse_conflicts() {
+  let model = parse_struct(
+    r#"
+    #[view(vec(take = false, replace), map(take = false, replace), members(take = false, replace))]
+    pub struct S {
+      #[view(replace(const))]
+      plain: u8,
+      #[view(vec)]
+      items: Vec<u8>,
+      #[view(map)]
+      scores: BTreeMap<u8, u8>,
+      #[view(members)]
+      flags: BTreeSet<u8>,
+      #[view(vec(replace = false))]
+      no_replace: Vec<u8>,
+      #[view(replace, option_vec(replace))]
+      tags: Option<Vec<u8>>,
+    }
+    "#,
+  );
+
+  let m0 = model.merge_field(0).unwrap();
+  assert_eq!(m0.families().replaces().len(), 1);
+  assert_eq!(m0.families().replaces()[0].common().constness(), Some(true));
+
+  let m1 = model.merge_field(1).unwrap();
+  assert!(m1.families().takes().is_empty());
+  assert_eq!(m1.families().replaces().len(), 1);
+
+  let m2 = model.merge_field(2).unwrap();
+  assert!(m2.families().takes().is_empty());
+  assert_eq!(m2.families().replaces().len(), 1);
+
+  let m3 = model.merge_field(3).unwrap();
+  assert!(m3.families().takes().is_empty());
+  assert_eq!(m3.families().replaces().len(), 1);
+
+  let m4 = model.merge_field(4).unwrap();
+  assert!(m4.families().replaces().is_empty());
+
+  let m5 = model.merge_field(5).unwrap();
+  assert_eq!(m5.families().replaces().len(), 1);
+  assert_eq!(
+    m5.families()
+      .option_vec()
+      .row(OptionVecRow::Replace)
+      .enabled(),
+    Some(true)
+  );
+
+  // Field-level table `replace(rename = ...)` and `replace = false` parse and conflict properly.
+  let model = parse_struct(
+    r#"
+    pub struct T {
+      #[view(vec(take = false, replace(rename = swap_items, const)))]
+      items: Vec<u8>,
+      #[view(map(take = false, replace(rename = swap_scores)))]
+      scores: BTreeMap<u8, u8>,
+      #[view(members(take = false, replace(rename = swap_flags)))]
+      flags: BTreeSet<u8>,
+    }
+    "#,
+  );
+  assert_eq!(
+    model.merge_field(0).unwrap().families().replaces()[0]
+      .common()
+      .rename()
+      .map(ToString::to_string)
+      .as_deref(),
+    Some("swap_items")
+  );
+  assert_eq!(
+    model.merge_field(1).unwrap().families().replaces()[0]
+      .common()
+      .rename()
+      .map(ToString::to_string)
+      .as_deref(),
+    Some("swap_scores")
+  );
+  assert_eq!(
+    model.merge_field(2).unwrap().families().replaces()[0]
+      .common()
+      .rename()
+      .map(ToString::to_string)
+      .as_deref(),
+    Some("swap_flags")
+  );
+
+  for (src, message, token) in [
+    (
+      "#[view(skip(replace), vec(replace))] pub struct S { #[view(vec)] x: Vec<u8> }",
+      "`skip` switches `replace` off",
+      "replace",
+    ),
+    (
+      "#[view(skip(replace), map(replace))] pub struct S { #[view(map)] x: BTreeMap<u8, u8> }",
+      "`skip` switches `replace` off",
+      "replace",
+    ),
+    (
+      "#[view(skip(replace), members(replace))] pub struct S { #[view(members)] x: BTreeSet<u8> }",
+      "`skip` switches `replace` off",
+      "replace",
+    ),
+    (
+      "pub struct S { #[view(skip(replace), replace)] x: u8 }",
+      "`skip` switches `replace` off",
+      "replace",
+    ),
+    (
+      "#[view(vec(replace(vis = pub)))] pub struct S { #[view(vec)] x: Vec<u8> }",
+      "at type level `vec(...)` takes switches only",
+      "vis",
+    ),
+    (
+      "#[view(map(replace(vis = pub)))] pub struct S { #[view(map)] x: BTreeMap<u8, u8> }",
+      "at type level `map(...)` takes switches only",
+      "vis",
+    ),
+    (
+      "#[view(members(replace(vis = pub)))] pub struct S { #[view(members)] x: BTreeSet<u8> }",
+      "at type level `members(...)` takes switches only",
+      "vis",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains(message), "{src}: {err}");
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+}

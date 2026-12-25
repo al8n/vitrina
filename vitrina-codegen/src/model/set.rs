@@ -56,6 +56,7 @@ impl Default for SetMethodSpec {
 pub struct SetTable {
   rows: Box<[SetMethodSpec; ROWS]>,
   take: bool,
+  replace: bool,
 }
 
 impl SetTable {
@@ -64,6 +65,7 @@ impl SetTable {
     Self {
       rows: Box::new([const { SetMethodSpec::new() }; ROWS]),
       take: true,
+      replace: false,
     }
   }
 
@@ -87,6 +89,26 @@ impl SetTable {
   #[must_use]
   pub fn with_take(mut self, take: bool) -> Self {
     self.take = take;
+    self
+  }
+
+  /// At type level, whether the `members` word switches the `replace` family on for a `members`
+  /// field (`false` by default): `members(replace)` turns it on for every `members` field. A
+  /// field's own `skip(replace)` or `members(replace = false)` turns it off.
+  pub const fn replace(&self) -> bool {
+    self.replace
+  }
+
+  /// Sets whether the `members` word switches the `replace` family on.
+  pub fn set_replace(&mut self, replace: bool) -> &mut Self {
+    self.replace = replace;
+    self
+  }
+
+  /// Sets whether the `members` word switches the `replace` family on, and returns `self`.
+  #[must_use]
+  pub fn with_replace(mut self, replace: bool) -> Self {
+    self.replace = replace;
     self
   }
 

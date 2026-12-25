@@ -76,6 +76,21 @@ name = "variants_no_std"
 path = "tests/variants_no_std.rs"
 required-features = ["derive"]
 
+[[test]]
+name = "allocator_api"
+path = "tests/allocator_api.rs"
+required-features = ["std", "derive", "allocator_api"]
+
+[[test]]
+name = "allocator_api_no_std"
+path = "tests/allocator_api_no_std.rs"
+required-features = ["alloc", "derive", "allocator_api"]
+
+[[test]]
+name = "allocator_api_ui"
+path = "tests/allocator_api_ui.rs"
+required-features = ["std", "derive", "allocator_api"]
+
 [lints]
 workspace = true
 

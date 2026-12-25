@@ -1,0 +1,26 @@
+error[E0277]: the trait bound `Vec<u32, A>: Default` is not satisfied
+  --> tests/ui_allocator_api/fail/option_vec_push_non_default_alloc.rs:22:10
+   |
+22 | #[derive(View)]
+   |          ^^^^ the trait `Default` is not implemented for `Vec<u32, A>`
+   |
+   = note: required for `Option<Vec<u32, A>>` to implement `Sequence`
+   = note: this error originates in the derive macro `View` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Vec<u32, A>: Default` is not satisfied
+  --> tests/ui_allocator_api/fail/option_vec_push_non_default_alloc.rs:25:10
+   |
+25 |   fills: Option<Vec<u32, A>>,
+   |          ^^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `Vec<u32, A>`
+   |
+   = note: required for `Option<Vec<u32, A>>` to implement `Sequence`
+
+error[E0277]: the trait bound `Vec<u32, Lane>: Default` is not satisfied
+  --> tests/ui_allocator_api/fail/option_vec_push_non_default_alloc.rs:30:5
+   |
+30 |   g.push_fill(1);
+   |     ^^^^^^^^^ the trait `Default` is not implemented for `Vec<u32, Lane>`
+   |
+help: the trait `Default` is implemented for `Vec<T>`
+  --> $RUST/alloc/src/vec/mod.rs
+   = note: required for `Option<Vec<u32, Lane>>` to implement `Sequence`

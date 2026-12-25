@@ -1,0 +1,15 @@
+error[E0277]: the trait bound `Vec<u32, Lane>: Default` is not satisfied
+  --> tests/ui_allocator_api/fail/custom_default_alloc_new.rs:31:11
+   |
+31 |   let _ = Custom::<Lane>::new(1);
+   |           ^^^^^^^^^^^^^^^^^^^^^^ the trait `Default` is not implemented for `Vec<u32, Lane>`
+   |
+help: the trait `Default` is implemented for `Vec<T>`
+  --> $RUST/alloc/src/vec/mod.rs
+note: required by a bound in `Custom::<A>::new`
+  --> tests/ui_allocator_api/fail/custom_default_alloc_new.rs:22:10
+   |
+22 | #[derive(View)]
+   |          ^^^^ required by this bound in `Custom::<A>::new`
+23 | #[view(new)]
+   = note: this error originates in the derive macro `View` (in Nightly builds, run with -Z macro-backtrace for more info)

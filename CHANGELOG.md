@@ -9,6 +9,8 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+## 0.1.5 (2026-12-25)
+
 - Feature `allocator_api` on `vitrina` (off by default; requires Rust 1.100 for
   `core::alloc::Allocator`; crate `rust-version` remains 1.87):
   - Generalizes every `Vec<T>` and `Box<T>` impl in `vitrina` to `Vec<T, A>` and `Box<T, A>` for

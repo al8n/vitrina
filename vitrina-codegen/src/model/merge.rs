@@ -1300,24 +1300,6 @@ fn merge_vec(
     _ => None,
   };
   let mut table = VecTable::new();
-  if defaults.vec().replace() && defaults.skips_family(Family::Replace) {
-    return Err(ModelError::new(
-      Site::item().with_entry(EntrySite::new("vec", 0).with_option("replace")),
-      Rule::SkipWithEntry("replace"),
-    ));
-  }
-  if defaults.map().replace() && defaults.skips_family(Family::Replace) {
-    return Err(ModelError::new(
-      Site::item().with_entry(EntrySite::new("map", 0).with_option("replace")),
-      Rule::SkipWithEntry("replace"),
-    ));
-  }
-  if defaults.members().replace() && defaults.skips_family(Family::Replace) {
-    return Err(ModelError::new(
-      Site::item().with_entry(EntrySite::new("members", 0).with_option("replace")),
-      Rule::SkipWithEntry("replace"),
-    ));
-  }
 
   for key in VecKey::ALL {
     let row = own.vec().row(key);

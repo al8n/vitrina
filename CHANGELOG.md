@@ -9,6 +9,28 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+## 0.1.6 (2026-12-26)
+
+- `skip(replace)` now skips both `Family::Replace` and the `replace` row of `option_vec`,
+  `option_map` and `option_members`, fixing a 0.1.5 regression where `skip(replace)` still emitted
+  optional-collection `replace` methods.
+- Generic `vec` `take` methods now route through `vitrina::__private::TakeDefault` (matching `map`
+  and `members`), avoiding `E0283` when a type already carries a matching `Default` bound over
+  lifetimes.
+- Inferred `Default` bounds and initialisers in `#[derive(View)]` (`Default` impls, constructors
+  and `default(fn)` helpers) now route through `vitrina::__private::FieldDefault<const I: usize>`
+  for generic-mentioning fields whose type names a lifetime anywhere, avoiding `E0283` when fields
+  differ only in lifetimes (such as `Vec<&'a str, A>` beside `Vec<&'b str, A>`) or when an item's
+  `where` clause repeats the bound. Lifetime-free fields keep `::core::default::Default`.
+- `#[vitrina::variants]`:
+  - One-segment expression paths now mark const parameters alone, rather than mistaking a constant
+    in scope for an identically named type parameter.
+  - Refuses a type parameter sharing the enum's own name when a generated struct rewrites `Self` in
+    a field type.
+- Docs: noted that `replace` and `take` borrow the field on `#[repr(packed)]` structs (E0793),
+  documented the lifetime-bearing `default` disambiguation and its type-alias limit, and qualified
+  the 0.1.5 `allocator_api` optional-viewer inference note.
+
 ## 0.1.5 (2026-12-25)
 
 - Feature `allocator_api` on `vitrina` (off by default; requires Rust 1.100 for

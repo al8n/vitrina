@@ -158,7 +158,6 @@ impl VariantStructs {
       {
         return refuse(Rule::VisibilityInVariant);
       }
-      crate::emit::check_variant_cfg_only_params(&self.item, index, &variant.ident, fields)?;
 
       let ident = self.struct_ident(index);
       let name = ident.unraw();

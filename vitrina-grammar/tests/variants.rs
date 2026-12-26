@@ -187,57 +187,6 @@ fn a_fields_type_keeps_its_place_in_the_source() {
 }
 
 #[test]
-fn a_param_used_only_under_cfg_is_refused_at_the_field() {
-  check_refusal(
-    "",
-    r#"enum Event<T> {
-      Progress { id: u64, #[cfg(feature = "detail")] detail: T },
-      Done(T),
-    }"#,
-    "detail",
-    "cannot evaluate `#[cfg]`",
-  );
-  check_refusal(
-    "",
-    r#"enum Event<'a> {
-      Progress { id: u64, #[cfg(feature = "detail")] detail: &'a str },
-      Done(&'a str),
-    }"#,
-    "detail",
-    "cannot evaluate `#[cfg]`",
-  );
-  check_refusal(
-    "",
-    r#"enum Event<T> {
-      Progress { id: u64, #[cfg_attr(unix, cfg(feature = "detail"))] detail: T },
-      Done(T),
-    }"#,
-    "detail",
-    "cannot evaluate `#[cfg]`",
-  );
-  check_refusal(
-    "",
-    r#"enum Event<T> {
-      Progress { #[cfg(feature = "detail")] next: Box<Self> },
-      Done(T),
-    }"#,
-    "next",
-    "cannot evaluate `#[cfg]`",
-  );
-  // Allowed: an ungated field also uses `T`, or the `cfg` is on the variant itself, or the
-  // cfg-only parameter is a const parameter (which does not require a field use).
-  parse(
-    "",
-    r#"enum Event<T, const N: usize> {
-      Progress { primary: T, #[cfg(feature = "detail")] extra: T, #[cfg(feature = "buf")] buf: [u8; N] },
-      #[cfg(feature = "detail")]
-      DetailOnly { detail: T },
-      Done(T),
-    }"#,
-  );
-}
-
-#[test]
 fn a_type_param_named_like_the_enum_is_refused_where_self_is_rewritten() {
   for src in [
     "enum E<E> {\n  Leaf(E),\n  Link { next: Box<Self> },\n}",

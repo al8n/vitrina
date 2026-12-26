@@ -268,3 +268,34 @@ fn value_path_beside_same_named_type_param_omits_unused_param() {
   let packet: Packet<u16> = Packet::Fixed(Fixed::new([1, 2, 3, 4]));
   assert!(matches!(packet, Packet::Fixed(fixed) if fixed.bytes() == &[1, 2, 3, 4]));
 }
+
+#[test]
+fn mutually_exclusive_cfg_fields_using_param_compile() {
+  #[vitrina::variants]
+  #[allow(dead_code)]
+  enum Event<T> {
+    Progress {
+      id: u64,
+      #[cfg(unix)]
+      #[view(get(by = ref))]
+      detail: T,
+      #[cfg(not(unix))]
+      #[view(get(by = ref))]
+      detail: T,
+    },
+    Split {
+      #[cfg(all())]
+      #[view(get(by = ref))]
+      active: T,
+      #[cfg(not(all()))]
+      #[view(get(by = ref))]
+      inactive: T,
+    },
+    Done(T),
+  }
+
+  let event = Event::Progress(Progress::new(1, 42_u8));
+  assert!(matches!(event, Event::Progress(p) if p.id() == 1 && *p.detail() == 42));
+  let split = Event::Split(Split::new(7_u8));
+  assert!(matches!(split, Event::Split(s) if *s.active() == 7));
+}

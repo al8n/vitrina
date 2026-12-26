@@ -57,16 +57,6 @@ enum Twice {
 }
 
 #[variants]
-enum CfgOnlyParam<T> {
-  Progress {
-    id: u64,
-    #[cfg(feature = "detail")]
-    detail: T,
-  },
-  Done(T),
-}
-
-#[variants]
 enum SelfHidden<SelfHidden> {
   Leaf(SelfHidden),
   Link { next: Box<Self> },

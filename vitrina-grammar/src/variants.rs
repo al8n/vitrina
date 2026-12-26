@@ -102,16 +102,6 @@ fn refusal_span(err: &ModelError, item: &ItemEnum) -> Span {
       .iter()
       .find(|field| !matches!(field.vis, Visibility::Inherited))
       .map(|field| field.vis.span()),
-    (Rule::VariantCfgOnlyParam(field_name, _), Fields::Named(fields)) => fields
-      .named
-      .iter()
-      .find(|field| {
-        field
-          .ident
-          .as_ref()
-          .is_some_and(|ident| ident.unraw() == field_name.unraw())
-      })
-      .and_then(|field| field.ident.as_ref().map(Ident::span)),
     _ => None,
   };
   token.unwrap_or_else(|| variant.ident.span())

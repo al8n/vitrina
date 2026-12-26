@@ -620,12 +620,15 @@ common_spec! {
 common_spec! {
   /// An entry of `take`: `fn take_x(&mut self) -> F`, through `core::mem::take`, for any field
   /// whose type is `Default`. Never `const`; the `vec`, `map` and `members` words switch it on.
+  /// Borrows the field by mutable reference, so rustc refuses it on a `#[repr(packed)]` struct
+  /// (E0793).
   TakeSpec, Family::Take.word()
 }
 
 common_spec! {
   /// An entry of `replace`: `fn replace_x(&mut self, value: F) -> F`, through `core::mem::replace`,
-  /// for any field without a `Default` bound. Opt-in everywhere; `const` when requested.
+  /// for any field without a `Default` bound. Opt-in everywhere; `const` when requested. Borrows
+  /// the field by mutable reference, so rustc refuses it on a `#[repr(packed)]` struct (E0793).
   ReplaceSpec, Family::Replace.word()
 }
 

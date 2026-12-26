@@ -140,8 +140,8 @@ use vitrina_codegen::ItemModel;
 /// | `with` | `fn with_x(self, v: T) -> Self` |
 /// | `clear` | `fn clear_x(&mut self) -> &mut Self`, which assigns `Default::default()` |
 /// | `update` | `fn update_x(&mut self, f: impl FnOnce(&mut T)) -> &mut Self` |
-/// | `take` | `fn take_x(&mut self) -> T`, through `core::mem::take` |
-/// | `replace` | `fn replace_x(&mut self, v: T) -> T`, through `core::mem::replace`, with no `Default` bound; `const` when asked |
+/// | `take` | `fn take_x(&mut self) -> T`, through `core::mem::take`; borrows the field (refused on `#[repr(packed)]` structs, E0793) |
+/// | `replace` | `fn replace_x(&mut self, v: T) -> T`, through `core::mem::replace`, with no `Default` bound; `const` when asked; borrows the field (refused on `#[repr(packed)]` structs, E0793) |
 ///
 /// `set` and `with` take these options as well: `type = A` with `fn = f`, to take an `A` and
 /// convert it; `into`, to take `impl Into<T>`; `try_into`, to take any `TryInto<T>` and return a

@@ -140,8 +140,8 @@ use vitrina_codegen::ItemModel;
 /// | `with` | `fn with_x(self, v: T) -> Self` |
 /// | `clear` | `fn clear_x(&mut self) -> &mut Self`, which assigns `Default::default()` |
 /// | `update` | `fn update_x(&mut self, f: impl FnOnce(&mut T)) -> &mut Self` |
-/// | `take` | `fn take_x(&mut self) -> T`, through `core::mem::take` |
-/// | `replace` | `fn replace_x(&mut self, v: T) -> T`, through `core::mem::replace`, with no `Default` bound; `const` when asked |
+/// | `take` | `fn take_x(&mut self) -> T`, through `core::mem::take`; borrows the field (refused on `#[repr(packed)]` structs, E0793) |
+/// | `replace` | `fn replace_x(&mut self, v: T) -> T`, through `core::mem::replace`, with no `Default` bound; `const` when asked; borrows the field (refused on `#[repr(packed)]` structs, E0793) |
 ///
 /// `set` and `with` take these options as well: `type = A` with `fn = f`, to take an `A` and
 /// convert it; `into`, to take `impl Into<T>`; `try_into`, to take any `TryInto<T>` and return a
@@ -490,7 +490,9 @@ use vitrina_codegen::ItemModel;
 /// those lint settings; arbitrary combinations are not guaranteed to compile.
 ///
 /// At field level, `default` is `Default::default()`, `default = path` calls `path()`, and
-/// `default(value = expr)` is the expression.
+/// `default(value = expr)` is the expression. Two fields with an inferred default whose types
+/// differ in nothing but a lifetime, such as `Vec<&'a str, A>` and `Vec<&'b str, A>`, are refused
+/// by rustc (E0283); give them one lifetime, or write the `Default` by hand.
 ///
 /// ```
 /// # extern crate vitrina_runtime as vitrina;
@@ -834,9 +836,10 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 ///
 /// An item that is not an enum; a variant with braces and no field; `#[non_exhaustive]` on a variant
 /// with named fields; a visibility on a variant or on a field of one that gets a struct;
-/// `#[variant(...)]` on a unit or a tuple variant; an option it does not know; and a struct named
-/// like the enum, like a type or const parameter of it, or like another of the structs, unless their
-/// variants are under different `cfg`s.
+/// `#[variant(...)]` on a unit or a tuple variant; an option it does not know; a type parameter
+/// with the enum's own name where a field of a generated struct names `Self`; and a struct named
+/// like the enum, like a type or const parameter of it, or like another of the structs, unless
+/// their variants are under different `cfg`s.
 ///
 /// # What to know
 ///

@@ -65,9 +65,9 @@ impl<A: ::core::alloc::Allocator> S<A> {
     /// Takes `fills` out, leaving its default value.
     pub fn take_fills(&mut self) -> Vec<u32, A>
     where
-        Vec<u32, A>: ::core::default::Default,
+        Vec<u32, A>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.fills)
+        <Vec<u32, A> as ::vitrina::__private::TakeDefault>::take_default(&mut self.fills)
     }
     /// Replaces `fills` with `value`, returning the previous value.
     pub fn replace_fills(&mut self, __vitrina_value: Vec<u32, A>) -> Vec<u32, A> {
@@ -179,9 +179,12 @@ impl<A: ::core::alloc::Allocator> S<A> {
     /// Takes `qualified` out, leaving its default value.
     pub fn take_qualified(&mut self) -> std::vec::Vec<u16, A>
     where
-        std::vec::Vec<u16, A>: ::core::default::Default,
+        std::vec::Vec<u16, A>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.qualified)
+        <std::vec::Vec<
+            u16,
+            A,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.qualified)
     }
     /// Appends `value` to `qualified`.
     pub fn qualified_push(

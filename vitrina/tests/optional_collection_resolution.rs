@@ -282,9 +282,15 @@ fn option_inherent_methods_retain_precedence() {
 
   let owned_or: usize = Some(CustomSeq { items: vec![1] }).map_or(0, |c| c.items.len());
   assert_eq!(owned_or, 1);
-  let owned_or_else: usize =
-    Some(CustomSeq { items: vec![1, 2] }).map_or_else(|| 0, |c| c.items.len());
-  assert_eq!(owned_or_else, 2);
+  let mut fallback_runs = 0_usize;
+  let owned_or_else: usize = Some(CustomSeq { items: vec![1, 2] }).map_or_else(
+    || {
+      fallback_runs += 1;
+      0
+    },
+    |c| c.items.len(),
+  );
+  assert_eq!((owned_or_else, fallback_runs), (2, 0));
 
   let mut to_take: Option<CustomSeq> = Some(CustomSeq { items: vec![7] });
   let taken: Option<CustomSeq> = to_take.take();
@@ -598,7 +604,18 @@ mod wildcard_copy_option_resolution {
     );
     assert_eq!(seq_ref.map(|v: CopySeq| v.len), Some(1));
     assert_eq!(seq_ref.map_or(0, |v: CopySeq| v.len), 1);
-    assert_eq!(seq_ref.map_or_else(|| 0, |v: CopySeq| v.len), 1);
+    let mut seq_fallback = 0_usize;
+    assert_eq!(
+      seq_ref.map_or_else(
+        || {
+          seq_fallback += 1;
+          0
+        },
+        |v: CopySeq| v.len
+      ),
+      1
+    );
+    assert_eq!(seq_fallback, 0);
     assert!(seq_ref.is_some_and(|v: CopySeq| v.len == 1));
     assert!(seq_ref.is_none_or(|v: CopySeq| v.len == 1));
 
@@ -614,7 +631,18 @@ mod wildcard_copy_option_resolution {
     );
     assert_eq!(map_ref.map(|v: CopyMap| v.len), Some(1));
     assert_eq!(map_ref.map_or(0, |v: CopyMap| v.len), 1);
-    assert_eq!(map_ref.map_or_else(|| 0, |v: CopyMap| v.len), 1);
+    let mut map_fallback = 0_usize;
+    assert_eq!(
+      map_ref.map_or_else(
+        || {
+          map_fallback += 1;
+          0
+        },
+        |v: CopyMap| v.len
+      ),
+      1
+    );
+    assert_eq!(map_fallback, 0);
     assert!(map_ref.is_some_and(|v: CopyMap| v.len == 1));
     assert!(map_ref.is_none_or(|v: CopyMap| v.len == 1));
 
@@ -629,7 +657,18 @@ mod wildcard_copy_option_resolution {
     );
     assert_eq!(set_ref.map(|v: CopySet| v.len), Some(1));
     assert_eq!(set_ref.map_or(0, |v: CopySet| v.len), 1);
-    assert_eq!(set_ref.map_or_else(|| 0, |v: CopySet| v.len), 1);
+    let mut set_fallback = 0_usize;
+    assert_eq!(
+      set_ref.map_or_else(
+        || {
+          set_fallback += 1;
+          0
+        },
+        |v: CopySet| v.len
+      ),
+      1
+    );
+    assert_eq!(set_fallback, 0);
     assert!(set_ref.is_some_and(|v: CopySet| v.len == 1));
     assert!(set_ref.is_none_or(|v: CopySet| v.len == 1));
   }

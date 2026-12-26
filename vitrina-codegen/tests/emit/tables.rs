@@ -1924,9 +1924,9 @@ fn tuple_elements_bound_only_the_part_that_can_be_unsized() {
 
 #[test]
 fn table_take_goes_through_the_runtime_helper() {
-  // `take` on a `map` or `members` field asks for `TakeDefault`, whose one impl covers every
-  // `T: Default`, so its clause never repeats the item's own `Default` predicate: written out
-  // twice, `fn(&str)` makes them two candidates (E0283). A `vec` field takes as 0.1.0 does.
+  // `take` on a `map`, `members`, or generic `vec` field asks for `TakeDefault`, whose one impl
+  // covers every `T: Default`, so its clause never repeats the item's own `Default` predicate:
+  // written out twice, `fn(&str)` makes them two candidates (E0283).
   let entries = map_field(
     named("entries", "BTreeMap<K, fn(&str)>"),
     MapShape::new().with_singular(ident("entry")),
@@ -1957,6 +1957,7 @@ fn table_take_goes_through_the_runtime_helper() {
   for (method, storage) in [
     ("take_entries", "BTreeMap<K,fn(&str)>"),
     ("take_members", "BTreeSet<(K,fn(&str))>"),
+    ("take_items", "Vec<K>"),
   ] {
     let compact = method_text(&text, method);
     assert!(
@@ -1972,9 +1973,6 @@ fn table_take_goes_through_the_runtime_helper() {
     "concrete storage carries no clause"
   );
   assert!(fixed.contains("::vitrina::__private::TakeDefault>::take_default("));
-  let items = method_text(&text, "take_items");
-  assert!(items.contains("Vec<K>:::core::default::Default"));
-  assert!(items.contains("::core::mem::take("));
 }
 
 #[test]

@@ -9,6 +9,23 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+## 0.1.6 (2026-12-26)
+
+- `skip(replace)` now skips both `Family::Replace` and the `replace` row of `option_vec`,
+  `option_map` and `option_members`, fixing a 0.1.5 regression where `skip(replace)` still emitted
+  optional-collection `replace` methods.
+- Generic `vec` `take` methods now route through `vitrina::__private::TakeDefault` (matching `map`
+  and `members`), avoiding `E0283` when a type already carries a matching `Default` bound over
+  lifetimes.
+- `#[vitrina::variants]`:
+  - One-segment expression paths now mark const parameters alone, rather than mistaking a constant
+    in scope for an identically named type parameter.
+  - Refuses a type parameter sharing the enum's own name when a generated struct rewrites `Self` in
+    a field type.
+- Docs: noted that `replace` and `take` borrow the field on `#[repr(packed)]` structs (E0793),
+  documented the `E0283` limit on two inferred-default fields differing only in lifetimes, and
+  qualified the 0.1.5 `allocator_api` optional-viewer inference note.
+
 ## 0.1.5 (2026-12-25)
 
 - Feature `allocator_api` on `vitrina` (off by default; requires Rust 1.100 for
@@ -22,7 +39,9 @@ request, and `release.yml` publishes the released section as the GitHub Release 
     second `A: core::alloc::Allocator` type parameter on their `view*` methods when `allocator_api`
     is enabled. Note: explicit turbofish calls such as `SliceViewer::view::<T>(&SliceViewer, v)`
     will need the allocator type argument when `allocator_api` is enabled anywhere in the dependency
-    graph; inferred calls and generated getters are unaffected.
+    graph; inferred calls whose argument names its type and generated getters are unaffected, while
+    untyped calls such as `OptionSliceViewer.view(&None)` (and its three optional-viewer siblings)
+    need a typed argument such as `&None::<Vec<u8>>`.
   - With `allocator_api` disabled, generated tokens and signatures are unchanged.
 - `Family::Replace`, the opt-in type-blind `replace` family: `fn replace_<stem>(&mut self, value: T) -> T`
   through `core::mem::replace`, with no `Default` bound and `const` support when requested.

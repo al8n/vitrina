@@ -30,8 +30,9 @@
 //! lifetime included.
 //!
 //! Two limits belong to the language. A getter that takes a reference is refused by rustc on a
-//! `#[repr(packed)]` struct (E0793), so such a struct takes `by = copy`; and `into_x` moves out of
-//! `self`, which a type with a `Drop` impl refuses (E0509).
+//! `#[repr(packed)]` struct (E0793), so such a struct takes `by = copy`; `replace` and `take`
+//! borrow the field through `&mut self.x` as well, so rustc refuses them on a packed struct too
+//! (E0793). And `into_x` moves out of `self`, which a type with a `Drop` impl refuses (E0509).
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 

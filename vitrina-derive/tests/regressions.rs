@@ -471,3 +471,60 @@ fn grouped_self_imports_and_deprecated_initializer_helpers_work_via_derive() {
   assert_eq!(def.by_path(), 40);
   assert_eq!(def.converted(), 7);
 }
+
+#[derive(View)]
+#[view(option_vec(replace), option_map(replace), option_members(replace))]
+pub struct SkipReplaceFilter {
+  #[view(option_vec, skip(replace))]
+  tags: Option<Vec<u8>>,
+  #[view(option_map, skip(replace))]
+  scores: Option<std::collections::BTreeMap<u8, u8>>,
+  #[view(option_members, skip(replace))]
+  flags: Option<std::collections::BTreeSet<u8>>,
+}
+
+trait SkipReplaceExt {
+  fn tags_replace(&mut self, _: Vec<u8>) -> Option<Vec<u8>> {
+    None
+  }
+
+  fn scores_replace(
+    &mut self,
+    _: std::collections::BTreeMap<u8, u8>,
+  ) -> Option<std::collections::BTreeMap<u8, u8>> {
+    None
+  }
+
+  fn flags_replace(
+    &mut self,
+    _: std::collections::BTreeSet<u8>,
+  ) -> Option<std::collections::BTreeSet<u8>> {
+    None
+  }
+}
+
+impl SkipReplaceExt for SkipReplaceFilter {}
+
+#[test]
+fn skip_replace_does_not_emit_optional_collection_replace_methods() {
+  let mut filter = SkipReplaceFilter {
+    tags: Some(vec![1]),
+    scores: Some(std::collections::BTreeMap::from([(1, 10)])),
+    flags: Some(std::collections::BTreeSet::from([7])),
+  };
+
+  assert_eq!(filter.tags_replace(vec![2]), None);
+  assert_eq!(filter.tags(), Some(&[1][..]));
+
+  assert_eq!(
+    filter.scores_replace(std::collections::BTreeMap::from([(2, 20)])),
+    None
+  );
+  assert_eq!(filter.scores().unwrap().get(&1), Some(&10));
+
+  assert_eq!(
+    filter.flags_replace(std::collections::BTreeSet::from([9])),
+    None
+  );
+  assert!(filter.flags().unwrap().contains(&7));
+}

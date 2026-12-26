@@ -56,4 +56,10 @@ enum Twice {
   B { b: u8 },
 }
 
+#[variants]
+enum SelfHidden<SelfHidden> {
+  Leaf(SelfHidden),
+  Link { next: Box<Self> },
+}
+
 fn main() {}

@@ -538,9 +538,10 @@ fn maybe(
 
 /// Emits `take_x`.
 ///
-/// A `map` or `members` field takes through the runtime's `TakeDefault`, whose one impl covers
-/// every `T: Default`, so that the method's clause never repeats a `Default` predicate that the
-/// item states in another spelling of the field's type. Every other field takes as 0.1.0 does.
+/// A `map`, `members`, or generic `vec` field takes through the runtime's `TakeDefault`, whose
+/// one impl covers every `T: Default`, so that the method's clause never repeats a `Default`
+/// predicate that the item states in another spelling of the field's type. Concrete `vec` fields
+/// and every other field take as 0.1.0 does.
 fn take(
   cx: &FieldCx<'_>,
   names: &mut Registry,
@@ -553,12 +554,15 @@ fn take(
     cx.field.shape(),
     FieldShape::Map(_) | FieldShape::Members(_)
   );
+  let generic_vec =
+    matches!(cx.field.shape(), FieldShape::Vec(_)) && cx.field.mentions_generic(cx.item.generics);
+  let use_take_default = table || generic_vec;
   let take_default = {
     let c = cx.item.crate_path;
     quote!(#c::__private::TakeDefault)
   };
-  if table {
-    if cx.field.names_item_param(cx.item.generics) {
+  if use_take_default {
+    if generic_vec || cx.field.names_item_param(cx.item.generics) {
       let subject = predicate_subject(ty);
       predicates.push(quote!(#subject: #take_default));
     }
@@ -566,7 +570,7 @@ fn take(
     let subject = predicate_subject(ty);
     predicates.push(quote!(#subject: ::core::default::Default));
   }
-  let body = if table {
+  let body = if use_take_default {
     cx.ref_body(
       true,
       |place| quote!(<#ty as #take_default>::take_default(#place)),

@@ -250,3 +250,52 @@ fn it_works_on_an_enum_in_a_function() {
   let Local::Named(named) = Local::Named(Named::new(4));
   assert_eq!(named.value(), 4);
 }
+
+#[test]
+fn value_path_beside_same_named_type_param_omits_unused_param() {
+  const N: usize = 4;
+
+  #[vitrina::variants]
+  #[allow(dead_code)]
+  enum Packet<N> {
+    Fixed {
+      #[view(get(by = ref))]
+      bytes: [u8; N],
+    },
+    Other(N),
+  }
+
+  let packet: Packet<u16> = Packet::Fixed(Fixed::new([1, 2, 3, 4]));
+  assert!(matches!(packet, Packet::Fixed(fixed) if fixed.bytes() == &[1, 2, 3, 4]));
+}
+
+#[test]
+fn mutually_exclusive_cfg_fields_using_param_compile() {
+  #[vitrina::variants]
+  #[allow(dead_code)]
+  enum Event<T> {
+    Progress {
+      id: u64,
+      #[cfg(unix)]
+      #[view(get(by = ref))]
+      detail: T,
+      #[cfg(not(unix))]
+      #[view(get(by = ref))]
+      detail: T,
+    },
+    Split {
+      #[cfg(test)]
+      #[view(get(by = ref))]
+      active: T,
+      #[cfg(not(test))]
+      #[view(get(by = ref))]
+      inactive: T,
+    },
+    Done(T),
+  }
+
+  let event = Event::Progress(Progress::new(1, 42_u8));
+  assert!(matches!(event, Event::Progress(p) if p.id() == 1 && *p.detail() == 42));
+  let split = Event::Split(Split::new(7_u8));
+  assert!(matches!(split, Event::Split(s) if *s.active() == 7));
+}

@@ -31,7 +31,7 @@ pub struct KeyCtx<C: ?Sized>(core::marker::PhantomData<*const C>);
 /// Distinguishes a map's value constraints from its key constraints.
 pub struct ValueCtx<C: ?Sized>(core::marker::PhantomData<*const C>);
 
-/// Takes a `map` or `members` field out and leaves its default in its place.
+/// Takes a `map`, `members`, or generic `vec` field out and leaves its default in its place.
 ///
 /// Its one impl covers every `T: Default`. A generated `take` asks for this trait rather than for
 /// `Default`, so its clause never repeats a `Default` predicate that the item states in another

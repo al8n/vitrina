@@ -59,11 +59,21 @@ pub(crate) fn option_set_row_from_word(word: &str) -> Option<OptionSetRow> {
 
 /// Looks up a struct `skip(...)` argument: one of the 17 field families, or the row of each table
 /// that has the key. A family wins where a key shares its spelling: `with` is `Family::With`, `get`
-/// is `Family::Get`, `take` is `Family::Take` and `replace` is `Family::Replace`. A key that
+/// is `Family::Get` and `take` is `Family::Take`; `replace` names both `Family::Replace` and the
+/// `replace` rows of `option_vec`, `option_map` and `option_members`, while table-qualified
+/// switches (`option_vec(replace = false)`, `vec(replace = false)`) stay independent. A key that
 /// several tables share, such as `insert`, names the row of each of them, and a field reaches the
 /// row of its own table. An unknown word gives no family.
 pub(crate) fn skip_families_from_word(word: &str) -> Vec<Family> {
   if let Some(family) = family_from_word(word) {
+    if family == Family::Replace {
+      return vec![
+        Family::Replace,
+        Family::OptionVec(OptionVecRow::Replace),
+        Family::OptionMap(OptionMapRow::Replace),
+        Family::OptionMembers(OptionSetRow::Replace),
+      ];
+    }
     return vec![family];
   }
   vec_key_from_word(word)

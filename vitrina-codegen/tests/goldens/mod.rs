@@ -100,7 +100,7 @@ mod getter_by_ref_by_copy_pinned {
   }
 
   const fn data_len(s: &S) -> usize {
-    s.data().as_slice().len() + s.data_slice().len()
+    s.data().len() + s.data_slice().len()
   }
 
   const fn label_bytes(s: &S) -> usize {
@@ -278,10 +278,7 @@ mod view_roles_apply_to_all_four_shapes {
   include!("view_roles_apply_to_all_four_shapes.rs");
 
   const fn references(s: &mut S) -> usize {
-    s.by_ref_ref().as_slice().len()
-      + s.by_ref().as_slice().len()
-      + s.by_ref_mut().as_slice().len()
-      + s.by_ref_ref_mut().as_slice().len()
+    s.by_ref_ref().len() + s.by_ref().len() + s.by_ref_mut().len() + s.by_ref_ref_mut().len()
   }
 
   const fn copies(s: &mut S) -> u32 {

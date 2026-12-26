@@ -33,9 +33,11 @@ pub enum Family {
   MaybeWith,
   /// `without`: the consuming clearer, `without_x(self)`.
   Without,
-  /// `take`: `take_x(&mut self)`, through `core::mem::take`.
+  /// `take`: `take_x(&mut self)`, through `core::mem::take` (borrows the field, so rustc refuses
+  /// it on `#[repr(packed)]` structs, E0793).
   Take,
-  /// `replace`: `replace_x(&mut self, v)`, through `core::mem::replace`.
+  /// `replace`: `replace_x(&mut self, v)`, through `core::mem::replace` (borrows the field, so
+  /// rustc refuses it on `#[repr(packed)]` structs, E0793).
   Replace,
   /// `toggle`: `toggle_x(&mut self)`, for a `bool`.
   Toggle,

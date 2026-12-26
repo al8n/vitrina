@@ -100,7 +100,7 @@ fn allocator_renamed_concrete_and_phantom() {
   let text = golden("allocator_renamed_param", &renamed);
   assert!(text.contains("impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc>"));
   assert!(text.contains("pub fn take_items(&mut self) -> Vec<u32, Alloc>"));
-  assert!(text.contains("Vec<u32, Alloc>: ::core::default::Default"));
+  assert!(text.contains("Vec<u32, Alloc>: ::vitrina::__private::TakeDefault"));
 
   // Concrete allocator `Lane` with `take = false, replace`.
   let concrete_fills = with_families(

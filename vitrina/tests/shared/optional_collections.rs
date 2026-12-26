@@ -1373,7 +1373,18 @@ mod msrv_wildcard_copy_option_resolution {
       Some(core::mem::size_of::<CopySet>())
     );
     assert_eq!(xs.map_or(0, |v: CopySet| v.1), 1);
-    assert_eq!(xs.map_or_else(|| 0, |v: CopySet| v.1), 1);
+    let mut fallback_runs = 0_usize;
+    assert_eq!(
+      xs.map_or_else(
+        || {
+          fallback_runs += 1;
+          0
+        },
+        |v: CopySet| v.1
+      ),
+      1
+    );
+    assert_eq!(fallback_runs, 0);
     assert!(xs.is_some_and(|v: CopySet| v.1 == 1));
     assert!(xs.is_none_or(|v: CopySet| v.1 == 1));
   }

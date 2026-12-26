@@ -312,9 +312,9 @@ where
     /// Takes `items` out, leaving its default value.
     pub fn take_items(&mut self) -> Vec<K>
     where
-        Vec<K>: ::core::default::Default,
+        Vec<K>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.items)
+        <Vec<K> as ::vitrina::__private::TakeDefault>::take_default(&mut self.items)
     }
     /// Appends `value` to `items`.
     pub fn items_push(&mut self, __vitrina_value: ::vitrina::Item<Vec<K>>) -> &mut Self {

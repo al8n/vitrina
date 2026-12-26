@@ -263,6 +263,41 @@ fn generics_without_self(item: &ItemEnum) -> Generics {
   generics
 }
 
+fn contains_self(tokens: TokenStream) -> bool {
+  tokens.into_iter().any(|token| match token {
+    TokenTree::Ident(ident) => ident == "Self",
+    TokenTree::Group(group) => contains_self(group.stream()),
+    TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+  })
+}
+
+/// Refuses an enum that declares a type parameter with the enum's own name when a field of a
+/// generated struct names `Self`: rewriting `Self` into the struct would refer to the parameter
+/// instead of the enum (E0109).
+pub(crate) fn check_variant_self_hidden_by_param(item: &ItemEnum) -> Result<(), ModelError> {
+  let Some(type_param) = item
+    .generics
+    .type_params()
+    .find(|param| param.ident.unraw() == item.ident.unraw())
+  else {
+    return Ok(());
+  };
+  let has_field_self = item.variants.iter().any(|variant| match &variant.fields {
+    Fields::Named(fields) => fields
+      .named
+      .iter()
+      .any(|field| contains_self(field.ty.to_token_stream())),
+    Fields::Unnamed(_) | Fields::Unit => false,
+  });
+  if has_field_self {
+    return Err(ModelError::new(
+      crate::Site::item(),
+      crate::Rule::VariantSelfHiddenByParam(type_param.ident.clone()),
+    ));
+  }
+  Ok(())
+}
+
 /// The generics of a struct with `fields`: the parameters its fields use, since rustc refuses one
 /// that no field uses, and of their bounds, defaults and predicates those that name no other
 /// parameter.
@@ -404,6 +439,13 @@ impl<'g> Uses<'g> {
     });
   }
 
+  fn mark_const(&mut self, ident: &Ident) {
+    self.mark(|param| match param {
+      GenericParam::Const(param) => param.ident.unraw() == ident.unraw(),
+      GenericParam::Lifetime(_) | GenericParam::Type(_) => false,
+    });
+  }
+
   /// Marks the parameter that `ident` names as the first segment of a path. A const parameter is
   /// a value, which no path goes on from.
   fn mark_path_head(&mut self, ident: &Ident, goes_on: bool) {
@@ -418,6 +460,21 @@ impl<'g> Uses<'g> {
 impl<'ast> Visit<'ast> for Uses<'_> {
   fn visit_lifetime(&mut self, lifetime: &'ast Lifetime) {
     self.mark_lifetime(&lifetime.ident);
+  }
+
+  fn visit_expr_path(&mut self, expr: &'ast syn::ExprPath) {
+    if expr.qself.is_none() && expr.path.leading_colon.is_none() && expr.path.segments.len() == 1 {
+      for attr in &expr.attrs {
+        self.visit_attribute(attr);
+      }
+      let segment = &expr.path.segments[0];
+      if segment.arguments.is_empty() {
+        self.mark_const(&segment.ident);
+      }
+      self.visit_path_arguments(&segment.arguments);
+      return;
+    }
+    visit::visit_expr_path(self, expr);
   }
 
   fn visit_path(&mut self, path: &'ast Path) {

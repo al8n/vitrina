@@ -541,3 +541,23 @@ fn defaulted_allocator_fields_infer_global_without_turbofish() {
     "expected Global-backed push to count as a global allocation"
   );
 }
+
+#[derive(View)]
+struct Callbacks<A: Allocator>
+where
+  Vec<fn(&str), A>: Default,
+{
+  #[view(vec)]
+  hooks: Vec<fn(&str), A>,
+}
+
+#[test]
+fn generic_vec_take_does_not_repeat_higher_ranked_default_bound() {
+  fn noop(_: &str) {}
+  let mut callbacks = Callbacks {
+    hooks: vec![noop as fn(&str)],
+  };
+  let taken = callbacks.take_hooks();
+  assert_eq!(taken.len(), 1);
+  assert!(callbacks.hooks().is_empty());
+}

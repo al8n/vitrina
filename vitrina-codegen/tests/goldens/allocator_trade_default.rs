@@ -34,9 +34,9 @@ impl<A: ::core::alloc::Allocator> Trade<A> {
     /// Takes `fills` out, leaving its default value.
     pub fn take_fills(&mut self) -> Vec<u32, A>
     where
-        Vec<u32, A>: ::core::default::Default,
+        Vec<u32, A>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.fills)
+        <Vec<u32, A> as ::vitrina::__private::TakeDefault>::take_default(&mut self.fills)
     }
     /// Appends `value` to `fills`.
     pub fn push_fill(

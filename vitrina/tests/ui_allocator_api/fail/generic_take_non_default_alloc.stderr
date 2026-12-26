@@ -1,4 +1,4 @@
-error[E0277]: the trait bound `Vec<u32, Lane>: Default` is not satisfied
+error[E0277]: the trait bound `Vec<u32, Lane>: vitrina::__private::TakeDefault` is not satisfied
   --> tests/ui_allocator_api/fail/generic_take_non_default_alloc.rs:32:13
    |
 32 |   let _ = g.take_fills();
@@ -6,6 +6,7 @@ error[E0277]: the trait bound `Vec<u32, Lane>: Default` is not satisfied
    |
 help: the trait `Default` is implemented for `Vec<T>`
   --> $RUST/alloc/src/vec/mod.rs
+   = note: required for `Vec<u32, Lane>` to implement `vitrina::__private::TakeDefault`
 note: required by a bound in `GenericLane::<A>::take_fills`
   --> tests/ui_allocator_api/fail/generic_take_non_default_alloc.rs:22:10
    |

@@ -16,9 +16,12 @@ impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc> {
     /// Takes `items` out, leaving its default value.
     pub fn take_items(&mut self) -> Vec<u32, Alloc>
     where
-        Vec<u32, Alloc>: ::core::default::Default,
+        Vec<u32, Alloc>: ::vitrina::__private::TakeDefault,
     {
-        ::core::mem::take(&mut self.items)
+        <Vec<
+            u32,
+            Alloc,
+        > as ::vitrina::__private::TakeDefault>::take_default(&mut self.items)
     }
     /// Replaces `items` with `value`, returning the previous value.
     pub fn replace_items(

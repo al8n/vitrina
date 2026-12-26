@@ -5031,4 +5031,42 @@ fn indexed_default_triggers_only_when_predicates_can_collide() {
     ),
     "{text}"
   );
+
+  // Elided return lifetime borrowing an explicit input lifetime is not higher-ranked.
+  let elided_ret = model(vec![named("cb", "(T, Option<fn(&'a T) -> &T>)")])
+    .with_generics(parse_quote!(<'a, T>))
+    .with_defaults(no_getters())
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
+  let text = compact(elided_ret.emit_impls().unwrap());
+  assert!(
+    text.contains("(T,Option<fn(&'aT)->&T>):::core::default::Default"),
+    "{text}"
+  );
+  assert!(!text.contains("PhantomData<[();"), "{text}");
+
+  // A nested higher-ranked signature inside a return type is still detected.
+  let nested_ret = model(vec![named("cb", "Option<fn(&'a T) -> fn(&T)>")])
+    .with_generics(parse_quote!(<'a, T>))
+    .with_defaults(no_getters())
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
+  let text = compact(nested_ret.emit_impls().unwrap());
+  assert!(
+    text.contains(
+      "(::core::marker::PhantomData<[();0]>,Option<fn(&'aT)->fn(&T)>):::core::default::Default"
+    ),
+    "{text}"
+  );
+
+  // Deeply nested function types inside a type macro scan in linear time.
+  let mut deep = String::from("u8");
+  for _ in 0..40 {
+    deep = format!("fn({deep})");
+  }
+  let deep_ty = format!("Option<(T, identity!({deep}))>");
+  let deep_macro = model(vec![named("deep", &deep_ty)])
+    .with_generics(parse_quote!(<T>))
+    .with_defaults(no_getters())
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
+  let text = compact(deep_macro.emit_impls().unwrap());
+  assert!(!text.contains("PhantomData<[();"), "{text}");
 }

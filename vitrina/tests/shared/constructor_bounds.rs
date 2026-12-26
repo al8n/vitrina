@@ -1788,6 +1788,80 @@ mod field_default_lifetimes {
     right: [Option<&'b T>; width()],
   }
 
+  macro_rules! identity_ty {
+    ($t:ty) => {
+      $t
+    };
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new, default(fields))]
+  struct ElidedCallbackReturnWithSibling<'a, T> {
+    #[view(default)]
+    first: (T, Option<fn(&'a T) -> &T>),
+    #[view(default(value = Some(Default::default())))]
+    second: Option<(T, Option<fn(&'a T) -> &T>)>,
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new, default(fields))]
+  struct ElidedDynFnReturnWithSibling<'a, T> {
+    #[view(default)]
+    first: (T, Option<Box<dyn Fn(&'a T) -> &T + 'a>>),
+    #[view(default(value = Some(Default::default())))]
+    second: Option<(T, Option<Box<dyn Fn(&'a T) -> &T + 'a>>)>,
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new, default(fields))]
+  struct DeepNestedFnMacro<T> {
+    #[view(default)]
+    deep: Option<(
+      T,
+      identity_ty!(
+        fn(
+          fn(
+            fn(
+              fn(
+                fn(
+                  fn(
+                    fn(
+                      fn(
+                        fn(
+                          fn(
+                            fn(
+                              fn(
+                                fn(
+                                  fn(
+                                    fn(
+                                      fn(
+                                        fn(
+                                          fn(
+                                            fn(
+                                              fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(fn(u8))))))))))))),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      ),
+    )>,
+  }
+
   #[derive(View)]
   #[view(skip(get), view = none, new)]
   struct MacroColonLifetime<'a, 'b, T> {
@@ -1913,6 +1987,35 @@ mod field_default_lifetimes {
       (macro_lt.anchor, macro_lt.left, macro_lt.right),
       ((&(), &()), ("", 0), ("", 0))
     );
+
+    let cb_ret = ElidedCallbackReturnWithSibling::<u32>::new();
+    assert_eq!((cb_ret.first.0, cb_ret.first.1.is_none()), (0, true));
+    assert_eq!(
+      cb_ret.second.map(|(v, f)| (v, f.is_none())),
+      Some((0, true))
+    );
+    let cb_ret_def: ElidedCallbackReturnWithSibling<'_, u32> = Default::default();
+    assert_eq!(
+      cb_ret_def.second.map(|(v, f)| (v, f.is_none())),
+      Some((0, true))
+    );
+
+    let dyn_ret = ElidedDynFnReturnWithSibling::<u32>::new();
+    assert_eq!((dyn_ret.first.0, dyn_ret.first.1.is_none()), (0, true));
+    assert_eq!(
+      dyn_ret.second.map(|(v, f)| (v, f.is_none())),
+      Some((0, true))
+    );
+    let dyn_ret_def: ElidedDynFnReturnWithSibling<'_, u32> = Default::default();
+    assert_eq!(
+      dyn_ret_def.second.map(|(v, f)| (v, f.is_none())),
+      Some((0, true))
+    );
+
+    let deep = DeepNestedFnMacro::<u32>::new();
+    assert!(deep.deep.is_none());
+    let deep_def: DeepNestedFnMacro<u32> = Default::default();
+    assert!(deep_def.deep.is_none());
 
     let g = HigherRankedWhere::<u32>::new();
     assert_eq!((g.hooks, g.tag), (HookBox(PhantomData), 1));

@@ -472,10 +472,58 @@ pub(super) fn has_higher_ranked_lifetime(ty: &Type) -> bool {
     found: bool,
   }
 
+  fn is_fn_like(token: Option<&TokenTree>) -> bool {
+    matches!(
+      token,
+      Some(TokenTree::Ident(id))
+        if matches!(
+          id.to_string().as_str(),
+          "fn" | "Fn" | "FnMut" | "FnOnce" | "AsyncFn" | "AsyncFnMut" | "AsyncFnOnce"
+        )
+    )
+  }
+
   fn tokens_have_hrtb(tokens: TokenStream, in_hrtb_scope: bool) -> bool {
     let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+    let mut angle_depth: usize = 0;
+    let mut return_angle_depth: Option<usize> = None;
     for (index, token) in tokens.iter().enumerate() {
+      let active_scope = in_hrtb_scope && return_angle_depth.is_none();
       match token {
+        TokenTree::Punct(p)
+          if p.as_char() == '-'
+            && p.spacing() == Spacing::Joint
+            && matches!(tokens.get(index + 1), Some(TokenTree::Punct(q)) if q.as_char() == '>') =>
+        {
+          if return_angle_depth.is_none() {
+            return_angle_depth = Some(angle_depth);
+          }
+        }
+        TokenTree::Punct(p) if p.as_char() == '<' => {
+          angle_depth += 1;
+        }
+        TokenTree::Punct(p) if p.as_char() == '>' => {
+          let prev_arrow_or_fat = index > 0
+            && matches!(
+              tokens.get(index - 1),
+              Some(TokenTree::Punct(q))
+                if (q.as_char() == '-' || q.as_char() == '=') && q.spacing() == Spacing::Joint
+            );
+          if !prev_arrow_or_fat {
+            angle_depth = angle_depth.saturating_sub(1);
+            if return_angle_depth.is_some_and(|depth| angle_depth < depth) {
+              return_angle_depth = None;
+            }
+          }
+        }
+        TokenTree::Punct(p) if p.as_char() == ',' => {
+          if return_angle_depth.is_some_and(|depth| angle_depth <= depth) {
+            return_angle_depth = None;
+          }
+        }
+        TokenTree::Punct(p) if p.as_char() == ';' => {
+          return_angle_depth = None;
+        }
         TokenTree::Ident(id)
           if id == "for"
             && matches!(tokens.get(index + 1), Some(TokenTree::Punct(p)) if p.as_char() == '<')
@@ -483,20 +531,7 @@ pub(super) fn has_higher_ranked_lifetime(ty: &Type) -> bool {
         {
           return true;
         }
-        TokenTree::Ident(id)
-          if matches!(
-            id.to_string().as_str(),
-            "fn" | "Fn" | "FnMut" | "FnOnce" | "AsyncFn" | "AsyncFnMut" | "AsyncFnOnce"
-          ) && matches!(
-            tokens.get(index + 1),
-            Some(TokenTree::Group(group))
-              if group.delimiter() == Delimiter::Parenthesis
-                && tokens_have_hrtb(group.stream(), true)
-          ) =>
-        {
-          return true;
-        }
-        TokenTree::Punct(punct) if in_hrtb_scope && punct.as_char() == '&' => {
+        TokenTree::Punct(punct) if active_scope && punct.as_char() == '&' => {
           let prev_amp = index > 0
             && matches!(
               tokens.get(index - 1),
@@ -516,14 +551,24 @@ pub(super) fn has_higher_ranked_lifetime(ty: &Type) -> bool {
           }
         }
         TokenTree::Punct(punct)
-          if in_hrtb_scope
+          if active_scope
             && punct.as_char() == '\''
             && matches!(tokens.get(index + 1), Some(TokenTree::Ident(lt)) if lt == "_") =>
         {
           return true;
         }
-        TokenTree::Group(group) if tokens_have_hrtb(group.stream(), in_hrtb_scope) => {
-          return true;
+        TokenTree::Group(group) => {
+          let group_scope = if group.delimiter() == Delimiter::Parenthesis
+            && index > 0
+            && is_fn_like(tokens.get(index - 1))
+          {
+            true
+          } else {
+            active_scope
+          };
+          if tokens_have_hrtb(group.stream(), group_scope) {
+            return true;
+          }
         }
         _ => {}
       }
@@ -552,7 +597,13 @@ pub(super) fn has_higher_ranked_lifetime(ty: &Type) -> bool {
       }
       let prev = self.in_hrtb_scope;
       self.in_hrtb_scope = true;
-      visit::visit_type_fn_ptr(self, i);
+      for input in &i.inputs {
+        self.visit_type(&input.ty);
+      }
+      self.in_hrtb_scope = false;
+      if let syn::ReturnType::Type(_, ret) = &i.output {
+        self.visit_type(ret);
+      }
       self.in_hrtb_scope = prev;
     }
 
@@ -565,7 +616,13 @@ pub(super) fn has_higher_ranked_lifetime(ty: &Type) -> bool {
       }
       let prev = self.in_hrtb_scope;
       self.in_hrtb_scope = true;
-      visit::visit_parenthesized_generic_arguments(self, i);
+      for input in &i.inputs {
+        self.visit_type(&input.ty);
+      }
+      self.in_hrtb_scope = false;
+      if let syn::ReturnType::Type(_, ret) = &i.output {
+        self.visit_type(ret);
+      }
       self.in_hrtb_scope = prev;
     }
 

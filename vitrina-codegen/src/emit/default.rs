@@ -220,14 +220,14 @@ fn emit_fields_default(
         }
       }
       None => {
-        if options::uses_field_default(field_cx) {
+        if options::uses_indexed_default(field_cx) {
           cond_bounds.push(
             field_cx.raw_preds(),
-            [options::field_default_predicate(field_cx)],
+            [options::indexed_default_predicate(field_cx)],
           );
           planned.push((
             field_cx,
-            options::field_default_expr(field_cx),
+            options::indexed_default_expr(field_cx),
             false,
             TokenStream::new(),
           ));

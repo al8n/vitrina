@@ -18,10 +18,12 @@ request, and `release.yml` publishes the released section as the GitHub Release 
   and `members`), avoiding `E0283` when a type already carries a matching `Default` bound over
   lifetimes.
 - Inferred `Default` bounds and initialisers in `#[derive(View)]` (`Default` impls, constructors
-  and `default(fn)` helpers) now route through `vitrina::__private::FieldDefault<const I: usize>`
-  for generic-mentioning fields whose type names a lifetime anywhere, avoiding `E0283` when fields
-  differ only in lifetimes (such as `Vec<&'a str, A>` beside `Vec<&'b str, A>`) or when an item's
-  `where` clause repeats the bound. Lifetime-free fields keep `::core::default::Default`.
+  and `default(fn)` helpers) now use a phantom-indexed tuple
+  `(core::marker::PhantomData<[(); I]>, FieldTy): Default` when at least two generic-mentioning
+  fields with inferred defaults name a lifetime or when a field carries a higher-ranked lifetime,
+  avoiding `E0283` when fields differ only in lifetimes (such as `Vec<&'a str, A>` beside
+  `Vec<&'b str, A>`) or when an item's `where` clause repeats a higher-ranked bound, without adding
+  any new runtime helper trait. All other fields keep plain `FieldTy: Default`.
 - `#[vitrina::variants]`:
   - One-segment expression paths now mark const parameters alone, rather than mistaking a constant
     in scope for an identically named type parameter.

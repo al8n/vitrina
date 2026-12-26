@@ -123,8 +123,8 @@ pub(super) fn ctor_field_bounds(
     if let Some(default) = field.default() {
       let init = options::default_init(cx, default, in_const)?;
       init.push_bounds_into(&mut bounds, cx.raw_preds());
-    } else if options::uses_field_default(cx) {
-      bounds.push(cx.raw_preds(), [options::field_default_predicate(cx)]);
+    } else if options::uses_indexed_default(cx) {
+      bounds.push(cx.raw_preds(), [options::indexed_default_predicate(cx)]);
     } else if field.mentions_generic(model.generics()) {
       let subject = predicate_subject(cx.ty());
       bounds.push(cx.raw_preds(), [quote!(#subject: ::core::default::Default)]);
@@ -514,8 +514,8 @@ fn emit_one(
             }
           }
           None => (
-            if options::uses_field_default(cx) {
-              options::field_default_expr(cx)
+            if options::uses_indexed_default(cx) {
+              options::indexed_default_expr(cx)
             } else {
               quote!(::core::default::Default::default())
             },

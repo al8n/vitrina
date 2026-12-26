@@ -32,13 +32,18 @@ impl<T> S<T> {
 #[automatically_derived]
 impl<T> ::core::default::Default for S<T>
 where
-    (for<'a> fn(&'a T) -> &'a T): ::vitrina::__private::FieldDefault<0>,
+    (
+        ::core::marker::PhantomData<[(); 0]>,
+        for<'a> fn(&'a T) -> &'a T,
+    ): ::core::default::Default,
 {
     fn default() -> Self {
         Self {
-            callback: <for<'a> fn(
-                &'a T,
-            ) -> &'a T as ::vitrina::__private::FieldDefault<0>>::field_default(),
+            callback: <(
+                ::core::marker::PhantomData<[(); 0]>,
+                _,
+            ) as ::core::default::Default>::default()
+                .1,
         }
     }
 }

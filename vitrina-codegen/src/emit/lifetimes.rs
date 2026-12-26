@@ -368,10 +368,11 @@ fn angle_args_may_hide_lifetime(
 }
 
 /// Whether `ty` names a lifetime anywhere: a named one, `'static`, `'_`, one omitted behind `&`,
-/// or one inside `for<..>`, `fn(..)`, or `Fn(..)`. Expression loop labels (`'a: loop`, `break 'a`)
-/// are ignored; macro tokens are scanned for a non-label lifetime or single `&`.
+/// or one inside `for<..>`, `fn(..)`, or `Fn(..)`. Const expressions inside array lengths and
+/// const generic arguments are skipped; `Type::Macro` tokens are scanned for a non-label lifetime
+/// or single `&`.
 pub(super) fn names_lifetime(ty: &Type) -> bool {
-  use proc_macro2::{Spacing, TokenStream, TokenTree};
+  use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
   use syn::visit::{self, Visit};
 
   struct Finder {
@@ -394,21 +395,31 @@ pub(super) fn names_lifetime(ty: &Type) -> bool {
             return true;
           }
         }
-        TokenTree::Punct(punct) if punct.as_char() == '\'' => {
-          if matches!(tokens.get(index + 1), Some(TokenTree::Ident(_))) {
-            let defines = matches!(
-              tokens.get(index + 2),
-              Some(TokenTree::Punct(p)) if p.as_char() == ':' && p.spacing() == Spacing::Alone
+        TokenTree::Punct(punct)
+          if punct.as_char() == '\''
+            && matches!(tokens.get(index + 1), Some(TokenTree::Ident(_))) =>
+        {
+          let defines = matches!(
+            tokens.get(index + 2),
+            Some(TokenTree::Punct(p)) if p.as_char() == ':' && p.spacing() == Spacing::Alone
+          ) && matches!(
+            tokens.get(index + 3),
+            Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Brace
+          ) || matches!(
+            (tokens.get(index + 2), tokens.get(index + 3)),
+            (Some(TokenTree::Punct(p)), Some(TokenTree::Ident(id)))
+              if p.as_char() == ':'
+                && p.spacing() == Spacing::Alone
+                && (id == "loop" || id == "while" || id == "for")
+          );
+          let uses = index
+            .checked_sub(1)
+            .and_then(|before| tokens.get(before))
+            .is_some_and(
+              |t| matches!(t, TokenTree::Ident(id) if id == "break" || id == "continue"),
             );
-            let uses = index
-              .checked_sub(1)
-              .and_then(|before| tokens.get(before))
-              .is_some_and(
-                |t| matches!(t, TokenTree::Ident(id) if id == "break" || id == "continue"),
-              );
-            if !defines && !uses {
-              return true;
-            }
+          if !defines && !uses {
+            return true;
           }
         }
         TokenTree::Group(group) if tokens_name_lifetime(group.stream()) => {
@@ -429,25 +440,10 @@ pub(super) fn names_lifetime(ty: &Type) -> bool {
       self.found = true;
     }
 
-    fn visit_label(&mut self, _: &'ast syn::Label) {}
+    fn visit_expr(&mut self, _: &'ast syn::Expr) {}
 
-    fn visit_expr_break(&mut self, expr: &'ast syn::ExprBreak) {
-      for attr in &expr.attrs {
-        self.visit_attribute(attr);
-      }
-      if let Some(value) = &expr.expr {
-        self.visit_expr(value);
-      }
-    }
-
-    fn visit_expr_continue(&mut self, expr: &'ast syn::ExprContinue) {
-      for attr in &expr.attrs {
-        self.visit_attribute(attr);
-      }
-    }
-
-    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
-      if tokens_name_lifetime(mac.tokens.clone()) {
+    fn visit_type_macro(&mut self, mac: &'ast syn::TypeMacro) {
+      if tokens_name_lifetime(mac.mac.tokens.clone()) {
         self.found = true;
       }
     }
@@ -460,6 +456,155 @@ pub(super) fn names_lifetime(ty: &Type) -> bool {
   }
 
   let mut finder = Finder { found: false };
+  finder.visit_type(ty);
+  finder.found
+}
+
+/// Whether `ty` carries a higher-ranked lifetime: an explicit `for<..>` binder, or a lifetime
+/// omitted (`&T`, `&mut T`, `&'_ T`, `'_`) inside `fn(..)` or a parenthesised trait bound such as
+/// `Fn(..)`.
+pub(super) fn has_higher_ranked_lifetime(ty: &Type) -> bool {
+  use proc_macro2::{Delimiter, Spacing, TokenStream, TokenTree};
+  use syn::visit::{self, Visit};
+
+  struct Finder {
+    in_hrtb_scope: bool,
+    found: bool,
+  }
+
+  fn tokens_have_hrtb(tokens: TokenStream, in_hrtb_scope: bool) -> bool {
+    let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+    for (index, token) in tokens.iter().enumerate() {
+      match token {
+        TokenTree::Ident(id)
+          if id == "for"
+            && matches!(tokens.get(index + 1), Some(TokenTree::Punct(p)) if p.as_char() == '<')
+            && !matches!(tokens.get(index + 2), Some(TokenTree::Punct(p)) if p.as_char() == '>') =>
+        {
+          return true;
+        }
+        TokenTree::Ident(id)
+          if matches!(
+            id.to_string().as_str(),
+            "fn" | "Fn" | "FnMut" | "FnOnce" | "AsyncFn" | "AsyncFnMut" | "AsyncFnOnce"
+          ) && matches!(
+            tokens.get(index + 1),
+            Some(TokenTree::Group(group))
+              if group.delimiter() == Delimiter::Parenthesis
+                && tokens_have_hrtb(group.stream(), true)
+          ) =>
+        {
+          return true;
+        }
+        TokenTree::Punct(punct) if in_hrtb_scope && punct.as_char() == '&' => {
+          let prev_amp = index > 0
+            && matches!(
+              tokens.get(index - 1),
+              Some(TokenTree::Punct(p)) if p.as_char() == '&' && p.spacing() == Spacing::Joint
+            );
+          let next_amp = punct.spacing() == Spacing::Joint
+            && matches!(tokens.get(index + 1), Some(TokenTree::Punct(p)) if p.as_char() == '&');
+          if !prev_amp && !next_amp {
+            let explicit_named = matches!(
+              (tokens.get(index + 1), tokens.get(index + 2)),
+              (Some(TokenTree::Punct(p)), Some(TokenTree::Ident(lt)))
+                if p.as_char() == '\'' && lt != "_"
+            );
+            if !explicit_named {
+              return true;
+            }
+          }
+        }
+        TokenTree::Punct(punct)
+          if in_hrtb_scope
+            && punct.as_char() == '\''
+            && matches!(tokens.get(index + 1), Some(TokenTree::Ident(lt)) if lt == "_") =>
+        {
+          return true;
+        }
+        TokenTree::Group(group) if tokens_have_hrtb(group.stream(), in_hrtb_scope) => {
+          return true;
+        }
+        _ => {}
+      }
+    }
+    false
+  }
+
+  impl<'ast> Visit<'ast> for Finder {
+    fn visit_bound_lifetimes(&mut self, i: &'ast syn::BoundLifetimes) {
+      if !i.lifetimes.is_empty() {
+        self.found = true;
+      }
+    }
+
+    fn visit_type_fn_ptr(&mut self, i: &'ast syn::TypeFnPtr) {
+      if self.found {
+        return;
+      }
+      if i
+        .lifetimes
+        .as_ref()
+        .is_some_and(|l| !l.lifetimes.is_empty())
+      {
+        self.found = true;
+        return;
+      }
+      let prev = self.in_hrtb_scope;
+      self.in_hrtb_scope = true;
+      visit::visit_type_fn_ptr(self, i);
+      self.in_hrtb_scope = prev;
+    }
+
+    fn visit_parenthesized_generic_arguments(
+      &mut self,
+      i: &'ast syn::ParenthesizedGenericArguments,
+    ) {
+      if self.found {
+        return;
+      }
+      let prev = self.in_hrtb_scope;
+      self.in_hrtb_scope = true;
+      visit::visit_parenthesized_generic_arguments(self, i);
+      self.in_hrtb_scope = prev;
+    }
+
+    fn visit_type_reference(&mut self, i: &'ast syn::TypeReference) {
+      if self.found {
+        return;
+      }
+      if self.in_hrtb_scope && i.lifetime.is_none() {
+        self.found = true;
+        return;
+      }
+      visit::visit_type_reference(self, i);
+    }
+
+    fn visit_lifetime(&mut self, i: &'ast Lifetime) {
+      if self.in_hrtb_scope && i.ident == "_" {
+        self.found = true;
+      }
+    }
+
+    fn visit_expr(&mut self, _: &'ast syn::Expr) {}
+
+    fn visit_type_macro(&mut self, mac: &'ast syn::TypeMacro) {
+      if tokens_have_hrtb(mac.mac.tokens.clone(), self.in_hrtb_scope) {
+        self.found = true;
+      }
+    }
+
+    fn visit_type(&mut self, ty: &'ast Type) {
+      if !self.found {
+        visit::visit_type(self, ty);
+      }
+    }
+  }
+
+  let mut finder = Finder {
+    in_hrtb_scope: false,
+    found: false,
+  };
   finder.visit_type(ty);
   finder.found
 }

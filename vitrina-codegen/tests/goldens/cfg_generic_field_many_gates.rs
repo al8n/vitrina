@@ -87,21 +87,24 @@ const _: () = {
         };
     }
     __vitrina_b0!(
-        [] [Active < 'a, T > : ::vitrina::__private::FieldDefault < 1 >,] [Missing1 < 'a,
-        T > : ::vitrina::__private::FieldDefault < 2 >,] [Missing2 < 'a, T > :
-        ::vitrina::__private::FieldDefault < 3 >,] [Missing3 < 'a, T > :
-        ::vitrina::__private::FieldDefault < 4 >,] [Missing4 < 'a, T > :
-        ::vitrina::__private::FieldDefault < 5 >,] [impl < 'a, T > S < 'a, T >] [#[doc =
+        [] [(::core::marker::PhantomData < [(); 1] >, Active < 'a, T >) :
+        ::core::default::Default,] [(::core::marker::PhantomData < [(); 2] >, Missing1 <
+        'a, T >) : ::core::default::Default,] [(::core::marker::PhantomData < [(); 3] >,
+        Missing2 < 'a, T >) : ::core::default::Default,] [(::core::marker::PhantomData <
+        [(); 4] >, Missing3 < 'a, T >) : ::core::default::Default,]
+        [(::core::marker::PhantomData < [(); 5] >, Missing4 < 'a, T >) :
+        ::core::default::Default,] [impl < 'a, T > S < 'a, T >] [#[doc =
         " Creates a new instance."] pub fn new(marker : ::core::marker::PhantomData < &
-        'a T >) -> Self] [{ Self { marker, #[cfg(all(all(), not(any())))] g0 : < Active <
-        'a, T > as ::vitrina::__private::FieldDefault < 1 >> ::field_default(),
-        #[cfg(all(any(), debug_assertions))] g1 : < Missing1 < 'a, T > as
-        ::vitrina::__private::FieldDefault < 2 >> ::field_default(), #[cfg(all(any(),
-        unix))] g2 : < Missing2 < 'a, T > as ::vitrina::__private::FieldDefault < 3 >>
-        ::field_default(), #[cfg(all(any(), windows))] g3 : < Missing3 < 'a, T > as
-        ::vitrina::__private::FieldDefault < 4 >> ::field_default(), #[cfg(all(any(),
-        doctest))] g4 : < Missing4 < 'a, T > as ::vitrina::__private::FieldDefault < 5 >>
-        ::field_default(), } }]
+        'a T >) -> Self] [{ Self { marker, #[cfg(all(all(), not(any())))] g0 : <
+        (::core::marker::PhantomData < [(); 1] >, _) as ::core::default::Default >
+        ::default().1, #[cfg(all(any(), debug_assertions))] g1 : <
+        (::core::marker::PhantomData < [(); 2] >, _) as ::core::default::Default >
+        ::default().1, #[cfg(all(any(), unix))] g2 : < (::core::marker::PhantomData <
+        [(); 3] >, _) as ::core::default::Default > ::default().1, #[cfg(all(any(),
+        windows))] g3 : < (::core::marker::PhantomData < [(); 4] >, _) as
+        ::core::default::Default > ::default().1, #[cfg(all(any(), doctest))] g4 : <
+        (::core::marker::PhantomData < [(); 5] >, _) as ::core::default::Default >
+        ::default().1, } }]
     );
 };
 const _: () = {
@@ -174,22 +177,24 @@ const _: () = {
         };
     }
     __vitrina_b0!(
-        [::core::marker::PhantomData < & 'a T > : ::vitrina::__private::FieldDefault < 0
-        >,] [Active < 'a, T > : ::vitrina::__private::FieldDefault < 1 >,] [Missing1 <
-        'a, T > : ::vitrina::__private::FieldDefault < 2 >,] [Missing2 < 'a, T > :
-        ::vitrina::__private::FieldDefault < 3 >,] [Missing3 < 'a, T > :
-        ::vitrina::__private::FieldDefault < 4 >,] [Missing4 < 'a, T > :
-        ::vitrina::__private::FieldDefault < 5 >,] [#[automatically_derived] impl < 'a, T
-        > ::core::default::Default for S < 'a, T >] [{ fn default() -> Self { Self {
-        marker : < ::core::marker::PhantomData < & 'a T > as
-        ::vitrina::__private::FieldDefault < 0 >> ::field_default(), #[cfg(all(all(),
-        not(any())))] g0 : < Active < 'a, T > as ::vitrina::__private::FieldDefault < 1
-        >> ::field_default(), #[cfg(all(any(), debug_assertions))] g1 : < Missing1 < 'a,
-        T > as ::vitrina::__private::FieldDefault < 2 >> ::field_default(),
-        #[cfg(all(any(), unix))] g2 : < Missing2 < 'a, T > as
-        ::vitrina::__private::FieldDefault < 3 >> ::field_default(), #[cfg(all(any(),
-        windows))] g3 : < Missing3 < 'a, T > as ::vitrina::__private::FieldDefault < 4 >>
-        ::field_default(), #[cfg(all(any(), doctest))] g4 : < Missing4 < 'a, T > as
-        ::vitrina::__private::FieldDefault < 5 >> ::field_default(), } } }]
+        [(::core::marker::PhantomData < [(); 0] >, ::core::marker::PhantomData < & 'a T
+        >) : ::core::default::Default,] [(::core::marker::PhantomData < [(); 1] >, Active
+        < 'a, T >) : ::core::default::Default,] [(::core::marker::PhantomData < [(); 2]
+        >, Missing1 < 'a, T >) : ::core::default::Default,] [(::core::marker::PhantomData
+        < [(); 3] >, Missing2 < 'a, T >) : ::core::default::Default,]
+        [(::core::marker::PhantomData < [(); 4] >, Missing3 < 'a, T >) :
+        ::core::default::Default,] [(::core::marker::PhantomData < [(); 5] >, Missing4 <
+        'a, T >) : ::core::default::Default,] [#[automatically_derived] impl < 'a, T >
+        ::core::default::Default for S < 'a, T >] [{ fn default() -> Self { Self { marker
+        : < (::core::marker::PhantomData < [(); 0] >, _) as ::core::default::Default >
+        ::default().1, #[cfg(all(all(), not(any())))] g0 : < (::core::marker::PhantomData
+        < [(); 1] >, _) as ::core::default::Default > ::default().1, #[cfg(all(any(),
+        debug_assertions))] g1 : < (::core::marker::PhantomData < [(); 2] >, _) as
+        ::core::default::Default > ::default().1, #[cfg(all(any(), unix))] g2 : <
+        (::core::marker::PhantomData < [(); 3] >, _) as ::core::default::Default >
+        ::default().1, #[cfg(all(any(), windows))] g3 : < (::core::marker::PhantomData <
+        [(); 4] >, _) as ::core::default::Default > ::default().1, #[cfg(all(any(),
+        doctest))] g4 : < (::core::marker::PhantomData < [(); 5] >, _) as
+        ::core::default::Default > ::default().1, } } }]
     );
 };

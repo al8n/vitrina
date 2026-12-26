@@ -50,24 +50,6 @@ impl<T: Default> TakeDefault for T {
   }
 }
 
-/// Builds the default value of the `I`-th field of a type.
-///
-/// Its one impl covers every `T: Default`. Generated `Default` impls, constructors and default
-/// functions ask for `FieldDefault<I>` on each generic-mentioning field whose type names a
-/// lifetime, so two fields whose types differ only in lifetimes (such as `Vec<&'a str, A>` and
-/// `Vec<&'b str, A>`) carry distinct predicates and never compete during trait resolution (E0283).
-pub trait FieldDefault<const I: usize>: Sized {
-  /// Returns `Self::default()`.
-  fn field_default() -> Self;
-}
-
-impl<const I: usize, T: Default> FieldDefault<I> for T {
-  #[inline]
-  fn field_default() -> Self {
-    <T as Default>::default()
-  }
-}
-
 /// Keeps the well-formedness of an error type in an isolated helper's return type.
 pub trait ErrorTypeWitness<E: ?Sized> {
   /// The original value type.

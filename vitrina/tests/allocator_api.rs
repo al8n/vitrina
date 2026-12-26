@@ -599,11 +599,22 @@ struct TextDefaultFn<'a, 'b, A: Allocator = Global> {
 
 #[derive(View)]
 #[view(new, default(fields))]
-struct TextWithStaticAlias<'a, A: Allocator = Global> {
+struct TwoLifetimesAndStaticAlias<'a, 'b, A: Allocator = Global> {
   #[view(default)]
   left: Vec<&'a str, A>,
   #[view(default)]
+  mid: Vec<&'b str, A>,
+  #[view(default)]
   right: StaticStrVec<A>,
+}
+
+#[derive(View)]
+#[view(new, default(fields))]
+struct SingleLifetimeAllocWithSibling<'a, A: Allocator = Global> {
+  #[view(default)]
+  left: Vec<&'a str, A>,
+  #[view(default(value = Some(Default::default())))]
+  sibling: Option<Vec<&'a str, A>>,
 }
 
 #[derive(View)]
@@ -633,11 +644,18 @@ fn lifetime_field_defaults_compile_for_alloc_vecs_siblings_aliases_and_hrtb() {
   assert!(tf.left().is_empty());
   assert!(tf.right().is_empty());
 
-  let aliased: TextWithStaticAlias<'_> = TextWithStaticAlias::new();
+  let aliased: TwoLifetimesAndStaticAlias<'_, '_> = TwoLifetimesAndStaticAlias::new();
   assert!(aliased.left().is_empty());
+  assert!(aliased.mid().is_empty());
   assert!(aliased.right().is_empty());
-  let aliased_def: TextWithStaticAlias<'_> = Default::default();
+  let aliased_def: TwoLifetimesAndStaticAlias<'_, '_> = Default::default();
   assert!(aliased_def.right().is_empty());
+
+  let single_sib: SingleLifetimeAllocWithSibling<'_> = SingleLifetimeAllocWithSibling::new();
+  assert!(single_sib.left().is_empty());
+  assert_eq!(single_sib.sibling().map(<[_]>::len), Some(0));
+  let single_sib_def: SingleLifetimeAllocWithSibling<'_> = Default::default();
+  assert_eq!(single_sib_def.sibling().map(<[_]>::len), Some(0));
 
   let hooks: HooksWithWhere = HooksWithWhere::new();
   assert!(hooks.hooks().is_empty());

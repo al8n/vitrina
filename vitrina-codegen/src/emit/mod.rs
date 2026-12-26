@@ -46,7 +46,10 @@ use syn::{
 
 use crate::{
   ModelError, Rule, Site,
-  model::{EnumModel, FieldIdent, FieldModel, FieldShape, StructModel, StructShape},
+  model::{
+    DefaultMode, DefaultSource, EnumModel, FieldIdent, FieldModel, FieldShape, StructModel,
+    StructShape,
+  },
 };
 
 pub(crate) use self::lints::deprecation_allow_for;
@@ -97,12 +100,34 @@ impl StructModel {
     let item_dep_allow = deprecation_allow_for(self.item_attrs());
     let alias_ident = Ident::new("__VitrinaItem", Span::call_site());
     let fields = self.merge_fields()?;
+    let fields_default = self
+      .default()
+      .is_some_and(|default| matches!(default.mode(), DefaultMode::Fields));
+    let lifetime_inferred_default_count = fields
+      .iter()
+      .filter(|field| {
+        if !field.mentions_generic(self.generics()) {
+          return false;
+        }
+        let has_inferred_default = match field.default() {
+          Some(default) => {
+            matches!(default.source(), DefaultSource::Default)
+              && default
+                .constant()
+                .is_none_or(|c| !existence_predicates(&[c.common().attrs()]).is_empty())
+          }
+          None => fields_default,
+        };
+        has_inferred_default && lifetimes::names_lifetime(field.ty())
+      })
+      .count();
     let item = ItemCx {
       attrs: self.item_attrs(),
       crate_path: self.crate_path(),
       generics: self.generics(),
       vis: self.vis(),
       generic: !self.generics().params.is_empty(),
+      multiple_lifetime_inferred_defaults: lifetime_inferred_default_count >= 2,
     };
     let field_cxs: Vec<FieldCx<'_>> = fields
       .iter()
@@ -302,6 +327,9 @@ pub(crate) struct ItemCx<'a> {
   /// carries `Field: Sized` when the field's type mentions a parameter. Each exists for the sized
   /// instances.
   pub generic: bool,
+  /// Whether at least two fields of the item with an inferred `Default` predicate (counted across
+  /// all `cfg`s) have types that name a lifetime.
+  pub multiple_lifetime_inferred_defaults: bool,
 }
 
 /// What every method of a field reads from the field: the merged field, its existence `cfg`s, and

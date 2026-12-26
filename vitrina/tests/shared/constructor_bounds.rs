@@ -1697,13 +1697,105 @@ mod field_default_lifetimes {
     item: T,
   }
 
+  const MASK: usize = 5;
+
+  const fn width() -> usize {
+    3
+  }
+
+  macro_rules! colon_slot {
+    ($lt:lifetime : $ty:ty) => {
+      &$lt $ty
+    };
+  }
+
   #[derive(View)]
   #[view(skip(get), view = none, new, default(fields))]
-  struct NamedAndStaticAlias<'a, T> {
+  struct TwoLifetimesAndStaticAlias<'a, 'b, T> {
     #[view(default)]
-    named: Slot<'a, T>,
+    left: Slot<'a, T>,
+    #[view(default)]
+    right: Slot<'b, T>,
     #[view(default)]
     aliased: StaticSlot<T>,
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new, default(fields))]
+  struct TwoTupleLifetimes<'a, 'b, T> {
+    #[view(default)]
+    left: (&'a str, T),
+    #[view(default)]
+    right: (&'b str, T),
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new, default(fields))]
+  struct SingleLifetimeWithSibling<'a, T> {
+    #[view(default)]
+    first: (&'a str, T),
+    #[view(default(value = Some(Default::default())))]
+    second: Option<(&'a str, T)>,
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new)]
+  struct SingleRequiredLifetimePlusOneDefault<'a, 'b, T> {
+    required: &'a str,
+    #[view(default)]
+    first: (&'b str, T),
+    #[view(default(value = Some(Default::default())))]
+    second: Option<(&'b str, T)>,
+  }
+
+  #[derive(View)]
+  #[view(
+    skip(get),
+    view = none,
+    new(bound = "T: Default"),
+    default(fields, bound = "T: Default")
+  )]
+  struct TwoLifetimesWithBoundedSibling<'a, 'b, T> {
+    #[view(default)]
+    left: (&'a str, T),
+    #[view(default)]
+    right: (&'b str, T),
+    #[view(default(value = Some(Default::default())))]
+    sibling: Option<(&'a str, T)>,
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new, default(fields))]
+  struct BitwiseArrayLen<'a, T> {
+    #[view(default)]
+    first: [T; {
+      assert!(MASK & 1 == 1);
+      1
+    }],
+    #[view(default)]
+    tagged: (&'a str, T),
+    #[view(default(value = Some(Default::default())))]
+    second: Option<[T; 1]>,
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new)]
+  struct ShadowedConstFnWidth<'a, 'b, T> {
+    width: usize,
+    #[view(default)]
+    left: [Option<&'a T>; width()],
+    #[view(default)]
+    right: [Option<&'b T>; width()],
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new)]
+  struct MacroColonLifetime<'a, 'b, T> {
+    anchor: (&'a (), &'b ()),
+    #[view(default)]
+    left: (colon_slot!('a: str), T),
+    #[view(default)]
+    right: (colon_slot!('b: str), T),
   }
 
   #[derive(View)]
@@ -1759,10 +1851,68 @@ mod field_default_lifetimes {
       (Slot(PhantomData), Slot(PhantomData), 0, 0)
     );
 
-    let e = NamedAndStaticAlias::<u32>::new();
-    assert_eq!((e.named, e.aliased), (Slot(PhantomData), Slot(PhantomData)));
-    let f: NamedAndStaticAlias<'_, u32> = Default::default();
-    assert_eq!((f.named, f.aliased), (Slot(PhantomData), Slot(PhantomData)));
+    let e = TwoLifetimesAndStaticAlias::<u32>::new();
+    assert_eq!(
+      (e.left, e.right, e.aliased),
+      (Slot(PhantomData), Slot(PhantomData), Slot(PhantomData))
+    );
+    let f: TwoLifetimesAndStaticAlias<'_, '_, u32> = Default::default();
+    assert_eq!(
+      (f.left, f.right, f.aliased),
+      (Slot(PhantomData), Slot(PhantomData), Slot(PhantomData))
+    );
+
+    let tup = TwoTupleLifetimes::<u32>::new();
+    assert_eq!((tup.left, tup.right), (("", 0), ("", 0)));
+    let tup_def: TwoTupleLifetimes<'_, '_, u32> = Default::default();
+    assert_eq!((tup_def.left, tup_def.right), (("", 0), ("", 0)));
+
+    let single = SingleLifetimeWithSibling::<u32>::new();
+    assert_eq!((single.first, single.second), (("", 0), Some(("", 0))));
+    let single_def: SingleLifetimeWithSibling<'_, u32> = Default::default();
+    assert_eq!(
+      (single_def.first, single_def.second),
+      (("", 0), Some(("", 0)))
+    );
+
+    let req_single = SingleRequiredLifetimePlusOneDefault::<u32>::new("ok");
+    assert_eq!(
+      (req_single.required, req_single.first, req_single.second),
+      ("ok", ("", 0), Some(("", 0)))
+    );
+
+    let bounded = TwoLifetimesWithBoundedSibling::<u32>::new();
+    assert_eq!(
+      (bounded.left, bounded.right, bounded.sibling),
+      (("", 0), ("", 0), Some(("", 0)))
+    );
+    let bounded_def: TwoLifetimesWithBoundedSibling<'_, '_, u32> = Default::default();
+    assert_eq!(
+      (bounded_def.left, bounded_def.right, bounded_def.sibling),
+      (("", 0), ("", 0), Some(("", 0)))
+    );
+
+    let bits = BitwiseArrayLen::<u32>::new();
+    assert_eq!(
+      (bits.first, bits.tagged, bits.second),
+      ([0], ("", 0), Some([0]))
+    );
+    let bits_def: BitwiseArrayLen<'_, u32> = Default::default();
+    assert_eq!(
+      (bits_def.first, bits_def.tagged, bits_def.second),
+      ([0], ("", 0), Some([0]))
+    );
+
+    let shadowed = ShadowedConstFnWidth::<u32>::new(9);
+    assert_eq!(shadowed.width, 9);
+    assert_eq!(shadowed.left, [None, None, None]);
+    assert_eq!(shadowed.right, [None, None, None]);
+
+    let macro_lt = MacroColonLifetime::<u32>::new((&(), &()));
+    assert_eq!(
+      (macro_lt.anchor, macro_lt.left, macro_lt.right),
+      ((&(), &()), ("", 0), ("", 0))
+    );
 
     let g = HigherRankedWhere::<u32>::new();
     assert_eq!((g.hooks, g.tag), (HookBox(PhantomData), 1));

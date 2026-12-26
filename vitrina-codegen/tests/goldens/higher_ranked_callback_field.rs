@@ -32,18 +32,11 @@ impl<T> S<T> {
 #[automatically_derived]
 impl<T> ::core::default::Default for S<T>
 where
-    (
-        ::core::marker::PhantomData<[(); 0]>,
-        for<'a> fn(&'a T) -> &'a T,
-    ): ::core::default::Default,
+    (for<'a> fn(&'a T) -> &'a T): ::core::default::Default,
 {
     fn default() -> Self {
         Self {
-            callback: <(
-                ::core::marker::PhantomData<[(); 0]>,
-                _,
-            ) as ::core::default::Default>::default()
-                .1,
+            callback: ::core::default::Default::default(),
         }
     }
 }

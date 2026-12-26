@@ -214,16 +214,11 @@ pub(super) fn emit(
       let body = match use_const {
         Some(const_ident) => allow_dep_expr(const_ref_allow.as_ref(), quote!(Self::#const_ident)),
         None => {
-          if needs_default_bound && uses_indexed_default(cx) {
-            predicates.push(indexed_default_predicate(cx));
-            indexed_default_expr(cx)
-          } else {
-            if needs_default_bound {
-              let subject = predicate_subject(ty);
-              predicates.push(quote!(#subject: ::core::default::Default));
-            }
-            source_body(default.source())
+          if needs_default_bound {
+            let subject = predicate_subject(ty);
+            predicates.push(quote!(#subject: ::core::default::Default));
           }
+          source_body(default.source())
         }
       };
       cx.extend_bounds(&mut predicates, common.bounds());
@@ -331,33 +326,6 @@ impl DefaultInit {
   }
 }
 
-/// Whether an inferred default on `cx` uses the phantom-indexed tuple form instead of plain
-/// `FieldTy: ::core::default::Default`: true when `cx` mentions a generic parameter of the item
-/// and either (a) `cx`'s type names a lifetime alongside at least one other lifetime-bearing
-/// inferred-default field on the item, or (b) `cx`'s type carries a higher-ranked lifetime.
-pub(super) fn uses_indexed_default(cx: &FieldCx<'_>) -> bool {
-  if !cx.field.mentions_generic(cx.item.generics) {
-    return false;
-  }
-  let ty = cx.ty();
-  (cx.item.multiple_lifetime_inferred_defaults && super::lifetimes::names_lifetime(ty))
-    || super::lifetimes::has_higher_ranked_lifetime(ty)
-}
-
-/// Returns `(::core::marker::PhantomData<[(); I]>, FieldTy): ::core::default::Default` for `cx`.
-pub(super) fn indexed_default_predicate(cx: &FieldCx<'_>) -> TokenStream {
-  let ty = cx.ty();
-  let index = syn::Index::from(cx.index);
-  quote!((::core::marker::PhantomData<[(); #index]>, #ty): ::core::default::Default)
-}
-
-/// Returns `<(::core::marker::PhantomData<[(); I]>, _) as ::core::default::Default>::default().1`
-/// for `cx`.
-pub(super) fn indexed_default_expr(cx: &FieldCx<'_>) -> TokenStream {
-  let index = syn::Index::from(cx.index);
-  quote!(<(::core::marker::PhantomData<[(); #index]>, _) as ::core::default::Default>::default().1)
-}
-
 /// Returns the expression and required `where` predicates for initialising a field from `default`
 /// inside a constructor or `Default::default()`.
 ///
@@ -372,25 +340,11 @@ pub(super) fn default_init(
   let ty = cx.ty();
   let mentions_generic = cx.field.mentions_generic(cx.item.generics);
   let raw_needs_default = matches!(default.source(), DefaultSource::Default) && mentions_generic;
-  let use_indexed_default = raw_needs_default && uses_indexed_default(cx);
   let raw_is_user_expr = !matches!(default.source(), DefaultSource::Default);
-  let raw_expr = if use_indexed_default {
-    indexed_default_expr(cx)
-  } else {
-    source_expr(default.source())
-  };
-  let raw_body = if use_indexed_default {
-    indexed_default_expr(cx)
-  } else {
-    source_body(default.source())
-  };
+  let raw_expr = source_expr(default.source());
   let default_pred = || {
-    if use_indexed_default {
-      indexed_default_predicate(cx)
-    } else {
-      let subject = predicate_subject(ty);
-      quote!(#subject: ::core::default::Default)
-    }
+    let subject = predicate_subject(ty);
+    quote!(#subject: ::core::default::Default)
   };
 
   let const_info = match default.constant() {
@@ -516,7 +470,7 @@ pub(super) fn default_init(
     };
     return Ok(DefaultInit {
       expr: raw_expr,
-      body: raw_body,
+      body: source_body(default.source()),
       gated_bounds,
       runs_user_expr: raw_is_user_expr,
     });
@@ -591,15 +545,7 @@ pub(super) fn default_init(
       }
     } else {
       used_raw = true;
-      if use_indexed_default {
-        let arm_expr = indexed_default_expr(cx);
-        quote! {
-          #[cfg(#branch_pred)]
-          () => #arm_expr,
-        }
-      } else {
-        source_match_arm(&branch_pred, default.source())
-      }
+      source_match_arm(&branch_pred, default.source())
     };
 
     arms.push(arm);

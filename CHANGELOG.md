@@ -17,21 +17,14 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 - Generic `vec` `take` methods now route through `vitrina::__private::TakeDefault` (matching `map`
   and `members`), avoiding `E0283` when a type already carries a matching `Default` bound over
   lifetimes.
-- Inferred `Default` bounds and initialisers in `#[derive(View)]` (`Default` impls, constructors
-  and `default(fn)` helpers) now use a phantom-indexed tuple
-  `(core::marker::PhantomData<[(); I]>, FieldTy): Default` when at least two generic-mentioning
-  fields with inferred defaults name a lifetime or when a field carries a higher-ranked lifetime,
-  avoiding `E0283` when fields differ only in lifetimes (such as `Vec<&'a str, A>` beside
-  `Vec<&'b str, A>`) or when an item's `where` clause repeats a higher-ranked bound, without adding
-  any new runtime helper trait. All other fields keep plain `FieldTy: Default`.
 - `#[vitrina::variants]`:
   - One-segment expression paths now mark const parameters alone, rather than mistaking a constant
     in scope for an identically named type parameter.
   - Refuses a type parameter sharing the enum's own name when a generated struct rewrites `Self` in
     a field type.
 - Docs: noted that `replace` and `take` borrow the field on `#[repr(packed)]` structs (E0793),
-  documented the lifetime-bearing `default` disambiguation and its type-alias limit, and qualified
-  the 0.1.5 `allocator_api` optional-viewer inference note.
+  documented the `E0283` limit on two inferred-default fields differing only in lifetimes, and
+  qualified the 0.1.5 `allocator_api` optional-viewer inference note.
 
 ## 0.1.5 (2026-12-25)
 

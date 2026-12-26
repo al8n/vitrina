@@ -220,32 +220,19 @@ fn emit_fields_default(
         }
       }
       None => {
-        if options::uses_indexed_default(field_cx) {
+        if field.mentions_generic(cx.model.generics()) {
+          let subject = predicate_subject(ty);
           cond_bounds.push(
             field_cx.raw_preds(),
-            [options::indexed_default_predicate(field_cx)],
+            [quote!(#subject: ::core::default::Default)],
           );
-          planned.push((
-            field_cx,
-            options::indexed_default_expr(field_cx),
-            false,
-            TokenStream::new(),
-          ));
-        } else {
-          if field.mentions_generic(cx.model.generics()) {
-            let subject = predicate_subject(ty);
-            cond_bounds.push(
-              field_cx.raw_preds(),
-              [quote!(#subject: ::core::default::Default)],
-            );
-          }
-          planned.push((
-            field_cx,
-            quote!(::core::default::Default::default()),
-            false,
-            TokenStream::new(),
-          ));
         }
+        planned.push((
+          field_cx,
+          quote!(::core::default::Default::default()),
+          false,
+          TokenStream::new(),
+        ));
       }
     }
   }

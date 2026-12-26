@@ -29,7 +29,6 @@ fn higher_ranked_callback_field_bounds_keep_their_binder() {
     text
       .replace("fn(&'aT,)", "fn(&'aT)")
       .replace("fn(&T,)", "fn(&T)")
-      .replace(",):::core::default::Default", "):::core::default::Default")
   }
 
   let callback = ty("for<'a> fn(&'a T) -> &'a T");
@@ -62,9 +61,6 @@ fn higher_ranked_callback_field_bounds_keep_their_binder() {
     let item = s.emit_item().unwrap();
     let impls = s.emit_impls().unwrap();
     assert!(item.to_string().ends_with(&impls.to_string()));
-    let raw_ty = compact(&quote!(#callback).to_string());
-    let indexed_default =
-      format!("(::core::marker::PhantomData<[();0]>,{raw_ty}):::core::default::Default");
     for tokens in [item.clone(), impls] {
       for text in [tokens.to_string(), pretty(tokens)] {
         let text = compact(&text);
@@ -79,10 +75,9 @@ fn higher_ranked_callback_field_bounds_keep_their_binder() {
           text
             .matches(&format!("{subject}:::core::default::Default"))
             .count(),
-          2,
+          3,
           "{text}"
         );
-        assert_eq!(text.matches(&indexed_default).count(), 1, "{text}");
       }
     }
 
@@ -109,20 +104,15 @@ fn higher_ranked_callback_field_bounds_keep_their_binder() {
     .row_mut(VecKey::Contains)
     .set_enabled(true);
   let sequence = model(vec![field]).with_generics(parse_quote!(<T>));
-  for (s, expected) in [
-    (
-      defaults,
-      "(::core::marker::PhantomData<[();0]>,for<'a>fn(&'aT)->&'aT):::core::default::Default",
-    ),
-    (
-      sequence,
-      "(for<'a>fn(&'aT)->&'aT):::vitrina::__private::SequenceContains<",
-    ),
+  for (s, bound) in [
+    (defaults, ":::core::default::Default"),
+    (sequence, ":::vitrina::__private::SequenceContains<"),
   ] {
     for tokens in [s.emit_item().unwrap(), s.emit_impls().unwrap()] {
       for text in [tokens.to_string(), pretty(tokens)] {
         let text = compact(&text);
-        assert!(text.contains(expected), "{text}");
+        let subject = "(for<'a>fn(&'aT)->&'aT)";
+        assert!(text.contains(&format!("{subject}{bound}")), "{text}");
       }
     }
   }

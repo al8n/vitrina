@@ -490,13 +490,9 @@ use vitrina_codegen::ItemModel;
 /// those lint settings; arbitrary combinations are not guaranteed to compile.
 ///
 /// At field level, `default` is `Default::default()`, `default = path` calls `path()`, and
-/// `default(value = expr)` is the expression. When at least two generic-mentioning fields with
-/// inferred defaults name a lifetime, or a field carries a higher-ranked lifetime (`for<..>`, or
-/// one omitted inside `fn(..)` or `Fn(..)`), their inferred `Default` bounds are indexed by field
-/// position so fields differing only in lifetimes do not collide (E0283); a sibling
-/// `default(value = …)` expression that relies on `Default` for one of those fields needs an
-/// explicit `bound = …`, and a lifetime-bearing field beside a type alias that hides its lifetime
-/// (or two such aliases) is not covered and may still collide.
+/// `default(value = expr)` is the expression. Two fields with an inferred default whose types
+/// differ in nothing but a lifetime, such as `Vec<&'a str, A>` and `Vec<&'b str, A>`, are refused
+/// by rustc (E0283); give them one lifetime, or write the `Default` by hand.
 ///
 /// ```
 /// # extern crate vitrina_runtime as vitrina;

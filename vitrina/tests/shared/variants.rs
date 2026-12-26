@@ -250,3 +250,21 @@ fn it_works_on_an_enum_in_a_function() {
   let Local::Named(named) = Local::Named(Named::new(4));
   assert_eq!(named.value(), 4);
 }
+
+#[test]
+fn value_path_beside_same_named_type_param_omits_unused_param() {
+  const N: usize = 4;
+
+  #[vitrina::variants]
+  #[allow(dead_code)]
+  enum Packet<N> {
+    Fixed {
+      #[view(get(by = ref))]
+      bytes: [u8; N],
+    },
+    Other(N),
+  }
+
+  let packet: Packet<u16> = Packet::Fixed(Fixed::new([1, 2, 3, 4]));
+  assert!(matches!(packet, Packet::Fixed(fixed) if fixed.bytes() == &[1, 2, 3, 4]));
+}

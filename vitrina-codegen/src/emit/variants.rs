@@ -454,6 +454,13 @@ impl<'g> Uses<'g> {
     });
   }
 
+  fn mark_const(&mut self, ident: &Ident) {
+    self.mark(|param| match param {
+      GenericParam::Const(param) => param.ident.unraw() == ident.unraw(),
+      GenericParam::Lifetime(_) | GenericParam::Type(_) => false,
+    });
+  }
+
   /// Marks the parameter that `ident` names as the first segment of a path. A const parameter is
   /// a value, which no path goes on from.
   fn mark_path_head(&mut self, ident: &Ident, goes_on: bool) {
@@ -468,6 +475,21 @@ impl<'g> Uses<'g> {
 impl<'ast> Visit<'ast> for Uses<'_> {
   fn visit_lifetime(&mut self, lifetime: &'ast Lifetime) {
     self.mark_lifetime(&lifetime.ident);
+  }
+
+  fn visit_expr_path(&mut self, expr: &'ast syn::ExprPath) {
+    if expr.qself.is_none() && expr.path.leading_colon.is_none() && expr.path.segments.len() == 1 {
+      for attr in &expr.attrs {
+        self.visit_attribute(attr);
+      }
+      let segment = &expr.path.segments[0];
+      if segment.arguments.is_empty() {
+        self.mark_const(&segment.ident);
+      }
+      self.visit_path_arguments(&segment.arguments);
+      return;
+    }
+    visit::visit_expr_path(self, expr);
   }
 
   fn visit_path(&mut self, path: &'ast Path) {

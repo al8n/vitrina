@@ -480,3 +480,79 @@ fn two_structs_share_a_name_only_under_different_cfgs() {
   });
   model.check().unwrap();
 }
+
+#[test]
+fn one_segment_value_path_in_expr_marks_const_params_alone() {
+  check(
+    &VariantStructs::new(parse_quote! {
+      enum Packet<N, const M: usize> {
+        Fixed {
+          #[view(get(by = ref))]
+          bytes: [u8; N],
+        },
+        ConstSized {
+          #[view(get(by = ref))]
+          bytes: [u8; M],
+        },
+        AssocSized {
+          #[view(get(by = ref))]
+          bytes: [u8; N::SIZE],
+        },
+        TurbofishSized {
+          #[view(get(by = ref))]
+          bytes: [u8; core::mem::size_of::<N>()],
+        },
+        SingleSegTurbofish {
+          #[view(get(by = ref))]
+          bytes: [u8; size_of::<N>()],
+        },
+        Other(N),
+      }
+    }),
+    quote! {
+      enum Packet<N, const M: usize> {
+        Fixed(Fixed),
+        ConstSized(ConstSized<{ M }>),
+        AssocSized(AssocSized<N>),
+        TurbofishSized(TurbofishSized<N>),
+        SingleSegTurbofish(SingleSegTurbofish<N>),
+        Other(N),
+      }
+
+      #[derive(::vitrina::View)]
+      #[view(new(vis = pub(crate)))]
+      struct Fixed {
+        #[view(get(by = ref))]
+        bytes: [u8; N],
+      }
+
+      #[derive(::vitrina::View)]
+      #[view(new(vis = pub(crate)))]
+      struct ConstSized<const M: usize> {
+        #[view(get(by = ref))]
+        bytes: [u8; M],
+      }
+
+      #[derive(::vitrina::View)]
+      #[view(new(vis = pub(crate)))]
+      struct AssocSized<N> {
+        #[view(get(by = ref))]
+        bytes: [u8; N::SIZE],
+      }
+
+      #[derive(::vitrina::View)]
+      #[view(new(vis = pub(crate)))]
+      struct TurbofishSized<N> {
+        #[view(get(by = ref))]
+        bytes: [u8; core::mem::size_of::<N>()],
+      }
+
+      #[derive(::vitrina::View)]
+      #[view(new(vis = pub(crate)))]
+      struct SingleSegTurbofish<N> {
+        #[view(get(by = ref))]
+        bytes: [u8; size_of::<N>()],
+      }
+    },
+  );
+}

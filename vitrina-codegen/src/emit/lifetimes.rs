@@ -367,6 +367,103 @@ fn angle_args_may_hide_lifetime(
   })
 }
 
+/// Whether `ty` names a lifetime anywhere: a named one, `'static`, `'_`, one omitted behind `&`,
+/// or one inside `for<..>`, `fn(..)`, or `Fn(..)`. Expression loop labels (`'a: loop`, `break 'a`)
+/// are ignored; macro tokens are scanned for a non-label lifetime or single `&`.
+pub(super) fn names_lifetime(ty: &Type) -> bool {
+  use proc_macro2::{Spacing, TokenStream, TokenTree};
+  use syn::visit::{self, Visit};
+
+  struct Finder {
+    found: bool,
+  }
+
+  fn tokens_name_lifetime(tokens: TokenStream) -> bool {
+    let tokens: Vec<TokenTree> = tokens.into_iter().collect();
+    for (index, token) in tokens.iter().enumerate() {
+      match token {
+        TokenTree::Punct(punct) if punct.as_char() == '&' => {
+          let prev_amp = index > 0
+            && matches!(
+              tokens.get(index - 1),
+              Some(TokenTree::Punct(p)) if p.as_char() == '&' && p.spacing() == Spacing::Joint
+            );
+          let next_amp = punct.spacing() == Spacing::Joint
+            && matches!(tokens.get(index + 1), Some(TokenTree::Punct(p)) if p.as_char() == '&');
+          if !prev_amp && !next_amp {
+            return true;
+          }
+        }
+        TokenTree::Punct(punct) if punct.as_char() == '\'' => {
+          if matches!(tokens.get(index + 1), Some(TokenTree::Ident(_))) {
+            let defines = matches!(
+              tokens.get(index + 2),
+              Some(TokenTree::Punct(p)) if p.as_char() == ':' && p.spacing() == Spacing::Alone
+            );
+            let uses = index
+              .checked_sub(1)
+              .and_then(|before| tokens.get(before))
+              .is_some_and(
+                |t| matches!(t, TokenTree::Ident(id) if id == "break" || id == "continue"),
+              );
+            if !defines && !uses {
+              return true;
+            }
+          }
+        }
+        TokenTree::Group(group) if tokens_name_lifetime(group.stream()) => {
+          return true;
+        }
+        _ => {}
+      }
+    }
+    false
+  }
+
+  impl<'ast> Visit<'ast> for Finder {
+    fn visit_lifetime(&mut self, _: &'ast Lifetime) {
+      self.found = true;
+    }
+
+    fn visit_type_reference(&mut self, _: &'ast syn::TypeReference) {
+      self.found = true;
+    }
+
+    fn visit_label(&mut self, _: &'ast syn::Label) {}
+
+    fn visit_expr_break(&mut self, expr: &'ast syn::ExprBreak) {
+      for attr in &expr.attrs {
+        self.visit_attribute(attr);
+      }
+      if let Some(value) = &expr.expr {
+        self.visit_expr(value);
+      }
+    }
+
+    fn visit_expr_continue(&mut self, expr: &'ast syn::ExprContinue) {
+      for attr in &expr.attrs {
+        self.visit_attribute(attr);
+      }
+    }
+
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+      if tokens_name_lifetime(mac.tokens.clone()) {
+        self.found = true;
+      }
+    }
+
+    fn visit_type(&mut self, ty: &'ast Type) {
+      if !self.found {
+        visit::visit_type(self, ty);
+      }
+    }
+  }
+
+  let mut finder = Finder { found: false };
+  finder.visit_type(ty);
+  finder.found
+}
+
 /// Whether `ty` contains a type macro (`foo!()`), whose expansion could hold `impl Trait` or an
 /// elided lifetime.
 pub(super) fn holds_type_macro(ty: &Type) -> bool {

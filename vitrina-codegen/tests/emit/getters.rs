@@ -75,7 +75,14 @@ fn higher_ranked_callback_field_bounds_keep_their_binder() {
           text
             .matches(&format!("{subject}:::core::default::Default"))
             .count(),
-          3,
+          2,
+          "{text}"
+        );
+        assert_eq!(
+          text
+            .matches(&format!("{subject}:::vitrina::__private::FieldDefault<0>"))
+            .count(),
+          1,
           "{text}"
         );
       }
@@ -105,7 +112,7 @@ fn higher_ranked_callback_field_bounds_keep_their_binder() {
     .set_enabled(true);
   let sequence = model(vec![field]).with_generics(parse_quote!(<T>));
   for (s, bound) in [
-    (defaults, ":::core::default::Default"),
+    (defaults, ":::vitrina::__private::FieldDefault<0>"),
     (sequence, ":::vitrina::__private::SequenceContains<"),
   ] {
     for tokens in [s.emit_item().unwrap(), s.emit_impls().unwrap()] {

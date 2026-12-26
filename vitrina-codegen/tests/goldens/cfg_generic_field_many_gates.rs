@@ -87,17 +87,21 @@ const _: () = {
         };
     }
     __vitrina_b0!(
-        [] [Active < 'a, T > : ::core::default::Default,] [Missing1 < 'a, T > :
-        ::core::default::Default,] [Missing2 < 'a, T > : ::core::default::Default,]
-        [Missing3 < 'a, T > : ::core::default::Default,] [Missing4 < 'a, T > :
-        ::core::default::Default,] [impl < 'a, T > S < 'a, T >] [#[doc =
+        [] [Active < 'a, T > : ::vitrina::__private::FieldDefault < 1 >,] [Missing1 < 'a,
+        T > : ::vitrina::__private::FieldDefault < 2 >,] [Missing2 < 'a, T > :
+        ::vitrina::__private::FieldDefault < 3 >,] [Missing3 < 'a, T > :
+        ::vitrina::__private::FieldDefault < 4 >,] [Missing4 < 'a, T > :
+        ::vitrina::__private::FieldDefault < 5 >,] [impl < 'a, T > S < 'a, T >] [#[doc =
         " Creates a new instance."] pub fn new(marker : ::core::marker::PhantomData < &
-        'a T >) -> Self] [{ Self { marker, #[cfg(all(all(), not(any())))] g0 :
-        ::core::default::Default::default(), #[cfg(all(any(), debug_assertions))] g1 :
-        ::core::default::Default::default(), #[cfg(all(any(), unix))] g2 :
-        ::core::default::Default::default(), #[cfg(all(any(), windows))] g3 :
-        ::core::default::Default::default(), #[cfg(all(any(), doctest))] g4 :
-        ::core::default::Default::default(), } }]
+        'a T >) -> Self] [{ Self { marker, #[cfg(all(all(), not(any())))] g0 : < Active <
+        'a, T > as ::vitrina::__private::FieldDefault < 1 >> ::field_default(),
+        #[cfg(all(any(), debug_assertions))] g1 : < Missing1 < 'a, T > as
+        ::vitrina::__private::FieldDefault < 2 >> ::field_default(), #[cfg(all(any(),
+        unix))] g2 : < Missing2 < 'a, T > as ::vitrina::__private::FieldDefault < 3 >>
+        ::field_default(), #[cfg(all(any(), windows))] g3 : < Missing3 < 'a, T > as
+        ::vitrina::__private::FieldDefault < 4 >> ::field_default(), #[cfg(all(any(),
+        doctest))] g4 : < Missing4 < 'a, T > as ::vitrina::__private::FieldDefault < 5 >>
+        ::field_default(), } }]
     );
 };
 const _: () = {
@@ -170,17 +174,22 @@ const _: () = {
         };
     }
     __vitrina_b0!(
-        [::core::marker::PhantomData < & 'a T > : ::core::default::Default,] [Active <
-        'a, T > : ::core::default::Default,] [Missing1 < 'a, T > :
-        ::core::default::Default,] [Missing2 < 'a, T > : ::core::default::Default,]
-        [Missing3 < 'a, T > : ::core::default::Default,] [Missing4 < 'a, T > :
-        ::core::default::Default,] [#[automatically_derived] impl < 'a, T >
-        ::core::default::Default for S < 'a, T >] [{ fn default() -> Self { Self { marker
-        : ::core::default::Default::default(), #[cfg(all(all(), not(any())))] g0 :
-        ::core::default::Default::default(), #[cfg(all(any(), debug_assertions))] g1 :
-        ::core::default::Default::default(), #[cfg(all(any(), unix))] g2 :
-        ::core::default::Default::default(), #[cfg(all(any(), windows))] g3 :
-        ::core::default::Default::default(), #[cfg(all(any(), doctest))] g4 :
-        ::core::default::Default::default(), } } }]
+        [::core::marker::PhantomData < & 'a T > : ::vitrina::__private::FieldDefault < 0
+        >,] [Active < 'a, T > : ::vitrina::__private::FieldDefault < 1 >,] [Missing1 <
+        'a, T > : ::vitrina::__private::FieldDefault < 2 >,] [Missing2 < 'a, T > :
+        ::vitrina::__private::FieldDefault < 3 >,] [Missing3 < 'a, T > :
+        ::vitrina::__private::FieldDefault < 4 >,] [Missing4 < 'a, T > :
+        ::vitrina::__private::FieldDefault < 5 >,] [#[automatically_derived] impl < 'a, T
+        > ::core::default::Default for S < 'a, T >] [{ fn default() -> Self { Self {
+        marker : < ::core::marker::PhantomData < & 'a T > as
+        ::vitrina::__private::FieldDefault < 0 >> ::field_default(), #[cfg(all(all(),
+        not(any())))] g0 : < Active < 'a, T > as ::vitrina::__private::FieldDefault < 1
+        >> ::field_default(), #[cfg(all(any(), debug_assertions))] g1 : < Missing1 < 'a,
+        T > as ::vitrina::__private::FieldDefault < 2 >> ::field_default(),
+        #[cfg(all(any(), unix))] g2 : < Missing2 < 'a, T > as
+        ::vitrina::__private::FieldDefault < 3 >> ::field_default(), #[cfg(all(any(),
+        windows))] g3 : < Missing3 < 'a, T > as ::vitrina::__private::FieldDefault < 4 >>
+        ::field_default(), #[cfg(all(any(), doctest))] g4 : < Missing4 < 'a, T > as
+        ::vitrina::__private::FieldDefault < 5 >> ::field_default(), } } }]
     );
 };

@@ -561,3 +561,86 @@ fn generic_vec_take_does_not_repeat_higher_ranked_default_bound() {
   assert_eq!(taken.len(), 1);
   assert!(callbacks.hooks().is_empty());
 }
+
+fn make_default<T: Default>() -> T {
+  T::default()
+}
+
+type StaticStrVec<A> = Vec<&'static str, A>;
+
+#[derive(View)]
+#[view(default(fields), replace)]
+struct Text<'a, 'b, A: Allocator = Global> {
+  left: Vec<&'a str, A>,
+  right: Vec<&'b str, A>,
+}
+
+#[derive(View)]
+#[view(new, default(fields))]
+struct TextWithSibling<'a, 'b, T, A: Allocator = Global> {
+  #[view(default)]
+  left: Vec<&'a str, A>,
+  #[view(default)]
+  right: Vec<&'b str, A>,
+  #[view(default, get(by = ref))]
+  item: T,
+  #[view(default(value = make_default()), get(by = ref))]
+  sibling: T,
+}
+
+#[derive(View)]
+#[view(new, default)]
+struct TextDefaultFn<'a, 'b, A: Allocator = Global> {
+  #[view(default(fn))]
+  left: Vec<&'a str, A>,
+  #[view(default(fn))]
+  right: Vec<&'b str, A>,
+}
+
+#[derive(View)]
+#[view(new, default(fields))]
+struct TextWithStaticAlias<'a, A: Allocator = Global> {
+  #[view(default)]
+  left: Vec<&'a str, A>,
+  #[view(default)]
+  right: StaticStrVec<A>,
+}
+
+#[derive(View)]
+#[view(new, default(fields))]
+struct HooksWithWhere<A: Allocator = Global>
+where
+  Vec<fn(&str), A>: Default,
+{
+  #[view(default(fn))]
+  hooks: Vec<fn(&str), A>,
+}
+
+#[test]
+fn lifetime_field_defaults_compile_for_alloc_vecs_siblings_aliases_and_hrtb() {
+  let text: Text<'_, '_> = Default::default();
+  assert!(text.left().is_empty());
+  assert!(text.right().is_empty());
+
+  let sib: TextWithSibling<'_, '_, u32> = TextWithSibling::new();
+  assert!(sib.left().is_empty());
+  assert!(sib.right().is_empty());
+  assert_eq!((*sib.item(), *sib.sibling()), (0, 0));
+  let sib_def: TextWithSibling<'_, '_, u32> = Default::default();
+  assert_eq!((*sib_def.item(), *sib_def.sibling()), (0, 0));
+
+  let tf: TextDefaultFn<'_, '_> = TextDefaultFn::default();
+  assert!(tf.left().is_empty());
+  assert!(tf.right().is_empty());
+
+  let aliased: TextWithStaticAlias<'_> = TextWithStaticAlias::new();
+  assert!(aliased.left().is_empty());
+  assert!(aliased.right().is_empty());
+  let aliased_def: TextWithStaticAlias<'_> = Default::default();
+  assert!(aliased_def.right().is_empty());
+
+  let hooks: HooksWithWhere = HooksWithWhere::new();
+  assert!(hooks.hooks().is_empty());
+  let hooks_def: HooksWithWhere = Default::default();
+  assert!(hooks_def.hooks().is_empty());
+}

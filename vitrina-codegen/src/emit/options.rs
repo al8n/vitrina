@@ -214,11 +214,16 @@ pub(super) fn emit(
       let body = match use_const {
         Some(const_ident) => allow_dep_expr(const_ref_allow.as_ref(), quote!(Self::#const_ident)),
         None => {
-          if needs_default_bound {
-            let subject = predicate_subject(ty);
-            predicates.push(quote!(#subject: ::core::default::Default));
+          if needs_default_bound && super::lifetimes::names_lifetime(ty) {
+            predicates.push(field_default_predicate(cx));
+            field_default_expr(cx)
+          } else {
+            if needs_default_bound {
+              let subject = predicate_subject(ty);
+              predicates.push(quote!(#subject: ::core::default::Default));
+            }
+            source_body(default.source())
           }
-          source_body(default.source())
         }
       };
       cx.extend_bounds(&mut predicates, common.bounds());
@@ -326,6 +331,29 @@ impl DefaultInit {
   }
 }
 
+/// Whether an inferred default on `cx` routes through `__private::FieldDefault<I>` instead of
+/// `::core::default::Default`: true when `cx`'s type mentions a generic parameter of the item and
+/// names a lifetime anywhere.
+pub(super) fn uses_field_default(cx: &FieldCx<'_>) -> bool {
+  cx.field.mentions_generic(cx.item.generics) && super::lifetimes::names_lifetime(cx.ty())
+}
+
+/// Returns `FieldTy: <crate>::__private::FieldDefault<I>` for `cx`.
+pub(super) fn field_default_predicate(cx: &FieldCx<'_>) -> TokenStream {
+  let subject = predicate_subject(cx.ty());
+  let c = cx.item.crate_path;
+  let index = syn::Index::from(cx.index);
+  quote!(#subject: #c::__private::FieldDefault<#index>)
+}
+
+/// Returns `<FieldTy as <crate>::__private::FieldDefault<I>>::field_default()` for `cx`.
+pub(super) fn field_default_expr(cx: &FieldCx<'_>) -> TokenStream {
+  let ty = cx.ty();
+  let c = cx.item.crate_path;
+  let index = syn::Index::from(cx.index);
+  quote!(<#ty as #c::__private::FieldDefault<#index>>::field_default())
+}
+
 /// Returns the expression and required `where` predicates for initialising a field from `default`
 /// inside a constructor or `Default::default()`.
 ///
@@ -340,11 +368,25 @@ pub(super) fn default_init(
   let ty = cx.ty();
   let mentions_generic = cx.field.mentions_generic(cx.item.generics);
   let raw_needs_default = matches!(default.source(), DefaultSource::Default) && mentions_generic;
+  let use_field_default = raw_needs_default && super::lifetimes::names_lifetime(ty);
   let raw_is_user_expr = !matches!(default.source(), DefaultSource::Default);
-  let raw_expr = source_expr(default.source());
+  let raw_expr = if use_field_default {
+    field_default_expr(cx)
+  } else {
+    source_expr(default.source())
+  };
+  let raw_body = if use_field_default {
+    field_default_expr(cx)
+  } else {
+    source_body(default.source())
+  };
   let default_pred = || {
-    let subject = predicate_subject(ty);
-    quote!(#subject: ::core::default::Default)
+    if use_field_default {
+      field_default_predicate(cx)
+    } else {
+      let subject = predicate_subject(ty);
+      quote!(#subject: ::core::default::Default)
+    }
   };
 
   let const_info = match default.constant() {
@@ -470,7 +512,7 @@ pub(super) fn default_init(
     };
     return Ok(DefaultInit {
       expr: raw_expr,
-      body: source_body(default.source()),
+      body: raw_body,
       gated_bounds,
       runs_user_expr: raw_is_user_expr,
     });
@@ -545,7 +587,15 @@ pub(super) fn default_init(
       }
     } else {
       used_raw = true;
-      source_match_arm(&branch_pred, default.source())
+      if use_field_default {
+        let arm_expr = field_default_expr(cx);
+        quote! {
+          #[cfg(#branch_pred)]
+          () => #arm_expr,
+        }
+      } else {
+        source_match_arm(&branch_pred, default.source())
+      }
     };
 
     arms.push(arm);

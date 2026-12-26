@@ -1610,3 +1610,168 @@ mod opaque_projection_inputs {
     );
   }
 }
+
+mod field_default_lifetimes {
+  use core::marker::PhantomData;
+
+  use vitrina::View;
+
+  #[derive(Debug, PartialEq, Eq)]
+  struct Slot<'a, T>(PhantomData<(&'a str, T)>);
+
+  impl<T> Default for Slot<'_, T> {
+    fn default() -> Self {
+      Self(PhantomData)
+    }
+  }
+
+  #[derive(Debug, PartialEq, Eq)]
+  struct HookBox<F: ?Sized, T>(PhantomData<(fn(&F), T)>);
+
+  impl<F: ?Sized, T> Default for HookBox<F, T> {
+    fn default() -> Self {
+      Self(PhantomData)
+    }
+  }
+
+  type StaticSlot<T> = Slot<'static, T>;
+
+  fn make<T: Default>() -> T {
+    T::default()
+  }
+
+  fn parse_seed(raw: u8) -> Result<u8, &'static str> {
+    if raw == 0 { Err("zero") } else { Ok(raw + 1) }
+  }
+
+  #[derive(View)]
+  #[view(
+    skip(get),
+    view = none,
+    new,
+    new(name = with_seed, args(seed: u8)),
+    try_new(error = &'static str),
+    default(fields)
+  )]
+  struct TwoLifetimesAndSibling<'a, 'b, T> {
+    #[view(default)]
+    left: Slot<'a, T>,
+    #[view(default)]
+    right: Slot<'b, T>,
+    #[view(default)]
+    item: T,
+    #[view(default(value = make()))]
+    sibling: T,
+    #[view(
+      default(value = 1_u8),
+      new(ctor = with_seed, init(value = seed + 2)),
+      new(ctor = try_new, type = u8, fn = parse_seed, try)
+    )]
+    extra: u8,
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new, default(fields))]
+  struct StaticAndDynFn<T>
+  where
+    HookBox<dyn Fn(&str), T>: Default,
+  {
+    #[view(default)]
+    static_slot: Slot<'static, T>,
+    #[view(default)]
+    dyn_fn: HookBox<dyn Fn(&str), T>,
+    #[view(default)]
+    hrtb_fn: HookBox<for<'x> fn(&'x str) -> &'x str, T>,
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new, default)]
+  struct TwoLifetimesDefaultFn<'a, 'b, T> {
+    #[view(default(fn))]
+    left: Slot<'a, T>,
+    #[view(default(fn))]
+    right: Slot<'b, T>,
+    #[view(default(value = make()))]
+    sibling: T,
+    #[view(default)]
+    item: T,
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new, default(fields))]
+  struct NamedAndStaticAlias<'a, T> {
+    #[view(default)]
+    named: Slot<'a, T>,
+    #[view(default)]
+    aliased: StaticSlot<T>,
+  }
+
+  #[derive(View)]
+  #[view(skip(get), view = none, new, default(fields))]
+  struct HigherRankedWhere<T>
+  where
+    HookBox<fn(&str), T>: Default,
+  {
+    #[view(default(fn))]
+    hooks: HookBox<fn(&str), T>,
+    #[view(default(value = 1_u8))]
+    tag: u8,
+  }
+
+  #[test]
+  fn lifetime_field_defaults_work_with_sibling_helpers_aliases_and_hrtb_where() {
+    let a = TwoLifetimesAndSibling::<u32>::new();
+    assert_eq!(
+      (a.left, a.right, a.item, a.sibling, a.extra),
+      (Slot(PhantomData), Slot(PhantomData), 0, 0, 1)
+    );
+    let seeded = TwoLifetimesAndSibling::<u32>::with_seed(5);
+    assert_eq!(
+      (
+        seeded.left,
+        seeded.right,
+        seeded.item,
+        seeded.sibling,
+        seeded.extra
+      ),
+      (Slot(PhantomData), Slot(PhantomData), 0, 0, 7)
+    );
+    let parsed = TwoLifetimesAndSibling::<u32>::try_new(4).unwrap();
+    assert_eq!(parsed.extra, 5);
+    assert_eq!(
+      TwoLifetimesAndSibling::<u32>::try_new(0).err(),
+      Some("zero")
+    );
+    let b: TwoLifetimesAndSibling<'_, '_, u32> = Default::default();
+    assert_eq!(
+      (b.left, b.right, b.item, b.sibling, b.extra),
+      (Slot(PhantomData), Slot(PhantomData), 0, 0, 1)
+    );
+
+    let c = TwoLifetimesDefaultFn::<u32>::new();
+    assert_eq!(
+      (c.left, c.right, c.item, c.sibling),
+      (Slot(PhantomData), Slot(PhantomData), 0, 0)
+    );
+    let d: TwoLifetimesDefaultFn<'_, '_, u32> = Default::default();
+    assert_eq!(
+      (d.left, d.right, d.item, d.sibling),
+      (Slot(PhantomData), Slot(PhantomData), 0, 0)
+    );
+
+    let e = NamedAndStaticAlias::<u32>::new();
+    assert_eq!((e.named, e.aliased), (Slot(PhantomData), Slot(PhantomData)));
+    let f: NamedAndStaticAlias<'_, u32> = Default::default();
+    assert_eq!((f.named, f.aliased), (Slot(PhantomData), Slot(PhantomData)));
+
+    let g = HigherRankedWhere::<u32>::new();
+    assert_eq!((g.hooks, g.tag), (HookBox(PhantomData), 1));
+    let h: HigherRankedWhere<u32> = Default::default();
+    assert_eq!((h.hooks, h.tag), (HookBox(PhantomData), 1));
+
+    let s = StaticAndDynFn::<u32>::new();
+    let (Slot(_), HookBox(_), HookBox(_)) = (s.static_slot, s.dyn_fn, s.hrtb_fn);
+    let sd: StaticAndDynFn<u32> = Default::default();
+    let (Slot(_), HookBox(_), HookBox(_)) = (sd.static_slot, sd.dyn_fn, sd.hrtb_fn);
+  }
+}

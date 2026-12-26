@@ -490,7 +490,10 @@ use vitrina_codegen::ItemModel;
 /// those lint settings; arbitrary combinations are not guaranteed to compile.
 ///
 /// At field level, `default` is `Default::default()`, `default = path` calls `path()`, and
-/// `default(value = expr)` is the expression.
+/// `default(value = expr)` is the expression. When a generic-mentioning field names a lifetime
+/// anywhere (including `'static`, `&`, `for<..>`, `fn(..)`, or `Fn(..)`), its inferred `Default`
+/// bound is distinguished by field index so fields differing only in lifetimes do not collide
+/// (E0283); two type aliases that both hide their lifetimes are not covered and may still collide.
 ///
 /// ```
 /// # extern crate vitrina_runtime as vitrina;

@@ -431,6 +431,9 @@ pub enum Rule {
   /// `#[cfg]`-gated fields alone, so turning the `cfg` off would leave the generated struct with
   /// an unused parameter (E0392).
   VariantCfgOnlyParam(Ident, String),
+  /// A type parameter of an enum with `#[variants]` has the enum's own name, and a generated
+  /// struct rewrites `Self` to the enum, where the parameter would hide the enum (E0109).
+  VariantSelfHiddenByParam(Ident),
 
   // ---- values ----
   /// A string literal with a suffix in a vitrina value, `"copy"const`: Rust reads it as one
@@ -763,6 +766,11 @@ impl fmt::Display for Rule {
         "field `{field}` is under `#[cfg]` and uses `{param}`, which no ungated field of this \
          variant uses: a macro cannot evaluate `#[cfg]`, so turning it off would leave `{param}` \
          unused on the generated struct"
+      ),
+      Self::VariantSelfHiddenByParam(name) => write!(
+        f,
+        "the type parameter `{name}` has the enum's name, so rewriting `Self` into a generated \
+         struct would refer to the parameter instead of the enum: rename the parameter"
       ),
       Self::LiteralSuffix(suffix) => write!(
         f,

@@ -236,3 +236,33 @@ fn a_param_used_only_under_cfg_is_refused_at_the_field() {
     }"#,
   );
 }
+
+#[test]
+fn a_type_param_named_like_the_enum_is_refused_where_self_is_rewritten() {
+  for src in [
+    "enum E<E> {\n  Leaf(E),\n  Link { next: Box<Self> },\n}",
+    "enum E<E: PartialEq<Self>> {\n  Leaf(E),\n  Link { value: E },\n}",
+    "enum E<E> where E: PartialEq<Self> {\n  Leaf(E),\n  Link { value: E },\n}",
+  ] {
+    let err = parse_variants(tokens(""), tokens(src)).expect_err("a refusal");
+    assert_eq!(err.span().source_text().as_deref(), Some("E"), "{src}");
+    let start = err.span().start();
+    assert_eq!(
+      (start.line, start.column),
+      (1, 7),
+      "span must point at the type parameter, not the enum name: {src}"
+    );
+    assert!(
+      err.to_string().contains("has the enum's name"),
+      "{src}: {err}"
+    );
+  }
+
+  // Allowed: no generated struct rewrites `Self`.
+  parse("", "enum E<E> { Leaf(Box<Self>), Holder { value: E } }");
+  parse(
+    "",
+    "enum E<E> where E: PartialEq<Self> { Leaf(E), Plain { x: u8 } }",
+  );
+  parse("", "enum E<const E: usize> { Link { next: Box<Self> } }");
+}

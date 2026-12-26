@@ -79,6 +79,14 @@ fn refuse_variant_visibility(input: ParseStream<'_>) -> syn::Result<()> {
 /// Where a refusal of the model falls: the attribute, the visibility or the braces it is about, or
 /// the variant's name.
 fn refusal_span(err: &ModelError, item: &ItemEnum) -> Span {
+  if let Rule::VariantSelfHiddenByParam(param) = err.rule() {
+    let raw = param.unraw();
+    return item
+      .generics
+      .type_params()
+      .find(|p| p.ident.unraw() == raw)
+      .map_or_else(|| param.span(), |p| p.ident.span());
+  }
   let Target::Variant(site) = err.site().target() else {
     return item.ident.span();
   };

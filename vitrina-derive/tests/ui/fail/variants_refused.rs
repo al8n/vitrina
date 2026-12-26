@@ -66,4 +66,10 @@ enum CfgOnlyParam<T> {
   Done(T),
 }
 
+#[variants]
+enum SelfHidden<SelfHidden> {
+  Leaf(SelfHidden),
+  Link { next: Box<Self> },
+}
+
 fn main() {}

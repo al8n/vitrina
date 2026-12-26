@@ -835,9 +835,10 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 /// An item that is not an enum; a variant with braces and no field; `#[non_exhaustive]` on a variant
 /// with named fields; a visibility on a variant or on a field of one that gets a struct;
 /// `#[variant(...)]` on a unit or a tuple variant; an option it does not know; a type or lifetime
-/// parameter used only by `#[cfg]`-gated fields of a variant; and a struct named like the enum,
-/// like a type or const parameter of it, or like another of the structs, unless their variants are
-/// under different `cfg`s.
+/// parameter used only by `#[cfg]`-gated fields of a variant; a type parameter with the enum's own
+/// name where a generated struct rewrites `Self`; and a struct named like the enum, like a type or
+/// const parameter of it, or like another of the structs, unless their variants are under different
+/// `cfg`s.
 ///
 /// # What to know
 ///

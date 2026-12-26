@@ -263,6 +263,161 @@ fn generics_without_self(item: &ItemEnum) -> Generics {
   generics
 }
 
+fn contains_self(tokens: TokenStream) -> bool {
+  tokens.into_iter().any(|token| match token {
+    TokenTree::Ident(ident) => ident == "Self",
+    TokenTree::Group(group) => contains_self(group.stream()),
+    TokenTree::Punct(_) | TokenTree::Literal(_) => false,
+  })
+}
+
+/// Refuses an enum that declares a type parameter with the enum's own name when a generated struct
+/// rewrites `Self` in a field or in a copied bound, default, or `where` predicate: in the struct,
+/// the parameter would hide the enum (E0109).
+pub(crate) fn check_variant_self_hidden_by_param(item: &ItemEnum) -> Result<(), ModelError> {
+  let Some(type_param) = item
+    .generics
+    .type_params()
+    .find(|param| param.ident.unraw() == item.ident.unraw())
+  else {
+    return Ok(());
+  };
+  let refuse = || {
+    Err(ModelError::new(
+      crate::Site::item(),
+      crate::Rule::VariantSelfHiddenByParam(type_param.ident.clone()),
+    ))
+  };
+  let rewritten_generics = generics_without_self(item);
+  for variant in &item.variants {
+    let Fields::Named(fields) = &variant.fields else {
+      continue;
+    };
+    if fields
+      .named
+      .iter()
+      .any(|field| contains_self(field.ty.to_token_stream()))
+    {
+      return refuse();
+    }
+    let mut uses = Uses::new(&rewritten_generics);
+    for field in &fields.named {
+      uses.visit_type(&field.ty);
+    }
+    let taken = uses.used;
+    let names_only_taken = |visit: &dyn Fn(&mut Uses<'_>)| {
+      let mut uses = Uses::new(&rewritten_generics);
+      visit(&mut uses);
+      uses
+        .used
+        .iter()
+        .zip(&taken)
+        .all(|(used, taken)| !used || *taken)
+    };
+    for ((orig, rew), &is_taken) in item
+      .generics
+      .params
+      .iter()
+      .zip(&rewritten_generics.params)
+      .zip(&taken)
+    {
+      if !is_taken {
+        continue;
+      }
+      if let (GenericParam::Type(orig_p), GenericParam::Type(rew_p)) = (orig, rew) {
+        for (orig_b, rew_b) in orig_p.bounds.iter().zip(&rew_p.bounds) {
+          if contains_self(orig_b.to_token_stream())
+            && names_only_taken(&|u| u.visit_type_param_bound(rew_b))
+          {
+            return refuse();
+          }
+        }
+      }
+    }
+    let mut trailing = true;
+    for ((orig, rew), &is_taken) in item
+      .generics
+      .params
+      .iter()
+      .zip(&rewritten_generics.params)
+      .zip(&taken)
+      .rev()
+    {
+      if !is_taken {
+        continue;
+      }
+      match (orig, rew) {
+        (GenericParam::Lifetime(_), _) => {}
+        (GenericParam::Type(orig_p), GenericParam::Type(rew_p)) => {
+          let kept = trailing
+            && rew_p
+              .default
+              .as_ref()
+              .is_some_and(|(_, d)| names_only_taken(&|u| u.visit_type(d)));
+          if kept
+            && orig_p
+              .default
+              .as_ref()
+              .is_some_and(|(_, d)| contains_self(d.to_token_stream()))
+          {
+            return refuse();
+          }
+          trailing = kept;
+        }
+        (GenericParam::Const(orig_p), GenericParam::Const(rew_p)) => {
+          let kept = trailing
+            && rew_p
+              .default
+              .as_ref()
+              .is_some_and(|(_, d)| names_only_taken(&|u| u.visit_expr(d)));
+          if kept
+            && orig_p
+              .default
+              .as_ref()
+              .is_some_and(|(_, d)| contains_self(d.to_token_stream()))
+          {
+            return refuse();
+          }
+          trailing = kept;
+        }
+        _ => {}
+      }
+    }
+    let orig_preds = item
+      .generics
+      .where_clause
+      .iter()
+      .flat_map(|clause| &clause.predicates);
+    let rew_preds = rewritten_generics
+      .where_clause
+      .iter()
+      .flat_map(|clause| &clause.predicates);
+    for (orig_pred, rew_pred) in orig_preds.zip(rew_preds) {
+      let (WherePredicate::Type(orig_t), WherePredicate::Type(rew_t)) = (orig_pred, rew_pred)
+      else {
+        continue;
+      };
+      if !names_only_taken(&|u| u.visit_type(&rew_t.bounded_ty)) {
+        continue;
+      }
+      let mut any_kept = false;
+      let mut kept_has_self = false;
+      for (orig_b, rew_b) in orig_t.bounds.iter().zip(&rew_t.bounds) {
+        if names_only_taken(&|u| u.visit_type_param_bound(rew_b)) {
+          any_kept = true;
+          if contains_self(orig_b.to_token_stream()) {
+            kept_has_self = true;
+          }
+        }
+      }
+      if any_kept && (kept_has_self || contains_self(orig_t.bounded_ty.to_token_stream())) {
+        return refuse();
+      }
+    }
+  }
+  Ok(())
+}
+
 /// Refuses a variant whose `#[cfg]`-gated fields alone use a type or lifetime parameter of `item`:
 /// a macro cannot evaluate `#[cfg]`, so turning the gate off would leave the generated struct with
 /// an unused parameter (E0392).

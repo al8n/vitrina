@@ -63,3 +63,9 @@ error: field `detail` is under `#[cfg]` and uses `T`, which no ungated field of 
    |
 64 |     detail: T,
    |     ^^^^^^
+
+error: the type parameter `SelfHidden` has the enum's name, so rewriting `Self` into a generated struct would refer to the parameter instead of the enum: rename the parameter
+  --> tests/ui/fail/variants_refused.rs:70:17
+   |
+70 | enum SelfHidden<SelfHidden> {
+   |                 ^^^^^^^^^^

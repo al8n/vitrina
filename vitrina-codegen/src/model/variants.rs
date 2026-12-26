@@ -178,6 +178,7 @@ impl VariantStructs {
       }
       taken.push((name, cfgs));
     }
+    crate::emit::check_variant_self_hidden_by_param(&self.item)?;
     Ok(())
   }
 }

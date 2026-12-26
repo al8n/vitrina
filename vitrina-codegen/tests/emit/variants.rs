@@ -430,6 +430,15 @@ fn what_cannot_be_a_struct_is_refused() {
     )),
     Rule::VariantCfgOnlyParam(ident("detail"), String::from("T"))
   );
+  assert_eq!(
+    rule(parse_quote!(
+      enum E<E> {
+        Leaf(E),
+        Link { next: Box<Self> },
+      }
+    )),
+    Rule::VariantSelfHiddenByParam(ident("E"))
+  );
 
   let mut model = VariantStructs::new(parse_quote!(
     enum E {

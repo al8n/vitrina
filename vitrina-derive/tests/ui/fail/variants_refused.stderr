@@ -57,3 +57,9 @@ error: two variants would each give a struct named `A`: write `#[variant(rename 
    |
 56 |   B { b: u8 },
    |   ^
+
+error: field `detail` is under `#[cfg]` and uses `T`, which no ungated field of this variant uses: a macro cannot evaluate `#[cfg]`, so turning it off would leave `T` unused on the generated struct
+  --> tests/ui/fail/variants_refused.rs:64:5
+   |
+64 |     detail: T,
+   |     ^^^^^^

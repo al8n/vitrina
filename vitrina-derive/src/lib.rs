@@ -834,9 +834,10 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 ///
 /// An item that is not an enum; a variant with braces and no field; `#[non_exhaustive]` on a variant
 /// with named fields; a visibility on a variant or on a field of one that gets a struct;
-/// `#[variant(...)]` on a unit or a tuple variant; an option it does not know; and a struct named
-/// like the enum, like a type or const parameter of it, or like another of the structs, unless their
-/// variants are under different `cfg`s.
+/// `#[variant(...)]` on a unit or a tuple variant; an option it does not know; a type or lifetime
+/// parameter used only by `#[cfg]`-gated fields of a variant; and a struct named like the enum,
+/// like a type or const parameter of it, or like another of the structs, unless their variants are
+/// under different `cfg`s.
 ///
 /// # What to know
 ///
@@ -847,8 +848,7 @@ fn expand(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 /// - rustc reports a generated method that nothing can reach and nothing calls (`dead_code`): a
 ///   getter of a struct that is not public, or a `pub(crate)` `new`. An `#[allow(dead_code)]` on the enum or the variant
 ///   reaches the struct.
-/// - rustc refuses a parameter that only a field turned off by a `cfg` uses (E0392), and the macro
-///   cannot tell which parameters a type macro uses beyond those its tokens name.
+/// - The macro cannot tell which parameters a type macro uses beyond those its tokens name.
 /// - A field that needs a bound naming a parameter it does not use, as `I::Item` does under
 ///   `I: Lookup<K>`, does not compile in the struct.
 #[proc_macro_attribute]

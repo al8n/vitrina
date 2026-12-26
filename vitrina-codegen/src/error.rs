@@ -427,6 +427,10 @@ pub enum Rule {
   /// Two variants, under the same `cfg`s or one of them under none, would each give a struct of
   /// this name.
   DuplicateVariantStruct(Ident),
+  /// A type or lifetime parameter of an enum with `#[variants]` is used by a variant's
+  /// `#[cfg]`-gated fields alone, so turning the `cfg` off would leave the generated struct with
+  /// an unused parameter (E0392).
+  VariantCfgOnlyParam(Ident, String),
 
   // ---- values ----
   /// A string literal with a suffix in a vitrina value, `"copy"const`: Rust reads it as one
@@ -753,6 +757,12 @@ impl fmt::Display for Rule {
         f,
         "two variants would each give a struct named `{name}`: write `#[variant(rename = ...)]` on \
          one of them"
+      ),
+      Self::VariantCfgOnlyParam(field, param) => write!(
+        f,
+        "field `{field}` is under `#[cfg]` and uses `{param}`, which no ungated field of this \
+         variant uses: a macro cannot evaluate `#[cfg]`, so turning it off would leave `{param}` \
+         unused on the generated struct"
       ),
       Self::LiteralSuffix(suffix) => write!(
         f,

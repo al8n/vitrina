@@ -263,6 +263,56 @@ fn generics_without_self(item: &ItemEnum) -> Generics {
   generics
 }
 
+/// Refuses a variant whose `#[cfg]`-gated fields alone use a type or lifetime parameter of `item`:
+/// a macro cannot evaluate `#[cfg]`, so turning the gate off would leave the generated struct with
+/// an unused parameter (E0392).
+pub(crate) fn check_variant_cfg_only_params(
+  item: &ItemEnum,
+  variant_index: usize,
+  variant_ident: &Ident,
+  fields: &syn::FieldsNamed,
+) -> Result<(), ModelError> {
+  if item.generics.params.is_empty() {
+    return Ok(());
+  }
+  let mut ungated = Uses::new(&item.generics);
+  let mut gated_fields: Vec<(&Field, syn::Type)> = Vec::new();
+  for field in &fields.named {
+    let ty = without_self(&field.ty, item);
+    let is_gated = !select_attrs(&field.attrs, &|meta| is_builtin(meta.path(), "cfg")).is_empty();
+    if is_gated {
+      gated_fields.push((field, ty));
+    } else {
+      ungated.visit_type(&ty);
+    }
+  }
+  for (field, ty) in gated_fields {
+    let mut field_uses = Uses::new(&item.generics);
+    field_uses.visit_type(&ty);
+    for (param, (&used_here, &used_ungated)) in item
+      .generics
+      .params
+      .iter()
+      .zip(field_uses.used.iter().zip(&ungated.used))
+    {
+      if !used_here || used_ungated {
+        continue;
+      }
+      let param_name = match param {
+        GenericParam::Type(p) => p.ident.to_string(),
+        GenericParam::Lifetime(p) => p.lifetime.to_string(),
+        GenericParam::Const(_) => continue,
+      };
+      let field_ident = field.ident.clone().unwrap_or_else(|| variant_ident.clone());
+      return Err(ModelError::new(
+        crate::Site::variant(variant_index, variant_ident.clone()),
+        crate::Rule::VariantCfgOnlyParam(field_ident, param_name),
+      ));
+    }
+  }
+  Ok(())
+}
+
 /// The generics of a struct with `fields`: the parameters its fields use, since rustc refuses one
 /// that no field uses, and of their bounds, defaults and predicates those that name no other
 /// parameter.

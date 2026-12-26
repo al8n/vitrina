@@ -56,4 +56,14 @@ enum Twice {
   B { b: u8 },
 }
 
+#[variants]
+enum CfgOnlyParam<T> {
+  Progress {
+    id: u64,
+    #[cfg(feature = "detail")]
+    detail: T,
+  },
+  Done(T),
+}
+
 fn main() {}

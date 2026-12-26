@@ -417,6 +417,19 @@ fn what_cannot_be_a_struct_is_refused() {
     )),
     Rule::VariantStructNameTaken(ident("T"))
   );
+  assert_eq!(
+    rule(parse_quote!(
+      enum Event<T> {
+        Progress {
+          id: u64,
+          #[cfg(feature = "detail")]
+          detail: T,
+        },
+        Done(T),
+      }
+    )),
+    Rule::VariantCfgOnlyParam(ident("detail"), String::from("T"))
+  );
 
   let mut model = VariantStructs::new(parse_quote!(
     enum E {

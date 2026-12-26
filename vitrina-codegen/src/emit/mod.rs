@@ -34,6 +34,7 @@ mod options;
 mod setters;
 mod tables;
 mod variants;
+pub(crate) use self::variants::check_variant_cfg_only_params;
 mod views;
 
 use proc_macro2::{Delimiter, Ident, Span, TokenStream, TokenTree};

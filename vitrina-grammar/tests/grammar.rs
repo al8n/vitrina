@@ -3771,3 +3771,83 @@ fn replace_family_and_table_switches_parse_merge_and_refuse_conflicts() {
     assert_eq!(span_text(src, &err), token, "{src}");
   }
 }
+
+#[test]
+fn skip_replace_suppresses_optional_collection_replace_rows_and_keeps_table_switches_independent() {
+  // Type-level `option_vec(replace)`, `option_map(replace)`, `option_members(replace)` and
+  // `replace` are all suppressed on fields with `skip(replace)`.
+  let model = parse_struct(
+    r#"
+    #[view(replace, option_vec(replace), option_map(replace), option_members(replace))]
+    pub struct Filter {
+      #[view(option_vec, skip(replace))]
+      tags: Option<Vec<u8>>,
+      #[view(option_map, skip(replace))]
+      scores: Option<std::collections::BTreeMap<u8, u8>>,
+      #[view(option_members, skip(replace))]
+      flags: Option<std::collections::BTreeSet<u8>>,
+      #[view(option_vec(replace = false))]
+      only_family_replace: Option<Vec<u8>>,
+      #[view(vec(replace = false), option_vec)]
+      only_option_replace: Option<Vec<u8>>,
+    }
+    "#,
+  );
+
+  let emitted = model.emit_impls().unwrap().to_string();
+  for absent in [
+    "fn tags_replace",
+    "fn replace_tags",
+    "fn scores_replace",
+    "fn replace_scores",
+    "fn flags_replace",
+    "fn replace_flags",
+    "fn only_family_replace_replace",
+    "fn replace_only_option_replace",
+  ] {
+    assert!(
+      !emitted.contains(absent),
+      "unexpected `{absent}`:\n{emitted}"
+    );
+  }
+  for present in [
+    "fn replace_only_family_replace",
+    "fn only_option_replace_replace",
+  ] {
+    assert!(emitted.contains(present), "missing `{present}`:\n{emitted}");
+  }
+
+  for (src, token) in [
+    (
+      "#[view(option_vec(replace), skip(replace))] pub struct S { #[view(option_vec)] tags: Option<Vec<u8>> }",
+      "replace",
+    ),
+    (
+      "#[view(option_map(replace), skip(replace))] pub struct S { #[view(option_map)] scores: Option<std::collections::BTreeMap<u8, u8>> }",
+      "replace",
+    ),
+    (
+      "#[view(option_members(replace), skip(replace))] pub struct S { #[view(option_members)] flags: Option<std::collections::BTreeSet<u8>> }",
+      "replace",
+    ),
+    (
+      "pub struct S { #[view(option_vec(replace), skip(replace))] tags: Option<Vec<u8>> }",
+      "replace",
+    ),
+    (
+      "pub struct S { #[view(option_map(replace), skip(replace))] scores: Option<std::collections::BTreeMap<u8, u8>> }",
+      "replace",
+    ),
+    (
+      "pub struct S { #[view(option_members(replace), skip(replace))] flags: Option<std::collections::BTreeSet<u8>> }",
+      "replace",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(
+      err.to_string().contains("`skip` switches `replace` off"),
+      "{src}: {err}"
+    );
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+}

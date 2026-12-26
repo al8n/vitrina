@@ -284,10 +284,10 @@ fn mutually_exclusive_cfg_fields_using_param_compile() {
       detail: T,
     },
     Split {
-      #[cfg(all())]
+      #[cfg(test)]
       #[view(get(by = ref))]
       active: T,
-      #[cfg(not(all()))]
+      #[cfg(not(test))]
       #[view(get(by = ref))]
       inactive: T,
     },

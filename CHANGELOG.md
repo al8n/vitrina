@@ -22,7 +22,9 @@ request, and `release.yml` publishes the released section as the GitHub Release 
     second `A: core::alloc::Allocator` type parameter on their `view*` methods when `allocator_api`
     is enabled. Note: explicit turbofish calls such as `SliceViewer::view::<T>(&SliceViewer, v)`
     will need the allocator type argument when `allocator_api` is enabled anywhere in the dependency
-    graph; inferred calls and generated getters are unaffected.
+    graph; inferred calls whose argument names its type and generated getters are unaffected, while
+    untyped calls such as `OptionSliceViewer.view(&None)` (and its three optional-viewer siblings)
+    need a typed argument such as `&None::<Vec<u8>>`.
   - With `allocator_api` disabled, generated tokens and signatures are unchanged.
 - `Family::Replace`, the opt-in type-blind `replace` family: `fn replace_<stem>(&mut self, value: T) -> T`
   through `core::mem::replace`, with no `Default` bound and `const` support when requested.

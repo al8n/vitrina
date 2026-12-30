@@ -61,7 +61,7 @@ pub mod layer;
 /// - Never a type through a blanket impl: vitrina has none for these traits, in every release, so
 ///   a crate may implement them for each of its own types. vitrina may add an impl for a type of
 ///   another crate in any release, and reserves `Pin<P>`.
-/// - Not [`Presence`](crate::Presence), which is an input and not what a column holds.
+/// - Not [`Presence`](crate::Presence) or [`Given`](crate::Given), which are inputs and not what a column holds.
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a layer",
   label = "this type does not implement `vitrina::Layer`",

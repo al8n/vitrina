@@ -9,7 +9,7 @@ and return tokens.
 
 The model is plain values, with `syn` types only where Rust syntax must be carried. The emitters
 turn a model into the impls of a type, or into the whole item. The attribute grammar, the derive and
-code generators such as smear-codegen, which build the model directly, all use it.
+external code generators, which build the model directly, all use it.
 
 ## Feature flags
 

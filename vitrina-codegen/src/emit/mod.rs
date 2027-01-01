@@ -15,7 +15,8 @@
 //! # Layout
 //!
 //! One module per family of methods, each consuming a merged field; `tables` holds the rows of the
-//! `map` and `members` tables. `names` holds the method names and the registry that refuses two
+//! `map`, `set`, and optional-collection tables. `names` holds the method names and the registry
+//! that refuses two
 //! methods with one name, `method` assembles one method, `item` writes the item, and `views` writes
 //! the impls of the view traits for the item itself. `variants` stands apart: it rewrites an enum so
 //! that its variants hold structs, and leaves their impls to `#[derive(View)]`.
@@ -29,7 +30,7 @@ mod item;
 mod lifetimes;
 mod lints;
 mod method;
-mod names;
+pub(crate) mod names;
 mod options;
 mod setters;
 mod tables;
@@ -46,14 +47,14 @@ use syn::{
 
 use crate::{
   ModelError, Rule, Site,
-  model::{EnumModel, FieldIdent, FieldModel, FieldShape, StructModel, StructShape},
+  model::{Callable, EnumModel, FieldIdent, FieldModel, FieldShape, StructModel, StructShape},
 };
 
 pub(crate) use self::lints::deprecation_allow_for;
 use self::lints::{
   BoundTokenKey, allow_dep_expr, authored_impl_lints, bound_key, copied_bound_lints,
   copied_bound_lints_under, deprecation_allow, gated_deprecation_allow, gated_deprecation_presence,
-  inherited_deprecation, param_lint_attrs, rewrite_expect_in_meta, view_lint_attrs,
+  impl_lints, inherited_deprecation, param_lint_attrs, rewrite_expect_in_meta, view_lint_attrs,
 };
 use self::names::{Registry, unraw};
 
@@ -101,7 +102,7 @@ impl StructModel {
       attrs: self.item_attrs(),
       crate_path: self.crate_path(),
       generics: self.generics(),
-      vis: self.vis(),
+      vis: self.method_vis().unwrap_or(self.vis()),
       generic: !self.generics().params.is_empty(),
     };
     let field_cxs: Vec<FieldCx<'_>> = fields
@@ -199,7 +200,7 @@ impl StructModel {
     let inherent = (!methods.is_empty()).then(|| {
       emit_impl_item(ImplItem {
         outer_cfgs: item_cfgs,
-        item_attrs: authored_impl_lints(self.item_attrs()),
+        item_attrs: impl_lints(self.item_attrs()),
         crate_path: self.crate_path(),
         generics: self.generics(),
         extra_impl_lt: None,
@@ -400,7 +401,7 @@ impl FieldCx<'_> {
 
   /// Returns whether the field says it is an `Option`.
   pub(crate) fn is_option(&self) -> bool {
-    matches!(self.field.shape(), FieldShape::Option(_))
+    matches!(self.field.shape(), FieldShape::Optional(_))
   }
 
   /// Returns the field's existence `#[cfg(...)]` attributes, which every method of the field
@@ -487,7 +488,8 @@ impl FieldCx<'_> {
   pub(crate) fn match_option_body(
     &self,
     write: bool,
-    func: &ExprPath,
+    func: &Callable,
+    constness: bool,
     assertion: TokenStream,
   ) -> TokenStream {
     let access = self.access();
@@ -499,10 +501,11 @@ impl FieldCx<'_> {
     } else {
       quote!(::core::option::Option::unwrap(::core::option::Option::as_ref(#shared_ref)))
     };
+    let call = func.emit_call(self.item.crate_path, unwrap_inner, constness);
     quote! {
       #assertion
       if ::core::option::Option::is_some(#shared_ref) {
-        ::core::option::Option::Some(#func(#unwrap_inner))
+        ::core::option::Option::Some(#call)
       } else {
         ::core::option::Option::None
       }
@@ -596,24 +599,57 @@ impl FieldCx<'_> {
     make(allow_dep_expr(allow.as_ref(), quote!(&mut #access)))
   }
 
+  /// The field's type span, resolved at the call site, so rustc diagnostics on shape projections
+  /// and boolean operations point at the field's type rather than the derive attribute.
+  pub(crate) fn ty_span(&self) -> Span {
+    syn::spanned::Spanned::span(self.ty()).resolved_at(Span::call_site())
+  }
+
+  /// Emits `<crate>::<name><FieldTy>` located at the field's type span.
+  pub(crate) fn projection(&self, name: &str) -> TokenStream {
+    let span = self.ty_span();
+    let ty = self.ty();
+    let c = located_at(self.item.crate_path.to_token_stream(), span);
+    let alias = Ident::new(name, span);
+    quote_spanned!(span=> #c::#alias<#ty>)
+  }
+
   /// Emits a statement that reads the field by value as `bool` (preventing deref coercion and
   /// unaligned references on packed structs) and writes its boolean negation back in place.
   pub(crate) fn toggle_stmt(&self) -> TokenStream {
-    let access = self.access();
+    let span = self.ty_span();
+    let access = located_at(self.access(), span);
     match self.access_dep_allow() {
-      Some(allow) => quote! {
+      Some(allow) => quote_spanned! {span=>
         #allow
         {
           let __vitrina_prev: ::core::primitive::bool = #access;
           #access = !__vitrina_prev;
         }
       },
-      None => quote! {
+      None => quote_spanned! {span=>
         let __vitrina_prev: ::core::primitive::bool = #access;
         #access = !__vitrina_prev;
       },
     }
   }
+}
+
+/// `tokens`, reported at `span` and resolved where they were.
+pub(crate) fn located_at(tokens: TokenStream, span: Span) -> TokenStream {
+  tokens
+    .into_iter()
+    .map(|mut token| {
+      if let proc_macro2::TokenTree::Group(group) = &token {
+        let mut rebuilt =
+          proc_macro2::Group::new(group.delimiter(), located_at(group.stream(), span));
+        rebuilt.set_span(group.span());
+        token = proc_macro2::TokenTree::Group(rebuilt);
+      }
+      token.set_span(token.span().located_at(span));
+      token
+    })
+    .collect()
 }
 
 /// Wraps raw existence predicates as `#[cfg(...)]` attributes.
@@ -723,7 +759,16 @@ pub(crate) fn ctor_param_name(
   shape: StructShape,
   field_count: usize,
 ) -> Option<String> {
-  stem(field, shape, field_count)
+  if let Some(rename) = field.rename() {
+    return Some(unraw(&names::explicit_method_ident(rename)));
+  }
+  match field.ident() {
+    FieldIdent::Named(name) => Some(unraw(&names::explicit_method_ident(name))),
+    FieldIdent::Index(_) if shape == StructShape::Tuple && field_count == 1 => {
+      Some("inner".to_owned())
+    }
+    FieldIdent::Index(_) => None,
+  }
 }
 
 /// The stem of a field's method names: its `rename`, or its name, or `inner` for the only field of

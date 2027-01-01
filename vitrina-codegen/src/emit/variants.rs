@@ -14,7 +14,7 @@ use syn::{
   visit::{self, Visit},
 };
 
-use super::{is_builtin, select_attrs, ty_generics_tokens, write_selected};
+use super::{is_builtin, located_at, select_attrs, ty_generics_tokens, write_selected};
 use crate::{
   ModelError,
   model::{
@@ -190,20 +190,6 @@ fn copied(attrs: &[Attribute], names: &[&str]) -> Vec<TokenStream> {
   write_selected(select_attrs(attrs, &|meta| {
     names.iter().any(|name| is_builtin(meta.path(), name))
   }))
-}
-
-/// `tokens`, reported at `span` and resolved where they were.
-fn located_at(tokens: TokenStream, span: Span) -> TokenStream {
-  tokens
-    .into_iter()
-    .map(|mut token| {
-      if let TokenTree::Group(group) = &token {
-        token = regroup(group, located_at(group.stream(), span));
-      }
-      token.set_span(token.span().located_at(span));
-      token
-    })
-    .collect()
 }
 
 fn regroup(group: &Group, stream: TokenStream) -> TokenTree {

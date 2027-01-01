@@ -471,11 +471,11 @@ where
   }
 }
 
-/// Accessors exclusive to an optional [`Mapping`], for the rows of the `option_map` table.
+/// Accessors exclusive to an optional [`Mapping`], for the rows of the `optional(map)` table.
 ///
 /// Implemented for `Option<C>` whenever `C: Mapping`. Every operation is an associated function
 /// taking `this: &Self` or `this: &mut Self` built on [`as_option`](Self::as_option) and
-/// [`as_option_mut`](Self::as_option_mut), so generated `option_map` rows forward to a single UFCS
+/// [`as_option_mut`](Self::as_option_mut), so generated `optional(map)` rows forward to a single UFCS
 /// call, absent (`None`) stays distinct from present-and-empty (`Some(empty)`), and importing this
 /// trait never changes dot-method resolution on `Option<C>` or `&Option<C>` (including when `C:
 /// Copy`).
@@ -489,7 +489,7 @@ where
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a `vitrina::OptionalMapping`",
   label = "this type is not an optional map",
-  note = "`option_map` is written on a field whose type has no `OptionalMapping` impl: use `Option<C>` where `C: Mapping`, or implement `vitrina::OptionalMapping` for the type"
+  note = "`optional(map)` is written on a field whose type has no `OptionalMapping` impl: use `Option<C>` where `C: Mapping`, or implement `vitrina::OptionalMapping` for the type"
 )]
 pub trait OptionalMapping {
   /// The key type of [`Collection`](Self::Collection).

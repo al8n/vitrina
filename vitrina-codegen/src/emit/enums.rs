@@ -14,11 +14,11 @@ use quote::{ToTokens, quote, quote_spanned};
 use syn::{Lifetime, LitByteStr};
 
 use super::{
-  ImplItem, allow_dep_expr, authored_impl_lints, borrow_target, cfg_all, cfg_any, combined_cfgs,
-  copied_bound_lints, deprecation_allow_for, emit_impl_item, emit_localized_impl_scope,
-  existence_cfgs, existence_predicates, gated_deprecation_allow, inherited_deprecation,
+  ImplItem, allow_dep_expr, borrow_target, cfg_all, cfg_any, combined_cfgs, copied_bound_lints,
+  deprecation_allow_for, emit_impl_item, emit_localized_impl_scope, existence_cfgs,
+  existence_predicates, gated_deprecation_allow, impl_lints, inherited_deprecation,
   method::{Method, Receiver, method_docs},
-  names::{Registry, method_ident, unraw},
+  names::{Registry, explicit_method_ident, method_ident, unraw},
   push_unique_tokens,
 };
 use crate::{
@@ -123,7 +123,7 @@ pub(super) fn emit(
     for spec in variant.families().predicates() {
       let common = spec.common();
       let name = match (common.name(), common.rename()) {
-        (Some(name), _) | (None, Some(name)) => name.clone(),
+        (Some(name), _) | (None, Some(name)) => explicit_method_ident(name),
         (None, None) => method_ident(&format!("is_{stem}"), span),
       };
       let reg_cfgs = combined_cfgs(cfgs, common.attrs());
@@ -162,7 +162,7 @@ pub(super) fn emit(
           format!("Returns whether `self` is `{label}`."),
         ),
         attrs,
-        vis: common.vis().unwrap_or(model.vis()),
+        vis: common.vis().or(model.method_vis()).unwrap_or(model.vis()),
         constness: common.constness().unwrap_or(true),
         name,
         generics: TokenStream::new(),
@@ -196,7 +196,7 @@ pub(super) fn emit(
       for spec in variant.families().unwraps() {
         let common = spec.common();
         let owned_name = match (common.name(), common.rename()) {
-          (Some(name), _) | (None, Some(name)) => name.clone(),
+          (Some(name), _) | (None, Some(name)) => explicit_method_ident(name),
           (None, None) => method_ident(&format!("unwrap_{stem}"), span),
         };
         let owned_stem = unraw(&owned_name);
@@ -228,7 +228,7 @@ pub(super) fn emit(
         }
         let mut base_attrs = variant_deprecated(variant, common.attrs());
         base_attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
-        let vis = common.vis().unwrap_or(model.vis());
+        let vis = common.vis().or(model.method_vis()).unwrap_or(model.vis());
         let predicates: Vec<TokenStream> = common
           .bounds()
           .iter()
@@ -370,7 +370,7 @@ pub(super) fn emit(
       for spec in variant.families().try_unwraps() {
         let common = spec.common();
         let owned_name = match (common.name(), common.rename()) {
-          (Some(name), _) | (None, Some(name)) => name.clone(),
+          (Some(name), _) | (None, Some(name)) => explicit_method_ident(name),
           (None, None) => method_ident(&format!("try_unwrap_{stem}"), span),
         };
         let owned_stem = unraw(&owned_name);
@@ -383,7 +383,7 @@ pub(super) fn emit(
 
         let mut base_attrs = variant_deprecated(variant, common.attrs());
         base_attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
-        let vis = common.vis().unwrap_or(model.vis());
+        let vis = common.vis().or(model.method_vis()).unwrap_or(model.vis());
         let predicates: Vec<TokenStream> = common
           .bounds()
           .iter()
@@ -592,7 +592,7 @@ pub(super) fn emit(
   let inherent = (!methods.is_empty()).then(|| {
     emit_impl_item(ImplItem {
       outer_cfgs: item_cfgs,
-      item_attrs: authored_impl_lints(model.item_attrs()),
+      item_attrs: impl_lints(model.item_attrs()),
       crate_path: model.crate_path(),
       generics: model.generics(),
       extra_impl_lt: None,
@@ -615,7 +615,7 @@ pub(super) fn emit(
         .extend(as_str_spec.common().bounds().iter().cloned());
     }
     let display_cfgs = existence_cfgs(&[model.item_attrs(), as_str_spec.common().attrs()]);
-    let item_lints = authored_impl_lints(model.item_attrs());
+    let item_lints = impl_lints(model.item_attrs());
     let bound_lints = copied_bound_lints(as_str_spec.common());
     emit_impl_item(ImplItem {
       outer_cfgs: &display_cfgs,
@@ -696,7 +696,7 @@ fn emit_as_str(
   let common = spec.common();
   let name = common
     .rename()
-    .cloned()
+    .map(explicit_method_ident)
     .unwrap_or_else(|| Ident::new("as_str", Span::call_site()));
   let reg_cfgs = existence_cfgs(&[common.attrs()]);
   let as_str_cfgs = existence_cfgs(&[model.item_attrs(), common.attrs()]);
@@ -783,7 +783,7 @@ fn emit_as_str(
     cfgs: &[],
     docs: item_docs(common, "Returns the string form of this variant."),
     attrs,
-    vis: common.vis().unwrap_or(model.vis()),
+    vis: common.vis().or(model.method_vis()).unwrap_or(model.vis()),
     constness: common.constness().unwrap_or(true),
     name,
     generics: TokenStream::new(),
@@ -820,7 +820,7 @@ fn emit_from_str(
   let common = spec.common();
   let fn_name = common
     .rename()
-    .cloned()
+    .map(explicit_method_ident)
     .unwrap_or_else(|| Ident::new("try_from_str", Span::call_site()));
   let reg_cfgs = existence_cfgs(&[common.attrs()]);
   registry.take(
@@ -831,7 +831,7 @@ fn emit_from_str(
 
   let err_ident = spec
     .error()
-    .cloned()
+    .map(explicit_method_ident)
     .unwrap_or_else(|| Ident::new(&format!("Parse{enum_name}Error"), enum_ident.span()));
   let err_name_str = unraw(&err_ident);
 
@@ -939,7 +939,7 @@ fn emit_from_str(
     cfgs: &[],
     docs: item_docs(common, "Parses a variant from its string form."),
     attrs,
-    vis: common.vis().unwrap_or(model.vis()),
+    vis: common.vis().or(model.method_vis()).unwrap_or(model.vis()),
     constness: common.constness().unwrap_or(true),
     name: fn_name.clone(),
     generics: quote!(<'__vitrina>),
@@ -1048,7 +1048,7 @@ fn emit_from_str(
   }
   let parse_allow = deprecation_allow_for(common.attrs());
   let parse_call = allow_dep_expr(parse_allow.as_ref(), quote!(Self::#fn_name(__vitrina_s)));
-  let item_lints = authored_impl_lints(model.item_attrs());
+  let item_lints = impl_lints(model.item_attrs());
   let bound_lints = copied_bound_lints(common);
 
   let from_str_impl = emit_impl_item(ImplItem {

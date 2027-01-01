@@ -2,7 +2,7 @@
 
 use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use quote::quote;
-use syn::{Attribute, Meta, parse_quote};
+use syn::{Attribute, Meta, parse::Parser, parse_quote};
 
 use super::{
   Presence, cfg_all, cfg_any, existence_predicates, is_builtin,
@@ -122,6 +122,40 @@ pub(super) fn authored_impl_lints(attrs: &[Attribute]) -> TokenStream {
   // narrower allowances used for accesses to deprecated fields.
   let lints = param_lint_attrs_under(attrs, None, false);
   quote!(#(#lints)*)
+}
+
+/// Like [`authored_impl_lints`], plus a trailing `#[allow(rustdoc::all)]` so documentation copied
+/// from fields or variants onto generated methods is judged once at its source rather than a
+/// second time on each copy.
+pub(super) fn impl_lints(attrs: &[Attribute]) -> TokenStream {
+  let lints: Vec<TokenStream> = param_lint_attrs_under(attrs, None, false)
+    .into_iter()
+    .filter(|tokens| !is_standalone_allow_rustdoc_all(tokens))
+    .collect();
+  quote!(#(#lints)* #[allow(rustdoc::all)])
+}
+
+fn is_standalone_allow_rustdoc_all(tokens: &TokenStream) -> bool {
+  let Ok(attrs) = Attribute::parse_outer.parse2(tokens.clone()) else {
+    return false;
+  };
+  let [attr] = attrs.as_slice() else {
+    return false;
+  };
+  let Meta::List(list) = &attr.meta else {
+    return false;
+  };
+  if !is_builtin(&list.path, "allow") {
+    return false;
+  }
+  let Ok(path) = syn::parse2::<syn::Path>(list.tokens.clone()) else {
+    return false;
+  };
+  path.leading_colon.is_none()
+    && path.segments.len() == 2
+    && path.segments[0].ident == "rustdoc"
+    && path.segments[1].ident == "all"
+    && path.segments.iter().all(|seg| seg.arguments.is_empty())
 }
 
 pub(super) fn copied_bound_lints(common: &CommonOptions) -> TokenStream {

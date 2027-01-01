@@ -27,12 +27,31 @@ pub(crate) fn is_keyword(name: &str) -> bool {
 }
 
 /// Returns the identifier `name`, with `_` appended if `name` is a keyword.
-pub(crate) fn method_ident(name: &str, span: Span) -> Ident {
+pub fn method_ident(name: &str, span: Span) -> Ident {
   if is_keyword(name) {
     Ident::new(&format!("{name}_"), span)
   } else {
     Ident::new(name, span)
   }
+}
+
+/// Normalizes an explicit identifier: raw identifiers (`r#type`, `r#gen`) are preserved as
+/// written, while any non-raw edition 2024 keyword takes a trailing `_`, matching generated
+/// default names.
+pub fn explicit_method_ident(ident: &Ident) -> Ident {
+  let text = ident.to_string();
+  if is_keyword(&text) {
+    Ident::new(&format!("{text}_"), ident.span())
+  } else {
+    ident.clone()
+  }
+}
+
+/// Returns the canonical comparison key of an explicit identifier, matching Rust's identifier
+/// equality on the emitted name: `gen` and `gen_` both become `gen_`, `r#gen` becomes `gen`,
+/// and `new` and `r#new` both become `new`.
+pub fn ident_key(ident: &Ident) -> Ident {
+  explicit_method_ident(ident).unraw()
 }
 
 /// A view role of a field: the four methods through which a field is read or written.

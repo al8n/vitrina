@@ -7,7 +7,7 @@ use syn::{Index, Lifetime, Type};
 use super::super::{
   FieldCx, Presence, cfg_all, cfg_any,
   lifetimes::{Elision, Single, holds_type_macro, may_hide_lifetime},
-  names::unraw,
+  names::{explicit_method_ident, unraw},
   push_unique_tokens,
 };
 use super::needs_ptr_parens;
@@ -113,7 +113,7 @@ impl<'a> Inputs<'a> {
       let ty = arg.ty();
       list.push(Input::new(
         None,
-        arg.name().clone(),
+        explicit_method_ident(arg.name()),
         ty.to_token_stream(),
         &Conversion::None,
         Some(ty),

@@ -18,7 +18,7 @@ use std::collections::HashSet;
 #[cfg(feature = "indexmap_2")]
 use indexmap_2::{Equivalent, IndexSet};
 
-/// The set shape: distinct members, for the method families of the `members` word.
+/// The set shape: distinct members, for the method families of the `set` word.
 ///
 /// It is implemented for `HashSet<T, S>` (std), `BTreeSet<T>` (alloc), `IndexSet<T, S>`
 /// (feature `indexmap_2`), each where the set can hold a member, and for `Option<C>` where
@@ -33,7 +33,7 @@ use indexmap_2::{Equivalent, IndexSet};
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a `vitrina::Set`",
   label = "this type is not a set that can hold a member",
-  note = "`members` is written on a field whose type has no `Set` impl: remove the word, or implement `vitrina::Set` for the type",
+  note = "`set` is written on a field whose type has no `Set` impl: remove the word, or implement `vitrina::Set` for the type; to generate `set_x`, write `setter`",
   note = "vitrina implements it for `HashSet<T, S>` when `T: Eq + Hash` and `S: BuildHasher`, for `BTreeSet<T>` when `T: Ord`, for `IndexSet<T, S>` (feature `indexmap_2`) as for `HashSet`, and for `Option<C>` when `C: Set + Default`"
 )]
 pub trait Set {
@@ -349,11 +349,11 @@ where
   }
 }
 
-/// Accessors exclusive to an optional [`Set`], for the rows of the `option_members` table.
+/// Accessors exclusive to an optional [`Set`], for the rows of the `optional(set)` table.
 ///
 /// Implemented for `Option<C>` whenever `C: Set`. Every operation is an associated function taking
 /// `this: &Self` or `this: &mut Self` built on [`as_option`](Self::as_option) and
-/// [`as_option_mut`](Self::as_option_mut), so generated `option_members` rows forward to a single
+/// [`as_option_mut`](Self::as_option_mut), so generated `optional(set)` rows forward to a single
 /// UFCS call, absent (`None`) stays distinct from present-and-empty (`Some(empty)`), and importing
 /// this trait never changes dot-method resolution on `Option<C>` or `&Option<C>` (including when
 /// `C: Copy`).
@@ -367,7 +367,7 @@ where
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a `vitrina::OptionalSet`",
   label = "this type is not an optional set",
-  note = "`option_members` is written on a field whose type has no `OptionalSet` impl: use `Option<C>` where `C: Set`, or implement `vitrina::OptionalSet` for the type"
+  note = "`optional(set)` is written on a field whose type has no `OptionalSet` impl: use `Option<C>` where `C: Set`, or implement `vitrina::OptionalSet` for the type"
 )]
 pub trait OptionalSet {
   /// The member type of [`Collection`](Self::Collection).

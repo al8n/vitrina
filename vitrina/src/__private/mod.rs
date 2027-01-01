@@ -31,7 +31,7 @@ pub struct KeyCtx<C: ?Sized>(core::marker::PhantomData<*const C>);
 /// Distinguishes a map's value constraints from its key constraints.
 pub struct ValueCtx<C: ?Sized>(core::marker::PhantomData<*const C>);
 
-/// Takes a `map`, `members`, or generic `vec` field out and leaves its default in its place.
+/// Takes a `map`, `set`, or generic `seq` field out and leaves its default in its place.
 ///
 /// Its one impl covers every `T: Default`. A generated `take` asks for this trait rather than for
 /// `Default`, so its clause never repeats a `Default` predicate that the item states in another
@@ -70,6 +70,16 @@ pub type ValueWithError<V, E> = <V as ErrorTypeWitness<E>>::Value;
 /// `Sized` or running drop glue in a `const fn`.
 pub const fn witness<T: ?Sized>(_: &T) -> ::core::marker::PhantomData<*const T> {
   ::core::marker::PhantomData
+}
+
+/// Calls `func` with `value`.
+///
+/// Non-path `fn = …` callables (such as closures) route through this helper so a closure that
+/// returns a borrow of its argument binds its input and output lifetimes at the call site.
+#[inline(always)]
+#[track_caller]
+pub fn apply<U, T>(func: impl ::core::ops::FnOnce(U) -> T, value: U) -> T {
+  func(value)
 }
 
 /// Resolves the return type `R` of a function pointer `fn(&()) -> R` at lifetime `'a`, so a type
@@ -134,7 +144,7 @@ where
 
 /// Private projection and forwarding bridge for [`OptionalSequence`].
 ///
-/// Generated `option_vec` methods on fields that name an item parameter bound and project through
+/// Generated `optional(seq)` methods on fields that name an item parameter bound and project through
 /// this trait instead of repeating `FieldTy: OptionalSequence`, so methods stay conditional on
 /// unconstrained generic fields without introducing a second `OptionalSequence` predicate that
 /// competes with an enclosing higher-ranked `for<'b> P::Field<'b>: OptionalSequence` bound.

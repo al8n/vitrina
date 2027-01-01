@@ -32,9 +32,9 @@ fn check_refusal(args: &str, item: &str, at: &str, message: &str) {
 #[test]
 fn options_are_read_bare_and_quoted() {
   let bare = "prefix = Model, suffix = Error, derive(Serialize, serde::Deserialize), \
-              view(new, set), crate = crate::runtime,";
+              view(new, setter), crate = crate::runtime,";
   let quoted = r#"prefix = "Model", suffix = "Error", derive(Serialize), derive(serde::Deserialize),
-                  view(new, set), crate = "crate::runtime""#;
+                  view(new, setter), crate = "crate::runtime""#;
   for args in [bare, quoted] {
     let model = parse(args, "enum E { A { a: u8 } }");
     assert_eq!(model.prefix().unwrap(), "Model");
@@ -42,7 +42,7 @@ fn options_are_read_bare_and_quoted() {
     assert_eq!(model.struct_ident(0), "ModelAError");
     let derives: [syn::Path; 2] = [parse_quote!(Serialize), parse_quote!(serde::Deserialize)];
     assert_eq!(model.derives(), derives);
-    assert_eq!(model.view().unwrap().to_string(), "new , set");
+    assert_eq!(model.view().unwrap().to_string(), "new , setter");
     let path: syn::Path = parse_quote!(crate::runtime);
     assert_eq!(model.crate_path(), Some(&path));
   }
@@ -84,7 +84,7 @@ fn only_an_enum_is_taken() {
 #[test]
 fn unknown_misplaced_and_repeated_options_are_refused() {
   let item = "enum E { A { a: u8 } }";
-  check_refusal("names = X", item, "names", "`names` is not a vitrina word");
+  check_refusal("names = X", item, "names", "`names` is not a known word");
   check_refusal(
     "rename = X",
     item,
@@ -106,7 +106,7 @@ fn unknown_misplaced_and_repeated_options_are_refused() {
     "",
     &on_a_variant("name = X"),
     "name",
-    "`name` is not a vitrina word",
+    "`name` is not a known word",
   );
   check_refusal(
     "",
@@ -205,4 +205,20 @@ fn a_type_param_named_like_the_enum_is_refused_where_self_is_rewritten() {
   // Allowed: no field of a generated struct names `Self`, or the parameter is a const parameter.
   parse("", "enum E<E> { Leaf(Box<Self>), Holder { value: E } }");
   parse("", "enum E<const E: usize> { Link { next: Box<Self> } }");
+}
+
+#[test]
+fn bare_and_quoted_variant_options_agree() {
+  let bare = parse(
+    "prefix = Pre, suffix = Suf, crate = ::my::vitrina",
+    "pub enum E { #[variant(rename = Custom)] One { a: u8 } }",
+  );
+  let quoted = parse(
+    "prefix = \"Pre\", suffix = \"Suf\", crate = \"::my::vitrina\"",
+    "pub enum E { #[variant(rename = \"Custom\")] One { a: u8 } }",
+  );
+  assert_eq!(
+    bare.emit_item().unwrap().to_string(),
+    quoted.emit_item().unwrap().to_string()
+  );
 }

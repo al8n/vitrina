@@ -6,9 +6,9 @@ use std::path::Path;
 use syn::{DeriveInput, parse_quote};
 use vitrina_codegen::{
   Conversion, DebugOut, DefaultMode, DefaultSource, EnumModel, Family, FieldIdent, FieldShape,
-  FromStrMode, Init, ItemModel, MapRow, OptionCollection, OptionMapRow, OptionSetRow, OptionVecRow,
-  RenameRule, SetRow, StructModel, StructShape, VariantFamily, VariantShape, VecKey, ViewImpl,
-  ViewSpec,
+  FromStrMode, Init, ItemModel, MapRow, OptionalCollection, OptionalMapRow, OptionalSeqRow,
+  OptionalSetRow, RenameRule, SeqKey, SetRow, StructModel, StructShape, VariantFamily,
+  VariantShape, ViewImpl, ViewSpec,
 };
 use vitrina_grammar::parse;
 
@@ -200,10 +200,10 @@ fn bare_and_raw_view_helpers_match_their_list_forms() {
     parse_struct("#[view()] pub struct S { #[view()] value: u8 }")
   );
 
-  let configured = parse_struct("#[view(new)] pub struct S { #[view(set)] value: u8 }");
+  let configured = parse_struct("#[view(new)] pub struct S { #[view(setter)] value: u8 }");
   assert_eq!(
     configured,
-    parse_struct("#[r#view(new)] pub struct S { #[r#view(set)] value: u8 }")
+    parse_struct("#[r#view(new)] pub struct S { #[r#view(setter)] value: u8 }")
   );
 
   let plain_enum = parse_enum("pub enum E { A, B(u8) }");
@@ -221,16 +221,16 @@ fn bare_and_raw_view_helpers_match_their_list_forms() {
 fn raw_grammar_words_match_their_bare_forms() {
   for (bare, raw) in [
     (
-      "#[view(view = none, get(by = view), set)] pub struct S { #[view(get(by = copy), set(into))] x: u8 }",
-      "#[r#view(r#view = r#none, r#get(r#by = r#view), r#set)] pub struct S { #[r#view(r#get(r#by = r#copy), r#set(r#into))] x: u8 }",
+      "#[view(view = none, get(by = view), setter)] pub struct S { #[view(get(by = copy), setter(into))] x: u8 }",
+      "#[r#view(r#view = r#none, r#get(r#by = r#view), r#setter)] pub struct S { #[r#view(r#get(r#by = r#copy), r#setter(r#into))] x: u8 }",
     ),
     (
       "#[view(new(name = make, args(seed: u8)), default(fields))] pub struct S { #[view(new(init(value = 1)), default(value = 1, fn(name = make_default), const(name = DEFAULT_X)))] x: u8 }",
       "#[r#view(r#new(r#name = make, r#args(seed: u8)), r#default(r#fields))] pub struct S { #[r#view(r#new(r#init(r#value = 1)), r#default(r#value = 1, r#fn(r#name = make_default), r#const(r#name = DEFAULT_X)))] x: u8 }",
     ),
     (
-      "#[view(skip(get), vec(remove = false, take = false))] pub struct S { #[view(get(by = view), skip(with), vec(item = tag, push(rename = add_tag), pop = false))] tags: Vec<u8> }",
-      "#[r#view(r#skip(r#get), r#vec(r#remove = false, r#take = false))] pub struct S { #[r#view(r#get(r#by = r#view), r#skip(r#with), r#vec(r#item = tag, r#push(r#rename = add_tag), r#pop = false))] tags: Vec<u8> }",
+      "#[view(skip(get), seq(remove = false, take = false))] pub struct S { #[view(get(by = view), skip(with), seq(item = tag, push(rename = add_tag), pop = false))] tags: Vec<u8> }",
+      "#[r#view(r#skip(r#get), r#seq(r#remove = false, r#take = false))] pub struct S { #[r#view(r#get(r#by = r#view), r#skip(r#with), r#seq(r#item = tag, r#push(r#rename = add_tag), r#pop = false))] tags: Vec<u8> }",
     ),
     (
       "#[view(debug = stdout)] pub struct S { x: u8 }",
@@ -275,11 +275,11 @@ fn mixed_raw_grammar_words_keep_duplicate_and_option_spans() {
       "view",
     ),
     (
-      "#[view(vec(len, r#len))] pub struct S { #[view(vec)] x: Vec<u8> }",
+      "#[view(seq(len, r#len))] pub struct S { #[view(seq)] x: Vec<u8> }",
       "r#len",
     ),
     (
-      "#[view(vec(r#len, len))] pub struct S { #[view(vec)] x: Vec<u8> }",
+      "#[view(seq(r#len, len))] pub struct S { #[view(seq)] x: Vec<u8> }",
       "len",
     ),
     (
@@ -301,7 +301,7 @@ fn mixed_raw_grammar_words_keep_duplicate_and_option_spans() {
     assert_eq!(span_text(src, &err), second, "{src}");
   }
 
-  let src = "#[view(vec(take(r#rename = read)))] pub struct S { x: Vec<u8> }";
+  let src = "#[view(seq(take(r#rename = read)))] pub struct S { x: Vec<u8> }";
   let err = parse_err(src);
   assert!(err.to_string().contains("`rename`"), "{err}");
   assert_eq!(span_text(src, &err), "r#rename");
@@ -534,13 +534,13 @@ fn value_forms_bare_and_quoted_agree() {
       crate = my::vitrina,
       view = copy,
       get(by = ref, vis = pub(crate), bound = T: Clone, bound = U: Debug),
-      set(vis = pub(self)),
+      setter(vis = pub(self)),
     )]
     pub struct S<T, U> {
       #[view(
         rename = label,
-        get(name = label_bytes, type = &[u8], fn = <[u8]>::len),
-        set(name = set_label_str, type = &str, fn = parse_label, try, error = LabelError),
+        get(name = label_bytes, type = &[u8], fn = "<[u8]>::len"),
+        setter(name = set_label_str, type = &str, fn = "parse_label", try, error = LabelError),
       )]
       name: String,
       _t: core::marker::PhantomData<(T, U)>,
@@ -554,13 +554,13 @@ fn value_forms_bare_and_quoted_agree() {
       crate = "my::vitrina",
       view = "copy",
       get(by = "ref", vis = "pub(crate)", bound = "T: Clone, U: Debug"),
-      set(vis = "pub(self)"),
+      setter(vis = "pub(self)"),
     )]
     pub struct S<T, U> {
       #[view(
         rename = "label",
         get(name = "label_bytes", type = "&[u8]", fn = "<[u8]>::len"),
-        set(name = "set_label_str", type = "&str", fn = "parse_label", try, error = "LabelError"),
+        setter(name = "set_label_str", type = "&str", fn = "parse_label", try, error = "LabelError"),
       )]
       name: String,
       _t: core::marker::PhantomData<(T, U)>,
@@ -572,25 +572,29 @@ fn value_forms_bare_and_quoted_agree() {
 }
 
 #[test]
-fn value_expr_only_in_value() {
+fn value_arg_short_long_path_and_expr() {
   let model = parse_struct(
     r#"
     #[view(new(name = with_cap, args(cap: usize)))]
     pub struct S {
-      #[view(default(value = "abc"))]
-      s: &'static str,
+      #[view(default(value = String::from("abc")))]
+      s: String,
       #[view(default = "Vec::new")]
-      quoted_path: Vec<u8>,
+      quoted_short: Vec<u8>,
+      #[view(default(value = "Vec::new"))]
+      quoted_long: Vec<u8>,
       #[view(default = Vec::new)]
-      bare_path: Vec<u8>,
-      #[view(default(path = "Vec::new"))]
-      explicit_path: Vec<u8>,
-      #[view(default(value = { let n = 3; n * 2 }))]
-      computed: usize,
+      bare_path_is_expr: fn() -> Vec<u8>,
+      #[view(default = { let n = 3; n * 2 })]
+      computed_short: usize,
       #[view(new(ctor = with_cap, init(value = Vec::with_capacity(cap))))]
       items: Vec<u8>,
       #[view(new(ctor = with_cap, init = "Vec::new"))]
-      extra: Vec<u8>,
+      init_quoted_short: Vec<u8>,
+      #[view(new(ctor = with_cap, init(value = "Vec::new")))]
+      init_quoted_long: Vec<u8>,
+      #[view(new(ctor = with_cap, init = cap + 1))]
+      init_expr_short: usize,
     }
     "#,
   );
@@ -598,12 +602,15 @@ fn value_expr_only_in_value() {
   let f = model.fields();
   assert_eq!(
     f[0].default().unwrap().source(),
-    &DefaultSource::Value(parse_quote!("abc"))
+    &DefaultSource::Value(parse_quote!(String::from("abc")))
   );
   let expected_path = DefaultSource::Path(parse_quote!(Vec::new));
   assert_eq!(f[1].default().unwrap().source(), &expected_path);
   assert_eq!(f[2].default().unwrap().source(), &expected_path);
-  assert_eq!(f[3].default().unwrap().source(), &expected_path);
+  assert_eq!(
+    f[3].default().unwrap().source(),
+    &DefaultSource::Value(parse_quote!(Vec::new))
+  );
   assert_eq!(
     f[4].default().unwrap().source(),
     &DefaultSource::Value(parse_quote!({
@@ -619,6 +626,14 @@ fn value_expr_only_in_value() {
     f[6].ctor_roles()[0].init(),
     Some(&Init::Path(parse_quote!(Vec::new)))
   );
+  assert_eq!(
+    f[7].ctor_roles()[0].init(),
+    Some(&Init::Path(parse_quote!(Vec::new)))
+  );
+  assert_eq!(
+    f[8].ctor_roles()[0].init(),
+    Some(&Init::Value(parse_quote!(cap + 1)))
+  );
 }
 
 #[test]
@@ -632,7 +647,7 @@ fn keyword_words_parse() {
         ref(const),
         mut(const),
         ref_mut(const),
-        set(type = &str, fn = parse_x, try, error = MyErr),
+        setter(type = &str, fn = parse_x, try, error = MyErr),
       )]
       x: String,
     }
@@ -659,12 +674,12 @@ fn merge_through_grammar() {
   let model = parse_struct(
     r#"
     #[view(get(const, vis = pub(crate), attrs(inline), bound = T: Clone))]
-    #[view(set(into, vis = pub(crate), attrs(inline)))]
+    #[view(setter(into, vis = pub(crate), attrs(inline)))]
     pub struct S<T> {
       #[view(
         get(const = false, attrs(cold), bound = T: Copy),
-        set(into = false),
-        set(name = set_x_str, type = &str, fn = parse_t, try, error = ErrT),
+        setter(into = false),
+        setter(name = set_x_str, type = &str, fn = parse_t, try, error = ErrT),
       )]
       x: T,
     }
@@ -709,7 +724,7 @@ fn ctor_selector_parses() {
       name: Name,
       #[view(default(value = 8))]
       size: usize,
-      #[view(default = Vec::new, new(ctor = with_capacity, init(value = Vec::with_capacity(cap))))]
+      #[view(default = "Vec::new", new(ctor = with_capacity, init(value = Vec::with_capacity(cap))))]
       items: Vec<Item>,
       #[view(default(value = 3), new(arg))]
       retries: u32,
@@ -809,33 +824,33 @@ fn unknown_word_spans_the_word() {
 
 #[test]
 fn chain_option_is_rejected() {
-  let type_src = "#[view(set(chain))] pub struct S { x: u8 }";
+  let type_src = "#[view(setter(chain))] pub struct S { x: u8 }";
   let err = parse_err(type_src);
   assert!(err.to_string().contains("chain"), "got: {err}");
   assert_eq!(span_text(type_src, &err), "chain");
 
-  let field_src = "pub struct S { #[view(set(chain))] x: u8 }";
+  let field_src = "pub struct S { #[view(setter(chain))] x: u8 }";
   let err = parse_err(field_src);
   assert!(err.to_string().contains("chain"), "got: {err}");
   assert_eq!(span_text(field_src, &err), "chain");
 
-  let vec_src = "pub struct S { #[view(vec(chain))] x: Vec<u8> }";
-  let err = parse_err(vec_src);
+  let seq_src = "pub struct S { #[view(seq(chain))] x: Vec<u8> }";
+  let err = parse_err(seq_src);
   assert!(err.to_string().contains("chain"), "got: {err}");
-  assert_eq!(span_text(vec_src, &err), "chain");
+  assert_eq!(span_text(seq_src, &err), "chain");
 }
 
-// ---- `option` and `vec` shape words ----
+// ---- `optional` and `seq` shape words ----
 
 #[test]
 fn option_and_vec_words_and_row_switches() {
   let model = parse_struct(
     r#"
-    #[view(set, with, clear, without, vec(len, remove = false, take = false))]
+    #[view(setter, with, clear, without, seq(len, remove = false, take = false))]
     pub struct S<T> {
-      #[view(option, maybe_set, maybe_with, clear(const))]
+      #[view(optional, maybe_set, maybe_with, clear(const))]
       timeout: Option<u64>,
-      #[view(vec(
+      #[view(seq(
         item = tag,
         is_empty,
         at,
@@ -857,43 +872,43 @@ fn option_and_vec_words_and_row_switches() {
     "#,
   );
 
-  assert!(matches!(model.fields()[0].shape(), FieldShape::Option(_)));
+  assert!(matches!(model.fields()[0].shape(), FieldShape::Optional(_)));
   let opt_merged = model.merge_field(0).unwrap();
-  // `option` switches on `ref` and `ref_mut`.
+  // `optional` switches on `ref`; `ref_mut` is opt in.
   assert_eq!(opt_merged.families().refs().len(), 1);
-  assert_eq!(opt_merged.families().ref_muts().len(), 1);
+  assert!(opt_merged.families().ref_muts().is_empty());
   assert_eq!(opt_merged.families().setters()[0].wrap_some(), Some(true));
   assert_eq!(opt_merged.families().withs()[0].wrap_some(), Some(true));
   assert_eq!(opt_merged.families().maybe_sets().len(), 1);
   assert_eq!(opt_merged.families().maybe_withs().len(), 1);
 
   match model.fields()[1].shape() {
-    FieldShape::Vec(vs) => assert_eq!(vs.singular(), Some(&parse_quote!(tag))),
-    other => panic!("expected Vec shape, got {other:?}"),
+    FieldShape::Seq(vs) => assert_eq!(vs.singular(), Some(&parse_quote!(tag))),
+    other => panic!("expected Seq shape, got {other:?}"),
   }
-  let vec_merged = model.merge_field(1).unwrap();
-  let table = vec_merged.families().vec();
-  assert_eq!(table.row(VecKey::Len).enabled(), Some(true));
-  assert_eq!(table.row(VecKey::IsEmpty).enabled(), Some(true));
-  assert_eq!(table.row(VecKey::Remove).enabled(), Some(false));
-  assert_eq!(table.row(VecKey::With).enabled(), Some(false));
-  assert_eq!(table.row(VecKey::Pop).enabled(), Some(false));
+  let seq_merged = model.merge_field(1).unwrap();
+  let table = seq_merged.families().seq();
+  assert_eq!(table.row(SeqKey::Len).enabled(), Some(true));
+  assert_eq!(table.row(SeqKey::IsEmpty).enabled(), Some(true));
+  assert_eq!(table.row(SeqKey::Remove).enabled(), Some(false));
+  assert_eq!(table.row(SeqKey::With).enabled(), Some(false));
+  assert_eq!(table.row(SeqKey::Pop).enabled(), Some(false));
   assert_eq!(
-    table.row(VecKey::Push).common().rename(),
+    table.row(SeqKey::Push).common().rename(),
     Some(&parse_quote!(add_tag))
   );
   assert_eq!(
-    table.row(VecKey::Push).common().vis(),
+    table.row(SeqKey::Push).common().vis(),
     Some(&parse_quote!(pub(crate)))
   );
   assert_eq!(
-    table.row(VecKey::Push).common().doc(),
+    table.row(SeqKey::Push).common().doc(),
     Some("Appends a tag.")
   );
-  // Field-level `vec(take(rename = drain_tags))` overrides type-level `vec(take = false)`.
-  assert_eq!(vec_merged.families().takes().len(), 1);
+  // Field-level `seq(take(rename = drain_tags))` overrides type-level `seq(take = false)`.
+  assert_eq!(seq_merged.families().takes().len(), 1);
   assert_eq!(
-    vec_merged.families().takes()[0].common().rename(),
+    seq_merged.families().takes()[0].common().rename(),
     Some(&parse_quote!(drain_tags))
   );
 }
@@ -902,10 +917,10 @@ fn option_and_vec_words_and_row_switches() {
 fn vec_type_level_take_false_only_skips_take() {
   let model = parse_struct(
     r#"
-    #[view(vec(take = false))]
+    #[view(seq(take = false))]
     pub struct S {
       plain: u8,
-      #[view(vec)]
+      #[view(seq)]
       items: Vec<u8>,
     }
     "#,
@@ -918,10 +933,10 @@ fn vec_type_level_take_false_only_skips_take() {
 fn vec_type_level_take_true_does_not_enable_take_on_plain_field() {
   let model = parse_struct(
     r#"
-    #[view(vec(take = true))]
+    #[view(seq(take = true))]
     pub struct S {
       plain: u8,
-      #[view(vec)]
+      #[view(seq)]
       items: Vec<u8>,
     }
     "#,
@@ -932,42 +947,45 @@ fn vec_type_level_take_true_does_not_enable_take_on_plain_field() {
 
 #[test]
 fn vec_and_option_refusals_with_spans() {
-  let src = "pub struct S { #[view(option, vec)] x: Option<Vec<u8>> }";
+  let src = "pub struct S { #[view(optional, seq)] x: Option<Vec<u8>> }";
   let err = parse_err(src);
-  assert!(err.to_string().contains("`option` and `vec`"), "got: {err}");
-  assert_eq!(span_text(src, &err), "vec");
+  assert!(
+    err.to_string().contains("`optional` and `seq`"),
+    "got: {err}"
+  );
+  assert_eq!(span_text(src, &err), "seq");
 
-  let src = "pub struct S { #[view(vec(unknown_key))] x: Vec<u8> }";
+  let src = "pub struct S { #[view(seq(unknown_key))] x: Vec<u8> }";
   let err = parse_err(src);
   assert!(err.to_string().contains("unknown_key"), "got: {err}");
   assert_eq!(span_text(src, &err), "unknown_key");
 
-  let src = "#[view(vec(item = tag))] pub struct S { x: Vec<u8> }";
+  let src = "#[view(seq(item = tag))] pub struct S { x: Vec<u8> }";
   let err = parse_err(src);
   assert!(err.to_string().contains("item"), "got: {err}");
   assert_eq!(span_text(src, &err), "item");
 
-  let src = "#[view(vec(push(vis = pub)))] pub struct S { x: Vec<u8> }";
+  let src = "#[view(seq(push(vis = pub)))] pub struct S { x: Vec<u8> }";
   let err = parse_err(src);
   assert!(err.to_string().contains("vis"), "got: {err}");
   assert_eq!(span_text(src, &err), "vis");
 
-  let src = "pub struct S { #[view(vec(push(const)))] x: Vec<u8> }";
+  let src = "pub struct S { #[view(seq(push(const)))] x: Vec<u8> }";
   let err = parse_err(src);
   assert!(err.to_string().contains("never const"), "got: {err}");
   assert_eq!(span_text(src, &err), "const");
 
-  let src = "pub struct S { #[view(vec(with))] x: Vec<u8> }";
+  let src = "pub struct S { #[view(seq(with))] x: Vec<u8> }";
   let err = parse_err(src);
   assert!(err.to_string().contains("item"), "got: {err}");
   assert_eq!(span_text(src, &err), "with");
 
   let src = "pub struct S { #[view(maybe_set)] x: u8 }";
   let err = parse_err(src);
-  assert!(err.to_string().contains("option"), "got: {err}");
+  assert!(err.to_string().contains("optional"), "got: {err}");
   assert_eq!(span_text(src, &err), "maybe_set");
 
-  let src = "pub struct S { #[view(vec(take = false), take)] x: Vec<u8> }";
+  let src = "pub struct S { #[view(seq(take = false), take)] x: Vec<u8> }";
   let err = parse_err(src);
   assert!(err.to_string().contains("skip"), "got: {err}");
   assert_eq!(span_text(src, &err), "take");
@@ -1133,10 +1151,10 @@ fn enum_refusals_with_spans() {
   assert_eq!(span_text(src, &err), "unwrap");
 
   // Struct family on enum.
-  let src = "#[view(set)] pub enum E { A }";
+  let src = "#[view(setter)] pub enum E { A }";
   let err = parse_err(src);
   assert!(err.to_string().contains("does not apply"), "got: {err}");
-  assert_eq!(span_text(src, &err), "set");
+  assert_eq!(span_text(src, &err), "setter");
 
   // `#[view]` on payload field inside newtype variant.
   let src = "pub enum E { A(#[view(get)] u8) }";
@@ -1160,7 +1178,7 @@ fn grammar_and_model_refusals_preserve_spans() {
   assert!(err.to_string().contains("ctor"), "got: {err}");
   assert_eq!(span_text(src, &err), "ctor");
 
-  let src = "pub struct S { #[view(set(ctor = new))] x: u8 }";
+  let src = "pub struct S { #[view(setter(ctor = new))] x: u8 }";
   let err = parse_err(src);
   assert!(err.to_string().contains("ctor"), "got: {err}");
   assert_eq!(span_text(src, &err), "ctor");
@@ -1178,14 +1196,14 @@ fn grammar_and_model_refusals_preserve_spans() {
   assert_eq!(span_text(src, &err), "vis");
 
   // Duplicate single-value option across two unnamed field entries.
-  let src = "pub struct S { #[view(set(const), set(const = false))] x: u8 }";
+  let src = "pub struct S { #[view(setter(const), setter(const = false))] x: u8 }";
   let err = parse_err(src);
   assert!(err.to_string().contains("twice"), "got: {err}");
   assert_eq!(span_text(src, &err), "const");
 
   // Disjoint unnamed entries on one field merge cleanly.
   let ok = parse_struct(
-    "pub struct S { #[view(set(const, attrs(inline)), set(vis = pub(crate), attrs(cold)))] x: u8 }",
+    "pub struct S { #[view(setter(const, attrs(inline)), setter(vis = pub(crate), attrs(cold)))] x: u8 }",
   );
   let merged = ok.merge_field(0).unwrap();
   assert_eq!(merged.families().setters().len(), 1);
@@ -1205,7 +1223,7 @@ fn grammar_and_model_refusals_preserve_spans() {
   assert!(err.to_string().contains("type"), "got: {err}");
   assert_eq!(span_text(src, &err), "fn");
 
-  let src = "pub struct S { #[view(set(type = &str))] x: String }";
+  let src = "pub struct S { #[view(setter(type = &str))] x: String }";
   let err = parse_err(src);
   assert!(err.to_string().contains("fn"), "got: {err}");
   assert_eq!(span_text(src, &err), "type");
@@ -1218,20 +1236,20 @@ fn grammar_and_model_refusals_preserve_spans() {
   );
 
   // `fn` without `type` on setter IS valid (parameter is field type).
-  let ok = parse_struct("pub struct S { #[view(set(fn = normalize))] x: String }");
+  let ok = parse_struct("pub struct S { #[view(setter(fn = normalize))] x: String }");
   assert!(matches!(
     ok.fields()[0].families().setters()[0].conversion(),
     Some(Conversion::Fn(_))
   ));
 
   // `try` on setter without `error`.
-  let src = "pub struct S { #[view(set(fn = parse, try))] x: u16 }";
+  let src = "pub struct S { #[view(setter(fn = parse, try))] x: u16 }";
   let err = parse_err(src);
   assert!(err.to_string().contains("error = E"), "got: {err}");
   assert_eq!(span_text(src, &err), "try");
 
   // `error` on setter without `try`/`try_into`.
-  let src = "pub struct S { #[view(set(fn = parse, error = MyErr))] x: u16 }";
+  let src = "pub struct S { #[view(setter(fn = parse, error = MyErr))] x: u16 }";
   let err = parse_err(src);
   assert!(err.to_string().contains("try"), "got: {err}");
   assert_eq!(span_text(src, &err), "error");
@@ -1243,7 +1261,7 @@ fn grammar_and_model_refusals_preserve_spans() {
   assert_eq!(span_text(src, &err), "const");
 
   // `const` with `into`.
-  let src = "pub struct S { #[view(set(const, into))] x: String }";
+  let src = "pub struct S { #[view(setter(const, into))] x: String }";
   let err = parse_err(src);
   assert!(err.to_string().contains("const = false"), "got: {err}");
   assert_eq!(span_text(src, &err), "const");
@@ -1257,7 +1275,7 @@ fn grammar_and_model_refusals_preserve_spans() {
   );
   assert_eq!(span_text(src, &err), "rename");
 
-  let src = "#[view(set(error = E))] pub struct S { x: u8 }";
+  let src = "#[view(setter(error = E))] pub struct S { x: u8 }";
   let err = parse_err(src);
   assert!(
     err.to_string().contains("not allowed at type level"),
@@ -1265,16 +1283,16 @@ fn grammar_and_model_refusals_preserve_spans() {
   );
   assert_eq!(span_text(src, &err), "error");
 
-  // Unit struct refuses family words and `skip`, accepts `new` / `default` / `crate` / `view` / `debug`.
+  // Unit struct refuses family words and `skip`, accepts `new` / `vis` / `default` / `crate` / `view` / `debug`.
   let ok =
     parse_struct(r#"#[view(new(const), default, view = copy, debug = stdout)] pub struct U;"#);
   assert_eq!(ok.shape(), StructShape::Unit);
   assert_eq!(ok.debug(), Some(&DebugOut::Stdout));
 
-  let src = "#[view(set)] pub struct U;";
+  let src = "#[view(setter)] pub struct U;";
   let err = parse_err(src);
   assert!(err.to_string().contains("unit struct"), "got: {err}");
-  assert_eq!(span_text(src, &err), "set");
+  assert_eq!(span_text(src, &err), "setter");
 
   let src = "#[view(skip)] pub struct U;";
   let err = parse_err(src);
@@ -1313,12 +1331,12 @@ fn grammar_and_model_refusals_preserve_spans() {
   assert!(err.to_string().contains("visibility"), "got: {err}");
 
   // Generated generic parameter collision (`__VitrinaV`, `__VitrinaI`, `'__vitrina`).
-  let src = "pub struct S<__VitrinaV> { #[view(set(try_into))] x: __VitrinaV }";
+  let src = "pub struct S<__VitrinaV> { #[view(setter(try_into))] x: __VitrinaV }";
   let err = parse_err(src);
   assert!(err.to_string().contains("__VitrinaV"), "got: {err}");
   assert_eq!(span_text(src, &err), "__VitrinaV");
 
-  let src = "pub struct S<const __VitrinaI: usize> { #[view(vec(contains))] items: Vec<u8> }";
+  let src = "pub struct S<const __VitrinaI: usize> { #[view(seq(contains))] items: Vec<u8> }";
   let err = parse_err(src);
   assert!(err.to_string().contains("__VitrinaI"), "got: {err}");
   assert_eq!(span_text(src, &err), "__VitrinaI");
@@ -1333,10 +1351,10 @@ fn grammar_and_model_refusals_preserve_spans() {
 
 #[test]
 fn extended_method_and_ctor_param_collisions() {
-  // `vec(item = tag)` `with_tag` colliding with sibling `tag` field's `with` (`with_tag`).
+  // `seq(item = tag)` `with_tag` colliding with sibling `tag` field's `with` (`with_tag`).
   let src = r#"
     pub struct S {
-      #[view(vec(item = tag))]
+      #[view(seq(item = tag))]
       tags: Vec<String>,
       #[view(with)]
       tag: String,
@@ -1348,8 +1366,8 @@ fn extended_method_and_ctor_param_collisions() {
   assert!(msg.contains("tags"), "got: {msg}");
   assert!(msg.contains("tag"), "got: {msg}");
 
-  // Bare `vec` + `with` does NOT collide (append builder only under `item = ...`).
-  let ok = parse_struct("pub struct S { #[view(vec, with)] tags: Vec<String> }");
+  // Bare `seq` + `with` does NOT collide (append builder only under `item = ...`).
+  let ok = parse_struct("pub struct S { #[view(seq, with)] tags: Vec<String> }");
   assert_eq!(ok.fields().len(), 1);
 
   // Constructor colliding with getter.
@@ -1549,10 +1567,10 @@ fn disjoint_unnamed_entries_merge_before_validation() {
       #[view(get(fn = String::as_str, vis = pub(crate)))]
       a: String,
       #[view(
-        set(type = &str),
-        set(fn = parse_b),
-        set(try),
-        set(error = ParseErr),
+        setter(type = &str),
+        setter(fn = parse_b),
+        setter(try),
+        setter(error = ParseErr),
       )]
       b: u32,
       #[view(with(try_into), with(error = ConvErr))]
@@ -1605,7 +1623,7 @@ fn disjoint_unnamed_entries_merge_before_validation() {
 
   let src = r#"
     pub struct S {
-      #[view(set(name = from_str, fn = parse_b), set(type = &str))]
+      #[view(setter(name = from_str, fn = parse_b), setter(type = &str))]
       b: u32,
     }
   "#;
@@ -1620,7 +1638,7 @@ fn disjoint_unnamed_entries_merge_before_validation() {
   assert_eq!(span_text(src, &err), "type");
 
   // Conflicting conversion across unnamed entries spans the second option.
-  let src = "pub struct S { #[view(set(fn = parse), set(into))] a: u32 }";
+  let src = "pub struct S { #[view(setter(fn = parse), setter(into))] a: u32 }";
   let err = parse_err(src);
   assert!(err.to_string().contains("into"), "got: {err}");
   assert_eq!(span_text(src, &err), "into");
@@ -1749,8 +1767,8 @@ fn inherited_type_const_and_variant_alias_spans() {
   assert!(err.to_string().contains("clear"), "got: {err}");
   assert_eq!(span_text(src, &err), "const");
 
-  // Type-level `set(const)` combined with field `set(into)` underlines `const`.
-  let src = "#[view(set(const))] pub struct S { #[view(set(into))] x: String }";
+  // Type-level `setter(const)` combined with field `setter(into)` underlines `const`.
+  let src = "#[view(setter(const))] pub struct S { #[view(setter(into))] x: String }";
   let err = parse_err(src);
   assert!(err.to_string().contains("const = false"), "got: {err}");
   assert_eq!(span_text(src, &err), "const");
@@ -2267,12 +2285,12 @@ fn ctor_params_and_args_cannot_collide_with_enclosing_const_generics() {
 
 #[test]
 fn vec_with_row_keeps_distinct_span_from_ordinary_with_family() {
-  // `vec(item = tag, with)` generates `with_tag`, colliding with sibling `with_tag`; diagnostic
-  // must highlight the `with` inside `vec(...)`, not the outer `with` entry.
+  // `seq(item = tag, with)` generates `with_tag`, colliding with sibling `with_tag`; diagnostic
+  // must highlight the `with` inside `seq(...)`, not the outer `with` entry.
   let src = r#"
     pub struct S {
       with_tag: u8,
-      #[view(vec(item = tag, with), with)]
+      #[view(seq(item = tag, with), with)]
       tags: Vec<u8>,
     }
   "#;
@@ -2283,14 +2301,14 @@ fn vec_with_row_keeps_distinct_span_from_ordinary_with_family() {
   let outer_with_col = line.rfind("with").expect("outer with present");
   assert!(
     err.span().start().column < outer_with_col,
-    "expected span on `vec(..., with)`, got col {} (outer `with` at {outer_with_col})",
+    "expected span on `seq(..., with)`, got col {} (outer `with` at {outer_with_col})",
     err.span().start().column
   );
 
-  // `vec(with(const))` alongside ordinary `with` still highlights `const` inside `vec(with(...))`.
+  // `seq(with(const))` alongside ordinary `with` still highlights `const` inside `seq(with(...))`.
   let src_const = r#"
     pub struct S {
-      #[view(vec(item = tag, with(const)), with)]
+      #[view(seq(item = tag, with(const)), with)]
       tags: Vec<u8>,
     }
   "#;
@@ -2433,11 +2451,11 @@ fn duplicate_ctor_args_are_refused_and_quoted_args_parse() {
 
 #[test]
 fn a_type_level_vec_take_switch_reaches_vec_fields_only() {
-  // `vec(take = false)` is the `vec` fields' default: a plain field keeps a `take` the type level
-  // asks for, and a `vec` field that decides `take` itself keeps its own.
+  // `seq(take = false)` is the `seq` fields' default: a plain field keeps a `take` the type level
+  // asks for, and a `seq` field that decides `take` itself keeps its own.
   let model = parse_struct(
     r#"
-    #[view(take, vec(take = false))]
+    #[view(take, seq(take = false))]
     pub struct S {
       value: u8,
     }
@@ -2447,11 +2465,11 @@ fn a_type_level_vec_take_switch_reaches_vec_fields_only() {
 
   let model = parse_struct(
     r#"
-    #[view(vec(take = false))]
+    #[view(seq(take = false))]
     pub struct S {
-      #[view(vec)]
+      #[view(seq)]
       items: Vec<u8>,
-      #[view(vec(take))]
+      #[view(seq(take))]
       kept: Vec<u8>,
     }
     "#,
@@ -2463,9 +2481,9 @@ fn a_type_level_vec_take_switch_reaches_vec_fields_only() {
   // `take_items` keeps its getter.
   let model = parse_struct(
     r#"
-    #[view(vec(take = false))]
+    #[view(seq(take = false))]
     pub struct S {
-      #[view(vec, take(name = drain))]
+      #[view(seq, take(name = drain))]
       items: Vec<u8>,
       take_items: u8,
     }
@@ -2476,11 +2494,11 @@ fn a_type_level_vec_take_switch_reaches_vec_fields_only() {
   assert_eq!(takes.len(), 1);
   assert_eq!(takes[0].common().name().unwrap().to_string(), "drain");
 
-  // A type-level `take` beside the switch contradicts it on a `vec` field.
+  // A type-level `take` beside the switch contradicts it on a `seq` field.
   let src = r#"
-    #[view(take, vec(take = false))]
+    #[view(take, seq(take = false))]
     pub struct S {
-      #[view(vec)]
+      #[view(seq)]
       items: Vec<u8>,
     }
   "#;
@@ -2607,10 +2625,10 @@ fn local_macro_rules_definitions_keep_their_bodies_opaque() {
 #[test]
 fn edition_keyword_macro_arguments_remain_opaque() {
   for src in [
-    r#"pub struct S { #[view(default(value = gen!("7"ms)))] x: u8 }"#,
-    "pub struct S { #[view(default(value = gen!(__vitrina_x)))] x: u8 }",
-    r##"pub struct S { #[view(default(value = r#gen!("7"ms)))] x: u8 }"##,
-    "pub struct S { #[view(default(value = r#gen!(__vitrina_x)))] x: u8 }",
+    r#"pub struct S { #[view(default(value = gen!("7"ms), fn))] x: u8 }"#,
+    "pub struct S { #[view(default(value = gen!(__vitrina_x), fn))] x: u8 }",
+    r##"pub struct S { #[view(default(value = r#gen!("7"ms), fn))] x: u8 }"##,
+    "pub struct S { #[view(default(value = r#gen!(__vitrina_x), fn))] x: u8 }",
     r#"pub struct S { #[view(get(attrs(doc = gen!("7"ms))))] x: u8 }"#,
   ] {
     let model = parse_struct(src);
@@ -2852,11 +2870,11 @@ fn retained_and_dropped_cfg_predicates_refuse_reserved_names_at_the_identifier()
 
 #[test]
 fn singular_vec_collision_highlights_item_singular_rather_than_field_rename() {
-  // `push_tag` and `tag_at` take their names from `vec(item = tag)`, not `rename = labels`.
+  // `push_tag` and `tag_at` take their names from `seq(item = tag)`, not `rename = labels`.
   let src_push = r#"
     pub struct S {
       push_tag: u8,
-      #[view(rename = labels, vec(item = tag))]
+      #[view(rename = labels, seq(item = tag))]
       tags: Vec<u8>,
     }
   "#;
@@ -2865,10 +2883,10 @@ fn singular_vec_collision_highlights_item_singular_rather_than_field_rename() {
   assert_eq!(span_text(src_push, &err), "tag");
 
   let src_at = r#"
-    #[view(vec(at))]
+    #[view(seq(at))]
     pub struct S {
       tag_at: u8,
-      #[view(rename = labels, vec(item = tag))]
+      #[view(rename = labels, seq(item = tag))]
       tags: Vec<u8>,
     }
   "#;
@@ -2881,7 +2899,7 @@ fn singular_vec_collision_highlights_item_singular_rather_than_field_rename() {
   let src_extend = r#"
     pub struct S {
       labels_extend: u8,
-      #[view(rename = labels, vec(item = tag))]
+      #[view(rename = labels, seq(item = tag))]
       tags: Vec<u8>,
     }
   "#;
@@ -2892,7 +2910,7 @@ fn singular_vec_collision_highlights_item_singular_rather_than_field_rename() {
   let src_row_rename = r#"
     pub struct S {
       bad_push: u8,
-      #[view(rename = labels, vec(item = tag, push(rename = bad_push)))]
+      #[view(rename = labels, seq(item = tag, push(rename = bad_push)))]
       tags: Vec<u8>,
     }
   "#;
@@ -2976,13 +2994,13 @@ fn cfg_attr_existence_text_and_dropped_syntax_reserved_paths_are_checked() {
   );
 }
 
-// ---- `map` and `members` shape words ----
+// ---- `map` and `set` shape words ----
 
 #[test]
 fn map_and_members_words_and_row_switches() {
   let model = parse_struct(
     r#"
-    #[view(map(len, remove = false, take = false), members(contains))]
+    #[view(map(len, remove = false, take = false), set(contains))]
     pub struct S<T> {
       #[view(map(
         item = score,
@@ -2994,9 +3012,9 @@ fn map_and_members_words_and_row_switches() {
         take(rename = drain_scores),
       ))]
       scores: HashMap<String, T>,
-      #[view(members(item = tag, len, is_empty, retain = false))]
+      #[view(set(item = tag, len, is_empty, retain = false))]
       tags: BTreeSet<String>,
-      #[view(members)]
+      #[view(set)]
       labels: BTreeSet<String>,
     }
     "#,
@@ -3010,11 +3028,11 @@ fn map_and_members_words_and_row_switches() {
     other => panic!("expected the map shape, got {other:?}"),
   }
   match model.fields()[1].shape() {
-    FieldShape::Members(shape) => {
+    FieldShape::Set(shape) => {
       assert_eq!(shape.singular(), Some(&parse_quote!(tag)));
       assert_eq!(shape.member(), None);
     }
-    other => panic!("expected the members shape, got {other:?}"),
+    other => panic!("expected the set shape, got {other:?}"),
   }
 
   let scores = model.merge_field(0).unwrap();
@@ -3047,18 +3065,15 @@ fn map_and_members_words_and_row_switches() {
     scores.families().takes()[0].common().rename(),
     Some(&parse_quote!(drain_scores))
   );
-  // A field has one table: the old vec rows are off and the members rows remain unset.
+  // A field has one table: the seq rows are off and the set rows remain unset.
   assert_eq!(
-    scores.families().vec().row(VecKey::Insert).enabled(),
+    scores.families().seq().row(SeqKey::Insert).enabled(),
     Some(false)
   );
-  assert_eq!(
-    scores.families().members().row(SetRow::Insert).enabled(),
-    None
-  );
+  assert_eq!(scores.families().set().row(SetRow::Insert).enabled(), None);
 
   let tags = model.merge_field(1).unwrap();
-  let table = tags.families().members();
+  let table = tags.families().set();
   for (row, enabled) in [
     (SetRow::Len, true),
     (SetRow::IsEmpty, true),
@@ -3075,7 +3090,7 @@ fn map_and_members_words_and_row_switches() {
 
   // Without `item` the append builder is off, and the type-level `contains` reaches the field.
   let labels = model.merge_field(2).unwrap();
-  let table = labels.families().members();
+  let table = labels.families().set();
   assert_eq!(table.row(SetRow::With).enabled(), Some(false));
   assert_eq!(table.row(SetRow::Contains).enabled(), Some(true));
   assert_eq!(table.row(SetRow::Insert).enabled(), Some(true));
@@ -3085,14 +3100,14 @@ fn map_and_members_words_and_row_switches() {
 fn a_type_level_table_reaches_its_words_fields_only() {
   let model = parse_struct(
     r#"
-    #[view(map(len, take = false), members(take = false))]
+    #[view(map(len, take = false), set(take = false))]
     pub struct S {
       plain: u8,
-      #[view(vec)]
+      #[view(seq)]
       items: Vec<u8>,
       #[view(map)]
       scores: HashMap<String, u32>,
-      #[view(members)]
+      #[view(set)]
       tags: BTreeSet<String>,
     }
     "#,
@@ -3100,7 +3115,7 @@ fn a_type_level_table_reaches_its_words_fields_only() {
   let merged = model.merge_fields().unwrap();
   assert_eq!(merged[0].families().map().row(MapRow::Len).enabled(), None);
   assert_eq!(merged[1].families().map().row(MapRow::Len).enabled(), None);
-  assert_eq!(merged[1].families().takes().len(), 1, "the `vec` field");
+  assert_eq!(merged[1].families().takes().len(), 1, "the `seq` field");
   assert_eq!(
     merged[2].families().map().row(MapRow::Len).enabled(),
     Some(true)
@@ -3113,10 +3128,10 @@ fn a_type_level_table_reaches_its_words_fields_only() {
 fn higher_ranked_equalities_are_preserved_for_enabled_rows() {
   let bound = "BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>";
   for options in [
-    format!("members, bound = \"{bound}\""),
-    format!("members(insert(bound = \"{bound}\"))"),
+    format!("set, bound = \"{bound}\""),
+    format!("set(insert(bound = \"{bound}\"))"),
     format!(
-      "members(len, is_empty = false, contains = false, insert = false, extend = false, remove = false, retain = false), bound = \"{bound}\""
+      "set(len, is_empty = false, contains = false, insert = false, extend = false, remove = false, retain = false), bound = \"{bound}\""
     ),
   ] {
     let src = format!("pub struct S<T: ?Sized> {{ #[view({options})] s: BTreeSet<u8> }}");
@@ -3131,23 +3146,23 @@ fn higher_ranked_equalities_are_kept_at_each_scope() {
   let equality: syn::WherePredicate =
     parse_quote!(BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>);
   let item = parse_struct(
-    "pub struct S<T: ?Sized> where BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>> { #[view(members)] s: BTreeSet<u8> }",
+    "pub struct S<T: ?Sized> where BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>> { #[view(set)] s: BTreeSet<u8> }",
   );
   assert_eq!(
     item.generics().where_clause.as_ref().unwrap().predicates[0],
     equality
   );
   let field = parse_struct(
-    "pub struct S<T: ?Sized> { #[view(members, bound = \"BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>\")] s: BTreeSet<u8> }",
+    "pub struct S<T: ?Sized> { #[view(set, bound = \"BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>\")] s: BTreeSet<u8> }",
   );
   assert_eq!(field.fields()[0].bounds()[0], equality);
   let row = parse_struct(
-    "pub struct S<T: ?Sized> { #[view(members(insert(bound = \"BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>\")))] s: BTreeSet<u8> }",
+    "pub struct S<T: ?Sized> { #[view(set(insert(bound = \"BTreeSet<u8>: for<'a> ::vitrina::Set<Member = Id<'a, T>>\")))] s: BTreeSet<u8> }",
   );
   assert_eq!(
     row.fields()[0]
       .families()
-      .members()
+      .set()
       .row(SetRow::Insert)
       .common()
       .bounds()[0],
@@ -3167,11 +3182,11 @@ fn repeated_bound_options_keep_every_predicate() {
     format!("bound = \"T: Clone\", r#bound = \"T: Copy, {equality}\""),
   ] {
     let row =
-      format!("pub struct S<T: ?Sized> {{ #[view(members(insert({options})))] s: BTreeSet<u8> }}");
+      format!("pub struct S<T: ?Sized> {{ #[view(set(insert({options})))] s: BTreeSet<u8> }}");
     let model = parse_struct(&row);
     let bounds = model.fields()[0]
       .families()
-      .members()
+      .set()
       .row(SetRow::Insert)
       .common()
       .bounds();
@@ -3182,8 +3197,7 @@ fn repeated_bound_options_keep_every_predicate() {
         .count(),
       1
     );
-    let field =
-      format!("pub struct S<T: ?Sized> {{ #[view(members, {options})] s: BTreeSet<u8> }}");
+    let field = format!("pub struct S<T: ?Sized> {{ #[view(set, {options})] s: BTreeSet<u8> }}");
     let model = parse_struct(&field);
     assert_eq!(
       model.fields()[0]
@@ -3204,19 +3218,21 @@ fn a_skip_of_a_shared_key_names_the_row_of_each_table() {
     pub struct S {
       #[view(skip(contains_key, get_mut), map)]
       scores: HashMap<String, u32>,
+      #[view(set)]
+      tags: BTreeSet<String>,
     }
     "#,
   );
   let skips = model.defaults().skips();
   for family in [
-    Family::Vec(VecKey::Insert),
+    Family::Seq(SeqKey::Insert),
     Family::Map(MapRow::Insert),
-    Family::Members(SetRow::Insert),
-    Family::Vec(VecKey::Contains),
-    Family::Members(SetRow::Contains),
-    Family::Vec(VecKey::Len),
+    Family::Set(SetRow::Insert),
+    Family::Seq(SeqKey::Contains),
+    Family::Set(SetRow::Contains),
+    Family::Seq(SeqKey::Len),
     Family::Map(MapRow::Len),
-    Family::Members(SetRow::Len),
+    Family::Set(SetRow::Len),
     Family::Get,
     Family::With,
     Family::Take,
@@ -3227,8 +3243,8 @@ fn a_skip_of_a_shared_key_names_the_row_of_each_table() {
   for family in [
     Family::Map(MapRow::Get),
     Family::Map(MapRow::With),
-    Family::Members(SetRow::With),
-    Family::Vec(VecKey::With),
+    Family::Set(SetRow::With),
+    Family::Seq(SeqKey::With),
   ] {
     assert!(!skips.contains(&family), "{family:?}");
   }
@@ -3250,29 +3266,34 @@ fn a_skip_of_a_shared_key_names_the_row_of_each_table() {
 fn map_and_members_refusals_with_spans() {
   for (src, message, token) in [
     (
-      "pub struct S { #[view(option, map)] x: Option<HashMap<u8, u8>> }",
-      "`option` and `map` on one field: a field has one shape",
+      "pub struct S { #[view(optional, seq(item = tag))] x: Option<Vec<String>> }",
+      "for an `Option` of a list, write `seq` alone (or with `optional(seq)`)",
+      "seq",
+    ),
+    (
+      "pub struct S { #[view(optional, map)] x: Option<HashMap<u8, u8>> }",
+      "`optional` and `map` on one field: a field has one shape; for an `Option` of a map, write `map` alone (or with `optional(map)`)",
       "map",
     ),
     (
-      "pub struct S { #[view(map, members)] x: HashMap<u8, u8> }",
-      "`map` and `members` on one field",
-      "members",
+      "pub struct S { #[view(map, set)] x: HashMap<u8, u8> }",
+      "`map` and `set` on one field: a field has one shape",
+      "set",
     ),
     (
-      "pub struct S { #[view(vec, map)] x: Vec<u8> }",
-      "`vec` and `map` on one field",
+      "pub struct S { #[view(seq, map)] x: Vec<u8> }",
+      "`seq` and `map` on one field: a field has one shape",
       "map",
     ),
     (
-      "pub struct S { #[view(members, option)] x: BTreeSet<u8> }",
-      "`members` and `option` on one field",
-      "option",
+      "pub struct S { #[view(set, optional)] x: BTreeSet<u8> }",
+      "`set` and `optional` on one field: a field has one shape; for an `Option` of a set, write `set` alone (or with `optional(set)`)",
+      "optional",
     ),
     (
-      "pub struct S { #[view(map(len), vec)] x: HashMap<u8, u8> }",
-      "`map` and `vec` on one field",
-      "vec",
+      "pub struct S { #[view(map(len), seq)] x: HashMap<u8, u8> }",
+      "`map` and `seq` on one field",
+      "seq",
     ),
     (
       "pub struct S { #[view(map(push))] x: HashMap<u8, u8> }",
@@ -3280,13 +3301,13 @@ fn map_and_members_refusals_with_spans() {
       "push",
     ),
     (
-      "pub struct S { #[view(members(get))] x: BTreeSet<u8> }",
-      "`get` is not a key of `members(...)`",
+      "pub struct S { #[view(set(get))] x: BTreeSet<u8> }",
+      "`get` is not a key of `set(...)`",
       "get",
     ),
     (
-      "#[view(members(at))] pub struct S { x: u8 }",
-      "`at` is not a key of `members(...)`",
+      "#[view(set(at))] pub struct S { x: u8 }",
+      "`at` is not a key of `set(...)`",
       "at",
     ),
     (
@@ -3296,8 +3317,8 @@ fn map_and_members_refusals_with_spans() {
       "item",
     ),
     (
-      "#[view(members(insert(vis = pub)))] pub struct S { #[view(members)] x: BTreeSet<u8> }",
-      "at type level `members(...)` takes switches only",
+      "#[view(set(insert(vis = pub)))] pub struct S { #[view(set)] x: BTreeSet<u8> }",
+      "at type level `set(...)` takes switches only",
       "vis",
     ),
     (
@@ -3317,12 +3338,12 @@ fn map_and_members_refusals_with_spans() {
     ),
     (
       "pub struct S { #[view(map(with))] x: HashMap<u8, u8> }",
-      "write `item = ...` in the field's table, as `vec(item = ...)`, `map(item = ...)` or \
-       `members(item = ...)`",
+      "write `item = ...` in the field's table, as `seq(item = ...)`, `map(item = ...)` or \
+       `set(item = ...)`",
       "with",
     ),
     (
-      "pub struct S { #[view(with, members(with))] x: BTreeSet<u8> }",
+      "pub struct S { #[view(with, set(with))] x: BTreeSet<u8> }",
       "needs a singular name",
       "with",
     ),
@@ -3352,9 +3373,9 @@ fn map_and_members_refusals_with_spans() {
       "map",
     ),
     (
-      "#[view(members)] pub enum E { A }",
-      "`members` does not apply to this kind of item",
-      "members",
+      "#[view(set)] pub enum E { A }",
+      "`set` does not apply to this kind of item",
+      "set",
     ),
   ] {
     let err = parse_err(src);
@@ -3362,14 +3383,11 @@ fn map_and_members_refusals_with_spans() {
     assert_eq!(span_text(src, &err), token, "{src}");
   }
 
-  // The second `with` is the row's, inside `members(...)`, not the family's before it.
-  let src = "pub struct S { #[view(with, members(with))] x: BTreeSet<u8> }";
+  // The second `with` is the row's, inside `set(...)`, not the family's before it.
+  let src = "pub struct S { #[view(with, set(with))] x: BTreeSet<u8> }";
   let err = parse_err(src);
   let start = err.span().start();
-  assert_eq!(
-    start.column,
-    src.find("members(with").unwrap() + "members(".len()
-  );
+  assert_eq!(start.column, src.find("set(with").unwrap() + "set(".len());
 }
 
 #[test]
@@ -3394,7 +3412,7 @@ fn a_table_rows_name_joins_the_collision_check() {
   // A row's `rename` takes the place of its name, and collides as any name does.
   let src = r#"
     pub struct S {
-      #[view(members(insert(rename = add)))]
+      #[view(set(insert(rename = add)))]
       tags: BTreeSet<String>,
       #[view(get(name = add, type = u8, fn = core::convert::identity))]
       other: u8,
@@ -3415,93 +3433,96 @@ fn option_collection_tables_parse_inherit_and_skip() {
     r#"
     #[view(
       skip(is_none_or),
-      option_vec(map_mut, map = false),
-      option_map(set_none),
-      option_members(or_insert_default),
+      optional(seq(map_mut, map = false)),
+      optional(map(set_none)),
+      optional(set(or_insert_default)),
     )]
     pub struct S {
-      #[view(vec(item = tag), option_vec(map_each, or_empty(rename = tags_slice)))]
-      #[view(option_vec(set_none))]
+      #[view(seq(item = tag), optional(seq(map_each, or_empty(rename = tags_slice))))]
+      #[view(optional(seq(set_none)))]
       tags: Option<Vec<String>>,
-      #[view(map(item = score), option_map(map_each))]
+      #[view(map(item = score), optional(map(map_each)))]
       scores: Option<BTreeMap<String, u32>>,
-      #[view(members(item = flag), option_members)]
+      #[view(set(item = flag), optional(set))]
       flags: Option<BTreeSet<String>>,
-      #[view(option, option_vec(map_mut = false))]
+      #[view(optional, optional(seq(map_mut = false)))]
       notes: Option<Vec<String>>,
-      #[view(option_map)]
+      #[view(optional(map))]
       standalone: Option<HashMap<String, u32>>,
     }
     "#,
   );
 
   assert_eq!(
-    model.fields()[0].option_collection(),
-    Some(OptionCollection::Vec)
+    model.fields()[0].optional_collection(),
+    Some(OptionalCollection::Seq)
   );
   assert_eq!(
-    model.fields()[1].option_collection(),
-    Some(OptionCollection::Map)
+    model.fields()[1].optional_collection(),
+    Some(OptionalCollection::Map)
   );
   assert_eq!(
-    model.fields()[2].option_collection(),
-    Some(OptionCollection::Members)
+    model.fields()[2].optional_collection(),
+    Some(OptionalCollection::Set)
   );
   assert_eq!(
-    model.fields()[3].option_collection(),
-    Some(OptionCollection::Vec)
+    model.fields()[3].optional_collection(),
+    Some(OptionalCollection::Seq)
   );
   assert_eq!(
-    model.fields()[4].option_collection(),
-    Some(OptionCollection::Map)
+    model.fields()[4].optional_collection(),
+    Some(OptionalCollection::Map)
   );
 
   let merged0 = model.merge_field(0).unwrap();
-  let ov = merged0.families().option_vec();
-  assert_eq!(ov.row(OptionVecRow::Map).enabled(), Some(false));
-  assert_eq!(ov.row(OptionVecRow::IsNoneOr).enabled(), Some(false));
-  assert_eq!(ov.row(OptionVecRow::MapMut).enabled(), Some(true));
-  assert_eq!(ov.row(OptionVecRow::MapEach).enabled(), Some(true));
-  assert_eq!(ov.row(OptionVecRow::SetNone).enabled(), Some(true));
-  assert_eq!(ov.row(OptionVecRow::OrEmpty).enabled(), Some(true));
+  let ov = merged0.families().optional_seq();
+  assert_eq!(ov.row(OptionalSeqRow::Map).enabled(), Some(false));
+  assert_eq!(ov.row(OptionalSeqRow::IsNoneOr).enabled(), Some(false));
+  assert_eq!(ov.row(OptionalSeqRow::MapMut).enabled(), Some(true));
+  assert_eq!(ov.row(OptionalSeqRow::MapEach).enabled(), Some(true));
+  assert_eq!(ov.row(OptionalSeqRow::SetNone).enabled(), Some(true));
+  assert_eq!(ov.row(OptionalSeqRow::OrEmpty).enabled(), Some(true));
   assert_eq!(
-    ov.row(OptionVecRow::OrEmpty)
+    ov.row(OptionalSeqRow::OrEmpty)
       .common()
       .rename()
       .map(ToString::to_string)
       .as_deref(),
     Some("tags_slice")
   );
-  assert_eq!(ov.row(OptionVecRow::Replace).enabled(), Some(false));
+  assert_eq!(ov.row(OptionalSeqRow::Replace).enabled(), Some(false));
 
   let merged1 = model.merge_field(1).unwrap();
-  let om = merged1.families().option_map();
-  assert_eq!(om.row(OptionMapRow::SetNone).enabled(), Some(true));
-  assert_eq!(om.row(OptionMapRow::MapEach).enabled(), Some(true));
-  assert_eq!(om.row(OptionMapRow::IsNoneOr).enabled(), Some(false));
-  assert_eq!(om.row(OptionMapRow::Map).enabled(), Some(true));
-  assert_eq!(om.row(OptionMapRow::Replace).enabled(), Some(false));
+  let om = merged1.families().optional_map();
+  assert_eq!(om.row(OptionalMapRow::SetNone).enabled(), Some(true));
+  assert_eq!(om.row(OptionalMapRow::MapEach).enabled(), Some(true));
+  assert_eq!(om.row(OptionalMapRow::IsNoneOr).enabled(), Some(false));
+  assert_eq!(om.row(OptionalMapRow::Map).enabled(), Some(true));
+  assert_eq!(om.row(OptionalMapRow::Replace).enabled(), Some(false));
 
   let merged2 = model.merge_field(2).unwrap();
-  let os = merged2.families().option_members();
-  assert_eq!(os.row(OptionSetRow::OrInsertDefault).enabled(), Some(true));
-  assert_eq!(os.row(OptionSetRow::Map).enabled(), Some(true));
-  assert_eq!(os.row(OptionSetRow::Replace).enabled(), Some(false));
+  let os = merged2.families().optional_set();
+  assert_eq!(
+    os.row(OptionalSetRow::OrInsertDefault).enabled(),
+    Some(true)
+  );
+  assert_eq!(os.row(OptionalSetRow::Map).enabled(), Some(true));
+  assert_eq!(os.row(OptionalSetRow::Replace).enabled(), Some(false));
 
   let merged3 = model.merge_field(3).unwrap();
   assert_eq!(
     merged3
       .families()
-      .option_vec()
-      .row(OptionVecRow::MapMut)
+      .optional_seq()
+      .row(OptionalSeqRow::MapMut)
       .enabled(),
     Some(false)
   );
   assert_eq!(
     merged3
       .families()
-      .option_vec()
-      .row(OptionVecRow::Map)
+      .optional_seq()
+      .row(OptionalSeqRow::Map)
       .enabled(),
     Some(false)
   );
@@ -3510,8 +3531,8 @@ fn option_collection_tables_parse_inherit_and_skip() {
   assert_eq!(
     merged4
       .families()
-      .option_map()
-      .row(OptionMapRow::SetNone)
+      .optional_map()
+      .row(OptionalMapRow::SetNone)
       .enabled(),
     Some(true)
   );
@@ -3521,89 +3542,89 @@ fn option_collection_tables_parse_inherit_and_skip() {
 fn option_collection_refusals_with_spans() {
   for (src, message, token) in [
     (
-      "pub struct S { #[view(map, option_vec)] x: Option<Vec<u8>> }",
-      "`map` and `option_vec` on one field",
-      "option_vec",
+      "pub struct S { #[view(map, optional(seq))] x: Option<Vec<u8>> }",
+      "`map` and `optional(seq)` on one field",
+      "optional",
     ),
     (
-      "pub struct S { #[view(option_vec, map)] x: Option<Vec<u8>> }",
-      "`option_vec` and `map` on one field",
+      "pub struct S { #[view(optional(seq), map)] x: Option<Vec<u8>> }",
+      "`optional(seq)` and `map` on one field",
       "map",
     ),
     (
-      "pub struct S { #[view(vec, option_map)] x: Option<Vec<u8>> }",
-      "`vec` and `option_map` on one field",
-      "option_map",
+      "pub struct S { #[view(seq, optional(map))] x: Option<Vec<u8>> }",
+      "`seq` and `optional(map)` on one field",
+      "optional",
     ),
     (
-      "pub struct S { #[view(option_map, vec)] x: Option<Vec<u8>> }",
-      "`option_map` and `vec` on one field",
-      "vec",
+      "pub struct S { #[view(optional(map), seq)] x: Option<Vec<u8>> }",
+      "`optional(map)` and `seq` on one field",
+      "seq",
     ),
     (
-      "pub struct S { #[view(members, option_vec)] x: Option<Vec<u8>> }",
-      "`members` and `option_vec` on one field",
-      "option_vec",
+      "pub struct S { #[view(set, optional(seq))] x: Option<Vec<u8>> }",
+      "`set` and `optional(seq)` on one field",
+      "optional",
     ),
     (
-      "pub struct S { #[view(option_vec, option_map)] x: Option<Vec<u8>> }",
-      "`option_vec` and `option_map` on one field",
-      "option_map",
+      "pub struct S { #[view(optional(seq), optional(map))] x: Option<Vec<u8>> }",
+      "`optional(seq)` and `optional(map)` on one field",
+      "optional",
     ),
     (
-      "pub struct S { #[view(option_map(or_empty))] x: Option<BTreeMap<u8, u8>> }",
-      "`or_empty` is not a key of `option_map(...)`",
+      "pub struct S { #[view(optional(map(or_empty)))] x: Option<BTreeMap<u8, u8>> }",
+      "`or_empty` is not a key of `optional(map(...))`",
       "or_empty",
     ),
     (
-      "pub struct S { #[view(option_members(map_each))] x: Option<BTreeSet<u8>> }",
-      "`map_each` is not a key of `option_members(...)`",
+      "pub struct S { #[view(optional(set(map_each)))] x: Option<BTreeSet<u8>> }",
+      "`map_each` is not a key of `optional(set(...))`",
       "map_each",
     ),
     (
-      "pub struct S { #[view(option_vec(item = tag))] x: Option<Vec<u8>> }",
-      "`item` is not a key of `option_vec(...)`",
+      "pub struct S { #[view(optional(seq(item = tag)))] x: Option<Vec<u8>> }",
+      "`item` is not a key of `optional(seq(...))`",
       "item",
     ),
     (
-      "pub struct S { #[view(option_vec(take = false))] x: Option<Vec<u8>> }",
-      "`take` is not a key of `option_vec(...)`",
+      "pub struct S { #[view(optional(seq(take = false)))] x: Option<Vec<u8>> }",
+      "`take` is not a key of `optional(seq(...))`",
       "take",
     ),
     (
-      "#[view(option_vec(map(vis = pub)))] pub struct S { #[view(option_vec)] x: Option<Vec<u8>> }",
-      "at type level `option_vec(...)` takes switches only",
+      "#[view(optional(seq(map(vis = pub))))] pub struct S { #[view(optional(seq))] x: Option<Vec<u8>> }",
+      "at type level `optional(seq(...))` takes switches only",
       "vis",
     ),
     (
-      "pub struct S { #[view(option_vec(map(const)))] x: Option<Vec<u8>> }",
-      "the `option_vec` methods are never const, and `map` asks for `const`",
+      "pub struct S { #[view(optional(seq(map(const))))] x: Option<Vec<u8>> }",
+      "the `optional(seq)` methods are never const, and `map` asks for `const`",
       "const",
     ),
     (
-      "pub struct S { #[view(option_vec(map, map))] x: Option<Vec<u8>> }",
+      "pub struct S { #[view(optional(seq(map, map)))] x: Option<Vec<u8>> }",
       "`map` is given twice",
       "map",
     ),
     (
-      "pub struct S { #[view(skip(map), option_vec(map))] x: Option<Vec<u8>> }",
+      "pub struct S { #[view(skip(optional(seq(map))), optional(seq(map)))] x: Option<Vec<u8>> }",
       "`skip` switches `map` off",
       "map",
     ),
     (
-      "pub struct S { #[view(option_vec(map(name = f)))] x: Option<Vec<u8>> }",
+      "pub struct S { #[view(optional(seq(map(name = f))))] x: Option<Vec<u8>> }",
       "`name` is not allowed",
       "name",
     ),
     (
-      "#[view(option_vec(map = false))] pub struct U;",
-      "a unit struct has no fields for `option_vec` to act on",
-      "option_vec",
+      "#[view(optional(seq(map = false)))] pub struct U;",
+      "a unit struct has no fields for `optional(seq)` to act on",
+      "optional",
     ),
     (
-      "#[view(option_map)] pub enum E { A }",
-      "`option_map` does not apply to this kind of item",
-      "option_map",
+      "#[view(optional(map))] pub enum E { A }",
+      "`optional` does not apply to this kind of item",
+      "optional",
     ),
   ] {
     let err = parse_err(src);
@@ -3611,9 +3632,9 @@ fn option_collection_refusals_with_spans() {
     assert_eq!(span_text(src, &err), token, "{src}");
   }
 
-  // Type-level `skip(map)` alongside `option_vec(map)` points at the `map` inside `option_vec`.
-  let src =
-    "#[view(skip(map), option_vec(map))] pub struct S { #[view(option_vec)] x: Option<Vec<u8>> }";
+  // Type-level `skip(optional(seq(map)))` alongside `optional(seq(map))` points at the `map`
+  // inside `optional(seq(...))`.
+  let src = "#[view(skip(optional(seq(map))), optional(seq(map)))] pub struct S { #[view(optional(seq))] x: Option<Vec<u8>> }";
   let err = parse_err(src);
   assert!(
     err.to_string().contains("`skip` switches `map` off"),
@@ -3626,7 +3647,7 @@ fn option_collection_refusals_with_spans() {
 fn option_collection_row_name_joins_the_collision_check() {
   let src = r#"
     pub struct S {
-      #[view(option_vec(or_empty(rename = items)))]
+      #[view(optional(seq(or_empty(rename = items))))]
       tags: Option<Vec<String>>,
       items: u8,
     }
@@ -3644,19 +3665,19 @@ fn option_collection_row_name_joins_the_collision_check() {
 fn replace_family_and_table_switches_parse_merge_and_refuse_conflicts() {
   let model = parse_struct(
     r#"
-    #[view(vec(take = false, replace), map(take = false, replace), members(take = false, replace))]
+    #[view(seq(take = false, replace), map(take = false, replace), set(take = false, replace))]
     pub struct S {
       #[view(replace(const))]
       plain: u8,
-      #[view(vec)]
+      #[view(seq)]
       items: Vec<u8>,
       #[view(map)]
       scores: BTreeMap<u8, u8>,
-      #[view(members)]
+      #[view(set)]
       flags: BTreeSet<u8>,
-      #[view(vec(replace = false))]
+      #[view(seq(replace = false))]
       no_replace: Vec<u8>,
-      #[view(replace, option_vec(replace))]
+      #[view(replace, optional(seq(replace)))]
       tags: Option<Vec<u8>>,
     }
     "#,
@@ -3685,8 +3706,8 @@ fn replace_family_and_table_switches_parse_merge_and_refuse_conflicts() {
   assert_eq!(m5.families().replaces().len(), 1);
   assert_eq!(
     m5.families()
-      .option_vec()
-      .row(OptionVecRow::Replace)
+      .optional_seq()
+      .row(OptionalSeqRow::Replace)
       .enabled(),
     Some(true)
   );
@@ -3695,11 +3716,11 @@ fn replace_family_and_table_switches_parse_merge_and_refuse_conflicts() {
   let model = parse_struct(
     r#"
     pub struct T {
-      #[view(vec(take = false, replace(rename = swap_items, const)))]
+      #[view(seq(take = false, replace(rename = swap_items, const)))]
       items: Vec<u8>,
       #[view(map(take = false, replace(rename = swap_scores)))]
       scores: BTreeMap<u8, u8>,
-      #[view(members(take = false, replace(rename = swap_flags)))]
+      #[view(set(take = false, replace(rename = swap_flags)))]
       flags: BTreeSet<u8>,
     }
     "#,
@@ -3731,7 +3752,7 @@ fn replace_family_and_table_switches_parse_merge_and_refuse_conflicts() {
 
   for (src, message, token) in [
     (
-      "#[view(skip(replace), vec(replace))] pub struct S { #[view(vec)] x: Vec<u8> }",
+      "#[view(skip(replace), seq(replace))] pub struct S { #[view(seq)] x: Vec<u8> }",
       "`skip` switches `replace` off",
       "replace",
     ),
@@ -3741,7 +3762,7 @@ fn replace_family_and_table_switches_parse_merge_and_refuse_conflicts() {
       "replace",
     ),
     (
-      "#[view(skip(replace), members(replace))] pub struct S { #[view(members)] x: BTreeSet<u8> }",
+      "#[view(skip(replace), set(replace))] pub struct S { #[view(set)] x: BTreeSet<u8> }",
       "`skip` switches `replace` off",
       "replace",
     ),
@@ -3751,8 +3772,8 @@ fn replace_family_and_table_switches_parse_merge_and_refuse_conflicts() {
       "replace",
     ),
     (
-      "#[view(vec(replace(vis = pub)))] pub struct S { #[view(vec)] x: Vec<u8> }",
-      "at type level `vec(...)` takes switches only",
+      "#[view(seq(replace(vis = pub)))] pub struct S { #[view(seq)] x: Vec<u8> }",
+      "at type level `seq(...)` takes switches only",
       "vis",
     ),
     (
@@ -3761,8 +3782,8 @@ fn replace_family_and_table_switches_parse_merge_and_refuse_conflicts() {
       "vis",
     ),
     (
-      "#[view(members(replace(vis = pub)))] pub struct S { #[view(members)] x: BTreeSet<u8> }",
-      "at type level `members(...)` takes switches only",
+      "#[view(set(replace(vis = pub)))] pub struct S { #[view(set)] x: BTreeSet<u8> }",
+      "at type level `set(...)` takes switches only",
       "vis",
     ),
   ] {
@@ -3774,21 +3795,21 @@ fn replace_family_and_table_switches_parse_merge_and_refuse_conflicts() {
 
 #[test]
 fn skip_replace_suppresses_optional_collection_replace_rows_and_keeps_table_switches_independent() {
-  // Type-level `option_vec(replace)`, `option_map(replace)`, `option_members(replace)` and
+  // Type-level `optional(seq(replace))`, `optional(map(replace))`, `optional(set(replace))` and
   // `replace` are all suppressed on fields with `skip(replace)`.
   let model = parse_struct(
     r#"
-    #[view(replace, option_vec(replace), option_map(replace), option_members(replace))]
+    #[view(replace, optional(seq(replace)), optional(map(replace)), optional(set(replace)))]
     pub struct Filter {
-      #[view(option_vec, skip(replace))]
+      #[view(optional(seq), skip(replace))]
       tags: Option<Vec<u8>>,
-      #[view(option_map, skip(replace))]
+      #[view(optional(map), skip(replace))]
       scores: Option<std::collections::BTreeMap<u8, u8>>,
-      #[view(option_members, skip(replace))]
+      #[view(optional(set), skip(replace))]
       flags: Option<std::collections::BTreeSet<u8>>,
-      #[view(option_vec(replace = false))]
+      #[view(optional(seq(replace = false)))]
       only_family_replace: Option<Vec<u8>>,
-      #[view(vec(replace = false), option_vec)]
+      #[view(seq(replace = false), optional(seq))]
       only_option_replace: Option<Vec<u8>>,
     }
     "#,
@@ -3819,27 +3840,27 @@ fn skip_replace_suppresses_optional_collection_replace_rows_and_keeps_table_swit
 
   for (src, token) in [
     (
-      "#[view(option_vec(replace), skip(replace))] pub struct S { #[view(option_vec)] tags: Option<Vec<u8>> }",
+      "#[view(optional(seq(replace)), skip(replace))] pub struct S { #[view(optional(seq))] tags: Option<Vec<u8>> }",
       "replace",
     ),
     (
-      "#[view(option_map(replace), skip(replace))] pub struct S { #[view(option_map)] scores: Option<std::collections::BTreeMap<u8, u8>> }",
+      "#[view(optional(map(replace)), skip(replace))] pub struct S { #[view(optional(map))] scores: Option<std::collections::BTreeMap<u8, u8>> }",
       "replace",
     ),
     (
-      "#[view(option_members(replace), skip(replace))] pub struct S { #[view(option_members)] flags: Option<std::collections::BTreeSet<u8>> }",
+      "#[view(optional(set(replace)), skip(replace))] pub struct S { #[view(optional(set))] flags: Option<std::collections::BTreeSet<u8>> }",
       "replace",
     ),
     (
-      "pub struct S { #[view(option_vec(replace), skip(replace))] tags: Option<Vec<u8>> }",
+      "pub struct S { #[view(optional(seq(replace)), skip(replace))] tags: Option<Vec<u8>> }",
       "replace",
     ),
     (
-      "pub struct S { #[view(option_map(replace), skip(replace))] scores: Option<std::collections::BTreeMap<u8, u8>> }",
+      "pub struct S { #[view(optional(map(replace)), skip(replace))] scores: Option<std::collections::BTreeMap<u8, u8>> }",
       "replace",
     ),
     (
-      "pub struct S { #[view(option_members(replace), skip(replace))] flags: Option<std::collections::BTreeSet<u8>> }",
+      "pub struct S { #[view(optional(set(replace)), skip(replace))] flags: Option<std::collections::BTreeSet<u8>> }",
       "replace",
     ),
   ] {
@@ -3849,5 +3870,1318 @@ fn skip_replace_suppresses_optional_collection_replace_rows_and_keeps_table_swit
       "{src}: {err}"
     );
     assert_eq!(span_text(src, &err), token, "{src}");
+  }
+}
+
+// ---- 0.2 renames, bare `vis`, `skip(new)`, and diagnostic neutrality ----
+
+#[test]
+fn old_0_1_words_are_refused_with_the_new_word_and_exact_span() {
+  let pairs = [
+    ("vec", "seq"),
+    ("members", "set"),
+    ("option", "optional"),
+    ("option_vec", "optional(seq)"),
+    ("option_map", "optional(map)"),
+    ("option_members", "optional(set)"),
+  ];
+  for (old, new) in pairs {
+    let expected_msg = format!("`{old}` was renamed to `{new}`");
+    for src in [
+      format!("#[view({old})] pub struct S {{ x: u8 }}"),
+      format!("pub struct S {{ #[view({old})] x: u8 }}"),
+      format!("#[view(skip({old}))] pub struct S {{ x: u8 }}"),
+      format!("pub struct S {{ #[view(skip({old}))] x: u8 }}"),
+      format!("#[view({old})] pub enum E {{ A }}"),
+      format!("pub enum E {{ #[view({old})] A }}"),
+      format!("#[view(skip({old}))] pub enum E {{ A }}"),
+      format!("pub struct S {{ #[view(optional({old}))] x: Option<Vec<u8>> }}"),
+    ] {
+      let err = parse_err(&src);
+      assert!(err.to_string().contains(&expected_msg), "{src}: {err}");
+      assert_eq!(span_text(&src, &err), old, "{src}");
+    }
+  }
+}
+
+#[test]
+fn set_with_setter_option_points_to_setter() {
+  for (src, token) in [
+    ("pub struct S { #[view(set(into))] x: u32 }", "into"),
+    ("pub struct S { #[view(set(const))] x: u32 }", "const"),
+    ("pub struct S { #[view(set(vis = pub))] x: u32 }", "vis"),
+    ("pub struct S { #[view(set(fn = parse))] x: u32 }", "fn"),
+    ("#[view(set(into))] pub struct S { x: u32 }", "into"),
+  ] {
+    let err = parse_err(src);
+    assert!(
+      err
+        .to_string()
+        .contains("to generate `set_x`, write `setter(...)`"),
+      "{src}: {err}"
+    );
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+}
+
+#[test]
+fn optional_nesting_refuses_multiple_collections_and_invalid_inners() {
+  for (src, expected_part) in [
+    (
+      "pub struct S { #[view(optional(seq, map))] x: Option<Vec<u8>> }",
+      "at most one collection",
+    ),
+    (
+      "pub struct S { #[view(optional(seq(map), set))] x: Option<Vec<u8>> }",
+      "at most one collection",
+    ),
+    (
+      "#[view(optional(seq(map), map(set_none)))] pub struct S { x: Option<Vec<u8>> }",
+      "at most one collection",
+    ),
+    (
+      "#[view(skip(optional(seq, map)))] pub struct S { x: Option<Vec<u8>> }",
+      "at most one collection",
+    ),
+    (
+      "pub struct S { #[view(optional(optional))] x: Option<u8> }",
+      "cannot be nested",
+    ),
+    (
+      "pub struct S { #[view(optional())] x: Option<u8> }",
+      "write `optional` alone",
+    ),
+    (
+      "#[view(optional())] pub struct S { x: Option<u8> }",
+      "expects `seq(...)`, `map(...)`, or `set(...)`",
+    ),
+    (
+      "pub struct S { #[view(optional(bogus))] x: Option<u8> }",
+      "unexpected `bogus`",
+    ),
+    (
+      "#[view(optional)] pub struct S { x: Option<u8> }",
+      "`optional` is not allowed at type level",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains(expected_part), "{src}: {err}");
+  }
+}
+
+#[test]
+fn bare_vis_sets_method_vis_on_struct_field_enum_and_variant() {
+  let s = parse_struct(
+    r#"
+    #[view(vis = pub(crate), new, setter)]
+    pub struct S {
+      a: u8,
+      #[view(vis = pub(super), get(vis = pub))]
+      b: u8,
+      #[view(vis = "pub(self)")]
+      c: u8,
+    }
+    "#,
+  );
+  assert_eq!(s.method_vis(), Some(&parse_quote!(pub(crate))));
+  assert_eq!(s.fields()[0].method_vis(), None);
+  assert_eq!(s.fields()[1].method_vis(), Some(&parse_quote!(pub(super))));
+  assert_eq!(s.fields()[2].method_vis(), Some(&parse_quote!(pub(self))));
+  let emitted = s.emit_impls().unwrap().to_string();
+  assert!(emitted.contains("pub (crate) fn new"), "{emitted}");
+  assert!(emitted.contains("pub (crate) fn a"), "{emitted}");
+  assert!(emitted.contains("pub (crate) fn set_a"), "{emitted}");
+  assert!(emitted.contains("pub fn b"), "{emitted}");
+  assert!(emitted.contains("pub (super) fn set_b"), "{emitted}");
+  assert!(emitted.contains("pub (self) fn c"), "{emitted}");
+
+  let u = parse_struct("#[view(vis = pub(crate), new)] pub struct U;");
+  assert_eq!(u.method_vis(), Some(&parse_quote!(pub(crate))));
+
+  let e = parse_enum(
+    r#"
+    #[view(vis = pub(crate), as_str, from_str)]
+    pub enum E {
+      A,
+      #[view(vis = pub(super))]
+      B,
+    }
+    "#,
+  );
+  assert_eq!(e.method_vis(), Some(&parse_quote!(pub(crate))));
+  assert_eq!(e.variants()[0].method_vis(), None);
+  assert_eq!(
+    e.variants()[1].method_vis(),
+    Some(&parse_quote!(pub(super)))
+  );
+
+  for (src, token, expected) in [
+    (
+      "#[view(vis = pub, vis = pub(crate))] pub struct S { x: u8 }",
+      "vis",
+      "`vis` is given twice",
+    ),
+    (
+      "pub struct S { #[view(vis = pub, vis = pub(crate))] x: u8 }",
+      "vis",
+      "`vis` is given twice",
+    ),
+    (
+      "#[view(vis = pub, vis = pub(crate))] pub enum E { A }",
+      "vis",
+      "`vis` is given twice",
+    ),
+    (
+      "pub enum E { #[view(vis = pub, vis = pub(crate))] A }",
+      "vis",
+      "`vis` is given twice",
+    ),
+    (
+      "#[view(vis = pub(in crate::__vitrina_m))] pub struct S { x: u8 }",
+      "__vitrina_m",
+      "__vitrina",
+    ),
+    (
+      "pub struct S { #[view(vis = pub(in crate::__vitrina_m))] x: u8 }",
+      "__vitrina_m",
+      "__vitrina",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains(expected), "{src}: {err}");
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+}
+
+#[test]
+fn skip_new_is_refused_everywhere() {
+  for src in [
+    "#[view(skip(new))] pub struct S { x: u8 }",
+    "#[view(skip(new))] pub struct U;",
+    "#[view(skip(new), new)] pub struct S { x: u8 }",
+    "#[view(new, skip(new))] pub struct U;",
+    "pub struct S { #[view(skip(new))] x: u8 }",
+  ] {
+    let err = parse_err(src);
+    assert!(
+      err
+        .to_string()
+        .contains("`new` is written only where it is asked for"),
+      "{src}: {err}"
+    );
+    assert_eq!(span_text(src, &err), "new", "{src}");
+  }
+}
+
+#[test]
+fn skip_setter_suppresses_type_level_setter() {
+  let model = parse_struct(
+    r#"
+    #[view(setter)]
+    pub struct S {
+      a: u8,
+      #[view(skip(setter))]
+      b: u8,
+    }
+    "#,
+  );
+  assert_eq!(model.merge_field(0).unwrap().families().setters().len(), 1);
+  assert!(
+    model
+      .merge_field(1)
+      .unwrap()
+      .families()
+      .setters()
+      .is_empty()
+  );
+}
+
+#[test]
+fn skip_tables_and_optional_suppress_rows_cleanly() {
+  let model = parse_struct(
+    r#"
+    #[view(
+      skip(
+        seq(push, pop),
+        map(insert),
+        set(remove),
+        optional(seq(map, set_none)),
+        optional(map(map_each)),
+        optional(set(replace)),
+      ),
+    )]
+    pub struct S {
+      #[view(seq)]
+      a: Vec<u8>,
+      #[view(map)]
+      b: BTreeMap<u8, u8>,
+      #[view(set)]
+      c: BTreeSet<u8>,
+      #[view(optional(seq))]
+      d: Option<Vec<u8>>,
+      #[view(optional(map))]
+      e: Option<BTreeMap<u8, u8>>,
+      #[view(optional(set))]
+      f: Option<BTreeSet<u8>>,
+      #[view(optional, skip(optional))]
+      g: Option<u8>,
+    }
+    "#,
+  );
+  let ma = model.merge_field(0).unwrap();
+  assert_eq!(ma.families().seq().row(SeqKey::Push).enabled(), Some(false));
+  assert_eq!(ma.families().seq().row(SeqKey::Pop).enabled(), Some(false));
+  assert_eq!(
+    ma.families().seq().row(SeqKey::Remove).enabled(),
+    Some(true)
+  );
+
+  let mb = model.merge_field(1).unwrap();
+  assert_eq!(
+    mb.families().map().row(MapRow::Insert).enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    mb.families().map().row(MapRow::Remove).enabled(),
+    Some(true)
+  );
+
+  let mc = model.merge_field(2).unwrap();
+  assert_eq!(
+    mc.families().set().row(SetRow::Remove).enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    mc.families().set().row(SetRow::Insert).enabled(),
+    Some(true)
+  );
+
+  let md = model.merge_field(3).unwrap();
+  assert_eq!(
+    md.families()
+      .optional_seq()
+      .row(OptionalSeqRow::Map)
+      .enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    md.families()
+      .optional_seq()
+      .row(OptionalSeqRow::SetNone)
+      .enabled(),
+    Some(false)
+  );
+  assert_eq!(
+    md.families()
+      .optional_seq()
+      .row(OptionalSeqRow::OrEmpty)
+      .enabled(),
+    Some(true)
+  );
+
+  let me = model.merge_field(4).unwrap();
+  assert_eq!(
+    me.families()
+      .optional_map()
+      .row(OptionalMapRow::MapEach)
+      .enabled(),
+    Some(false)
+  );
+
+  let mf = model.merge_field(5).unwrap();
+  assert_eq!(
+    mf.families()
+      .optional_set()
+      .row(OptionalSetRow::Replace)
+      .enabled(),
+    Some(false)
+  );
+
+  let mg = model.merge_field(6).unwrap();
+  assert!(mg.families().refs().is_empty());
+  assert!(mg.families().ref_muts().is_empty());
+}
+
+#[test]
+fn grammar_error_messages_never_name_crate_or_attribute() {
+  for src in [
+    "#[view(bogus)] pub struct S { x: u8 }",
+    "pub union U { a: u8 }",
+    "pub enum E { A(#[view(get)] u8) }",
+    "pub enum E { A { #[view(get)] x: u8 } }",
+    "pub struct S<S> { x: S }",
+    "pub struct S { __vitrina_x: u8 }",
+    "pub struct S { #[view(vec)] x: Vec<u8> }",
+    "pub struct S { #[view(members)] x: BTreeSet<u8> }",
+    "pub struct S { #[view(option)] x: Option<u8> }",
+    "pub struct S { #[view(option_vec)] x: Option<Vec<u8>> }",
+    "pub struct S { #[view(optional(seq, map))] x: Option<Vec<u8>> }",
+    "pub struct S { #[view(set(into))] x: u32 }",
+    "pub struct S { #[view(skip(set))] x: u32 }",
+    "#[view(skip(set))] pub struct S { x: u32 }",
+    "pub struct S { #[view(skip(new))] x: u8 }",
+  ] {
+    let msg = parse_err(src).to_string();
+    let lower = msg.to_ascii_lowercase();
+    let stripped = lower.replace("__vitrina", "");
+    assert!(
+      !stripped.contains("vitrina"),
+      "error mentions crate name for {src}: {msg:?}"
+    );
+    assert!(
+      !lower.contains("#[view"),
+      "error mentions attribute name for {src}: {msg:?}"
+    );
+  }
+}
+
+#[test]
+fn skip_shape_words_must_match_field_shape_and_type_skip_set_requires_a_set_field() {
+  for (src, expected, token) in [
+    (
+      "#[view(setter)] pub struct Account { #[view(skip(set))] balance: u64 }",
+      "`skip(set)` applies only to a `set` field: to leave `set_x` out, write `skip(setter)`",
+      "set",
+    ),
+    (
+      "pub struct S { #[view(skip(set(insert)))] x: u8 }",
+      "`skip(set)` applies only to a `set` field: to leave `set_x` out, write `skip(setter)`",
+      "set",
+    ),
+    (
+      "#[view(skip(set))] pub struct S { x: u8 }",
+      "`skip(set)` applies only to a `set` field: to leave `set_x` out, write `skip(setter)`",
+      "skip",
+    ),
+    (
+      "pub struct S { #[view(skip(seq))] x: u8 }",
+      "`skip(seq)` applies only to a `seq` field",
+      "seq",
+    ),
+    (
+      "pub struct S { #[view(skip(seq(take)))] x: u8 }",
+      "`skip(seq)` applies only to a `seq` field",
+      "seq",
+    ),
+    (
+      "pub struct S { #[view(skip(map))] x: u8 }",
+      "`skip(map)` applies only to a `map` field",
+      "map",
+    ),
+    (
+      "pub struct S { #[view(skip(optional))] x: u8 }",
+      "`skip(optional)` applies only to an `optional` field",
+      "optional",
+    ),
+    (
+      "pub struct S { #[view(skip(optional(seq)))] x: Option<Vec<u8>> }",
+      "`skip(optional(seq))` applies only to an `optional(seq)` field",
+      "optional",
+    ),
+    (
+      "pub struct S { #[view(optional, skip(optional(seq)))] x: Option<Vec<u8>> }",
+      "`skip(optional(seq))` applies only to an `optional(seq)` field",
+      "optional",
+    ),
+    (
+      "pub struct S { #[view(optional(seq), skip(optional))] x: Option<Vec<u8>> }",
+      "`skip(optional)` applies only to an `optional` field",
+      "optional",
+    ),
+    (
+      "pub struct S { #[view(optional(seq), skip(seq))] x: Option<Vec<u8>> }",
+      "`skip(seq)` applies only to a `seq` field",
+      "seq",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains(expected), "{src}: {err}");
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+
+  // Matching shapes are accepted in either attribute order, and type-level `skip(set)` is
+  // accepted when at least one field is a `set`.
+  let ok = parse_struct(
+    r#"
+    #[view(skip(set))]
+    pub struct S {
+      #[view(set)]
+      tags: BTreeSet<u8>,
+      #[view(skip(seq(push)), seq)]
+      items: Vec<u8>,
+      #[view(skip(map(insert)), map)]
+      scores: BTreeMap<u8, u8>,
+      #[view(skip(optional), optional)]
+      opt: Option<u8>,
+      #[view(skip(optional(seq(map))), optional(seq))]
+      opt_items: Option<Vec<u8>>,
+    }
+    "#,
+  );
+  assert_eq!(
+    ok.merge_field(0)
+      .unwrap()
+      .families()
+      .set()
+      .row(SetRow::Insert)
+      .enabled(),
+    Some(false)
+  );
+}
+
+#[test]
+fn set_word_on_set_field_generates_collection_methods_not_setter() {
+  let model = parse_struct(
+    r#"
+    pub struct Tags {
+      #[view(set)]
+      tags: std::collections::BTreeSet<u8>,
+    }
+    "#,
+  );
+  let tokens = model.emit_impls().unwrap().to_string();
+  assert!(tokens.contains("fn tags_insert"), "{tokens}");
+  assert!(tokens.contains("fn take_tags"), "{tokens}");
+  assert!(!tokens.contains("fn set_tags"), "{tokens}");
+}
+
+#[test]
+fn skip_map_applies_to_map_shape_alone_and_preserves_optional_map_combinator() {
+  let index = parse_struct(
+    r#"
+    #[view(skip(map))]
+    pub struct Index {
+      #[view(map)]
+      entries: std::collections::BTreeMap<u8, u8>,
+    }
+    "#,
+  );
+  let tokens = index.emit_impls().unwrap().to_string();
+  assert!(tokens.contains("fn entries ("), "{tokens}");
+  for removed in [
+    "fn take_entries",
+    "fn replace_entries",
+    "fn entries_insert",
+    "fn entries_remove",
+    "fn entries_extend",
+    "fn entries_retain",
+  ] {
+    assert!(!tokens.contains(removed), "unexpected {removed}: {tokens}");
+  }
+
+  let opt = parse_struct(
+    r#"
+    #[view(skip(map))]
+    pub struct Combined {
+      #[view(map)]
+      entries: std::collections::BTreeMap<u8, u8>,
+      #[view(optional(seq))]
+      items: Option<Vec<u8>>,
+      #[view(optional(map))]
+      opt_map: Option<std::collections::BTreeMap<u8, u8>>,
+      #[view(optional(set))]
+      opt_set: Option<std::collections::BTreeSet<u8>>,
+    }
+    "#,
+  );
+  let tokens = opt.emit_impls().unwrap().to_string();
+  assert!(!tokens.contains("fn entries_insert"), "{tokens}");
+  assert!(tokens.contains("fn items_map <"), "{tokens}");
+  assert!(tokens.contains("fn opt_map_map <"), "{tokens}");
+  assert!(tokens.contains("fn opt_set_map <"), "{tokens}");
+}
+
+#[test]
+fn qualified_take_and_replace_skips_stay_on_their_collection_shape() {
+  let data = parse_struct(
+    r#"
+    #[view(skip(seq(take)))]
+    pub struct Data {
+      #[view(seq)]
+      values: Vec<u8>,
+      #[view(map)]
+      counts: std::collections::BTreeMap<u8, u8>,
+    }
+    "#,
+  );
+  let tokens = data.emit_impls().unwrap().to_string();
+  assert!(!tokens.contains("fn take_values"), "{tokens}");
+  assert!(tokens.contains("fn take_counts"), "{tokens}");
+
+  let rep = parse_struct(
+    r#"
+    #[view(replace, skip(map(replace)))]
+    pub struct Rep {
+      #[view(seq)]
+      values: Vec<u8>,
+      #[view(map)]
+      counts: std::collections::BTreeMap<u8, u8>,
+      #[view(set)]
+      tags: std::collections::BTreeSet<u8>,
+    }
+    "#,
+  );
+  let tokens = rep.emit_impls().unwrap().to_string();
+  assert!(tokens.contains("fn replace_values"), "{tokens}");
+  assert!(!tokens.contains("fn replace_counts"), "{tokens}");
+  assert!(tokens.contains("fn replace_tags"), "{tokens}");
+}
+
+#[test]
+fn table_replace_false_take_true_and_unit_struct_refusals_keep_spans() {
+  for (src, expected, token) in [
+    (
+      "#[view(replace, seq(replace = false))] pub struct Data { #[view(seq)] values: Vec<u8> }",
+      "`skip` switches `replace` off",
+      "replace",
+    ),
+    (
+      "#[view(replace, map(replace = false))] pub struct Data { #[view(map)] counts: BTreeMap<u8, u8> }",
+      "`skip` switches `replace` off",
+      "replace",
+    ),
+    (
+      "#[view(replace, set(replace = false))] pub struct Data { #[view(set)] tags: BTreeSet<u8> }",
+      "`skip` switches `replace` off",
+      "replace",
+    ),
+    (
+      "#[view(skip(take), seq(take))] struct Data { #[view(seq)] values: Vec<u8> }",
+      "`skip` switches `take` off",
+      "take",
+    ),
+    (
+      "#[view(skip(seq(take)), seq(take))] struct Data { #[view(seq)] values: Vec<u8> }",
+      "`skip` switches `take` off",
+      "take",
+    ),
+    (
+      "#[view(skip(setter))] struct Marker;",
+      "a unit struct has no fields for `setter` to act on",
+      "setter",
+    ),
+    (
+      "#[view(seq(take = false))] struct Marker;",
+      "a unit struct has no fields for `seq` to act on",
+      "seq",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains(expected), "{src}: {err}");
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+}
+
+#[test]
+fn explicit_gen_rename_normalizes_and_checks_collisions() {
+  let data = parse_struct(
+    r#"
+    struct Data {
+      #[view(setter(rename = gen))]
+      value: u8,
+    }
+    "#,
+  );
+  let tokens = data.emit_impls().unwrap().to_string();
+  assert!(tokens.contains("fn gen_ ("), "{tokens}");
+  assert!(!tokens.contains("fn gen ("), "{tokens}");
+
+  let clash = parse_err(
+    r#"
+    struct Clash {
+      #[view(setter(rename = gen))]
+      value: u8,
+      gen_: u8,
+    }
+    "#,
+  );
+  assert!(clash.to_string().contains("gen_"), "{clash}");
+}
+
+#[test]
+fn callable_keeps_quoted_path_and_expression_distinct_across_all_fn_rows() {
+  use vitrina_codegen::Callable;
+
+  let model = parse_struct(
+    r#"
+    #[view(new)]
+    pub struct S {
+      #[view(
+        get(type = usize, fn = "String::len"),
+        ref(type = usize, fn = String::len),
+        mut(type = &mut str, fn = |s: &mut String| s.as_mut_str()),
+        ref_mut(type = &mut str, fn = |s: &mut String| s.as_mut_str()),
+        setter(fn = "normalize"),
+        with(fn = |s: String| s),
+        new(fn = "normalize"),
+      )]
+      a: String,
+      #[view(
+        setter(fn = normalize),
+        with(fn = "normalize"),
+        new(fn = |s: String| s),
+      )]
+      b: String,
+    }
+    "#,
+  );
+
+  let a = &model.fields()[0];
+  let b = &model.fields()[1];
+
+  assert!(matches!(
+    a.families().getters()[0].view(),
+    Some(ViewSpec::Pinned(p)) if p.func() == &Callable::Path(parse_quote!(String::len))
+  ));
+  assert!(matches!(
+    a.families().refs()[0].view(),
+    Some(ViewSpec::Pinned(p)) if p.func() == &Callable::Expr(parse_quote!(String::len))
+  ));
+  assert!(matches!(
+    a.families().muts()[0].view(),
+    Some(ViewSpec::Pinned(p)) if matches!(p.func(), Callable::Expr(syn::Expr::Closure(_)))
+  ));
+  assert!(matches!(
+    a.families().ref_muts()[0].view(),
+    Some(ViewSpec::Pinned(p)) if matches!(p.func(), Callable::Expr(syn::Expr::Closure(_)))
+  ));
+  assert!(matches!(
+    a.families().setters()[0].conversion(),
+    Some(Conversion::Fn(c)) if c.func() == &Callable::Path(parse_quote!(normalize))
+  ));
+  assert!(matches!(
+    b.families().setters()[0].conversion(),
+    Some(Conversion::Fn(c)) if c.func() == &Callable::Expr(parse_quote!(normalize))
+  ));
+  assert!(matches!(
+    a.families().withs()[0].conversion(),
+    Some(Conversion::Fn(c)) if matches!(c.func(), Callable::Expr(syn::Expr::Closure(_)))
+  ));
+  assert!(matches!(
+    b.families().withs()[0].conversion(),
+    Some(Conversion::Fn(c)) if c.func() == &Callable::Path(parse_quote!(normalize))
+  ));
+  assert!(matches!(
+    a.ctor_roles()[0].conversion(),
+    Conversion::Fn(c) if c.func() == &Callable::Path(parse_quote!(normalize))
+  ));
+  assert!(matches!(
+    b.ctor_roles()[0].conversion(),
+    Conversion::Fn(c) if matches!(c.func(), Callable::Expr(syn::Expr::Closure(_)))
+  ));
+}
+
+#[test]
+fn init_and_default_expression_shapes_and_refusals() {
+  let model = parse_struct(
+    r#"
+    #[view(new)]
+    pub struct Shapes {
+      #[view(default = "a".to_string())]
+      str_headed: String,
+      #[view(default = 1..=10)]
+      range: core::ops::RangeInclusive<u8>,
+      #[view(default = Pair { a: 1, b: 2 })]
+      struct_lit: Pair,
+      #[view(default = |x: u8| x + 1)]
+      closure: fn(u8) -> u8,
+      #[view(new(init = "b".to_string()))]
+      init_str_headed: String,
+      #[view(new(init = 1..=5))]
+      init_range: core::ops::RangeInclusive<u8>,
+      #[view(new(init = Pair { a: 3, b: 4 }))]
+      init_struct_lit: Pair,
+      #[view(new(init = |x: u8| x * 2))]
+      init_closure: fn(u8) -> u8,
+    }
+    "#,
+  );
+
+  let f = model.fields();
+  assert_eq!(
+    f[0].default().unwrap().source(),
+    &DefaultSource::Value(parse_quote!("a".to_string()))
+  );
+  assert_eq!(
+    f[1].default().unwrap().source(),
+    &DefaultSource::Value(parse_quote!(1..=10))
+  );
+  assert_eq!(
+    f[2].default().unwrap().source(),
+    &DefaultSource::Value(parse_quote!(Pair { a: 1, b: 2 }))
+  );
+  assert!(matches!(
+    f[3].default().unwrap().source(),
+    DefaultSource::Value(syn::Expr::Closure(_))
+  ));
+  assert_eq!(
+    f[4].ctor_roles()[0].init(),
+    Some(&Init::Value(parse_quote!("b".to_string())))
+  );
+  assert_eq!(
+    f[5].ctor_roles()[0].init(),
+    Some(&Init::Value(parse_quote!(1..=5)))
+  );
+  assert_eq!(
+    f[6].ctor_roles()[0].init(),
+    Some(&Init::Value(parse_quote!(Pair { a: 3, b: 4 })))
+  );
+  assert!(matches!(
+    f[7].ctor_roles()[0].init(),
+    Some(Init::Value(syn::Expr::Closure(_)))
+  ));
+
+  for (src, expected, token) in [
+    (
+      r#"#[view(new)] pub struct S { #[view(new(init(path = make_id)))] x: u8 }"#,
+      "`init(path = ...)` was removed; write `init = \"...\"` or `init(value = \"...\")`",
+      "path",
+    ),
+    (
+      r#"#[view(new)] pub struct S { #[view(new(init(path = "make_id")))] x: u8 }"#,
+      "`init(path = ...)` was removed; write `init = \"...\"` or `init(value = \"...\")`",
+      "path",
+    ),
+    (
+      r#"pub struct S { #[view(default(path = make_id))] x: u8 }"#,
+      "`default(path = ...)` was removed; write `default = \"...\"` or `default(value = \"...\")`",
+      "path",
+    ),
+    (
+      r#"pub struct S { #[view(default(path = "make_id"))] x: u8 }"#,
+      "`default(path = ...)` was removed; write `default = \"...\"` or `default(value = \"...\")`",
+      "path",
+    ),
+    (
+      r#"pub struct S { #[view(default = "not a path")] x: String }"#,
+      "a quoted value is a path",
+      "\"not a path\"",
+    ),
+    (
+      r#"pub struct S { #[view(default(value = "not a path"))] x: String }"#,
+      "a quoted value is a path",
+      "\"not a path\"",
+    ),
+    (
+      r#"#[view(new)] pub struct S { #[view(new(init = "not a path"))] x: String }"#,
+      "a quoted value is a path",
+      "\"not a path\"",
+    ),
+    (
+      r#"#[view(new)] pub struct S { #[view(new(init(value = "not a path")))] x: String }"#,
+      "a quoted value is a path",
+      "\"not a path\"",
+    ),
+    (
+      r#"pub struct S { #[view(get(type = usize, fn = "not a path"))] x: String }"#,
+      "a quoted value is a path",
+      "\"not a path\"",
+    ),
+    (
+      r#"pub struct S { #[view(setter(fn = "not a path"))] x: String }"#,
+      "a quoted value is a path",
+      "\"not a path\"",
+    ),
+    (
+      r#"#[view(new)] pub struct S { #[view(new(fn = "not a path"))] x: String }"#,
+      "a quoted value is a path",
+      "\"not a path\"",
+    ),
+    (
+      r#"#[view(new)] pub struct S { #[view(new(init = "make_id"x))] x: u8 }"#,
+      "suffix",
+      "\"make_id\"x",
+    ),
+    (
+      r#"pub struct S { #[view(default = "make_id"x)] x: u8 }"#,
+      "suffix",
+      "\"make_id\"x",
+    ),
+    (
+      r#"pub struct S { #[view(setter(fn = "parse"x))] x: u8 }"#,
+      "suffix",
+      "\"parse\"x",
+    ),
+    (
+      r#"#[view(new)] pub struct S { #[view(new(init(value = 1, value = 2)))] x: u8 }"#,
+      "is given twice",
+      "value",
+    ),
+    (
+      r#"pub struct S { #[view(default(value = 1, value = 2))] x: u8 }"#,
+      "is given twice",
+      "value",
+    ),
+    (
+      r#"#[view(new)] pub struct S { #[view(new(init(unknown_opt = 1)))] x: u8 }"#,
+      "unexpected `unknown_opt` inside `init(...)`",
+      "unknown_opt",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(err.to_string().contains(expected), "{src}: {err}");
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+}
+
+#[test]
+fn bare_and_quoted_parity_for_fixed_words_and_names() {
+  for (rule_text, expected) in [
+    ("lowercase", RenameRule::Lower),
+    ("UPPERCASE", RenameRule::Upper),
+    ("PascalCase", RenameRule::Pascal),
+    ("camelCase", RenameRule::Camel),
+    ("snake_case", RenameRule::Snake),
+    ("SCREAMING_SNAKE_CASE", RenameRule::ScreamingSnake),
+    ("kebab-case", RenameRule::Kebab),
+    ("SCREAMING-KEBAB-CASE", RenameRule::ScreamingKebab),
+  ] {
+    let bare = parse_enum(&format!(
+      "#[view(as_str, rename_all = {rule_text})] pub enum E {{ FirstOne }}"
+    ));
+    let quoted = parse_enum(&format!(
+      "#[view(as_str, rename_all = \"{rule_text}\")] pub enum E {{ FirstOne }}"
+    ));
+    assert_eq!(bare, quoted, "rule {rule_text}");
+    assert_eq!(bare.rename_all(), Some(expected), "rule {rule_text}");
+  }
+
+  for (src, token) in [
+    (
+      "#[view(as_str, rename_all = bogus)] pub enum E { A }",
+      "bogus",
+    ),
+    (
+      "#[view(as_str, rename_all = kebab-bogus)] pub enum E { A }",
+      "kebab-bogus",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(
+      err.to_string().contains("unknown `rename_all` rule"),
+      "{err}"
+    );
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+
+  for (word, expected) in [
+    ("ref", ViewImpl::ByRef),
+    ("copy", ViewImpl::ByCopy),
+    ("none", ViewImpl::None),
+  ] {
+    let bare = parse_struct(&format!("#[view(view = {word})] pub struct S {{ x: u8 }}"));
+    let quoted = parse_struct(&format!(
+      "#[view(view = \"{word}\")] pub struct S {{ x: u8 }}"
+    ));
+    assert_eq!(bare, quoted, "view = {word}");
+    assert_eq!(bare.view_impl(), expected);
+  }
+
+  for (word, expected) in [
+    ("view", ViewSpec::Trait),
+    ("ref", ViewSpec::ByRef),
+    ("copy", ViewSpec::ByCopy),
+    ("as_ref", ViewSpec::AsRef),
+  ] {
+    let bare = parse_struct(&format!(
+      "pub struct S {{ #[view(get(by = {word}))] x: Option<u8> }}"
+    ));
+    let quoted = parse_struct(&format!(
+      "pub struct S {{ #[view(get(by = \"{word}\"))] x: Option<u8> }}"
+    ));
+    assert_eq!(bare, quoted, "by = {word}");
+    assert_eq!(
+      bare.fields()[0].families().getters()[0].view(),
+      Some(&expected)
+    );
+  }
+
+  let bare_extra = parse_struct(
+    r#"
+    #[view(
+      new(name = build, vis = pub(crate)),
+      default(new = build),
+    )]
+    pub struct Extra {
+      #[view(seq(item = tag), new(ctor = build, init = "Vec::new"))]
+      tags: Vec<u8>,
+    }
+    "#,
+  );
+  let quoted_extra = parse_struct(
+    r#"
+    #[view(
+      new(name = "build", vis = "pub(crate)"),
+      default(new = "build"),
+    )]
+    pub struct Extra {
+      #[view(seq(item = "tag"), new(ctor = "build", init = "Vec::new"))]
+      tags: Vec<u8>,
+    }
+    "#,
+  );
+  assert_eq!(bare_extra, quoted_extra);
+
+  let bare_enum = parse_enum(
+    r#"
+    #[view(
+      crate = ::my::vitrina,
+      view = copy,
+      vis = pub(crate),
+      as_str,
+      from_str(error = ParseModeErr),
+      rename_all = snake_case,
+    )]
+    pub enum Mode {
+      #[view(rename = fast_mode, vis = pub)]
+      Fast,
+    }
+    "#,
+  );
+  let quoted_enum = parse_enum(
+    r#"
+    #[view(
+      crate = "::my::vitrina",
+      view = "copy",
+      vis = "pub(crate)",
+      as_str,
+      from_str(error = "ParseModeErr"),
+      rename_all = "snake_case",
+    )]
+    pub enum Mode {
+      #[view(rename = "fast_mode", vis = "pub")]
+      Fast,
+    }
+    "#,
+  );
+  assert_eq!(bare_enum, quoted_enum);
+}
+
+#[test]
+fn keyword_ctor_selection_and_span_mapping_match_emitted_names() {
+  let model = parse_struct(
+    r#"
+    #[view(new(name = gen), new(name = r#gen), default(new = r#gen))]
+    pub struct S {
+      #[view(new(ctor = r#gen, init = 7))]
+      x: u8,
+    }
+    "#,
+  );
+  let tokens = model.emit_impls().unwrap().to_string();
+  assert!(tokens.contains("fn gen_ (x : u8)"), "{tokens}");
+  assert!(tokens.contains("fn r#gen ()"), "{tokens}");
+  assert_eq!(
+    tokens.matches("impl :: core :: default :: Default").count(),
+    1,
+    "{tokens}"
+  );
+  assert!(tokens.contains("Self :: r#gen ()"), "{tokens}");
+
+  // `target_feature` span maps to `r#gen` rather than `gen`.
+  let tf_src = r#"
+    #[view(
+      new(name = gen),
+      new(name = r#gen, attrs(target_feature(enable = "neon"))),
+      default(new = r#gen)
+    )]
+    pub struct Tf {
+      #[view(new(init = 0))]
+      x: u8,
+    }
+  "#;
+  let tf_err = parse_err(tf_src);
+  assert!(tf_err.to_string().contains("target_feature"), "{tf_err}");
+  assert_eq!(span_text(tf_src, &tf_err), "target_feature");
+
+  // `ParamNamedLikeGeneric` span maps to the `gen` extra argument colliding with `gen_`.
+  let param_src = r#"
+    #[view(new(args(gen: u8)))]
+    pub struct P<const gen_: usize> {
+      x: u8,
+    }
+  "#;
+  let param_err = parse_err(param_src);
+  assert!(param_err.to_string().contains("gen_"), "{param_err}");
+  assert_eq!(span_text(param_src, &param_err), "gen");
+}
+
+#[test]
+fn inapplicable_bare_field_skips_are_refused_with_model_text() {
+  use vitrina_codegen::{Rule, ShapeWord};
+
+  for (src, expected, token) in [
+    (
+      "pub struct S { #[view(skip(push))] x: u8 }",
+      Rule::SkipNeedsShape(ShapeWord::Seq).to_string(),
+      "push",
+    ),
+    (
+      "pub struct S { #[view(skip(maybe_set))] x: u8 }",
+      Rule::SkipNeedsShape(ShapeWord::Optional).to_string(),
+      "maybe_set",
+    ),
+    (
+      "pub struct S { #[view(skip(contains))] x: u8 }",
+      Rule::SkipNeedsShape(ShapeWord::Seq).to_string(),
+      "contains",
+    ),
+    (
+      "pub struct S { #[view(map, skip(contains))] m: BTreeMap<u8, u8> }",
+      Rule::SkipNeedsShape(ShapeWord::Seq).to_string(),
+      "contains",
+    ),
+    (
+      "pub struct S { #[view(optional(map), skip(or_empty))] m: Option<BTreeMap<u8, u8>> }",
+      Rule::SkipNeedsShape(ShapeWord::OptionalSeq).to_string(),
+      "or_empty",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert_eq!(err.to_string(), expected, "{src}");
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+
+  // Applicable bare skips still succeed.
+  let ok_set = parse_struct("pub struct S { #[view(set, skip(contains))] s: BTreeSet<u8> }");
+  assert!(ok_set.check().is_ok());
+  let ok_replace = parse_struct("pub struct S { #[view(skip(replace))] x: u8 }");
+  assert!(ok_replace.check().is_ok());
+}
+
+#[test]
+fn whole_shape_skips_suppress_shape_take_and_replace() {
+  for (src, forbidden) in [
+    (
+      r#"
+      #[view(seq(replace))]
+      pub struct S {
+        #[view(seq, skip(seq))]
+        xs: Vec<u8>,
+      }
+      "#,
+      ["fn take_xs", "fn replace_xs", "fn xs_push"],
+    ),
+    (
+      r#"
+      #[view(map(replace))]
+      pub struct S {
+        #[view(map, skip(map))]
+        xs: BTreeMap<u8, u8>,
+      }
+      "#,
+      ["fn take_xs", "fn replace_xs", "fn xs_insert"],
+    ),
+    (
+      r#"
+      #[view(set(replace))]
+      pub struct S {
+        #[view(set, skip(set))]
+        xs: BTreeSet<u8>,
+      }
+      "#,
+      ["fn take_xs", "fn replace_xs", "fn xs_insert"],
+    ),
+    (
+      r#"
+      #[view(optional(seq(replace)))]
+      pub struct S {
+        #[view(optional(seq), skip(optional(seq)))]
+        xs: Option<Vec<u8>>,
+      }
+      "#,
+      ["fn replace_xs", "fn xs_map", "fn xs_or_empty"],
+    ),
+  ] {
+    let tokens = parse_struct(src).emit_impls().unwrap().to_string();
+    for needle in forbidden {
+      assert!(
+        !tokens.contains(needle),
+        "{src}: unexpected `{needle}` in:\n{tokens}"
+      );
+    }
+  }
+
+  // Type-level `skip(seq)` suppresses `seq`'s `take` without dropping `take` on plain fields.
+  let mixed = parse_struct(
+    r#"
+    #[view(take, skip(seq))]
+    pub struct Mixed {
+      #[view(seq)]
+      xs: Vec<u8>,
+      plain: String,
+    }
+    "#,
+  )
+  .emit_impls()
+  .unwrap()
+  .to_string();
+  assert!(!mixed.contains("fn take_xs"), "{mixed}");
+  assert!(mixed.contains("fn take_plain"), "{mixed}");
+}
+
+#[test]
+fn default_fn_inherits_field_and_type_visibility_with_private_fallback() {
+  let tokens = parse_struct(
+    r#"
+    #[view(vis = pub(crate))]
+    pub struct VisDefaults {
+      #[view(vis = pub, default(value = 7, fn, const))]
+      from_field: u8,
+      #[view(default(value = 8, fn))]
+      from_type: u8,
+      #[view(vis = pub, default(value = 9, fn(vis = pub(self))))]
+      own_override: u8,
+    }
+    "#,
+  )
+  .emit_impls()
+  .unwrap()
+  .to_string();
+  assert!(tokens.contains("pub const DEFAULT_FROM_FIELD"), "{tokens}");
+  assert!(tokens.contains("pub fn default_from_field"), "{tokens}");
+  assert!(
+    tokens.contains("pub (crate) fn default_from_type"),
+    "{tokens}"
+  );
+  assert!(
+    tokens.contains("pub (self) fn default_own_override"),
+    "{tokens}"
+  );
+
+  let plain_tokens = parse_struct(
+    r#"
+    pub struct PrivateDefault {
+      #[view(default(value = 7, fn, const))]
+      x: u8,
+    }
+    "#,
+  )
+  .emit_impls()
+  .unwrap()
+  .to_string();
+  assert!(
+    plain_tokens.contains("pub const DEFAULT_X"),
+    "{plain_tokens}"
+  );
+  assert!(!plain_tokens.contains("pub fn default_x"), "{plain_tokens}");
+  assert!(plain_tokens.contains("fn default_x"), "{plain_tokens}");
+}
+
+#[test]
+fn field_ctor_role_without_constructor_is_refused_at_option_word() {
+  for (src, token) in [
+    (
+      "pub struct S { #[view(new(init = nonexistent()))] x: u8 }",
+      "init",
+    ),
+    (
+      r#"#[view(default(fields))] struct S { #[view(new(init = "missing_factory"))] x: u8 }"#,
+      "init",
+    ),
+    ("struct S { #[view(new(into))] x: String }", "into"),
+    ("struct S { #[view(new(fn = parse_u8, try))] x: u8 }", "fn"),
+    ("struct S { #[view(new(arg))] value: u8 }", "arg"),
+    (
+      "#[view(default(fields))] struct S { #[view(default = 3, new(arg))] count: u32 }",
+      "arg",
+    ),
+    (
+      "#[view(new)] struct S { #[view(new(ctor = new, arg), new(init = 7))] x: u8 }",
+      "init",
+    ),
+  ] {
+    let err = parse_err(src);
+    assert!(
+      err.to_string().contains("applies to no constructor"),
+      "{src}: {err}"
+    );
+    assert_eq!(span_text(src, &err), token, "{src}");
+  }
+}
+
+#[test]
+fn skip_optional_stays_on_optional_fields_and_suppresses_take_and_replace() {
+  let type_skip = parse_struct(
+    r#"
+    #[view(ref, skip(optional))]
+    pub struct S {
+      count: u8,
+      #[view(optional)]
+      limit: Option<u8>,
+    }
+    "#,
+  );
+  let tokens = type_skip.emit_impls().unwrap().to_string();
+  assert!(tokens.contains("fn count_ref ("), "{tokens}");
+  assert!(!tokens.contains("fn limit_ref ("), "{tokens}");
+  assert!(!tokens.contains("fn limit_ref_mut ("), "{tokens}");
+
+  let field_skip = parse_struct(
+    r#"
+    #[view(take, replace)]
+    pub struct S {
+      count: u8,
+      #[view(optional, skip(optional))]
+      limit: Option<u8>,
+    }
+    "#,
+  );
+  let tokens = field_skip.emit_impls().unwrap().to_string();
+  assert!(tokens.contains("fn take_count ("), "{tokens}");
+  assert!(tokens.contains("fn replace_count ("), "{tokens}");
+  assert!(!tokens.contains("fn take_limit ("), "{tokens}");
+  assert!(!tokens.contains("fn replace_limit ("), "{tokens}");
+  assert!(!tokens.contains("fn limit_ref ("), "{tokens}");
+  assert!(!tokens.contains("fn limit_ref_mut ("), "{tokens}");
+
+  let type_take_replace = parse_struct(
+    r#"
+    #[view(take, replace, skip(optional))]
+    pub struct S {
+      count: u8,
+      #[view(optional)]
+      limit: Option<u8>,
+    }
+    "#,
+  );
+  let tokens = type_take_replace.emit_impls().unwrap().to_string();
+  assert!(tokens.contains("fn take_count ("), "{tokens}");
+  assert!(tokens.contains("fn replace_count ("), "{tokens}");
+  assert!(!tokens.contains("fn take_limit ("), "{tokens}");
+  assert!(!tokens.contains("fn replace_limit ("), "{tokens}");
+
+  let plain_err_src = "pub struct S { #[view(skip(optional))] count: u8 }";
+  let err = parse_err(plain_err_src);
+  assert_eq!(
+    err.to_string(),
+    vitrina_codegen::Rule::SkipNeedsShape(vitrina_codegen::ShapeWord::Optional).to_string()
+  );
+  assert_eq!(span_text(plain_err_src, &err), "optional");
+}
+
+#[test]
+fn unused_field_default_is_refused_at_default_word_with_help() {
+  for src in [
+    "struct Retry { #[view(default = 3)] attempts: u8 }",
+    "struct S { #[view(default = missing_function())] count: u32 }",
+    "struct S { #[view(default)] count: u32 }",
+  ] {
+    let err = parse_err(src);
+    assert_eq!(
+      err.to_string(),
+      vitrina_codegen::Rule::UnusedFieldDefault.to_string(),
+      "{src}"
+    );
+    assert_eq!(span_text(src, &err), "default", "{src}");
+  }
+
+  for src in [
+    "#[view(new)] struct S { #[view(default = 3)] count: u32 }",
+    "#[view(default)] struct S { #[view(default = 3)] count: u32 }",
+    "struct S { #[view(default(value = 3, fn))] count: u32 }",
+    "struct S { #[view(default(value = 3, const))] count: u32 }",
+  ] {
+    assert!(parse_struct(src).check().is_ok(), "{src}");
   }
 }

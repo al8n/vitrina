@@ -1,18 +1,19 @@
 //! Parsers for individual entries inside `#[view(...)]`.
 
 use proc_macro2::{Ident, Span};
-use syn::{Expr, ExprPath, Token, Type, ext::IdentExt, parenthesized, parse::ParseStream, token};
+use syn::{Token, Type, ext::IdentExt, parenthesized, parse::ParseStream, token};
 use vitrina_codegen::{
-  AsStrSpec, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultConstSpec,
+  AsStrSpec, Callable, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultConstSpec,
   DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, Families, Family, FieldDefault,
-  FnConversion, FromStrMode, FromStrSpec, Init, MapMethodSpec, MapRow, OptionCollection,
-  OptionMapMethodSpec, OptionMapRow, OptionSetMethodSpec, OptionSetRow, OptionVecMethodSpec,
-  OptionVecRow, PinnedView, ReplaceSpec, Rule, SetMethodSpec, SetRow, ShapeWord, TakeSpec,
-  TryIntoConversion, VariantFamilies, VecMethodSpec, VecShape, ViewSpec,
+  FnConversion, FromStrMode, FromStrSpec, Init, MapMethodSpec, MapRow, OptionalCollection,
+  OptionalMapMethodSpec, OptionalMapRow, OptionalSeqMethodSpec, OptionalSeqRow,
+  OptionalSetMethodSpec, OptionalSetRow, PinnedView, ReplaceSpec, Rule, SeqKey, SeqMethodSpec,
+  SeqShape, SetMethodSpec, SetRow, ShapeWord, TakeSpec, TryIntoConversion, VariantFamilies,
+  ViewSpec,
 };
 
 use crate::{
-  spans::{SpanMap, TargetKey, table_span_word, vec_span_word},
+  spans::{SpanMap, TargetKey, seq_span_word, table_span_word},
   value, words,
 };
 
@@ -269,7 +270,6 @@ fn unexpected_entry_option(opt_name: &str, opt_span: Span, at_type_level: bool) 
     "args" => syn::Error::new(opt_span, Rule::OptionNotAllowed("args")),
     "init" => syn::Error::new(opt_span, Rule::OptionNotAllowed("init")),
     "item" => syn::Error::new(opt_span, Rule::OptionNotAllowed("item")),
-    "path" => syn::Error::new(opt_span, Rule::OptionNotAllowed("path")),
     "value" => syn::Error::new(opt_span, Rule::OptionNotAllowed("value")),
     "new" => syn::Error::new(opt_span, Rule::OptionNotAllowed("new")),
     "fields" => syn::Error::new(opt_span, Rule::OptionNotAllowed("fields")),
@@ -324,7 +324,7 @@ pub(crate) struct RawViewRole {
   option_spans: OptionSpans,
   by: Option<(ViewSpec, Span)>,
   ty: Option<(Type, Span)>,
-  func: Option<(ExprPath, Span)>,
+  func: Option<(Callable, Span)>,
 }
 
 impl RawViewRole {
@@ -341,7 +341,7 @@ impl RawViewRole {
     let mut option_spans = OptionSpans::default();
     let mut by: Option<(ViewSpec, Span)> = None;
     let mut ty: Option<(Type, Span)> = None;
-    let mut func: Option<(ExprPath, Span)> = None;
+    let mut func: Option<(Callable, Span)> = None;
 
     if input.peek(token::Paren) {
       let content;
@@ -409,7 +409,7 @@ impl RawViewRole {
               ));
             }
             let _eq: Token![=] = content.parse()?;
-            let parsed_fn = value::parse_expr_path(&content)?;
+            let parsed_fn = value::parse_arg(&content)?.into_callable();
             option_spans.push("fn", opt_span);
             func = Some((parsed_fn, opt_span));
           }
@@ -547,7 +547,7 @@ pub(crate) struct RawSetter {
   into: Option<(bool, Span)>,
   try_into: Option<(bool, Span)>,
   ty: Option<(Type, Span)>,
-  func: Option<(ExprPath, Span)>,
+  func: Option<(Callable, Span)>,
   fallible: Option<(bool, Span)>,
   error: Option<(Type, Span)>,
 }
@@ -567,7 +567,7 @@ impl RawSetter {
     let mut into: Option<(bool, Span)> = None;
     let mut try_into: Option<(bool, Span)> = None;
     let mut ty: Option<(Type, Span)> = None;
-    let mut func: Option<(ExprPath, Span)> = None;
+    let mut func: Option<(Callable, Span)> = None;
     let mut fallible: Option<(bool, Span)> = None;
     let mut error: Option<(Type, Span)> = None;
 
@@ -626,7 +626,7 @@ impl RawSetter {
               return Err(syn::Error::new(opt_span, Rule::DuplicateOption("fn")));
             }
             let _eq: Token![=] = content.parse()?;
-            let parsed_fn = value::parse_expr_path(&content)?;
+            let parsed_fn = value::parse_arg(&content)?.into_callable();
             option_spans.push("fn", opt_span);
             func = Some((parsed_fn, opt_span));
           }
@@ -771,7 +771,7 @@ impl RawSetter {
       if let Some((_, try_span)) = self.fallible {
         return Err(syn::Error::new(
           try_span,
-          "`try` on `set` or `with` needs `fn`, the conversion function",
+          "`try` on `setter` or `with` needs `fn`, the conversion function",
         ));
       }
       if let Some((_, err_span)) = self.error {
@@ -1072,7 +1072,7 @@ pub(crate) fn parse_field_ctor_role(
   let mut init: Option<(Init, Span)> = None;
   let mut into: Option<(bool, Span)> = None;
   let mut ty: Option<(Type, Span)> = None;
-  let mut func: Option<(ExprPath, Span)> = None;
+  let mut func: Option<(Callable, Span)> = None;
   let mut fallible: Option<(bool, Span)> = None;
 
   while !content.is_empty() {
@@ -1130,7 +1130,7 @@ pub(crate) fn parse_field_ctor_role(
           return Err(syn::Error::new(opt_span, Rule::DuplicateOption("fn")));
         }
         let _eq: Token![=] = content.parse()?;
-        let parsed = value::parse_expr_path(&content)?;
+        let parsed = value::parse_arg(&content)?.into_callable();
         spans.record_option(target, "new", role_index, "fn", opt_span);
         func = Some((parsed, opt_span));
       }
@@ -1208,8 +1208,7 @@ pub(crate) fn parse_field_ctor_role(
 fn parse_init(input: ParseStream<'_>, init_span: Span) -> syn::Result<Init> {
   if input.peek(Token![=]) {
     let _eq: Token![=] = input.parse()?;
-    let path = value::parse_expr_path(input)?;
-    Ok(Init::Path(path))
+    Ok(value::parse_arg(input)?.into_init())
   } else if input.peek(token::Paren) {
     let content;
     let paren = parenthesized!(content in input);
@@ -1221,32 +1220,21 @@ fn parse_init(input: ParseStream<'_>, init_span: Span) -> syn::Result<Init> {
       match opt_name.as_str() {
         "value" => {
           if source.is_some() {
-            return Err(syn::Error::new(
-              opt_span,
-              "`init(...)` accepts only one of `value` or `path`",
-            ));
+            return Err(syn::Error::new(opt_span, Rule::DuplicateOption("value")));
           }
           let _eq: Token![=] = content.parse()?;
-          let expr: Expr = value::parse_expr(&content)?;
-          source = Some(Init::Value(expr));
+          source = Some(value::parse_arg(&content)?.into_init());
         }
         "path" => {
-          if source.is_some() {
-            return Err(syn::Error::new(
-              opt_span,
-              "`init(...)` accepts only one of `value` or `path`",
-            ));
-          }
-          let _eq: Token![=] = content.parse()?;
-          let path = value::parse_expr_path(&content)?;
-          source = Some(Init::Path(path));
+          return Err(syn::Error::new(
+            opt_span,
+            "`init(path = ...)` was removed; write `init = \"...\"` or `init(value = \"...\")`",
+          ));
         }
         _ => {
           return Err(syn::Error::new(
             opt_span,
-            format!(
-              "unexpected `{opt_name}` inside `init(...)`; expected `value = ...` or `path = ...`"
-            ),
+            format!("unexpected `{opt_name}` inside `init(...)`; expected `value = ...`"),
           ));
         }
       }
@@ -1255,13 +1243,13 @@ fn parse_init(input: ParseStream<'_>, init_span: Span) -> syn::Result<Init> {
     source.ok_or_else(|| {
       syn::Error::new(
         paren.span.join(),
-        "expected `value = ...` or `path = ...` inside `init(...)`",
+        "expected `value = ...` inside `init(...)`",
       )
     })
   } else {
     Err(syn::Error::new(
       init_span,
-      "expected `init = <path>` or `init(value = <expr>)`",
+      "expected `init = <value>` or `init(value = <value>)`",
     ))
   }
 }
@@ -1330,7 +1318,7 @@ pub(crate) fn parse_type_default(
   Ok(model)
 }
 
-/// Parses a field-level `default`, `default = path`, or `default(...)`.
+/// Parses a field-level `default`, `default = value`, or `default(...)`.
 pub(crate) fn parse_field_default(
   word_span: Span,
   input: ParseStream<'_>,
@@ -1342,8 +1330,9 @@ pub(crate) fn parse_field_default(
 
   if input.peek(Token![=]) {
     let _eq: Token![=] = input.parse()?;
-    let path = value::parse_expr_path(input)?;
-    return Ok(FieldDefault::new(DefaultSource::Path(path)));
+    return Ok(FieldDefault::new(
+      value::parse_arg(input)?.into_default_source(),
+    ));
   }
 
   let mut source: Option<DefaultSource> = None;
@@ -1359,28 +1348,18 @@ pub(crate) fn parse_field_default(
       let opt_span = opt_ident.span();
       match opt_name.as_str() {
         "path" => {
-          if source.is_some() {
-            return Err(syn::Error::new(
-              opt_span,
-              "`default(...)` accepts at most one of `path` or `value`",
-            ));
-          }
-          let _eq: Token![=] = content.parse()?;
-          let path = value::parse_expr_path(&content)?;
-          spans.record_option(target, "default", 0, "path", opt_span);
-          source = Some(DefaultSource::Path(path));
+          return Err(syn::Error::new(
+            opt_span,
+            "`default(path = ...)` was removed; write `default = \"...\"` or `default(value = \"...\")`",
+          ));
         }
         "value" => {
           if source.is_some() {
-            return Err(syn::Error::new(
-              opt_span,
-              "`default(...)` accepts at most one of `path` or `value`",
-            ));
+            return Err(syn::Error::new(opt_span, Rule::DuplicateOption("value")));
           }
           let _eq: Token![=] = content.parse()?;
-          let expr = value::parse_expr(&content)?;
           spans.record_option(target, "default", 0, "value", opt_span);
-          source = Some(DefaultSource::Value(expr));
+          source = Some(value::parse_arg(&content)?.into_default_source());
         }
         "fn" => {
           if func.is_some() {
@@ -1481,21 +1460,20 @@ fn parse_default_const_spec(
   Ok(DefaultConstSpec::new().with_common(common))
 }
 
-/// Parses a `vec(...)` entry at type level (switches only; `item` and per-row options refused).
-pub(crate) fn parse_vec_type_level(
+/// Parses a `seq(...)` entry at type level (switches only; `item` and per-row options refused).
+pub(crate) fn parse_seq_type_level(
   word_span: Span,
   input: ParseStream<'_>,
   defaults: &mut Families,
   seen_keys: &mut Vec<&'static str>,
-  take_enabled_span: &mut Option<Span>,
   spans: &mut SpanMap,
 ) -> syn::Result<()> {
-  reject_eq(input, "vec")?;
-  spans.record_entry(TargetKey::Item, "vec", 0, word_span);
+  reject_eq(input, "seq")?;
+  spans.record_entry(TargetKey::Item, "seq", 0, word_span);
   if !input.peek(token::Paren) {
     return Err(syn::Error::new(
       word_span,
-      "at type level `vec(...)` takes row switches such as `len` or `remove = false`",
+      "at type level `seq(...)` takes row switches such as `len` or `remove = false`",
     ));
   }
   let content;
@@ -1503,7 +1481,7 @@ pub(crate) fn parse_vec_type_level(
   if content.is_empty() {
     return Err(syn::Error::new(
       paren.span.join(),
-      "at type level `vec(...)` expects at least one row switch",
+      "at type level `seq(...)` expects at least one row switch",
     ));
   }
 
@@ -1514,7 +1492,7 @@ pub(crate) fn parse_vec_type_level(
     if key_name == "item" {
       return Err(syn::Error::new(
         key_span,
-        Rule::VecOptionAtTypeLevel("item"),
+        Rule::SeqOptionAtTypeLevel("item"),
       ));
     }
     if key_name == "take" {
@@ -1527,24 +1505,21 @@ pub(crate) fn parse_vec_type_level(
         let row_paren = parenthesized!(row_content in content);
         if let Ok(first) = row_content.call(Ident::parse_any) {
           let first_name = value::grammar_word(&first);
-          let option = vec_row_option_label(&first_name);
+          let option = seq_row_option_label(&first_name);
           return Err(syn::Error::new(
             first.span(),
-            Rule::VecOptionAtTypeLevel(option),
+            Rule::SeqOptionAtTypeLevel(option),
           ));
         }
         return Err(syn::Error::new(
           row_paren.span.join(),
-          Rule::VecOptionAtTypeLevel("take"),
+          Rule::SeqOptionAtTypeLevel("take"),
         ));
       }
       let enabled = value::parse_bool_flag(&content)?;
-      spans.record_option(TargetKey::Item, "vec", 0, "take", key_span);
-      // The `vec` fields' default only: a field's own unnamed `take` turns it back on.
-      defaults.vec_mut().set_take(enabled);
-      if enabled {
-        *take_enabled_span = Some(key_span);
-      }
+      spans.record_option(TargetKey::Item, "seq", 0, "take", key_span);
+      // The `seq` fields' default only: a field's own unnamed `take` turns it back on.
+      defaults.seq_mut().set_take(enabled);
     } else if key_name == "replace" {
       if seen_keys.contains(&"replace") {
         return Err(syn::Error::new(key_span, Rule::DuplicateOption("replace")));
@@ -1555,27 +1530,27 @@ pub(crate) fn parse_vec_type_level(
         let row_paren = parenthesized!(row_content in content);
         if let Ok(first) = row_content.call(Ident::parse_any) {
           let first_name = value::grammar_word(&first);
-          let option = vec_row_option_label(&first_name);
+          let option = seq_row_option_label(&first_name);
           return Err(syn::Error::new(
             first.span(),
-            Rule::VecOptionAtTypeLevel(option),
+            Rule::SeqOptionAtTypeLevel(option),
           ));
         }
         return Err(syn::Error::new(
           row_paren.span.join(),
-          Rule::VecOptionAtTypeLevel("replace"),
+          Rule::SeqOptionAtTypeLevel("replace"),
         ));
       }
       let enabled = value::parse_bool_flag(&content)?;
-      spans.record_option(TargetKey::Item, "vec", 0, "replace", key_span);
-      defaults.vec_mut().set_replace(enabled);
-    } else if let Some(vec_key) = words::vec_key_from_word(&key_name) {
-      let key_str = vec_key.key();
+      spans.record_option(TargetKey::Item, "seq", 0, "replace", key_span);
+      defaults.seq_mut().set_replace(enabled);
+    } else if let Some(seq_key) = words::seq_key_from_word(&key_name) {
+      let key_str = seq_key.key();
       if seen_keys.contains(&key_str) {
         return Err(syn::Error::new(key_span, Rule::DuplicateOption(key_str)));
       }
       seen_keys.push(key_str);
-      let span_word = vec_span_word(vec_key);
+      let span_word = seq_span_word(seq_key);
       spans.record_entry(TargetKey::Item, span_word, 0, key_span);
       if content.peek(token::Paren) {
         let row_content;
@@ -1583,7 +1558,7 @@ pub(crate) fn parse_vec_type_level(
         if row_content.is_empty() {
           return Err(syn::Error::new(
             row_paren.span.join(),
-            Rule::VecOptionAtTypeLevel(key_str),
+            Rule::SeqOptionAtTypeLevel(key_str),
           ));
         }
         let ctx = EntryCtx {
@@ -1592,34 +1567,34 @@ pub(crate) fn parse_vec_type_level(
           index: 0,
           at_type_level: false,
         };
-        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
-        let row = VecMethodSpec::new().with_enabled(true).with_common(common);
-        defaults.vec_mut().set_row(vec_key, row);
+        let common = parse_seq_row_options_inner(&row_content, spans, ctx)?;
+        let row = SeqMethodSpec::new().with_enabled(true).with_common(common);
+        defaults.seq_mut().set_row(seq_key, row);
       } else {
         let enabled = value::parse_bool_flag(&content)?;
-        defaults.vec_mut().row_mut(vec_key).set_enabled(enabled);
+        defaults.seq_mut().row_mut(seq_key).set_enabled(enabled);
       }
     } else {
-      return Err(syn::Error::new(key_span, Rule::UnknownVecKey(key_name)));
+      return Err(syn::Error::new(key_span, Rule::UnknownSeqKey(key_name)));
     }
     value::consume_comma_if_more(&content)?;
   }
   Ok(())
 }
 
-/// Parses a `vec` or `vec(...)` entry on a field.
-pub(crate) fn parse_vec_field_level(
+/// Parses a `seq` or `seq(...)` entry on a field.
+pub(crate) fn parse_seq_field_level(
   word_span: Span,
   input: ParseStream<'_>,
-  shape: &mut VecShape,
+  shape: &mut SeqShape,
   families: &mut Families,
   seen_keys: &mut Vec<&'static str>,
   spans: &mut SpanMap,
   field_index: usize,
 ) -> syn::Result<()> {
-  reject_eq(input, "vec")?;
+  reject_eq(input, "seq")?;
   let target = TargetKey::Field(field_index);
-  spans.record_entry(target, "vec", 0, word_span);
+  spans.record_entry(target, "seq", 0, word_span);
 
   if !input.peek(token::Paren) {
     return Ok(());
@@ -1636,7 +1611,7 @@ pub(crate) fn parse_vec_field_level(
       }
       let _eq: Token![=] = content.parse()?;
       let singular = value::parse_ident(&content)?;
-      spans.record_option(target, "vec", 0, "item", key_span);
+      spans.record_option(target, "seq", 0, "item", key_span);
       shape.set_singular(singular);
     } else if key_name == "take" {
       if seen_keys.contains(&"take") {
@@ -1654,7 +1629,7 @@ pub(crate) fn parse_vec_field_level(
           index: take_index,
           at_type_level: false,
         };
-        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+        let common = parse_seq_row_options_inner(&row_content, spans, ctx)?;
         spans.mark_unnamed(target, "take", take_index);
         families.push_take(TakeSpec::new().with_common(common));
       } else {
@@ -1665,7 +1640,7 @@ pub(crate) fn parse_vec_field_level(
           spans.mark_unnamed(target, "take", take_index);
           families.push_take(TakeSpec::new());
         } else {
-          families.push_skip(Family::Take);
+          families.push_skip(Family::SeqTake);
         }
       }
     } else if key_name == "replace" {
@@ -1684,7 +1659,7 @@ pub(crate) fn parse_vec_field_level(
           index: replace_index,
           at_type_level: false,
         };
-        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+        let common = parse_seq_row_options_inner(&row_content, spans, ctx)?;
         spans.mark_unnamed(target, "replace", replace_index);
         families.push_replace(ReplaceSpec::new().with_common(common));
       } else {
@@ -1695,16 +1670,16 @@ pub(crate) fn parse_vec_field_level(
           spans.mark_unnamed(target, "replace", replace_index);
           families.push_replace(ReplaceSpec::new());
         } else {
-          families.push_skip(Family::Replace);
+          families.push_skip(Family::SeqReplace);
         }
       }
-    } else if let Some(vec_key) = words::vec_key_from_word(&key_name) {
-      let key_str = vec_key.key();
+    } else if let Some(seq_key) = words::seq_key_from_word(&key_name) {
+      let key_str = seq_key.key();
       if seen_keys.contains(&key_str) {
         return Err(syn::Error::new(key_span, Rule::DuplicateOption(key_str)));
       }
       seen_keys.push(key_str);
-      let span_word = vec_span_word(vec_key);
+      let span_word = seq_span_word(seq_key);
       spans.record_entry(target, span_word, 0, key_span);
       spans.mark_unnamed(target, span_word, 0);
       if content.peek(token::Paren) {
@@ -1716,26 +1691,26 @@ pub(crate) fn parse_vec_field_level(
           index: 0,
           at_type_level: false,
         };
-        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
-        let row = VecMethodSpec::new().with_enabled(true).with_common(common);
-        families.vec_mut().set_row(vec_key, row);
+        let common = parse_seq_row_options_inner(&row_content, spans, ctx)?;
+        let row = SeqMethodSpec::new().with_enabled(true).with_common(common);
+        families.seq_mut().set_row(seq_key, row);
       } else {
         let enabled = value::parse_bool_flag(&content)?;
-        families.vec_mut().row_mut(vec_key).set_enabled(enabled);
+        families.seq_mut().row_mut(seq_key).set_enabled(enabled);
       }
     } else {
-      return Err(syn::Error::new(key_span, Rule::UnknownVecKey(key_name)));
+      return Err(syn::Error::new(key_span, Rule::UnknownSeqKey(key_name)));
     }
     value::consume_comma_if_more(&content)?;
   }
   Ok(())
 }
 
-/// The `map` or the `members` table, as the grammar parses either.
+/// The `map` or the `set` table, as the grammar parses either.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Table {
   Map,
-  Members,
+  Set,
 }
 
 impl Table {
@@ -1743,7 +1718,7 @@ impl Table {
   pub(crate) fn word(self) -> ShapeWord {
     match self {
       Self::Map => ShapeWord::Map,
-      Self::Members => ShapeWord::Members,
+      Self::Set => ShapeWord::Set,
     }
   }
 
@@ -1751,7 +1726,7 @@ impl Table {
   fn row(self, key: &str) -> Option<TableRow> {
     match self {
       Self::Map => words::map_row_from_word(key).map(TableRow::Map),
-      Self::Members => words::set_row_from_word(key).map(TableRow::Members),
+      Self::Set => words::set_row_from_word(key).map(TableRow::Set),
     }
   }
 
@@ -1761,8 +1736,8 @@ impl Table {
       Self::Map => {
         defaults.map_mut().set_take(take);
       }
-      Self::Members => {
-        defaults.members_mut().set_take(take);
+      Self::Set => {
+        defaults.set_mut().set_take(take);
       }
     }
   }
@@ -1773,25 +1748,25 @@ impl Table {
       Self::Map => {
         defaults.map_mut().set_replace(replace);
       }
-      Self::Members => {
-        defaults.members_mut().set_replace(replace);
+      Self::Set => {
+        defaults.set_mut().set_replace(replace);
       }
     }
   }
 }
 
-/// A row of the `map` or the `members` table.
+/// A row of the `map` or the `set` table.
 #[derive(Clone, Copy)]
 enum TableRow {
   Map(MapRow),
-  Members(SetRow),
+  Set(SetRow),
 }
 
 impl TableRow {
   fn key(self) -> &'static str {
     match self {
       Self::Map(row) => row.key(),
-      Self::Members(row) => row.key(),
+      Self::Set(row) => row.key(),
     }
   }
 
@@ -1807,28 +1782,27 @@ impl TableRow {
       (Self::Map(row), None) => {
         families.map_mut().row_mut(row).set_enabled(enabled);
       }
-      (Self::Members(row), Some(common)) => {
+      (Self::Set(row), Some(common)) => {
         let spec = SetMethodSpec::new()
           .with_enabled(enabled)
           .with_common(common);
-        families.members_mut().set_row(row, spec);
+        families.set_mut().set_row(row, spec);
       }
-      (Self::Members(row), None) => {
-        families.members_mut().row_mut(row).set_enabled(enabled);
+      (Self::Set(row), None) => {
+        families.set_mut().row_mut(row).set_enabled(enabled);
       }
     }
   }
 }
 
-/// Parses a `map(...)` or `members(...)` entry at type level: row switches and `take` only, as
-/// `vec(...)` takes there; `item` and a row's options are refused.
+/// Parses a `map(...)` or `set(...)` entry at type level: row switches and `take` only, as
+/// `seq(...)` takes there; `item` and a row's options are refused.
 pub(crate) fn parse_table_type_level(
   table: Table,
   word_span: Span,
   input: ParseStream<'_>,
   defaults: &mut Families,
   seen_keys: &mut Vec<&'static str>,
-  take_enabled_span: &mut Option<Span>,
   spans: &mut SpanMap,
 ) -> syn::Result<()> {
   let word = table.word();
@@ -1836,9 +1810,16 @@ pub(crate) fn parse_table_type_level(
   reject_eq(input, name)?;
   spans.record_entry(TargetKey::Item, name, 0, word_span);
   if !input.peek(token::Paren) {
+    let hint = if table == Table::Set {
+      "; to generate `set_x`, write `setter`"
+    } else {
+      ""
+    };
     return Err(syn::Error::new(
       word_span,
-      format!("at type level `{name}(...)` takes row switches such as `len` or `remove = false`"),
+      format!(
+        "at type level `{name}(...)` takes row switches such as `len` or `remove = false`{hint}"
+      ),
     ));
   }
   let content;
@@ -1870,7 +1851,7 @@ pub(crate) fn parse_table_type_level(
         let row_paren = parenthesized!(row_content in content);
         if let Ok(first) = row_content.call(Ident::parse_any) {
           let first_name = value::grammar_word(&first);
-          let option = vec_row_option_label(&first_name);
+          let option = seq_row_option_label(&first_name);
           return Err(syn::Error::new(
             first.span(),
             Rule::TableOptionAtTypeLevel(word, option),
@@ -1885,9 +1866,6 @@ pub(crate) fn parse_table_type_level(
       spans.record_option(TargetKey::Item, name, 0, "take", key_span);
       // The fields of this word only: a field's own unnamed `take` turns it back on.
       table.set_take(defaults, enabled);
-      if enabled {
-        *take_enabled_span = Some(key_span);
-      }
     } else if key_name == "replace" {
       if seen_keys.contains(&"replace") {
         return Err(syn::Error::new(key_span, Rule::DuplicateOption("replace")));
@@ -1898,7 +1876,7 @@ pub(crate) fn parse_table_type_level(
         let row_paren = parenthesized!(row_content in content);
         if let Ok(first) = row_content.call(Ident::parse_any) {
           let first_name = value::grammar_word(&first);
-          let option = vec_row_option_label(&first_name);
+          let option = seq_row_option_label(&first_name);
           return Err(syn::Error::new(
             first.span(),
             Rule::TableOptionAtTypeLevel(word, option),
@@ -1935,7 +1913,7 @@ pub(crate) fn parse_table_type_level(
           index: 0,
           at_type_level: false,
         };
-        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+        let common = parse_seq_row_options_inner(&row_content, spans, ctx)?;
         row.set(defaults, true, Some(common));
       } else {
         let enabled = value::parse_bool_flag(&content)?;
@@ -1952,7 +1930,7 @@ pub(crate) fn parse_table_type_level(
   Ok(())
 }
 
-/// Parses a `map` or `members` entry on a field, alone or as `map(...)` with `item = …`, `take` and
+/// Parses a `map` or `set` entry on a field, alone or as `map(...)` with `item = …`, `take` and
 /// the rows' switches and options. The singular goes to `singular`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn parse_table_field_level(
@@ -2003,7 +1981,7 @@ pub(crate) fn parse_table_field_level(
           index: take_index,
           at_type_level: false,
         };
-        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+        let common = parse_seq_row_options_inner(&row_content, spans, ctx)?;
         spans.mark_unnamed(target, "take", take_index);
         families.push_take(TakeSpec::new().with_common(common));
       } else {
@@ -2014,7 +1992,10 @@ pub(crate) fn parse_table_field_level(
           spans.mark_unnamed(target, "take", take_index);
           families.push_take(TakeSpec::new());
         } else {
-          families.push_skip(Family::Take);
+          families.push_skip(match table {
+            Table::Map => Family::MapTake,
+            Table::Set => Family::SetTake,
+          });
         }
       }
     } else if key_name == "replace" {
@@ -2033,7 +2014,7 @@ pub(crate) fn parse_table_field_level(
           index: replace_index,
           at_type_level: false,
         };
-        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+        let common = parse_seq_row_options_inner(&row_content, spans, ctx)?;
         spans.mark_unnamed(target, "replace", replace_index);
         families.push_replace(ReplaceSpec::new().with_common(common));
       } else {
@@ -2044,7 +2025,10 @@ pub(crate) fn parse_table_field_level(
           spans.mark_unnamed(target, "replace", replace_index);
           families.push_replace(ReplaceSpec::new());
         } else {
-          families.push_skip(Family::Replace);
+          families.push_skip(match table {
+            Table::Map => Family::MapReplace,
+            Table::Set => Family::SetReplace,
+          });
         }
       }
     } else if let Some(row) = table.row(&key_name) {
@@ -2070,7 +2054,7 @@ pub(crate) fn parse_table_field_level(
           index: 0,
           at_type_level: false,
         };
-        let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+        let common = parse_seq_row_options_inner(&row_content, spans, ctx)?;
         row.set(families, true, Some(common));
       } else {
         let enabled = value::parse_bool_flag(&content)?;
@@ -2087,89 +2071,124 @@ pub(crate) fn parse_table_field_level(
   Ok(())
 }
 
-/// The `option_vec`, `option_map` or `option_members` table, as the grammar parses each.
+/// The `optional(seq)`, `optional(map)` or `optional(set)` table, as the grammar parses each.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum OptionTable {
-  Vec,
+pub(crate) enum OptionalTable {
+  Seq,
   Map,
-  Members,
+  Set,
 }
 
-impl OptionTable {
+impl OptionalTable {
   /// The table's shape word.
   pub(crate) fn word(self) -> ShapeWord {
     match self {
-      Self::Vec => ShapeWord::OptionVec,
-      Self::Map => ShapeWord::OptionMap,
-      Self::Members => ShapeWord::OptionMembers,
+      Self::Seq => ShapeWord::OptionalSeq,
+      Self::Map => ShapeWord::OptionalMap,
+      Self::Set => ShapeWord::OptionalSet,
     }
   }
 
   /// The field's optional-collection kind.
-  pub(crate) fn collection(self) -> OptionCollection {
+  pub(crate) fn collection(self) -> OptionalCollection {
     match self {
-      Self::Vec => OptionCollection::Vec,
-      Self::Map => OptionCollection::Map,
-      Self::Members => OptionCollection::Members,
+      Self::Seq => OptionalCollection::Seq,
+      Self::Map => OptionalCollection::Map,
+      Self::Set => OptionalCollection::Set,
     }
   }
 
   /// The row of the table that `key` spells, if the table has one.
-  fn row(self, key: &str) -> Option<OptionTableRow> {
+  fn row(self, key: &str) -> Option<OptionalTableRow> {
     match self {
-      Self::Vec => words::option_vec_row_from_word(key).map(OptionTableRow::Vec),
-      Self::Map => words::option_map_row_from_word(key).map(OptionTableRow::Map),
-      Self::Members => words::option_set_row_from_word(key).map(OptionTableRow::Members),
+      Self::Seq => words::optional_seq_row_from_word(key).map(OptionalTableRow::Seq),
+      Self::Map => words::optional_map_row_from_word(key).map(OptionalTableRow::Map),
+      Self::Set => words::optional_set_row_from_word(key).map(OptionalTableRow::Set),
+    }
+  }
+
+  /// Every family in this optional-collection table.
+  fn all_families(self) -> Vec<Family> {
+    match self {
+      Self::Seq => OptionalSeqRow::ALL
+        .iter()
+        .copied()
+        .map(Family::OptionalSeq)
+        .collect(),
+      Self::Map => OptionalMapRow::ALL
+        .iter()
+        .copied()
+        .map(Family::OptionalMap)
+        .collect(),
+      Self::Set => OptionalSetRow::ALL
+        .iter()
+        .copied()
+        .map(Family::OptionalSet)
+        .collect(),
     }
   }
 }
 
-/// A row of `option_vec`, `option_map` or `option_members`.
+/// A row of `optional(seq)`, `optional(map)` or `optional(set)`.
 #[derive(Clone, Copy)]
-enum OptionTableRow {
-  Vec(OptionVecRow),
-  Map(OptionMapRow),
-  Members(OptionSetRow),
+enum OptionalTableRow {
+  Seq(OptionalSeqRow),
+  Map(OptionalMapRow),
+  Set(OptionalSetRow),
 }
 
-impl OptionTableRow {
+impl OptionalTableRow {
   fn key(self) -> &'static str {
     match self {
-      Self::Vec(row) => row.key(),
+      Self::Seq(row) => row.key(),
       Self::Map(row) => row.key(),
-      Self::Members(row) => row.key(),
+      Self::Set(row) => row.key(),
+    }
+  }
+
+  fn family(self) -> Family {
+    match self {
+      Self::Seq(row) => Family::OptionalSeq(row),
+      Self::Map(row) => Family::OptionalMap(row),
+      Self::Set(row) => Family::OptionalSet(row),
     }
   }
 
   fn set(self, families: &mut Families, enabled: bool, common: Option<CommonOptions>) {
     match (self, common) {
-      (Self::Vec(row), Some(common)) => {
-        let spec = OptionVecMethodSpec::new()
+      (Self::Seq(row), Some(common)) => {
+        let spec = OptionalSeqMethodSpec::new()
           .with_enabled(enabled)
           .with_common(common);
-        families.option_vec_mut().set_row(row, spec);
+        families.optional_seq_mut().set_row(row, spec);
       }
-      (Self::Vec(row), None) => {
-        families.option_vec_mut().row_mut(row).set_enabled(enabled);
+      (Self::Seq(row), None) => {
+        families
+          .optional_seq_mut()
+          .row_mut(row)
+          .set_enabled(enabled);
       }
       (Self::Map(row), Some(common)) => {
-        let spec = OptionMapMethodSpec::new()
+        let spec = OptionalMapMethodSpec::new()
           .with_enabled(enabled)
           .with_common(common);
-        families.option_map_mut().set_row(row, spec);
+        families.optional_map_mut().set_row(row, spec);
       }
       (Self::Map(row), None) => {
-        families.option_map_mut().row_mut(row).set_enabled(enabled);
+        families
+          .optional_map_mut()
+          .row_mut(row)
+          .set_enabled(enabled);
       }
-      (Self::Members(row), Some(common)) => {
-        let spec = OptionSetMethodSpec::new()
+      (Self::Set(row), Some(common)) => {
+        let spec = OptionalSetMethodSpec::new()
           .with_enabled(enabled)
           .with_common(common);
-        families.option_members_mut().set_row(row, spec);
+        families.optional_set_mut().set_row(row, spec);
       }
-      (Self::Members(row), None) => {
+      (Self::Set(row), None) => {
         families
-          .option_members_mut()
+          .optional_set_mut()
           .row_mut(row)
           .set_enabled(enabled);
       }
@@ -2177,11 +2196,141 @@ impl OptionTableRow {
   }
 }
 
-/// Parses an `option_vec(...)`, `option_map(...)` or `option_members(...)` entry at type level:
-/// row switches only.
-pub(crate) fn parse_option_table_type_level(
-  table: OptionTable,
+/// Parses the collection word inside `optional(...)`: `seq`, `map`, or `set`.
+fn parse_optional_collection_word(content: ParseStream<'_>) -> syn::Result<(OptionalTable, Span)> {
+  let inner_ident = content.call(Ident::parse_any)?;
+  let inner_word = value::grammar_word(&inner_ident);
+  let inner_span = inner_ident.span();
+  if let Some((old, new)) = words::renamed_word(&inner_word) {
+    return Err(syn::Error::new(inner_span, Rule::RenamedWord(old, new)));
+  }
+  match inner_word.as_str() {
+    "seq" => Ok((OptionalTable::Seq, inner_span)),
+    "map" => Ok((OptionalTable::Map, inner_span)),
+    "set" => Ok((OptionalTable::Set, inner_span)),
+    "optional" => Err(syn::Error::new(
+      inner_span,
+      "`optional` cannot be nested inside `optional(...)`",
+    )),
+    _ => Err(syn::Error::new(
+      inner_span,
+      format!("unexpected `{inner_word}` inside `optional(...)`; expected `seq`, `map`, or `set`"),
+    )),
+  }
+}
+
+/// Rejects any second item inside `optional(...)` (allowing an optional trailing comma).
+fn finish_optional_single(content: ParseStream<'_>) -> syn::Result<()> {
+  if content.peek(Token![,]) {
+    let _comma: Token![,] = content.parse()?;
+  }
+  if !content.is_empty() {
+    return Err(syn::Error::new(
+      content.span(),
+      "`optional(...)` takes at most one collection (`seq`, `map`, or `set`)",
+    ));
+  }
+  Ok(())
+}
+
+/// Parses `optional(...)` at struct type level (`optional(seq(...))`, `optional(map(...))`,
+/// `optional(set(...))`). Bare `optional` is refused as `NotAtTypeLevel`.
+pub(crate) fn parse_optional_type_level(
   word_span: Span,
+  input: ParseStream<'_>,
+  defaults: &mut Families,
+  seen_seq: &mut Vec<&'static str>,
+  seen_map: &mut Vec<&'static str>,
+  seen_set: &mut Vec<&'static str>,
+  spans: &mut SpanMap,
+) -> syn::Result<()> {
+  reject_eq(input, "optional")?;
+  if !input.peek(token::Paren) {
+    return Err(syn::Error::new(word_span, Rule::NotAtTypeLevel("optional")));
+  }
+  let content;
+  let paren = parenthesized!(content in input);
+  if content.is_empty() {
+    return Err(syn::Error::new(
+      paren.span.join(),
+      "at type level `optional(...)` expects `seq(...)`, `map(...)`, or `set(...)`",
+    ));
+  }
+  let (table, inner_span) = parse_optional_collection_word(&content)?;
+  let seen_keys = match table {
+    OptionalTable::Seq => seen_seq,
+    OptionalTable::Map => seen_map,
+    OptionalTable::Set => seen_set,
+  };
+  parse_optional_table_type_level(
+    table, word_span, inner_span, &content, defaults, seen_keys, spans,
+  )?;
+  finish_optional_single(&content)
+}
+
+/// Parses `optional(seq(...))`, `optional(map(...))` or `optional(set(...))` on a field.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn parse_optional_field_level(
+  word_span: Span,
+  input: ParseStream<'_>,
+  existing_shape: Option<ShapeWord>,
+  existing_collection: Option<OptionalCollection>,
+  families: &mut Families,
+  seen_keys: &mut Vec<&'static str>,
+  spans: &mut SpanMap,
+  field_index: usize,
+) -> syn::Result<OptionalTable> {
+  let content;
+  let paren = parenthesized!(content in input);
+  if content.is_empty() {
+    return Err(syn::Error::new(
+      paren.span.join(),
+      "expected `seq`, `map`, or `set` inside `optional(...)`, or write `optional` alone",
+    ));
+  }
+  let (table, _inner_span) = parse_optional_collection_word(&content)?;
+  if let Some(existing) = existing_collection {
+    if existing != table.collection() {
+      return Err(syn::Error::new(
+        word_span,
+        Rule::TwoShapeWords(existing.word(), table.word()),
+      ));
+    }
+  }
+  if let Some(shape_word) = existing_shape {
+    let compatible = matches!(
+      (shape_word, table),
+      (ShapeWord::Optional, _)
+        | (ShapeWord::Seq, OptionalTable::Seq)
+        | (ShapeWord::Map, OptionalTable::Map)
+        | (ShapeWord::Set, OptionalTable::Set)
+    );
+    if !compatible {
+      return Err(syn::Error::new(
+        word_span,
+        Rule::TwoShapeWords(shape_word, table.word()),
+      ));
+    }
+  }
+  parse_optional_table_field_level(
+    table,
+    word_span,
+    &content,
+    families,
+    seen_keys,
+    spans,
+    field_index,
+  )?;
+  finish_optional_single(&content)?;
+  Ok(table)
+}
+
+/// Parses the inner table of `optional(seq(...))`, `optional(map(...))` or `optional(set(...))`
+/// at type level: row switches only.
+fn parse_optional_table_type_level(
+  table: OptionalTable,
+  word_span: Span,
+  inner_span: Span,
   input: ParseStream<'_>,
   defaults: &mut Families,
   seen_keys: &mut Vec<&'static str>,
@@ -2189,12 +2338,13 @@ pub(crate) fn parse_option_table_type_level(
 ) -> syn::Result<()> {
   let word = table.word();
   let name = word.word();
+  let spelling = word.table_spelling();
   reject_eq(input, name)?;
   spans.record_entry(TargetKey::Item, name, 0, word_span);
   if !input.peek(token::Paren) {
     return Err(syn::Error::new(
-      word_span,
-      format!("at type level `{name}(...)` takes row switches such as `map = false` or `set_none`"),
+      inner_span,
+      format!("at type level `{spelling}` takes row switches such as `map = false` or `set_none`"),
     ));
   }
   let content;
@@ -2202,7 +2352,7 @@ pub(crate) fn parse_option_table_type_level(
   if content.is_empty() {
     return Err(syn::Error::new(
       paren.span.join(),
-      format!("at type level `{name}(...)` expects at least one row switch"),
+      format!("at type level `{spelling}` expects at least one row switch"),
     ));
   }
 
@@ -2238,7 +2388,7 @@ pub(crate) fn parse_option_table_type_level(
         index: 0,
         at_type_level: false,
       };
-      let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+      let common = parse_seq_row_options_inner(&row_content, spans, ctx)?;
       row.set(defaults, true, Some(common));
     } else {
       let enabled = value::parse_bool_flag(&content)?;
@@ -2249,10 +2399,10 @@ pub(crate) fn parse_option_table_type_level(
   Ok(())
 }
 
-/// Parses an `option_vec`, `option_map` or `option_members` entry on a field, alone or with row
-/// switches and per-row options.
-pub(crate) fn parse_option_table_field_level(
-  table: OptionTable,
+/// Parses the inner table of `optional(seq)`, `optional(map)` or `optional(set)` on a field,
+/// alone or with row switches and per-row options.
+fn parse_optional_table_field_level(
+  table: OptionalTable,
   word_span: Span,
   input: ParseStream<'_>,
   families: &mut Families,
@@ -2298,7 +2448,7 @@ pub(crate) fn parse_option_table_field_level(
         index: 0,
         at_type_level: false,
       };
-      let common = parse_vec_row_options_inner(&row_content, spans, ctx)?;
+      let common = parse_seq_row_options_inner(&row_content, spans, ctx)?;
       row.set(families, true, Some(common));
     } else {
       let enabled = value::parse_bool_flag(&content)?;
@@ -2309,7 +2459,7 @@ pub(crate) fn parse_option_table_field_level(
   Ok(())
 }
 
-fn parse_vec_row_options_inner(
+fn parse_seq_row_options_inner(
   content: ParseStream<'_>,
   spans: &mut SpanMap,
   ctx: EntryCtx,
@@ -2330,7 +2480,7 @@ fn parse_vec_row_options_inner(
   Ok(common)
 }
 
-fn vec_row_option_label(name: &str) -> &'static str {
+fn seq_row_option_label(name: &str) -> &'static str {
   match name {
     "name" => "name",
     "rename" => "rename",
@@ -2344,11 +2494,20 @@ fn vec_row_option_label(name: &str) -> &'static str {
 }
 
 /// Parses `skip` or `skip(family1, family2, ...)` on a struct or struct field.
+///
+/// When `bare_skips` is `Some`, bare-word skip lists (such as `skip(insert)` or `skip(replace)`)
+/// are appended there so the field parser can filter them against the field's finalized shape,
+/// while explicit shape words (`seq`, `map`, `set`, `optional`) go directly into `families`.
 pub(crate) fn parse_struct_skip(
+  word_span: Span,
   input: ParseStream<'_>,
   families: &mut Families,
+  spans: &mut SpanMap,
+  target: TargetKey,
+  mut bare_skips: Option<&mut Vec<(Vec<Family>, Span)>>,
 ) -> syn::Result<()> {
   reject_eq(input, "skip")?;
+  spans.record_entry(target, "skip", 0, word_span);
   if !input.peek(token::Paren) {
     families.set_skip_all(true);
     return Ok(());
@@ -2360,14 +2519,231 @@ pub(crate) fn parse_struct_skip(
     let ident = content.call(Ident::parse_any)?;
     let word = value::grammar_word(&ident);
     let span = ident.span();
-    let skipped = words::skip_families_from_word(&word);
-    if !skipped.is_empty() {
-      families.skips_extend(skipped);
-      count += 1;
-    } else if let Some(enum_word) = words::is_enum_only_word(&word) {
-      return Err(syn::Error::new(span, Rule::WrongItemKind(enum_word)));
-    } else {
-      return Err(syn::Error::new(span, Rule::UnknownWord(word)));
+    if let Some((old, new)) = words::renamed_word(&word) {
+      return Err(syn::Error::new(span, Rule::RenamedWord(old, new)));
+    }
+    match word.as_str() {
+      "new" => {
+        reject_args_or_eq(&content, "new")?;
+        return Err(syn::Error::new(
+          span,
+          "`skip(new)` does not exist: `new` is written only where it is asked for",
+        ));
+      }
+      "seq" => {
+        reject_eq(&content, "seq")?;
+        spans.record_option(target, "skip", 0, "seq", span);
+        if content.peek(token::Paren) {
+          let inner;
+          let inner_paren = parenthesized!(inner in content);
+          let mut inner_count = 0usize;
+          while !inner.is_empty() {
+            let key_ident = inner.call(Ident::parse_any)?;
+            let key_name = value::grammar_word(&key_ident);
+            let key_span = key_ident.span();
+            reject_args_or_eq(&inner, &key_name)?;
+            if key_name == "take" {
+              spans.record_option(target, "skip", 0, "take", key_span);
+              families.push_skip(Family::SeqTake);
+            } else if key_name == "replace" {
+              spans.record_option(target, "skip", 0, "replace", key_span);
+              families.push_skip(Family::SeqReplace);
+            } else if let Some(key) = words::seq_key_from_word(&key_name) {
+              spans.record_option(target, "skip", 0, key.key(), key_span);
+              families.push_skip(Family::Seq(key));
+            } else {
+              return Err(syn::Error::new(key_span, Rule::UnknownSeqKey(key_name)));
+            }
+            inner_count += 1;
+            value::consume_comma_if_more(&inner)?;
+          }
+          if inner_count == 0 {
+            return Err(syn::Error::new(
+              inner_paren.span.join(),
+              "expected at least one `seq` key inside `skip(seq(...))`",
+            ));
+          }
+        } else {
+          families.skips_extend(
+            SeqKey::ALL
+              .into_iter()
+              .map(Family::Seq)
+              .chain([Family::SeqTake, Family::SeqReplace]),
+          );
+        }
+        count += 1;
+      }
+      "map" => {
+        reject_eq(&content, "map")?;
+        spans.record_option(target, "skip", 0, "map", span);
+        if content.peek(token::Paren) {
+          let inner;
+          let inner_paren = parenthesized!(inner in content);
+          let mut inner_count = 0usize;
+          while !inner.is_empty() {
+            let key_ident = inner.call(Ident::parse_any)?;
+            let key_name = value::grammar_word(&key_ident);
+            let key_span = key_ident.span();
+            reject_args_or_eq(&inner, &key_name)?;
+            if key_name == "take" {
+              spans.record_option(target, "skip", 0, "take", key_span);
+              families.push_skip(Family::MapTake);
+            } else if key_name == "replace" {
+              spans.record_option(target, "skip", 0, "replace", key_span);
+              families.push_skip(Family::MapReplace);
+            } else if let Some(row) = words::map_row_from_word(&key_name) {
+              spans.record_option(target, "skip", 0, row.key(), key_span);
+              families.push_skip(Family::Map(row));
+            } else {
+              return Err(syn::Error::new(
+                key_span,
+                Rule::UnknownTableKey(ShapeWord::Map, key_name),
+              ));
+            }
+            inner_count += 1;
+            value::consume_comma_if_more(&inner)?;
+          }
+          if inner_count == 0 {
+            return Err(syn::Error::new(
+              inner_paren.span.join(),
+              "expected at least one `map` key inside `skip(map(...))`",
+            ));
+          }
+        } else {
+          families.skips_extend(
+            MapRow::ALL
+              .iter()
+              .copied()
+              .map(Family::Map)
+              .chain([Family::MapTake, Family::MapReplace]),
+          );
+        }
+        count += 1;
+      }
+      "set" => {
+        reject_eq(&content, "set")?;
+        spans.record_option(target, "skip", 0, "set", span);
+        if content.peek(token::Paren) {
+          let inner;
+          let inner_paren = parenthesized!(inner in content);
+          let mut inner_count = 0usize;
+          while !inner.is_empty() {
+            let key_ident = inner.call(Ident::parse_any)?;
+            let key_name = value::grammar_word(&key_ident);
+            let key_span = key_ident.span();
+            reject_args_or_eq(&inner, &key_name)?;
+            if key_name == "take" {
+              spans.record_option(target, "skip", 0, "take", key_span);
+              families.push_skip(Family::SetTake);
+            } else if key_name == "replace" {
+              spans.record_option(target, "skip", 0, "replace", key_span);
+              families.push_skip(Family::SetReplace);
+            } else if let Some(row) = words::set_row_from_word(&key_name) {
+              spans.record_option(target, "skip", 0, row.key(), key_span);
+              families.push_skip(Family::Set(row));
+            } else {
+              return Err(syn::Error::new(
+                key_span,
+                Rule::UnknownTableKey(ShapeWord::Set, key_name),
+              ));
+            }
+            inner_count += 1;
+            value::consume_comma_if_more(&inner)?;
+          }
+          if inner_count == 0 {
+            return Err(syn::Error::new(
+              inner_paren.span.join(),
+              "expected at least one `set` key inside `skip(set(...))`",
+            ));
+          }
+        } else {
+          families.skips_extend(
+            SetRow::ALL
+              .iter()
+              .copied()
+              .map(Family::Set)
+              .chain([Family::SetTake, Family::SetReplace]),
+          );
+        }
+        count += 1;
+      }
+      "optional" => {
+        reject_eq(&content, "optional")?;
+        if content.peek(token::Paren) {
+          let inner;
+          let inner_paren = parenthesized!(inner in content);
+          if inner.is_empty() {
+            return Err(syn::Error::new(
+              inner_paren.span.join(),
+              "expected `seq`, `map`, or `set` inside `optional(...)`, or write `optional` alone",
+            ));
+          }
+          let (table, _inner_span) = parse_optional_collection_word(&inner)?;
+          reject_eq(&inner, table.word().word())?;
+          spans.record_option(target, "skip", 0, table.word().word(), span);
+          if inner.peek(token::Paren) {
+            let row_content;
+            let row_paren = parenthesized!(row_content in inner);
+            let mut row_count = 0usize;
+            while !row_content.is_empty() {
+              let key_ident = row_content.call(Ident::parse_any)?;
+              let key_name = value::grammar_word(&key_ident);
+              let key_span = key_ident.span();
+              reject_args_or_eq(&row_content, &key_name)?;
+              let Some(row) = table.row(&key_name) else {
+                return Err(syn::Error::new(
+                  key_span,
+                  Rule::UnknownTableKey(table.word(), key_name),
+                ));
+              };
+              spans.record_option(target, "skip", 0, row.key(), key_span);
+              families.push_skip(row.family());
+              row_count += 1;
+              value::consume_comma_if_more(&row_content)?;
+            }
+            if row_count == 0 {
+              return Err(syn::Error::new(
+                row_paren.span.join(),
+                format!(
+                  "expected at least one key inside `skip({})`",
+                  table.word().table_spelling()
+                ),
+              ));
+            }
+          } else {
+            families.skips_extend(table.all_families());
+          }
+          finish_optional_single(&inner)?;
+        } else {
+          spans.record_option(target, "skip", 0, "optional", span);
+          families.skips_extend([
+            Family::OptionalRef,
+            Family::OptionalRefMut,
+            Family::MaybeSet,
+            Family::MaybeWith,
+            Family::OptionalTake,
+            Family::OptionalReplace,
+          ]);
+        }
+        count += 1;
+      }
+      _ => {
+        reject_args_or_eq(&content, &word)?;
+        let skipped = words::skip_families_from_word(&word);
+        if !skipped.is_empty() {
+          spans.record_option(target, "skip", 0, skipped[0].word(), span);
+          if let Some(pending) = bare_skips.as_deref_mut() {
+            pending.push((skipped, span));
+          } else {
+            families.skips_extend(skipped);
+          }
+          count += 1;
+        } else if let Some(enum_word) = words::is_enum_only_word(&word) {
+          return Err(syn::Error::new(span, Rule::WrongItemKind(enum_word)));
+        } else {
+          return Err(syn::Error::new(span, Rule::UnknownWord(word)));
+        }
+      }
     }
     value::consume_comma_if_more(&content)?;
   }
@@ -2397,6 +2773,9 @@ pub(crate) fn parse_enum_skip(
     let ident = content.call(Ident::parse_any)?;
     let word = value::grammar_word(&ident);
     let span = ident.span();
+    if let Some((old, new)) = words::renamed_word(&word) {
+      return Err(syn::Error::new(span, Rule::RenamedWord(old, new)));
+    }
     if let Some(family) = words::variant_family_from_word(&word) {
       families.push_skip(family);
       count += 1;

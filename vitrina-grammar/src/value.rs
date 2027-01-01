@@ -15,8 +15,41 @@ use syn::{
   spanned::Spanned,
   token,
 };
-use vitrina_codegen::__private::{CfgAttr, first_reserved, first_string_suffix, parse_cfg_attr};
-use vitrina_codegen::{DebugOut, RenameRule, Rule, ViewImpl, ViewSpec};
+use vitrina_codegen::__private::{
+  CfgAttr, PathRef, check_path, first_reserved, first_string_suffix, parse_cfg_attr,
+};
+use vitrina_codegen::{
+  Callable, DebugOut, DefaultSource, Init, RenameRule, Rule, ViewImpl, ViewSpec,
+};
+
+/// A function or value argument: a quoted path or an unquoted expression.
+pub(crate) enum Arg {
+  Path(ExprPath),
+  Expr(Expr),
+}
+
+impl Arg {
+  pub(crate) fn into_callable(self) -> Callable {
+    match self {
+      Self::Path(path) => Callable::Path(path),
+      Self::Expr(expr) => Callable::Expr(expr),
+    }
+  }
+
+  pub(crate) fn into_init(self) -> Init {
+    match self {
+      Self::Path(path) => Init::Path(path),
+      Self::Expr(expr) => Init::Value(expr),
+    }
+  }
+
+  pub(crate) fn into_default_source(self) -> DefaultSource {
+    match self {
+      Self::Path(path) => DefaultSource::Path(path),
+      Self::Expr(expr) => DefaultSource::Value(expr),
+    }
+  }
+}
 
 /// Parses a bare identifier or a quoted string containing an identifier.
 pub(crate) fn parse_ident(input: ParseStream<'_>) -> syn::Result<Ident> {
@@ -30,31 +63,57 @@ pub(crate) fn parse_ident(input: ParseStream<'_>) -> syn::Result<Ident> {
 
 /// Parses a bare or quoted module-style path (`::vitrina`, `crate::vitrina`, `my::vitrina`).
 pub(crate) fn parse_mod_path(input: ParseStream<'_>) -> syn::Result<Path> {
-  if input.peek(LitStr) {
-    let lit = lit_str(input)?;
-    lit.parse_with(Path::parse_mod_style)
-  } else {
-    input.call(Path::parse_mod_style)
-  }
-}
-
-/// Parses a bare or quoted expression path (`String::as_bytes`, `<[u8]>::len`, `<T as Tr>::f`).
-pub(crate) fn parse_expr_path(input: ParseStream<'_>) -> syn::Result<ExprPath> {
   let (path, span) = if input.peek(LitStr) {
     let lit = lit_str(input)?;
-    let span = lit.span();
-    (lit.parse::<ExprPath>()?, span)
+    (lit.parse_with(Path::parse_mod_style)?, lit.span())
   } else {
-    let span = input.span();
-    (input.parse::<ExprPath>()?, span)
+    let path = input.call(Path::parse_mod_style)?;
+    let span = path.span();
+    (path, span)
   };
-  if !path.attrs.is_empty() {
-    return Err(syn::Error::new(
-      span,
-      "attributes are not allowed on a path value",
-    ));
-  }
+  check_path(PathRef::Module(&path)).map_err(|rule| syn::Error::new(span, rule))?;
   Ok(path)
+}
+
+/// Parses a function or value argument: a single string literal as an expression path, or any
+/// other expression as an expression.
+///
+/// Parses the full [`Expr`] first (never peeking `LitStr`) so expressions beginning with a string
+/// literal such as `"a".to_string()` remain expressions. Unwraps attribute-free invisible
+/// `Expr::Group` wrappers produced by `macro_rules!` fragments before testing for a lone string
+/// literal.
+pub(crate) fn parse_arg(input: ParseStream<'_>) -> syn::Result<Arg> {
+  let expr: Expr = input.parse()?;
+  let mut inner = &expr;
+  while let Expr::Group(group) = inner {
+    if !group.attrs.is_empty() {
+      break;
+    }
+    inner = &group.expr;
+  }
+  match inner {
+    Expr::Lit(ExprLit {
+      attrs,
+      lit: Lit::Str(lit),
+    }) if attrs.is_empty() => {
+      if !lit.suffix().is_empty() {
+        return Err(syn::Error::new(
+          lit.span(),
+          Rule::LiteralSuffix(Ident::new(lit.suffix(), lit.span())),
+        ));
+      }
+      let path: ExprPath = lit.parse().map_err(|_| {
+        syn::Error::new(
+          lit.span(),
+          "a quoted value is a path; for text, write an expression such as \
+           `String::from(\"..\")`",
+        )
+      })?;
+      check_path(PathRef::Expr(&path)).map_err(|rule| syn::Error::new(lit.span(), rule))?;
+      Ok(Arg::Path(path))
+    }
+    _ => Ok(Arg::Expr(expr)),
+  }
 }
 
 /// Parses a bare or quoted Rust type.
@@ -349,17 +408,35 @@ pub(crate) fn parse_debug_out(input: ParseStream<'_>) -> syn::Result<DebugOut> {
   }
 }
 
-/// Parses the string literal value of `rename_all = "…"`.
+/// Parses the value of `rename_all = snake_case | "snake_case" | …` (bare or quoted).
 pub(crate) fn parse_rename_rule(input: ParseStream<'_>) -> syn::Result<RenameRule> {
-  let lit = lit_str(input)?;
-  RenameRule::from_name(&lit.value()).ok_or_else(|| {
+  let (word, span) = parse_rename_word_or_str(input)?;
+  RenameRule::from_name(&word).ok_or_else(|| {
     syn::Error::new(
-      lit.span(),
+      span,
       "unknown `rename_all` rule; expected one of \"lowercase\", \"UPPERCASE\", \"PascalCase\", \
        \"camelCase\", \"snake_case\", \"SCREAMING_SNAKE_CASE\", \"kebab-case\", or \
        \"SCREAMING-KEBAB-CASE\"",
     )
   })
+}
+
+fn parse_rename_word_or_str(input: ParseStream<'_>) -> syn::Result<(String, Span)> {
+  if input.peek(LitStr) {
+    let lit = lit_str(input)?;
+    return Ok((lit.value(), lit.span()));
+  }
+  let first = input.call(Ident::parse_any)?;
+  let mut span = first.span();
+  let mut word = grammar_word(&first);
+  while input.peek(Token![-]) {
+    let _dash: Token![-] = input.parse()?;
+    let next = input.call(Ident::parse_any)?;
+    word.push('-');
+    word.push_str(&grammar_word(&next));
+    span = span.join(next.span()).unwrap_or(span);
+  }
+  Ok((word, span))
 }
 
 /// Parses a string literal (`doc = "…"`, `str = "…"`, `alias = "…"`).
@@ -380,11 +457,6 @@ fn lit_str(input: ParseStream<'_>) -> syn::Result<LitStr> {
       Rule::LiteralSuffix(Ident::new(lit.suffix(), lit.span())),
     ))
   }
-}
-
-/// Parses a Rust expression (only inside `value = …`).
-pub(crate) fn parse_expr(input: ParseStream<'_>) -> syn::Result<Expr> {
-  input.parse::<Expr>()
 }
 
 /// Consumes a trailing comma separator between options when more tokens remain.

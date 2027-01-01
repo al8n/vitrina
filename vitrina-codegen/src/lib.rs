@@ -2,9 +2,9 @@
 //!
 //! This crate accepts a model directly and emits tokens. The model is plain values, with `syn`
 //! types where Rust syntax must be carried. The emitters turn it into the impls of a type or the
-//! whole item. The attribute grammar parses `#[view(...)]` into a model. The derive and code
-//! generators such as smear-codegen use the model, and generators can build it directly. The
-//! `debug` feature adds `prettyplease` to print the emitted code.
+//! whole item. The attribute grammar parses `#[view(...)]` into a model. The derive and external
+//! code generators use the model, and generators can build it directly. The `debug` feature adds
+//! `prettyplease` to print the emitted code.
 //!
 //! A model is built before inheritance: an item holds its type-level entries beside its fields'
 //! or variants' own, and [`StructModel::merge_field`] and [`EnumModel::merge_variant`] merge

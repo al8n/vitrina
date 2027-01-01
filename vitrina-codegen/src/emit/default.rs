@@ -13,13 +13,15 @@
 
 use proc_macro2::{Ident, TokenStream};
 use quote::{ToTokens, quote, quote_spanned};
-use syn::{ext::IdentExt, parse_quote, spanned::Spanned};
+use syn::{parse_quote, spanned::Spanned};
 
 use super::{
-  ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, allow_dep_expr,
-  authored_impl_lints, cfg_all, cfg_any, cfg_call_arg, copied_bound_lints,
-  ctors::ctor_field_bounds, deprecation_allow_for, emit_impl_item, existence_cfgs,
-  existence_predicates, names::Registry, options, predicate_subject, push_unique_tokens,
+  ChainImpl, ChainMethod, ConditionalBounds, FieldCx, ImplItem, allow_dep_expr, cfg_all, cfg_any,
+  cfg_call_arg, copied_bound_lints,
+  ctors::ctor_field_bounds,
+  deprecation_allow_for, emit_impl_item, existence_cfgs, existence_predicates, impl_lints,
+  names::{Registry, explicit_method_ident, ident_key},
+  options, predicate_subject, push_unique_tokens,
 };
 use crate::{
   ModelError,
@@ -70,11 +72,11 @@ pub(super) fn emit(
   let delegates: Vec<&CtorModel> = match default_model.mode() {
     DefaultMode::Fields => return emit_fields_default(&cx, item_cfgs, names, false),
     DefaultMode::Delegate(name) => {
-      let raw_name = name.unraw();
+      let ctor_key = ident_key(name);
       model
         .ctors()
         .iter()
-        .filter(|ctor| ctor.name().unraw() == raw_name)
+        .filter(|ctor| ident_key(ctor.name()) == ctor_key)
         .collect()
     }
     DefaultMode::Auto => {
@@ -167,7 +169,7 @@ fn emit_delegate_default(
   for bound in cx.default_model.bounds() {
     push_unique_tokens(&mut extra_uncond, bound.to_token_stream());
   }
-  let name = ctor.name();
+  let name = explicit_method_ident(ctor.name());
   let allow = deprecation_allow_for(ctor.common().attrs());
   let body = allow_dep_expr(allow.as_ref(), quote!(Self::#name()));
   // An impl-level allowance would also hide diagnostics in distinct Default-only bounds.
@@ -356,7 +358,7 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
     }
     emit_impl_item(ImplItem {
       outer_cfgs: &cfgs,
-      item_attrs: authored_impl_lints(model.item_attrs()),
+      item_attrs: impl_lints(model.item_attrs()),
       crate_path: model.crate_path(),
       generics: model.generics(),
       extra_impl_lt: None,
@@ -395,7 +397,7 @@ fn emit_default_helper(spec: DefaultHelper<'_, '_>) -> TokenStream {
       crate_path: model.crate_path(),
       generics: model.generics(),
       ident,
-      impl_attrs: authored_impl_lints(model.item_attrs()),
+      impl_attrs: impl_lints(model.item_attrs()),
       base_preds: extra_uncond,
       fn_head,
       fn_body,
@@ -436,7 +438,7 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
     if let Some(cfg) = branch_cfg {
       cfgs.push(cfg);
     }
-    let lints = authored_impl_lints(model.item_attrs());
+    let lints = impl_lints(model.item_attrs());
     emit_impl_item(ImplItem {
       outer_cfgs: &cfgs,
       item_attrs: quote!(#[automatically_derived] #lints #bound_lints),
@@ -481,7 +483,7 @@ fn emit_impl(cx: &DefaultCx<'_>, outer_cfgs: &[TokenStream], spec: DefaultBody<'
         }
       }
     };
-    let lints = authored_impl_lints(model.item_attrs());
+    let lints = impl_lints(model.item_attrs());
     cond_bounds.macro_chain_impl(ChainImpl {
       item_cfgs: outer_cfgs,
       crate_path: model.crate_path(),

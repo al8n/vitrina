@@ -13,12 +13,12 @@ use smallvec_1::{Array, SmallVec};
 #[cfg(any(feature = "std", feature = "alloc"))]
 use std::vec::Vec;
 
-/// The list shape: a growable sequence of items, for the method families of the `vec` word.
+/// The list shape: a growable sequence of items, for the method families of the `seq` word.
 ///
 /// It is implemented for `Vec<T>`, for `SmallVec<A>` (feature `smallvec_1`), for
 /// `ArrayVec<T, N>` (feature `arrayvec_0_7`), and for `Option<C>` where `C: Sequence + Default`.
-/// The generated methods of a `vec` field call it by path, so any type that implements it can be
-/// a `vec` field.
+/// The generated methods of a `seq` field call it by path, so any type that implements it can be
+/// a `seq` field.
 ///
 /// The required methods are the ones every list has. A growable list panics where its own
 /// inherent method does: an index past the end for `insert` and `remove`, and for a fixed
@@ -35,7 +35,7 @@ use std::vec::Vec;
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a `vitrina::Sequence`",
   label = "this type is not a sequence",
-  note = "`vec` is written on a field whose type has no `Sequence` impl: remove the word, or implement `vitrina::Sequence` for the type; `Option<C>` implements `Sequence` when `C: Sequence + Default`"
+  note = "`seq` is written on a field whose type has no `Sequence` impl: remove the word, or implement `vitrina::Sequence` for the type; `Option<C>` implements `Sequence` when `C: Sequence + Default`"
 )]
 pub trait Sequence {
   /// The type of an item.
@@ -382,18 +382,18 @@ impl<C: Sequence + Default> Sequence for Option<C> {
   }
 }
 
-/// Accessors exclusive to an optional [`Sequence`], for the rows of the `option_vec` table.
+/// Accessors exclusive to an optional [`Sequence`], for the rows of the `optional(seq)` table.
 ///
 /// Implemented for `Option<C>` whenever `C: Sequence`. Every operation is an associated function
 /// taking `this: &Self` or `this: &mut Self` built on [`as_option`](Self::as_option) and
-/// [`as_option_mut`](Self::as_option_mut), so generated `option_vec` rows forward to a single UFCS
+/// [`as_option_mut`](Self::as_option_mut), so generated `optional(seq)` rows forward to a single UFCS
 /// call, absent (`None`) stays distinct from present-and-empty (`Some(empty)`), and importing this
 /// trait never changes dot-method resolution on `Option<C>` or `&Option<C>` (including when `C:
 /// Copy`).
 #[diagnostic::on_unimplemented(
   message = "`{Self}` is not a `vitrina::OptionalSequence`",
   label = "this type is not an optional sequence",
-  note = "`option_vec` is written on a field whose type has no `OptionalSequence` impl: use `Option<C>` where `C: Sequence`, or implement `vitrina::OptionalSequence` for the type"
+  note = "`optional(seq)` is written on a field whose type has no `OptionalSequence` impl: use `Option<C>` where `C: Sequence`, or implement `vitrina::OptionalSequence` for the type"
 )]
 pub trait OptionalSequence {
   /// The item type of [`Collection`](Self::Collection).

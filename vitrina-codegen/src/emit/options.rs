@@ -10,11 +10,10 @@ use quote::{ToTokens, quote};
 use syn::{ExprPath, Visibility};
 
 use super::{
-  ConditionalBounds, FieldCx, ImplItem, allow_dep_expr, authored_impl_lints, combined_cfgs,
-  copied_bound_lints_under, emit_impl_item, existence_predicates, gated_deprecation_allow,
-  inherited_deprecation,
+  ConditionalBounds, FieldCx, ImplItem, allow_dep_expr, combined_cfgs, copied_bound_lints_under,
+  emit_impl_item, existence_predicates, gated_deprecation_allow, impl_lints, inherited_deprecation,
   method::{Method, Receiver, doc_attrs, method_docs},
-  names::{Registry, default_const_name, default_fn_name, method_ident},
+  names::{Registry, default_const_name, default_fn_name, explicit_method_ident, method_ident},
   predicate_subject, push_unique_tokens, starts_with_attr,
 };
 use crate::{
@@ -53,7 +52,7 @@ impl StructModel {
     let default = field.default()?;
     let stem = super::stem(field, self.shape(), self.fields().len());
     let named = |name: Option<&Ident>, default_name: fn(&str) -> String| match name {
-      Some(name) => Some(name.clone()),
+      Some(name) => Some(explicit_method_ident(name)),
       None => stem
         .as_deref()
         .map(|stem| method_ident(&default_name(stem), proc_macro2::Span::call_site())),
@@ -101,7 +100,10 @@ pub(super) fn emit(
     ));
     let mut attrs = inherited_deprecation(cx.field.attrs(), common.attrs());
     attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
-    let vis = common.vis().unwrap_or(cx.item.vis);
+    let vis = common
+      .vis()
+      .or(cx.field.method_vis())
+      .unwrap_or(cx.item.vis);
     let value = match default.source() {
       DefaultSource::Value(expr) if starts_with_attr(&expr.to_token_stream()) => {
         let stmt = syn::Stmt::Expr(expr.clone(), None);
@@ -142,7 +144,7 @@ pub(super) fn emit(
         push_unique_tokens(&mut outer_cfgs, cfg.clone());
       }
       // The item's generics may relax `?Sized` on the parameter this impl bounds `Sized`.
-      let lints = authored_impl_lints(model.item_attrs());
+      let lints = impl_lints(model.item_attrs());
       let sized_allow = needs_sized_allow.then(|| quote!(#[allow(clippy::needless_maybe_sized)]));
       extra_impls.push(emit_impl_item(ImplItem {
         outer_cfgs: &outer_cfgs,
@@ -181,9 +183,14 @@ pub(super) fn emit(
     let reg_cfgs = combined_cfgs(cx.cfgs(), spec.common().attrs());
     names.take(&name, cx.site(), &reg_cfgs)?;
     let common = spec.common();
-    // The default function is private by default. `vis = …` overrides it.
+    // The default function uses its own visibility, then the field's `vis`, then the type's `vis`,
+    // and is private when none is given.
     let private = Visibility::Inherited;
-    let vis = common.vis().unwrap_or(&private);
+    let vis = common
+      .vis()
+      .or(cx.field.method_vis())
+      .or(model.method_vis())
+      .unwrap_or(&private);
     let const_ref_allow = default.constant().and_then(|c| {
       gated_deprecation_allow(&[
         (&[cx.field.cfgs(), cx.field.attrs()], cx.field.attrs()),
@@ -682,14 +689,14 @@ fn source_match_arm(branch_pred: &TokenStream, source: &DefaultSource) -> TokenS
 
 fn fn_name(cx: &FieldCx<'_>, spec: &DefaultFnSpec) -> Result<Ident, ModelError> {
   match spec.common().name() {
-    Some(name) => Ok(name.clone()),
+    Some(name) => Ok(explicit_method_ident(name)),
     None => Ok(method_ident(&default_fn_name(cx.stem()?), cx.span())),
   }
 }
 
 fn const_name(cx: &FieldCx<'_>, spec: &DefaultConstSpec) -> Result<Ident, ModelError> {
   match spec.common().name() {
-    Some(name) => Ok(name.clone()),
+    Some(name) => Ok(explicit_method_ident(name)),
     None => Ok(method_ident(&default_const_name(cx.stem()?), cx.span())),
   }
 }

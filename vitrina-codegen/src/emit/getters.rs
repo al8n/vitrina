@@ -11,9 +11,9 @@
 //! - **The trait path, in a `const fn`.** The viewer is called by path,
 //!   `<<F as ConstViewable>::Viewer>::view(&<F as ConstViewable>::VIEWER, &self.x)`, and never has a
 //!   clause: a clause on `F` would stop the projection from normalising.
-//! - **`option` shape.** `x_ref()` and `x_ref_mut()` are on by default and are `const fn`s through
-//!   `Option::as_ref` and `Option::as_mut`, which work for every inner type. `x()` and `x_mut()`
-//!   keep the trait path, since `Option::as_deref` is not `const`.
+//! - **`option` shape.** `x_ref()` is on by default, and `x_ref()` and opt-in `x_ref_mut()` are
+//!   `const fn`s through `Option::as_ref` and `Option::as_mut`, which work for every inner type.
+//!   `x()` and `x_mut()` keep the trait path, since `Option::as_deref` is not `const`.
 
 use proc_macro2::TokenStream;
 use quote::{ToTokens, quote};
@@ -22,7 +22,7 @@ use syn::{Path, Type};
 use super::{
   FieldCx, borrow_target, combined_cfgs, inherited_deprecation,
   method::{Method, Receiver, method_docs},
-  names::{Registry, Role, into_name, method_ident},
+  names::{Registry, Role, explicit_method_ident, into_name, method_ident},
   predicate_subject,
 };
 use crate::{
@@ -151,11 +151,11 @@ fn view_role(
       // A stated inner type leaves `Inner<F>` out of the signature, which would have checked that
       // the field is an `Option`, so the body asserts it.
       let (inner, assertion) = match cx.field.shape() {
-        FieldShape::Option(shape) => match shape.inner() {
+        FieldShape::Optional(shape) => match shape.inner() {
           Some(inner) => (borrow_target(c, inner), assert_optional(c, ty)),
-          None => (quote!(#c::Inner<#ty>), TokenStream::new()),
+          None => (cx.projection("Inner"), TokenStream::new()),
         },
-        _ => (quote!(#c::Inner<#ty>), TokenStream::new()),
+        _ => (cx.projection("Inner"), TokenStream::new()),
       };
       if write {
         let call = cx.ref_body(true, |place| quote!(::core::option::Option::as_mut(#place)));
@@ -189,12 +189,12 @@ fn view_role(
         extra_attrs.push(quote!(#[allow(clippy::unnecessary_unwrap)]));
         (
           quote!(::core::option::Option<#pinned_ty>),
-          cx.match_option_body(write, func, assert_optional(c, ty)),
+          cx.match_option_body(write, func, constness, assert_optional(c, ty)),
         )
       } else {
         (
           quote!(#pinned_ty),
-          cx.ref_body(write, |place| quote!(#func(#place))),
+          cx.ref_body(write, |place| func.emit_call(c, place, constness)),
         )
       }
     }
@@ -203,7 +203,7 @@ fn view_role(
   let label = cx.stem.as_deref().unwrap_or("this field");
   let summary = summary(role, &resolved, label);
   let name = match (common.name(), common.rename()) {
-    (Some(name), _) | (None, Some(name)) => name.clone(),
+    (Some(name), _) | (None, Some(name)) => explicit_method_ident(name),
     (None, None) => method_ident(&role.default_name(cx.stem()?), cx.span()),
   };
 
@@ -234,7 +234,7 @@ fn into(
 ) -> Result<(), ModelError> {
   let ty = cx.ty();
   let name = match (common.name(), common.rename()) {
-    (Some(name), _) | (None, Some(name)) => name.clone(),
+    (Some(name), _) | (None, Some(name)) => explicit_method_ident(name),
     (None, None) => method_ident(&into_name(cx.stem()?), cx.span()),
   };
   let label = cx.stem.as_deref().unwrap_or("this field");

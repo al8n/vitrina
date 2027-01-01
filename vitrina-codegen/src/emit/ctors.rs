@@ -29,7 +29,7 @@ mod inline;
 mod inputs;
 
 use proc_macro2::{Ident, Span, TokenStream};
-use quote::{ToTokens, quote};
+use quote::{ToTokens, quote, quote_spanned};
 use syn::Type;
 
 use self::{
@@ -37,12 +37,11 @@ use self::{
   inputs::{Inputs, Strategy, missing_ordinary_presence},
 };
 use super::{
-  ChainMethod, ConditionalBounds, FieldCx, ImplItem, Presence, authored_impl_lints, cfg_any,
-  cfg_call_arg, emit_impl_item, evaluation_attrs, existence_cfgs, input_sized_bounds_of,
-  is_builtin,
+  ChainMethod, ConditionalBounds, FieldCx, ImplItem, Presence, cfg_any, cfg_call_arg,
+  emit_impl_item, evaluation_attrs, existence_cfgs, impl_lints, input_sized_bounds_of, is_builtin,
   lifetimes::{Elision, Single, fill_elided, holds_type_macro},
   method::{Method, Receiver},
-  names::{Registry, unraw},
+  names::{Registry, explicit_method_ident, unraw},
   options, predicate_subject, presence, push_unique_tokens, starts_with_attr,
 };
 
@@ -231,8 +230,9 @@ fn emit_one(
   let ctor_site = Site::item().with_entry(EntrySite::new("new", ctor_index));
   let common = ctor.common();
   let constness = common.constness().unwrap_or(false);
+  let ctor_name = explicit_method_ident(ctor.name());
   let ctor_cfgs = existence_cfgs(&[common.attrs()]);
-  names.take(ctor.name(), ctor_site.clone(), &ctor_cfgs)?;
+  names.take(&ctor_name, ctor_site.clone(), &ctor_cfgs)?;
   let ctor_bounds: Vec<TokenStream> = common
     .bounds()
     .iter()
@@ -349,21 +349,32 @@ fn emit_one(
       let param_ty = &input.param_ty;
       match conversion {
         Conversion::None => {
-          own_field_shorthand = !builds_in_helper && !inline && field.rename().is_none();
+          own_field_shorthand = !builds_in_helper
+            && !inline
+            && field.rename().is_none()
+            && matches!(field.ident(), FieldIdent::Named(name) if name == binding);
           quote!(#binding)
         }
         Conversion::Into => quote!(::core::convert::Into::into(#binding)),
         Conversion::Fn(fn_conv) => {
           let func = fn_conv.func();
+          let c = model.crate_path();
           if inline {
-            let call = inline_ctor.callee(quote!(#func), ty, cfgs);
+            let call = inline_ctor.callee(func.inline_callee_tokens(), ty, cfgs);
+            let invoke = if !constness && func.is_closure() {
+              quote_spanned!(func.span() => #c::__private::apply(#call!(), #binding))
+            } else if func.plain_path().is_some() {
+              quote!(#call!()(#binding))
+            } else {
+              quote_spanned!(func.span() => #call!()(#binding))
+            };
             if fn_conv.fallible() {
               if ctor.error().is_none() {
                 return Err(ModelError::new(cx.site(), Rule::TryOutsideTryNew));
               }
               if constness {
                 quote!({
-                  let __vitrina_value: #call!(ty) = match #call!()(#binding) {
+                  let __vitrina_value: #call!(ty) = match #invoke {
                     ::core::result::Result::Ok(__vitrina_value) => __vitrina_value,
                     ::core::result::Result::Err(__vitrina_err) => {
                       return ::core::result::Result::Err(__vitrina_err);
@@ -373,13 +384,13 @@ fn emit_one(
                 })
               } else {
                 quote!({
-                  let __vitrina_value: #call!(ty) = #call!()(#binding)?;
+                  let __vitrina_value: #call!(ty) = #invoke?;
                   __vitrina_value
                 })
               }
             } else {
               quote!({
-                let __vitrina_value: #call!(ty) = #call!()(#binding);
+                let __vitrina_value: #call!(ty) = #invoke;
                 __vitrina_value
               })
             }
@@ -391,9 +402,10 @@ fn emit_one(
                 // A `const` constructor cannot call `From::from`, so its conversion must return the
                 // constructor's error exactly. Its `Ok(…)` coerces the value to the field type. At
                 // runtime the typed local performs that coercion before the callable is dropped.
+                let call = func.emit_call(c, quote!(__vitrina_value), constness);
                 let body = if constness {
                   quote! {
-                    let __vitrina_value = match #func(__vitrina_value) {
+                    let __vitrina_value = match #call {
                       ::core::result::Result::Ok(__vitrina_value) => __vitrina_value,
                       ::core::result::Result::Err(__vitrina_err) => {
                         return ::core::result::Result::Err(__vitrina_err);
@@ -403,7 +415,7 @@ fn emit_one(
                   }
                 } else {
                   quote! {
-                    let __vitrina_value: #ty = #func(__vitrina_value)?;
+                    let __vitrina_value: #ty = #call?;
                     ::core::result::Result::Ok(__vitrina_value)
                   }
                 };
@@ -472,7 +484,7 @@ fn emit_one(
               },
               quote!(#(#h_params),*),
               helper_ret(ty),
-              quote!(#func(__vitrina_value)),
+              func.emit_call(c, quote!(__vitrina_value), constness),
               None,
             );
             quote!(Self::#helper(#(#c_args),*))
@@ -690,13 +702,13 @@ fn emit_one(
     None => vec!["Creates a new instance.".to_owned()],
   };
 
-  let attrs: Vec<TokenStream> = common
-    .attrs()
-    .iter()
-    .map(ToTokens::to_token_stream)
-    .collect();
+  let mut attrs: Vec<TokenStream> = Vec::new();
+  if params.len() > 7 {
+    attrs.push(quote!(#[allow(clippy::too_many_arguments)]));
+  }
+  attrs.extend(common.attrs().iter().map(ToTokens::to_token_stream));
 
-  let vis = common.vis().unwrap_or(model.vis());
+  let vis = common.vis().or(model.method_vis()).unwrap_or(model.vis());
   let params_tokens = quote!(#(#params),*);
   let mut inline_methods = Vec::new();
   let mut inline_impls = Vec::new();
@@ -712,7 +724,7 @@ fn emit_one(
       attrs,
       vis,
       constness,
-      name: ctor.name().clone(),
+      name: ctor_name.clone(),
       generics: TokenStream::new(),
       receiver: Receiver::None,
       params: params_tokens,
@@ -737,7 +749,7 @@ fn emit_one(
         attrs: attrs.clone(),
         vis,
         constness,
-        name: ctor.name().clone(),
+        name: ctor_name.clone(),
         generics: TokenStream::new(),
         receiver: Receiver::None,
         params: params_tokens.clone(),
@@ -754,7 +766,7 @@ fn emit_one(
   } else {
     let doc_attrs = super::method::doc_attrs(&docs);
     let const_kw = constness.then(|| quote!(const));
-    let name = ctor.name();
+    let name = &ctor_name;
     let fn_head = quote! {
       #doc_attrs
       #(#attrs)*
@@ -768,7 +780,7 @@ fn emit_one(
       crate_path: model.crate_path(),
       generics: model.generics(),
       ident: target_ident,
-      impl_attrs: authored_impl_lints(model.item_attrs()),
+      impl_attrs: impl_lints(model.item_attrs()),
       base_preds: &ctor_bounds,
       fn_head,
       fn_body,
@@ -783,7 +795,7 @@ fn emit_one(
     let inherent = (!inline_methods.is_empty()).then(|| {
       emit_impl_item(ImplItem {
         outer_cfgs: item_cfgs,
-        item_attrs: authored_impl_lints(model.item_attrs()),
+        item_attrs: impl_lints(model.item_attrs()),
         crate_path: model.crate_path(),
         generics: model.generics(),
         extra_impl_lt: None,
@@ -842,7 +854,7 @@ fn param_names(
       for cfg in own_cfgs {
         push_unique_tokens(&mut guard_cfgs, cfg.clone());
       }
-      let ctor_name = ctor.name();
+      let ctor_name = explicit_method_ident(ctor.name());
       extra_impls.push(guard(
         item_cfgs,
         ctor_cfgs,
@@ -866,18 +878,19 @@ fn param_names(
   }
   let args_site = Site::item().with_entry(EntrySite::new("new", ctor_index).with_option("args"));
   for arg in ctor.args() {
-    check(arg.name(), args_site.clone(), &[])?;
+    let arg_ident = explicit_method_ident(arg.name());
+    check(&arg_ident, args_site.clone(), &[])?;
   }
   Ok(names)
 }
 
-/// The name of a field's constructor parameter: its `rename` or its own name as written, with its
-/// span and raw spelling, so `r#type` and `type_`, or `r#gen` and `gen_`, stay apart. A newtype's
-/// field is `inner`. No keyword is rewritten.
+/// The name of a field's constructor parameter: its `rename` or its own name, preserving raw
+/// identifiers (`r#type`, `r#gen`) and appending `_` to any non-raw edition 2024 keyword. A
+/// newtype's field is `inner`.
 fn param_ident(cx: &FieldCx<'_>) -> Result<Ident, ModelError> {
   match (cx.field.rename(), cx.field.ident()) {
-    (Some(rename), _) => Ok(rename.clone()),
-    (None, FieldIdent::Named(name)) => Ok(name.clone()),
+    (Some(rename), _) => Ok(explicit_method_ident(rename)),
+    (None, FieldIdent::Named(name)) => Ok(explicit_method_ident(name)),
     (None, FieldIdent::Index(_)) => Ok(Ident::new(cx.stem()?, cx.span())),
   }
 }
@@ -989,7 +1002,7 @@ fn emit_ctor_helper(
       crate_path: ctor_cx.model.crate_path(),
       generics: ctor_cx.model.generics(),
       ident: ctor_cx.target_ident,
-      impl_attrs: authored_impl_lints(ctor_cx.model.item_attrs()),
+      impl_attrs: impl_lints(ctor_cx.model.item_attrs()),
       base_preds: ctor_bounds,
       fn_head,
       fn_body,

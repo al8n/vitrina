@@ -1,4 +1,4 @@
-//! The `map` and `members` tables: the rows of a field with either word.
+//! The `map`, `set`, and optional-collection tables: the rows of a field with those words.
 //!
 //! Every body calls the shape trait by path, `<F as Mapping>::insert(&mut self.x, …)`. A lookup
 //! takes the borrowed form of the key or member as a parameter of its own, `__VitrinaI: ?Sized`,
@@ -31,15 +31,15 @@ use super::{
   FieldCx,
   lifetimes::may_hide_lifetime,
   method::Receiver,
-  names::{Registry, method_ident, unraw},
+  names::{Registry, explicit_method_ident, method_ident, unraw},
   predicate_subject, push_unique_tokens,
   setters::{Built, finish, push_must_use},
 };
 use crate::{
   EntrySite, ModelError, Rule,
   model::{
-    CommonOptions, FieldShape, GeneratedParam, MapRow, MapShape, OptionCollection, OptionMapRow,
-    OptionSetRow, OptionVecRow, SetRow, SetShape,
+    CommonOptions, FieldShape, GeneratedParam, MapRow, MapShape, OptionalCollection,
+    OptionalMapRow, OptionalSeqRow, OptionalSetRow, SetRow, SetShape,
   },
 };
 
@@ -94,9 +94,7 @@ struct Slot {
 impl Slot {
   fn new(cx: &FieldCx<'_>, stated: Option<&Type>, item: SlotName) -> Self {
     let c = cx.item.crate_path;
-    let field = cx.ty();
-    let alias = Ident::new(item.item(), Span::call_site());
-    let projection = quote!(#c::#alias<#field>);
+    let projection = cx.projection(item.item());
     let context = match item {
       SlotName::Key => quote!(#c::__private::KeyCtx<Self>),
       SlotName::Value => quote!(#c::__private::ValueCtx<Self>),
@@ -463,8 +461,8 @@ fn tokens_name_bound_lifetime(tokens: TokenStream, bound: &[Ident]) -> bool {
   false
 }
 
-/// Emits every enabled row of a merged field's `map`, `members`, `option_vec`, `option_map` and
-/// `option_members` tables.
+/// Emits every enabled row of a merged field's `map`, `set`, `optional(seq)`, `optional(map)` and
+/// `optional(set)` tables.
 pub(super) fn emit(
   cx: &FieldCx<'_>,
   names: &mut Registry,
@@ -472,13 +470,13 @@ pub(super) fn emit(
 ) -> Result<(), ModelError> {
   match cx.field.shape() {
     FieldShape::Map(shape) => map_rows(cx, names, out, shape)?,
-    FieldShape::Members(shape) => members_rows(cx, names, out, shape)?,
-    FieldShape::Plain | FieldShape::Option(_) | FieldShape::Vec(_) => {}
+    FieldShape::Set(shape) => set_rows(cx, names, out, shape)?,
+    FieldShape::Plain | FieldShape::Optional(_) | FieldShape::Seq(_) => {}
   }
-  match cx.field.option_collection() {
-    Some(OptionCollection::Vec) => option_vec_rows(cx, names, out)?,
-    Some(OptionCollection::Map) => option_map_rows(cx, names, out)?,
-    Some(OptionCollection::Members) => option_members_rows(cx, names, out)?,
+  match cx.field.optional_collection() {
+    Some(OptionalCollection::Seq) => optional_seq_rows(cx, names, out)?,
+    Some(OptionalCollection::Map) => optional_map_rows(cx, names, out)?,
+    Some(OptionalCollection::Set) => optional_set_rows(cx, names, out)?,
     None => {}
   }
   Ok(())
@@ -606,9 +604,9 @@ fn map_rows(
       MapRow::With => {
         push_must_use(common, &mut extra_attrs);
         predicates.extend(mapping.clone());
-        let call = cx.mutate_stmt(
-          |place| quote!(<#ty as #c::Mapping>::insert(#place, __vitrina_key, __vitrina_value);),
-        );
+        let call = cx.mutate_stmt(|place| {
+          quote!(let _ = <#ty as #c::Mapping>::insert(#place, __vitrina_key, __vitrina_value);)
+        });
         (
           Receiver::MutValue,
           quote!(__vitrina_key: #key, __vitrina_value: #value),
@@ -705,8 +703,8 @@ fn map_rows(
   Ok(())
 }
 
-/// Emits every enabled row of a field's `members` table.
-fn members_rows(
+/// Emits every enabled row of a field's `set` table.
+fn set_rows(
   cx: &FieldCx<'_>,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
@@ -726,14 +724,14 @@ fn members_rows(
   let set_lookup = quote!(#c::SetLookup<#item>);
 
   let label = cx.stem.as_deref().unwrap_or("this field");
-  let table = cx.field.families().members();
+  let table = cx.field.families().set();
   for &row in SetRow::ALL {
     let spec = table.row(row);
     if spec.enabled() != Some(true) {
       continue;
     }
     let common = spec.common();
-    let name = row_name(cx, common, "members", |stem| {
+    let name = row_name(cx, common, "set", |stem| {
       row.method_name(stem, singular.as_deref())
     })?;
 
@@ -791,8 +789,8 @@ fn members_rows(
       SetRow::With => {
         push_must_use(common, &mut extra_attrs);
         predicates.extend(set.clone());
-        let call =
-          cx.mutate_stmt(|place| quote!(<#ty as #c::Set>::insert(#place, __vitrina_member);));
+        let call = cx
+          .mutate_stmt(|place| quote!(let _ = <#ty as #c::Set>::insert(#place, __vitrina_member);));
         (
           Receiver::MutValue,
           quote!(__vitrina_member: #member),
@@ -878,12 +876,12 @@ fn members_rows(
 /// Which optional-collection trait is being emitted.
 #[derive(Clone, Copy)]
 enum OptKind {
-  Vec,
+  Seq,
   Map,
-  Members,
+  Set,
 }
 
-/// Unified row tag across `OptionVecRow`, `OptionMapRow` and `OptionSetRow`.
+/// Unified row tag across `OptionalSeqRow`, `OptionalMapRow` and `OptionalSetRow`.
 #[derive(Clone, Copy)]
 enum OptRow {
   Map,
@@ -904,41 +902,41 @@ enum OptRow {
   SetNone,
 }
 
-/// Emits every enabled row of a field's `option_vec` table.
-fn option_vec_rows(
+/// Emits every enabled row of a field's `optional(seq)` table.
+fn optional_seq_rows(
   cx: &FieldCx<'_>,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
 ) -> Result<(), ModelError> {
-  let table = cx.field.families().option_vec();
-  for &row in OptionVecRow::ALL {
+  let table = cx.field.families().optional_seq();
+  for &row in OptionalSeqRow::ALL {
     let spec = table.row(row);
     if spec.enabled() != Some(true) {
       continue;
     }
     let kind_row = match row {
-      OptionVecRow::Map => OptRow::Map,
-      OptionVecRow::MapOr => OptRow::MapOr,
-      OptionVecRow::MapOrElse => OptRow::MapOrElse,
-      OptionVecRow::IsSomeAnd => OptRow::IsSomeAnd,
-      OptionVecRow::IsNoneOr => OptRow::IsNoneOr,
-      OptionVecRow::MapMut => OptRow::MapMut,
-      OptionVecRow::MapEach => OptRow::MapEach,
-      OptionVecRow::MapInto => OptRow::MapInto,
-      OptionVecRow::OrEmpty => OptRow::OrEmpty,
-      OptionVecRow::AsDeref => OptRow::AsDeref,
-      OptionVecRow::AsDerefMut => OptRow::AsDerefMut,
-      OptionVecRow::OrInsertDefault => OptRow::OrInsertDefault,
-      OptionVecRow::OrInsertWith => OptRow::OrInsertWith,
-      OptionVecRow::IsNoneOrEmpty => OptRow::IsNoneOrEmpty,
-      OptionVecRow::Replace => OptRow::Replace,
-      OptionVecRow::SetNone => OptRow::SetNone,
+      OptionalSeqRow::Map => OptRow::Map,
+      OptionalSeqRow::MapOr => OptRow::MapOr,
+      OptionalSeqRow::MapOrElse => OptRow::MapOrElse,
+      OptionalSeqRow::IsSomeAnd => OptRow::IsSomeAnd,
+      OptionalSeqRow::IsNoneOr => OptRow::IsNoneOr,
+      OptionalSeqRow::MapMut => OptRow::MapMut,
+      OptionalSeqRow::MapEach => OptRow::MapEach,
+      OptionalSeqRow::MapInto => OptRow::MapInto,
+      OptionalSeqRow::OrEmpty => OptRow::OrEmpty,
+      OptionalSeqRow::AsDeref => OptRow::AsDeref,
+      OptionalSeqRow::AsDerefMut => OptRow::AsDerefMut,
+      OptionalSeqRow::OrInsertDefault => OptRow::OrInsertDefault,
+      OptionalSeqRow::OrInsertWith => OptRow::OrInsertWith,
+      OptionalSeqRow::IsNoneOrEmpty => OptRow::IsNoneOrEmpty,
+      OptionalSeqRow::Replace => OptRow::Replace,
+      OptionalSeqRow::SetNone => OptRow::SetNone,
     };
     emit_option_row(
       cx,
       names,
       out,
-      OptKind::Vec,
+      OptKind::Seq,
       kind_row,
       spec.common(),
       |stem| row.method_name(stem),
@@ -947,34 +945,34 @@ fn option_vec_rows(
   Ok(())
 }
 
-/// Emits every enabled row of a field's `option_map` table.
-fn option_map_rows(
+/// Emits every enabled row of a field's `optional(map)` table.
+fn optional_map_rows(
   cx: &FieldCx<'_>,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
 ) -> Result<(), ModelError> {
-  let table = cx.field.families().option_map();
-  for &row in OptionMapRow::ALL {
+  let table = cx.field.families().optional_map();
+  for &row in OptionalMapRow::ALL {
     let spec = table.row(row);
     if spec.enabled() != Some(true) {
       continue;
     }
     let kind_row = match row {
-      OptionMapRow::Map => OptRow::Map,
-      OptionMapRow::MapOr => OptRow::MapOr,
-      OptionMapRow::MapOrElse => OptRow::MapOrElse,
-      OptionMapRow::IsSomeAnd => OptRow::IsSomeAnd,
-      OptionMapRow::IsNoneOr => OptRow::IsNoneOr,
-      OptionMapRow::MapMut => OptRow::MapMut,
-      OptionMapRow::MapEach => OptRow::MapEach,
-      OptionMapRow::MapInto => OptRow::MapInto,
-      OptionMapRow::AsDeref => OptRow::AsDeref,
-      OptionMapRow::AsDerefMut => OptRow::AsDerefMut,
-      OptionMapRow::OrInsertDefault => OptRow::OrInsertDefault,
-      OptionMapRow::OrInsertWith => OptRow::OrInsertWith,
-      OptionMapRow::IsNoneOrEmpty => OptRow::IsNoneOrEmpty,
-      OptionMapRow::Replace => OptRow::Replace,
-      OptionMapRow::SetNone => OptRow::SetNone,
+      OptionalMapRow::Map => OptRow::Map,
+      OptionalMapRow::MapOr => OptRow::MapOr,
+      OptionalMapRow::MapOrElse => OptRow::MapOrElse,
+      OptionalMapRow::IsSomeAnd => OptRow::IsSomeAnd,
+      OptionalMapRow::IsNoneOr => OptRow::IsNoneOr,
+      OptionalMapRow::MapMut => OptRow::MapMut,
+      OptionalMapRow::MapEach => OptRow::MapEach,
+      OptionalMapRow::MapInto => OptRow::MapInto,
+      OptionalMapRow::AsDeref => OptRow::AsDeref,
+      OptionalMapRow::AsDerefMut => OptRow::AsDerefMut,
+      OptionalMapRow::OrInsertDefault => OptRow::OrInsertDefault,
+      OptionalMapRow::OrInsertWith => OptRow::OrInsertWith,
+      OptionalMapRow::IsNoneOrEmpty => OptRow::IsNoneOrEmpty,
+      OptionalMapRow::Replace => OptRow::Replace,
+      OptionalMapRow::SetNone => OptRow::SetNone,
     };
     emit_option_row(
       cx,
@@ -989,39 +987,39 @@ fn option_map_rows(
   Ok(())
 }
 
-/// Emits every enabled row of a field's `option_members` table.
-fn option_members_rows(
+/// Emits every enabled row of a field's `optional(set)` table.
+fn optional_set_rows(
   cx: &FieldCx<'_>,
   names: &mut Registry,
   out: &mut Vec<TokenStream>,
 ) -> Result<(), ModelError> {
-  let table = cx.field.families().option_members();
-  for &row in OptionSetRow::ALL {
+  let table = cx.field.families().optional_set();
+  for &row in OptionalSetRow::ALL {
     let spec = table.row(row);
     if spec.enabled() != Some(true) {
       continue;
     }
     let kind_row = match row {
-      OptionSetRow::Map => OptRow::Map,
-      OptionSetRow::MapOr => OptRow::MapOr,
-      OptionSetRow::MapOrElse => OptRow::MapOrElse,
-      OptionSetRow::IsSomeAnd => OptRow::IsSomeAnd,
-      OptionSetRow::IsNoneOr => OptRow::IsNoneOr,
-      OptionSetRow::MapMut => OptRow::MapMut,
-      OptionSetRow::MapInto => OptRow::MapInto,
-      OptionSetRow::AsDeref => OptRow::AsDeref,
-      OptionSetRow::AsDerefMut => OptRow::AsDerefMut,
-      OptionSetRow::OrInsertDefault => OptRow::OrInsertDefault,
-      OptionSetRow::OrInsertWith => OptRow::OrInsertWith,
-      OptionSetRow::IsNoneOrEmpty => OptRow::IsNoneOrEmpty,
-      OptionSetRow::Replace => OptRow::Replace,
-      OptionSetRow::SetNone => OptRow::SetNone,
+      OptionalSetRow::Map => OptRow::Map,
+      OptionalSetRow::MapOr => OptRow::MapOr,
+      OptionalSetRow::MapOrElse => OptRow::MapOrElse,
+      OptionalSetRow::IsSomeAnd => OptRow::IsSomeAnd,
+      OptionalSetRow::IsNoneOr => OptRow::IsNoneOr,
+      OptionalSetRow::MapMut => OptRow::MapMut,
+      OptionalSetRow::MapInto => OptRow::MapInto,
+      OptionalSetRow::AsDeref => OptRow::AsDeref,
+      OptionalSetRow::AsDerefMut => OptRow::AsDerefMut,
+      OptionalSetRow::OrInsertDefault => OptRow::OrInsertDefault,
+      OptionalSetRow::OrInsertWith => OptRow::OrInsertWith,
+      OptionalSetRow::IsNoneOrEmpty => OptRow::IsNoneOrEmpty,
+      OptionalSetRow::Replace => OptRow::Replace,
+      OptionalSetRow::SetNone => OptRow::SetNone,
     };
     emit_option_row(
       cx,
       names,
       out,
-      OptKind::Members,
+      OptKind::Set,
       kind_row,
       spec.common(),
       |stem| row.method_name(stem),
@@ -1030,7 +1028,8 @@ fn option_members_rows(
   Ok(())
 }
 
-/// Emits one row of `option_vec`, `option_map` or `option_members` as a thin UFCS forwarding call.
+/// Emits one row of `optional(seq)`, `optional(map)` or `optional(set)` as a thin UFCS forwarding
+/// call.
 ///
 /// Fields that name an item parameter (`cx.field.names_item_param(cx.item.generics)`) bound and
 /// project through the private `Optional{Sequence,Mapping,Set}Ops` bridge instead of repeating
@@ -1057,7 +1056,7 @@ fn emit_option_row(
   let need_sizing_witness = !field_generic && item_generic;
   let label = cx.stem.as_deref().unwrap_or("this field");
   let name = match common.rename() {
-    Some(rename) => rename.clone(),
+    Some(rename) => explicit_method_ident(rename),
     None => method_ident(&default_name(cx.stem()?), cx.span()),
   };
 
@@ -1065,7 +1064,7 @@ fn emit_option_row(
   let target_subject = predicate_subject(ty);
   let (trait_path, col, item_ty, key_ty, value_ty, member_ty) = if field_generic {
     let (trait_path, col) = match kind {
-      OptKind::Vec => (
+      OptKind::Seq => (
         quote!(#c::__private::OptionalSequenceOps),
         quote!(#c::__private::OptionalSequenceCol<#ty>),
       ),
@@ -1073,7 +1072,7 @@ fn emit_option_row(
         quote!(#c::__private::OptionalMappingOps),
         quote!(#c::__private::OptionalMappingCol<#ty>),
       ),
-      OptKind::Members => (
+      OptKind::Set => (
         quote!(#c::__private::OptionalSetOps),
         quote!(#c::__private::OptionalSetCol<#ty>),
       ),
@@ -1088,9 +1087,9 @@ fn emit_option_row(
     )
   } else {
     let trait_path = match kind {
-      OptKind::Vec => quote!(#c::OptionalSequence),
+      OptKind::Seq => quote!(#c::OptionalSequence),
       OptKind::Map => quote!(#c::OptionalMapping),
-      OptKind::Members => quote!(#c::OptionalSet),
+      OptKind::Set => quote!(#c::OptionalSet),
     };
     (
       trait_path.clone(),
@@ -1215,7 +1214,7 @@ fn emit_option_row(
     OptRow::MapEach => {
       generics = quote!(<#f_param>);
       match kind {
-        OptKind::Vec => {
+        OptKind::Seq => {
           predicates.push(quote!(#f_param: ::core::ops::FnMut(&mut #item_ty)));
         }
         OptKind::Map => {
@@ -1223,7 +1222,7 @@ fn emit_option_row(
             #f_param: ::core::ops::FnMut(&#key_ty, &mut #value_ty)
           ));
         }
-        OptKind::Members => unreachable!("`option_members` has no `map_each` row"),
+        OptKind::Set => unreachable!("`optional(set)` has no `map_each` row"),
       }
       let call =
         cx.mutate_stmt(|place| quote!(<#target_ty as #trait_path>::map_each(#place, __vitrina_f);));
@@ -1243,7 +1242,7 @@ fn emit_option_row(
     OptRow::MapInto => {
       generics = quote!(<#lt, #b_param, #u_param, #f_param>);
       let call = match kind {
-        OptKind::Vec => {
+        OptKind::Seq => {
           predicates.push(quote!(#col: #lt));
           predicates.push(quote!(#item_ty: #lt));
           predicates.push(quote!(
@@ -1269,7 +1268,7 @@ fn emit_option_row(
             |place| quote!(<#target_ty as #iter_trait>::map_into(#place, __vitrina_f)),
           )
         }
-        OptKind::Members => {
+        OptKind::Set => {
           let iter_trait = quote!(
             #c::__private::OptionalSetIter<#lt, #member_ty>
           );
@@ -1312,7 +1311,7 @@ fn emit_option_row(
     }
     OptRow::AsDeref => {
       let ret = match kind {
-        OptKind::Vec => {
+        OptKind::Seq => {
           if need_sizing_witness {
             predicates.push(quote!(
               #c::__private::Via<#item_ty, (Self,)>: ::core::marker::Sized
@@ -1320,7 +1319,7 @@ fn emit_option_row(
           }
           quote!(-> ::core::option::Option<&[#item_ty]>)
         }
-        OptKind::Map | OptKind::Members => quote!(-> ::core::option::Option<&#col>),
+        OptKind::Map | OptKind::Set => quote!(-> ::core::option::Option<&#col>),
       };
       (
         Receiver::Ref,
@@ -1335,7 +1334,7 @@ fn emit_option_row(
     }
     OptRow::AsDerefMut => {
       let ret = match kind {
-        OptKind::Vec => {
+        OptKind::Seq => {
           if need_sizing_witness {
             predicates.push(quote!(
               #c::__private::Via<#item_ty, (Self,)>: ::core::marker::Sized
@@ -1343,7 +1342,7 @@ fn emit_option_row(
           }
           quote!(-> ::core::option::Option<&mut [#item_ty]>)
         }
-        OptKind::Map | OptKind::Members => quote!(-> ::core::option::Option<&mut #col>),
+        OptKind::Map | OptKind::Set => quote!(-> ::core::option::Option<&mut #col>),
       };
       (
         Receiver::Mut,
@@ -1364,9 +1363,9 @@ fn emit_option_row(
           quote!(#c::__private::Via<#col, (Self,)>)
         };
         let default_trait = match kind {
-          OptKind::Vec => quote!(#c::__private::OptionalSequenceDefault<#default_col>),
+          OptKind::Seq => quote!(#c::__private::OptionalSequenceDefault<#default_col>),
           OptKind::Map => quote!(#c::__private::OptionalMappingDefault<#default_col>),
-          OptKind::Members => quote!(#c::__private::OptionalSetDefault<#default_col>),
+          OptKind::Set => quote!(#c::__private::OptionalSetDefault<#default_col>),
         };
         predicates.push(quote!(#target_subject: #default_trait));
         cx.ref_body(
@@ -1482,7 +1481,7 @@ fn row_name(
   default: impl FnOnce(&str) -> Option<String>,
 ) -> Result<Ident, ModelError> {
   if let Some(rename) = common.rename() {
-    return Ok(rename.clone());
+    return Ok(explicit_method_ident(rename));
   }
   let default = default(cx.stem()?).ok_or_else(|| {
     ModelError::new(

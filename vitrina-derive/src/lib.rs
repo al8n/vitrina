@@ -23,7 +23,7 @@ use vitrina_codegen::ItemModel;
 /// use vitrina::View;
 ///
 /// #[derive(View)]
-/// #[view(new, set)]
+/// #[view(new, setter)]
 /// pub struct Server {
 ///   port: u16,
 ///   name: String,
@@ -40,7 +40,7 @@ use vitrina_codegen::ItemModel;
 /// equivalent to `#[view()]`.
 ///
 /// - **Words.** Each word is the name of a family of methods: `get`, `ref`, `mut`, `ref_mut`,
-///   `into`, `set`, `with`, `clear`, `update`, `maybe_set`, `maybe_with`, `without`, `take`,
+///   `into`, `setter`, `with`, `clear`, `update`, `maybe_set`, `maybe_with`, `without`, `take`,
 ///   `replace`, `toggle`, `set_if` and `with_if` on a field; `is`, `unwrap` and `try_unwrap` on a
 ///   variant; and `skip`, `new`, `try_new` and `default`. Keywords are words too: `ref`, `mut`,
 ///   `fn`, `try`.
@@ -50,13 +50,28 @@ use vitrina_codegen::ItemModel;
 ///   or a variant's own entry merges into them option by option: a flag is switched off with `=
 ///   false`, as in `get(const = false)`; `attrs` and `bound` append; every other option replaces
 ///   the inherited one. A named entry inherits only the visibility. `skip` switches every family
-///   off for a field, and `skip(set, with)` only those named.
-/// - **Values.** A name, a path, a type or a where-predicate is written bare or quoted: `name = x`
-///   or `name = "x"`, `type = &[u8]` or `type = "&[u8]"`. An expression appears only in `value =
-///   …`, where a string literal is a string: `default(value = "abc")`.
+///   off for a field, and `skip(setter, with)` only those named.
+/// - **Values.** Every option value follows three rules:
+///   - **Short and long:** `word = value` is `word(...)` with its main option alone (`default = 8`
+///     is `default(value = 8)`, `init = 8` is `init(value = 8)`).
+///   - **Functions and values (`default`, `init`, `fn`):** a quoted string is read as a path
+///     (`default = "make_id"`, `default(value = "make_id")`, `init = "make_id"`, and
+///     `init(value = "make_id")` call `make_id()`; `fn = "String::len"` names the function). An
+///     unquoted value is an expression (`default = 8`, `init = Id::new(7)`, `fn = String::len`,
+///     `fn = |v: &String| v.len()`). Text values in `default` or `init` take an expression such as
+///     `String::from("hello")`, because a bare string literal is a path; an unquoted function name
+///     in `default` or `init` is the function value itself and not a call (write `"make_id"` or
+///     `make_id()`); and closures should name their argument types (`|v: &String| …`).
+///   - **Types, modules, visibilities, names, bounds, and fixed words:** bare or quoted means the
+///     same (`name = x` or `name = "x"`, `type = &[u8]` or `type = "&[u8]"`,
+///     `crate = ::my::vitrina` or `crate = "::my::vitrina"`, `rename_all = snake_case` or
+///     `rename_all = "snake_case"`).
+///   - **Text literals:** `doc = "…"`, `str = "…"`, `alias = "…"`, and file-path `debug = "…"`
+///     always take a string literal as text.
 /// - **Common options**, on every generated method: `const`, `vis = …` (the type's visibility by
-///   default), `attrs(...)` (attributes copied onto the method, such as `attrs(inline)` or
-///   `attrs(cfg(unix))`), `doc = "…"` and `bound = …` (extra where-predicates).
+///   default, overridable for every method of a type, field or variant with a bare `vis = …`, where
+///   an entry's own `vis` wins), `attrs(...)` (attributes copied onto the method, such as
+///   `attrs(inline)` or `attrs(cfg(unix))`), `doc = "…"` and `bound = …` (extra where-predicates).
 ///
 /// A direct field-level `bound = …` applies to that field's generated methods, including named and
 /// inherited entries and its default function or constant. Active fields also add their bounds to
@@ -88,7 +103,7 @@ use vitrina_codegen::ItemModel;
 /// | `get` | `fn x(&self) -> View<'_, T>`, the most effective view of the field: `&str` for a `String`, `&[T]` for a `Vec<T>`, a copy for a `u64`. With `const`, a `const fn`. |
 /// | `get(by = ref)`, `get(by = copy)` | the field by reference, or by copy, bypassing the view traits |
 /// | `get(by = as_ref)` | `fn x(&self) -> Option<&U>` for an `Option<U>`, whatever `U` is; a `const fn` unless `const = false` |
-/// | `get(type = R, fn = f)` | `fn x(&self) -> R { f(&self.x) }`, in place of the view |
+/// | `get(type = R, fn = f)` | `fn x(&self) -> R { f(&self.x) }`, in place of the view; `f` may be a quoted path, bare path, or closure |
 /// | `get(name = n, type = R, fn = f)` | another getter, `fn n(&self) -> R { f(&self.x) }` |
 /// | `mut` | `fn x_mut(&mut self) -> ViewMut<'_, T>`, the mutable view: `&mut str` for a `String` |
 /// | `ref`, `ref_mut` | `fn x_ref(&self)` and `fn x_ref_mut(&mut self)`, the storage itself: `&String` |
@@ -122,7 +137,10 @@ use vitrina_codegen::ItemModel;
 /// that bypasses the view traits works, such as `get(by = copy, const, bound = "T: Copy")`.
 ///
 /// The only field of a tuple struct is called `inner`, so its getter is `inner()`, and `rename`
-/// changes that. With several fields, each one that generates a method needs a `rename`.
+/// changes that. With several fields, each one that generates a method needs a `rename`. A field
+/// whose name is a Rust keyword (such as `r#type` or `r#gen`) gets a trailing `_` on its default
+/// getter (`type_()`, `gen_()`), while prefixed methods keep the unraw name (`set_type`,
+/// `into_type`).
 ///
 /// # The docs of a method
 ///
@@ -136,21 +154,23 @@ use vitrina_codegen::ItemModel;
 ///
 /// | Family | Default method |
 /// |---|---|
-/// | `set` | `fn set_x(&mut self, v: T) -> &mut Self` |
+/// | `setter` | `fn set_x(&mut self, v: T) -> &mut Self` |
 /// | `with` | `fn with_x(self, v: T) -> Self` |
-/// | `clear` | `fn clear_x(&mut self) -> &mut Self`, which assigns `Default::default()` |
+/// | `clear` | `fn clear_x(&mut self) -> &mut Self`, which assigns `Default::default()` (the type's default, not a field `default = …`) |
 /// | `update` | `fn update_x(&mut self, f: impl FnOnce(&mut T)) -> &mut Self` |
-/// | `take` | `fn take_x(&mut self) -> T`, through `core::mem::take`; borrows the field (refused on `#[repr(packed)]` structs, E0793) |
+/// | `take` | `fn take_x(&mut self) -> T`, through `core::mem::take`, leaving the default of its type (not a field `default = …`); borrows the field (refused on `#[repr(packed)]` structs, E0793) |
 /// | `replace` | `fn replace_x(&mut self, v: T) -> T`, through `core::mem::replace`, with no `Default` bound; `const` when asked; borrows the field (refused on `#[repr(packed)]` structs, E0793) |
 ///
-/// `set` and `with` take these options as well: `type = A` with `fn = f`, to take an `A` and
-/// convert it; `into`, to take `impl Into<T>`; `try_into`, to take any `TryInto<T>` and return a
-/// `Result`; and `try` with `error = E`, for a fallible `fn`, which then returns `Result<_, E>`.
+/// `setter` and `with` take these options as well: `type = A` with `fn = f` (a path or closure),
+/// to take an `A` and convert it; `into`, to take `impl Into<T>`; `try_into`, to take any
+/// `TryInto<T>` and return a `Result`; and `try` with `error = E`, for a fallible `fn`, which
+/// then returns `Result<_, E>`.
 ///
-/// A mutable `set(try_into, error = E)` with an owned error type can be saved and called repeatedly.
-/// Select the input type when saving it, as in `Type::set_field::<V>`. When the error's lifetime is
-/// entirely hidden, rustc infers it from the conversion's `From` bound independently of the
-/// receiver borrow. Write `Error<'_>` when the error lifetime should follow the receiver borrow.
+/// A mutable `setter(try_into, error = E)` with an owned error type can be saved and called
+/// repeatedly. Select the input type when saving it, as in `Type::set_field::<V>`. When the error's
+/// lifetime is entirely hidden, rustc infers it from the conversion's `From` bound independently of
+/// the receiver borrow. Write `Error<'_>` when the error lifetime should follow the receiver
+/// borrow.
 ///
 /// ```
 /// # extern crate vitrina_runtime as vitrina;
@@ -163,15 +183,15 @@ use vitrina_codegen::ItemModel;
 /// }
 ///
 /// #[derive(View)]
-/// #[view(set, with)]
+/// #[view(setter, with)]
 /// pub struct Server {
 ///   #[view(
-///     set(name = set_port_str, type = &str, fn = parse_port, try, error = ParseIntError),
+///     setter(name = set_port_str, type = &str, fn = parse_port, try, error = ParseIntError),
 ///     update,
 ///     clear,
 ///   )]
 ///   port: u16,
-///   #[view(set(into), with(into, rename = named))]
+///   #[view(setter(into), with(into, rename = named))]
 ///   name: String,
 /// }
 ///
@@ -186,25 +206,28 @@ use vitrina_codegen::ItemModel;
 /// assert_eq!((server.port(), server.name()), (443, "main"));
 /// ```
 ///
-/// # Field shapes: `option` and `vec`
+/// # Field shapes: `optional` and `seq`
 ///
 /// A field states its shape with a word, since a type's spelling does not tell an `Option` or a
 /// `Vec` for sure.
 ///
-/// - **`option`:** `set` and `with` take the inner type and wrap it in `Some`; `clear` and
+/// - **`optional`:** `setter` and `with` take the inner type and wrap it in `Some`; `clear` and
 ///   `without` assign `None`; `maybe_set` and `maybe_with`, which take the whole `Option`, need the
-///   word; and `x_ref` and `x_ref_mut` return `Option<&T>` and `Option<&mut T>`.
-/// - **`vec`,** or `vec(item = singular)`: the table of list methods, through the runtime's
+///   word; `replace` is unchanged by `optional` and takes the whole `Option<T>` (unlike the
+///   `replace` row inside `optional(seq)`, `optional(map)` and `optional(set)`, which wraps a bare
+///   collection in `Some`); `x_ref` is on by default and returns `Option<&T>`, while `ref_mut` is
+///   opt in and writes `x_ref_mut` returning `Option<&mut T>`.
+/// - **`seq`,** or `seq(item = singular)`: the table of list methods, through the runtime's
 ///   `Sequence`, and `clear` empties the list. On by default: `push`, `extend`, `insert`, `remove`,
 ///   `pop`, `retain`, `truncate`, `take`, and the append builder `with`, which needs a singular.
 ///   Opt in: `len`, `is_empty`, `at`, `at_mut`, `contains`, `iter`, `iter_mut` and `replace`. Each
-///   switches with `vec(pop = false)` and takes `vis`, `attrs`, `doc`, `rename` and `bound`.
+///   switches with `seq(pop = false)` and takes `vis`, `attrs`, `doc`, `rename` and `bound`.
 ///   `take` needs `Default`; a list over a non-`Default` allocator writes
-///   `#[view(vec(take = false, replace))]`.
+///   `#[view(seq(take = false, replace))]`.
 /// - **Flags:** `toggle` flips a `bool`; `set_if` and `with_if` set it to `true` when their
 ///   argument is.
 ///
-/// `tags: Vec<String>` under `vec(item = tag)` gets these rows. Without `item` each row is
+/// `tags: Vec<String>` under `seq(item = tag)` gets these rows. Without `item` each row is
 /// `tags_<key>`, as `tags_push` and `tags_at`, `take` is still `take_tags`, and there is no `with`:
 ///
 /// | Key | Method | Returns |
@@ -225,18 +248,18 @@ use vitrina_codegen::ItemModel;
 /// | `replace` | `replace_tags(&mut self, value: Vec<String>)` | the previous list (opt in) |
 ///
 /// `skip(with)` switches off the setter family's `with_tags`. The append builder, in this table and
-/// in those of `map` and `members`, goes off with `vec(with = false)`.
+/// in those of `map` and `set`, goes off with `seq(with = false)` or `skip(seq(with))`.
 ///
 /// ```
 /// # extern crate vitrina_runtime as vitrina;
 /// use vitrina::View;
 ///
 /// #[derive(View, Default)]
-/// #[view(set, with)]
+/// #[view(setter, with)]
 /// pub struct Request {
-///   #[view(option, maybe_set, without, take)]
+///   #[view(optional, maybe_set, without, take)]
 ///   timeout: Option<u64>,
-///   #[view(vec(item = header, len, contains))]
+///   #[view(seq(item = header, len, contains))]
 ///   headers: Vec<String>,
 ///   #[view(toggle, set_if, with_if)]
 ///   verbose: bool,
@@ -256,25 +279,28 @@ use vitrina_codegen::ItemModel;
 /// assert_eq!((request.timeout(), request.verbose()), (None, false));
 /// ```
 ///
-/// # Maps and sets: `map` and `members`
+/// # Maps and sets: `map` and `set`
 ///
 /// - **`map`,** or `map(item = singular)`: the table of map methods, through the runtime's
 ///   `Mapping` and `MapLookup`, for a `HashMap`, a `BTreeMap`, or an `IndexMap` under the runtime's
 ///   `indexmap_2` feature. On by default: `insert`, `extend`, `remove`, `retain`, `take`, and the
 ///   append builder `with`, which needs a singular. Opt in: `len`, `is_empty`, `get`, `get_mut`,
 ///   `contains_key` and `replace`. `clear` and `without` empty the map.
-/// - **`members`,** or `members(item = singular)`: the set's table, through `Set` and
-///   `SetLookup`, for a `HashSet`, a `BTreeSet` or an `IndexSet`. On by default: `insert`,
-///   `extend`, `remove`, `retain`, `take` and `with`. Opt in: `len`, `is_empty`, `contains` and
-///   `replace`. The word is not `set`, which is the setter family's.
+/// - **`set`,** or `set(item = singular)`: the set's table, through `Set` and `SetLookup`, for a
+///   `HashSet`, a `BTreeSet` or an `IndexSet`. On by default: `insert`, `extend`, `remove`,
+///   `retain`, `take` and `with`. Opt in: `len`, `is_empty`, `contains` and `replace`. To generate
+///   a setter (`set_x`), write `setter`.
 /// - **The rows.** A lookup takes any form the key or member borrows as, `get_score("ada")` for a
 ///   `String` key. `insert` and `remove` return what the collection's own methods return, and the
 ///   append builder drops a value it replaces. On an `IndexMap` or `IndexSet`, `remove` keeps the
 ///   order of the rest; `x_ref_mut().swap_remove(&k)` is the O(1) form. Each row switches with
 ///   `map(remove = false)` and takes `vis`, `attrs`, `doc`, `rename` and `bound`, and
-///   `skip(insert)` switches off the row of each table that has the key.
+///   `skip(insert)` switches off the row of each table that has the key. `skip(map)` always names
+///   the `map` shape and not the `map` row of `optional(...)`; to turn that combinator row off,
+///   write `optional(seq(map = false))` or `skip(optional(seq(map)))` (and likewise for `map` and
+///   `set`).
 /// - **`take`** needs the field's type to be `Default`: a map or set whose hasher has none writes
-///   `map(take = false, replace)` or `members(take = false, replace)`.
+///   `map(take = false, replace)` or `set(take = false, replace)`.
 ///
 /// `scores: HashMap<String, u32>` under `map(item = score)` gets these rows. Without `item` each
 /// row is `scores_<key>`, as `scores_get` and `scores_contains_key`, and there is no `with`:
@@ -313,7 +339,7 @@ use vitrina_codegen::ItemModel;
 /// assert_eq!(board.remove_score("ada"), Some(5));
 /// ```
 ///
-/// `tags: BTreeSet<String>` under `members(item = tag)` gets `tags_len`, `tags_is_empty`,
+/// `tags: BTreeSet<String>` under `set(item = tag)` gets `tags_len`, `tags_is_empty`,
 /// `contains_tag(&self, member: &Q) -> bool`, `insert_tag(&mut self, member: String) -> bool`,
 /// which is whether the member is new, `with_tag(self, member) -> Self`, `tags_extend`,
 /// `remove_tag(&mut self, member: &Q) -> bool`, which is whether it was there, `tags_retain` and
@@ -327,7 +353,7 @@ use vitrina_codegen::ItemModel;
 ///
 /// #[derive(View, Default)]
 /// pub struct Article {
-///   #[view(members(item = tag, contains), clear)]
+///   #[view(set(item = tag, contains), clear)]
 ///   tags: BTreeSet<String>,
 /// }
 ///
@@ -340,31 +366,31 @@ use vitrina_codegen::ItemModel;
 /// assert!(article.tags().is_empty());
 /// ```
 ///
-/// # Optional collections: `option_vec`, `option_map` and `option_members`
+/// # Optional collections: `optional(seq)`, `optional(map)` and `optional(set)`
 ///
 /// When a field stores `Option<C>` and absent (`None`) must stay distinct from present-and-empty
 /// (`Some(empty)`), the runtime implements `Sequence`, `Mapping`, `MapLookup`, `Set` and
 /// `SetLookup` for `Option<C>` whenever `C: Default`, and adds `OptionalSequence`,
 /// `OptionalMapping` and `OptionalSet` for optional-collection combinators and accessors.
 ///
-/// - **Existing collection tables on `Option<C>`:** `vec`, `map` and `members` work directly on
+/// - **Existing collection tables on `Option<C>`:** `seq`, `map` and `set` work directly on
 ///   `Option<C>`. Reads treat `None` as empty; adding writes (`push`, `with`, `extend`, `insert`)
 ///   materialise `Some(C::default())` first; in-place edits (`remove`, `pop`, `retain`, `truncate`,
 ///   `at_mut`, `get_mut`, `iter_mut`) do nothing on `None` without creating a collection; `clear`
 ///   and `without` empty `Some(c)` into `Some(empty)` while keeping `None` as `None`; `take` leaves
 ///   `None`.
-/// - **Optional-collection tables:** `option_vec`, `option_map` and `option_members` add the rows
-///   exclusive to optional collections, each forwarded through a single trait call:
+/// - **Optional-collection tables:** `optional(seq)`, `optional(map)` and `optional(set)` add the
+///   rows exclusive to optional collections, each forwarded through a single trait call:
 ///   - Read rows (on by default): `map`, `map_or`, `map_or_else`, `is_some_and`, `is_none_or`,
-///     `map_into`, `as_deref`, `is_none_or_empty`, plus `or_empty` on `option_vec`.
+///     `map_into`, `as_deref`, `is_none_or_empty`, plus `or_empty` on `optional(seq)`.
 ///   - Mutating rows (opt in): `map_mut`, `as_deref_mut`, `or_insert_default`, `or_insert_with`,
-///     `replace`, `set_none`, plus `map_each` on `option_vec` and `option_map`. In these tables,
-///     `replace` writes `<stem>_replace(&mut self, new: Collection) -> Option<Collection>` (wrapping
-///     `new` in `Some`), distinct from the type-blind `replace` family's
+///     `replace`, `set_none`, plus `map_each` on `optional(seq)` and `optional(map)`. In these
+///     tables, `replace` writes `<stem>_replace(&mut self, new: Collection) -> Option<Collection>`
+///     (wrapping `new` in `Some`), distinct from the type-blind `replace` family's
 ///     `replace_<stem>(&mut self, value: Option<Collection>) -> Option<Collection>`.
-/// - **Composition:** each optional-collection word may stand alone, beside `option`, or beside its
-///   matching collection word (`vec` + `option_vec`, `map` + `option_map`, `members` +
-///   `option_members`). Mismatched pairs such as `map` + `option_vec` are refused.
+/// - **Composition:** each optional-collection word may stand alone, beside `optional`, or beside
+///   its matching collection word (`seq` + `optional(seq)`, `map` + `optional(map)`, `set` +
+///   `optional(set)`). Mismatched pairs such as `map` + `optional(seq)` are refused.
 ///
 /// ```
 /// # extern crate vitrina_runtime as vitrina;
@@ -374,9 +400,9 @@ use vitrina_codegen::ItemModel;
 ///
 /// #[derive(View, Default)]
 /// pub struct Filter {
-///   #[view(vec(item = tag, len), clear, option_vec(map_each, set_none))]
+///   #[view(seq(item = tag, len), clear, optional(seq(map_each, set_none)))]
 ///   tags: Option<Vec<String>>,
-///   #[view(map(item = label, get), clear, option_map(map_each, set_none))]
+///   #[view(map(item = label, get), clear, optional(map(map_each, set_none)))]
 ///   labels: Option<BTreeMap<String, u32>>,
 /// }
 ///
@@ -406,9 +432,10 @@ use vitrina_codegen::ItemModel;
 /// declaration order, unless it has a `default` or a field-level `new(...)` initialises it:
 ///
 /// - `new(arg)` keeps the field a parameter although it has a default;
-/// - `new(init = path)` or `new(init(value = expr))` initialises it, and `expr` may use the `args`;
-/// - `new(into)`, or `new(type = A, fn = f)`, converts the parameter, and `try` makes the
-///   conversion fallible, in a `try_new` only;
+/// - `new(init = "path")` or `new(init(value = "path"))` calls `path()`, and `new(init = expr)` or
+///   `new(init(value = expr))` evaluates `expr`, which may use the `args`;
+/// - `new(into)`, or `new(type = A, fn = f)` (a path or closure), converts the parameter, and
+///   `try` makes the conversion fallible, in a `try_new` only;
 /// - `ctor = n` restricts the entry to the constructor `n`.
 ///
 /// ```
@@ -429,11 +456,11 @@ use vitrina_codegen::ItemModel;
 ///   try_new(error = ParseIntError),
 /// )]
 /// pub struct Pool {
-///   #[view(default(value = 8))]
+///   #[view(default = 8)]
 ///   size: usize,
 ///   #[view(
-///     default = Vec::new,
-///     new(ctor = with_capacity, init(value = Vec::with_capacity(cap))),
+///     default = "Vec::new",
+///     new(ctor = with_capacity, init = Vec::with_capacity(cap)),
 ///   )]
 ///   items: Vec<u8>,
 ///   #[view(new(ctor = try_new, type = &str, fn = parse_retries, try))]
@@ -489,10 +516,11 @@ use vitrina_codegen::ItemModel;
 /// allowance at the relevant item, method or expression. Rust determines the diagnostics for
 /// those lint settings; arbitrary combinations are not guaranteed to compile.
 ///
-/// At field level, `default` is `Default::default()`, `default = path` calls `path()`, and
-/// `default(value = expr)` is the expression. Two fields with an inferred default whose types
-/// differ in nothing but a lifetime, such as `Vec<&'a str, A>` and `Vec<&'b str, A>`, are refused
-/// by rustc (E0283); give them one lifetime, or write the `Default` by hand.
+/// At field level, `default` is `Default::default()`, `default = "path"` and
+/// `default(value = "path")` call `path()`, and `default = expr` and `default(value = expr)`
+/// evaluate the expression. Two fields with an inferred default whose types differ in nothing but
+/// a lifetime, such as `Vec<&'a str, A>` and `Vec<&'b str, A>`, are refused by rustc (E0283); give
+/// them one lifetime, or write the `Default` by hand.
 ///
 /// ```
 /// # extern crate vitrina_runtime as vitrina;
@@ -558,9 +586,9 @@ use vitrina_codegen::ItemModel;
 ///
 /// For an enum whose variants are all units, `as_str` returns each variant's string, `display`
 /// implements `Display` through it, and `from_str` implements `FromStr` and `TryFrom<&str>`, with
-/// `from_str(ignore_case)` and `from_str(trim)` as options. `rename_all = "…"` sets the case of
-/// every string, and on a variant `str = "…"` sets its own and `alias = "…"` adds another that
-/// `from_str` accepts.
+/// `from_str(ignore_case)` and `from_str(trim)` as options. `rename_all = snake_case` (bare or
+/// quoted) sets the case of every string, and on a variant `str = "…"` sets its own and
+/// `alias = "…"` adds another that `from_str` accepts (both take string literals as text).
 ///
 /// ```
 /// # extern crate vitrina_runtime as vitrina;
@@ -609,8 +637,8 @@ use vitrina_codegen::ItemModel;
 ///   - type, const and lifetime parameters, with bounds inline or in `where`, and defaults;
 ///     `?Sized` on a type parameter; and associated types in field types, a projection such as
 ///     `T::NonNull` included;
-///   - `map` and `members` fields whose types implement `Mapping` or `Set`, concrete or naming
-///     the item's parameters;
+///   - `map` and `set` fields whose types implement `Mapping` or `Set`, concrete or naming the
+///     item's parameters;
 ///   - `cfg` on the item, on a field and on a variant, and on a generated method through
 ///     `attrs(cfg(…))`. vitrina reasons about no configuration: generated items may share a name
 ///     under `cfg`s the user makes exclusive, such as `#[cfg(unix)]` and `#[cfg(not(unix))]`, and a
@@ -634,10 +662,10 @@ use vitrina_codegen::ItemModel;
 ///     `ParseError<'a>` (E0106);
 ///   - a by-value associated-type projection that hides a lifetime in a path: write
 ///     `T::Arg<Input<'_>>` or `<T as Trait<'_>>::Out` (E0106);
-///   - a mutable `set(try_into, error = …)` with a borrowed associated-type projection that hides
-///     the trait lifetime when the trait impl holds only for constrained lifetimes. Write
-///     `#[view(set(try_into, error = &<Self as Errors<'_>>::Message))]`. The `'_`
-///     ties the trait argument to the receiver borrow.
+///   - a mutable `setter(try_into, error = …)` with a borrowed associated-type projection that
+///     hides the trait lifetime when the trait impl holds only for constrained lifetimes. Write
+///     `#[view(setter(try_into, error = &<Self as Errors<'_>>::Message))]`. The `'_` ties the trait
+///     argument to the receiver borrow.
 ///   - a by-value projection with a visible elided lifetime when rustc cannot prove it is `Sized`:
 ///     add an explicit bound on the method, such as
 ///     `bound = "for<'a> <S as Source<'a>>::Input: Sized"`, or an equivalent item `where` clause
@@ -675,8 +703,8 @@ use vitrina_codegen::ItemModel;
 ///     type inside them once, `T: Sized` or `P::Target: Sized`: a bound on each can be two
 ///     candidates to the solver (E0282);
 ///   - `take` on a map or set whose hasher has no `Default` (E0277): write `map(take = false)` or
-///     `members(take = false)`;
-///   - a second, different predicate on a `map` or `members` field's type, for a trait its rows
+///     `set(take = false)`;
+///   - a second, different predicate on a `map` or `set` field's type, for a trait its rows
 ///     require (E0283 or E0284 at the generated method). A row writes its own: a lookup row
 ///     `MapLookup` or `SetLookup`, whose supertrait is `Mapping` or `Set`, on any field, and the
 ///     other rows, `clear` and `without`, `Mapping` or `Set` on a field whose type names a

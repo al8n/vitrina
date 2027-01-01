@@ -1,17 +1,20 @@
-//! The mutator families (`set`, `with`, `clear`, `update`, `maybe_set`, `maybe_with`, `without`,
-//! `take`, `toggle`, `set_if`, `with_if`) and the `vec` table. The `map` and `members` tables are
-//! `tables`', which assemble their methods through `finish` here.
+//! The mutator families (`setter`, `with`, `clear`, `update`, `maybe_set`, `maybe_with`,
+//! `without`, `take`, `toggle`, `set_if`, `with_if`) and the `seq` table. The `map`, `set`, and
+//! optional-collection tables are `tables`', which assemble their methods through `finish` here.
 //!
 //! Every mutator's return type follows its receiver.
 //!
 //! - `&mut self` mutators that yield no value return `&mut Self`;
 //! - `mut self` builders return `Self` and carry `#[must_use]`;
 //! - methods that yield a value (`take`, `remove`, `pop`) return that value;
-//! - fallible `set` and `with` return `Result<&mut Self, E>` and `Result<Self, E>`.
+//! - fallible `setter` and `with` return `Result<&mut Self, E>` and `Result<Self, E>`.
 //!
-//! No method carries a where-clause on the field type for `Optional` or `Sequence`: a signature
-//! that names `Inner<F>` or `Item<F>` carries the check itself, and a method whose signature names
-//! neither asserts in its body through `__private::__assert_optional` or calls `Sequence` by path.
+//! No method carries a where-clause on the field type for `Optional`: a signature that names
+//! `Inner<F>` carries the check itself, and a method whose signature does not asserts in its body
+//! through `__private::__assert_optional`. For `Sequence`, methods on fields whose type names an
+//! item generic parameter carry `<field_ty>: Sequence` (or `Sequence<Item = E>` when an element
+//! type is stated, and `SequenceContains<…>` for `contains`) so generic storage types stay
+//! instantiable without an impl-level bound.
 
 use proc_macro2::{Ident, Span, TokenStream};
 use quote::{ToTokens, quote, quote_spanned};
@@ -24,17 +27,18 @@ use super::{
   lifetimes::{Elision, fill_elided, may_hide_lifetime},
   method::{Method, Receiver, method_docs},
   names::{
-    Registry, clear_name, maybe_set_name, maybe_with_name, method_ident, replace_name, set_if_name,
-    set_name, take_name, toggle_name, unraw, update_name, with_if_name, with_name, without_name,
+    Registry, clear_name, explicit_method_ident, maybe_set_name, maybe_with_name, method_ident,
+    replace_name, set_if_name, set_name, take_name, toggle_name, unraw, update_name, with_if_name,
+    with_name, without_name,
   },
   predicate_subject, presence, push_unique_tokens, sized_bounds_of,
 };
 use crate::{
   ModelError, Rule,
-  model::{CommonOptions, Conversion, FieldShape, GeneratedParam, VecKey},
+  model::{CommonOptions, Conversion, FieldShape, GeneratedParam, SeqKey},
 };
 
-/// Emits the methods of the mutator families and the `vec` table of a merged field.
+/// Emits the methods of the mutator families and the `seq` table of a merged field.
 pub(super) fn emit(
   cx: &FieldCx<'_>,
   names: &mut Registry,
@@ -231,11 +235,13 @@ fn assign(
         .map(ToTokens::to_token_stream)
         .unwrap_or_else(|| target_ty.clone());
       let func = fn_conv.func();
+      let avoid_paths: Vec<&syn::ExprPath> = func.plain_path().into_iter().collect();
       let param = fresh_param_ident(
         &Ident::new("__vitrina_value", Span::call_site()),
-        &[func],
+        &avoid_paths,
         &[],
       );
+      let call = func.emit_call(c, quote!(#param), constness);
       if fn_conv.fallible() {
         let err_ty = fn_conv
           .error()
@@ -243,7 +249,7 @@ fn assign(
         let assign = if constness {
           let assign = store(quote!(#param));
           quote! {
-            let #param = match #func(#param) {
+            let #param = match #call {
               ::core::result::Result::Ok(__vitrina_value) => __vitrina_value,
               ::core::result::Result::Err(__vitrina_err) => {
                 return ::core::result::Result::Err(__vitrina_err);
@@ -252,7 +258,7 @@ fn assign(
             #assign
           }
         } else {
-          cx.assign_conversion_stmt(quote!(#func(#param)?), wrap_some)
+          cx.assign_conversion_stmt(quote!(#call?), wrap_some)
         };
         (
           quote!(#param: #param_ty),
@@ -264,7 +270,7 @@ fn assign(
           },
         )
       } else {
-        let assign = cx.assign_conversion_stmt(quote!(#func(#param)), wrap_some);
+        let assign = cx.assign_conversion_stmt(call, wrap_some);
         (
           quote!(#param: #param_ty),
           quote!(-> #ok_ty),
@@ -344,7 +350,7 @@ fn clear(
   }
 
   let body = match cx.field.shape() {
-    FieldShape::Option(_) => {
+    FieldShape::Optional(_) => {
       let assertion = assert_optional(c, ty);
       let assign = cx.assign_stmt(quote!(::core::option::Option::None));
       quote! {
@@ -353,7 +359,15 @@ fn clear(
         self
       }
     }
-    FieldShape::Vec(_) => {
+    FieldShape::Seq(shape) => {
+      if cx.field.names_item_param(cx.item.generics) {
+        let subject = predicate_subject(ty);
+        let bound = match shape.element() {
+          Some(elem) => quote!(#subject: #c::Sequence<Item = #elem>),
+          None => quote!(#subject: #c::Sequence),
+        };
+        predicates.push(bound);
+      }
       let truncate = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::truncate(#place, 0);));
       quote! {
         #truncate
@@ -361,7 +375,7 @@ fn clear(
       }
     }
     // A shape impl may hold only for some of the item's parameters.
-    FieldShape::Map(_) | FieldShape::Members(_) => {
+    FieldShape::Map(_) | FieldShape::Set(_) => {
       let shape_trait = if matches!(cx.field.shape(), FieldShape::Map(_)) {
         quote!(#c::Mapping)
       } else {
@@ -550,12 +564,9 @@ fn take(
 ) -> Result<(), ModelError> {
   let ty = cx.ty();
   let mut predicates = Vec::new();
-  let table = matches!(
-    cx.field.shape(),
-    FieldShape::Map(_) | FieldShape::Members(_)
-  );
+  let table = matches!(cx.field.shape(), FieldShape::Map(_) | FieldShape::Set(_));
   let generic_vec =
-    matches!(cx.field.shape(), FieldShape::Vec(_)) && cx.field.mentions_generic(cx.item.generics);
+    matches!(cx.field.shape(), FieldShape::Seq(_)) && cx.field.mentions_generic(cx.item.generics);
   let use_take_default = table || generic_vec;
   let take_default = {
     let c = cx.item.crate_path;
@@ -593,7 +604,7 @@ fn take(
     Built {
       common,
       name,
-      summary: format!("Takes `{label}` out, leaving its default value."),
+      summary: format!("Takes `{label}` out, leaving the default of its type."),
       constness: false,
       generics: TokenStream::new(),
       receiver: Receiver::Mut,
@@ -700,7 +711,8 @@ fn flag_if(
     common,
     if consuming { with_if_name } else { set_if_name },
   )?;
-  let assign = cx.assign_stmt(quote!(true));
+  let span = cx.ty_span();
+  let assign = cx.assign_stmt(quote_spanned!(span=> true));
 
   finish(
     cx,
@@ -743,31 +755,40 @@ fn vec_rows(
 ) -> Result<(), ModelError> {
   let c = cx.item.crate_path;
   let ty = cx.ty();
-  let (singular, elem_ty, elem_ref) = match cx.field.shape() {
-    FieldShape::Vec(shape) => (
+  let (singular, elem_ty, elem_ref, stated_elem) = match cx.field.shape() {
+    FieldShape::Seq(shape) => (
       shape.singular().map(unraw),
       shape
         .element()
         .map(ToTokens::to_token_stream)
-        .unwrap_or_else(|| quote!(#c::Item<#ty>)),
+        .unwrap_or_else(|| cx.projection("Item")),
       shape
         .element()
         .map(|elem| borrow_target(c, elem))
-        .unwrap_or_else(|| quote!(#c::Item<#ty>)),
+        .unwrap_or_else(|| cx.projection("Item")),
+      shape.element(),
     ),
     _ => return Ok(()),
   };
 
   let label = cx.stem.as_deref().unwrap_or("this field");
-  let table = cx.field.families().vec();
-  for key in VecKey::ALL {
+  let subject = predicate_subject(ty);
+  let sequence = cx
+    .field
+    .names_item_param(cx.item.generics)
+    .then(|| match stated_elem {
+      Some(elem) => quote!(#subject: #c::Sequence<Item = #elem>),
+      None => quote!(#subject: #c::Sequence),
+    });
+  let table = cx.field.families().seq();
+  for key in SeqKey::ALL {
     let row = table.row(key);
     if row.enabled() != Some(true) {
       continue;
     }
     let common = row.common();
     let name = match common.rename() {
-      Some(rename) => rename.clone(),
+      Some(rename) => explicit_method_ident(rename),
       None => {
         let default = key
           .method_name(cx.stem()?, singular.as_deref())
@@ -778,9 +799,12 @@ fn vec_rows(
 
     let mut generics = TokenStream::new();
     let mut predicates = Vec::new();
+    if !matches!(key, SeqKey::Contains) {
+      predicates.extend(sequence.clone());
+    }
     let mut extra_attrs = Vec::new();
     let (receiver, params, ret, body, summary) = match key {
-      VecKey::Len => (
+      SeqKey::Len => (
         Receiver::Ref,
         TokenStream::new(),
         quote!(-> ::core::primitive::usize),
@@ -790,7 +814,7 @@ fn vec_rows(
         ),
         format!("Returns the number of items in `{label}`."),
       ),
-      VecKey::IsEmpty => (
+      SeqKey::IsEmpty => (
         Receiver::Ref,
         TokenStream::new(),
         quote!(-> ::core::primitive::bool),
@@ -800,7 +824,7 @@ fn vec_rows(
         ),
         format!("Returns whether `{label}` is empty."),
       ),
-      VecKey::At => (
+      SeqKey::At => (
         Receiver::Ref,
         quote!(__vitrina_index: ::core::primitive::usize),
         quote!(-> ::core::option::Option<&#elem_ref>),
@@ -810,7 +834,7 @@ fn vec_rows(
         ),
         format!("Returns the item of `{label}` at `index`, if any."),
       ),
-      VecKey::AtMut => (
+      SeqKey::AtMut => (
         Receiver::Mut,
         quote!(__vitrina_index: ::core::primitive::usize),
         quote!(-> ::core::option::Option<&mut #elem_ref>),
@@ -820,7 +844,7 @@ fn vec_rows(
         ),
         format!("Returns the item of `{label}` at `index`, mutably, if any."),
       ),
-      VecKey::Contains => {
+      SeqKey::Contains => {
         // Element equality and `PartialEq` live on a blanket helper trait parameterized by a
         // method type parameter so a concrete struct with a non-`PartialEq` element still compiles
         // unless `contains` is called, without adding a `Sequence<Item = …>` projection
@@ -842,7 +866,7 @@ fn vec_rows(
           format!("Returns whether `{label}` contains `value`."),
         )
       }
-      VecKey::Iter => (
+      SeqKey::Iter => (
         Receiver::Ref,
         TokenStream::new(),
         quote!(-> ::core::slice::Iter<'_, #elem_ty>),
@@ -852,7 +876,7 @@ fn vec_rows(
         ),
         format!("Returns an iterator over the items of `{label}`."),
       ),
-      VecKey::IterMut => (
+      SeqKey::IterMut => (
         Receiver::Mut,
         TokenStream::new(),
         quote!(-> ::core::slice::IterMut<'_, #elem_ty>),
@@ -862,7 +886,7 @@ fn vec_rows(
         ),
         format!("Returns a mutable iterator over the items of `{label}`."),
       ),
-      VecKey::Push => {
+      SeqKey::Push => {
         let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::push(#place, __vitrina_value);));
         (
           Receiver::Mut,
@@ -875,7 +899,7 @@ fn vec_rows(
           format!("Appends `value` to `{label}`."),
         )
       }
-      VecKey::With => {
+      SeqKey::With => {
         push_must_use(common, &mut extra_attrs);
         let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::push(#place, __vitrina_value);));
         (
@@ -889,7 +913,7 @@ fn vec_rows(
           format!("Appends `value` to `{label}` and returns `self`."),
         )
       }
-      VecKey::Extend => {
+      SeqKey::Extend => {
         let call =
           cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::extend_from(#place, __vitrina_iter);));
         (
@@ -903,7 +927,7 @@ fn vec_rows(
           format!("Appends every item of `iter` to `{label}`."),
         )
       }
-      VecKey::Insert => {
+      SeqKey::Insert => {
         let call = cx.mutate_stmt(|place| {
           quote!(<#ty as #c::Sequence>::insert(#place, __vitrina_index, __vitrina_value);)
         });
@@ -918,7 +942,7 @@ fn vec_rows(
           format!("Inserts `value` into `{label}` at `index`."),
         )
       }
-      VecKey::Remove => (
+      SeqKey::Remove => (
         Receiver::Mut,
         quote!(__vitrina_index: ::core::primitive::usize),
         quote!(-> #elem_ty),
@@ -928,14 +952,14 @@ fn vec_rows(
         ),
         format!("Removes and returns the item of `{label}` at `index`."),
       ),
-      VecKey::Pop => (
+      SeqKey::Pop => (
         Receiver::Mut,
         TokenStream::new(),
         quote!(-> ::core::option::Option<#elem_ty>),
         cx.ref_body(true, |place| quote!(<#ty as #c::Sequence>::pop(#place))),
         format!("Removes and returns the last item of `{label}`, if any."),
       ),
-      VecKey::Retain => {
+      SeqKey::Retain => {
         let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::retain(#place, __vitrina_f);));
         (
           Receiver::Mut,
@@ -948,7 +972,7 @@ fn vec_rows(
           format!("Keeps only the items of `{label}` for which `f` returns `true`."),
         )
       }
-      VecKey::Truncate => {
+      SeqKey::Truncate => {
         let call = cx.mutate_stmt(|place| quote!(<#ty as #c::Sequence>::truncate(#place, __vitrina_len);));
         (
           Receiver::Mut,
@@ -987,14 +1011,12 @@ fn vec_rows(
 
 /// Returns the inner type of an `option` field and whether it was stated concretely in the model.
 fn option_inner(cx: &FieldCx<'_>) -> (TokenStream, bool) {
-  let c = cx.item.crate_path;
-  let ty = cx.ty();
   match cx.field.shape() {
-    FieldShape::Option(shape) => match shape.inner() {
+    FieldShape::Optional(shape) => match shape.inner() {
       Some(inner) => (quote!(#inner), true),
-      None => (quote!(#c::Inner<#ty>), false),
+      None => (cx.projection("Inner"), false),
     },
-    _ => (quote!(#c::Inner<#ty>), false),
+    _ => (cx.projection("Inner"), false),
   }
 }
 
@@ -1005,7 +1027,7 @@ fn entry_name(
   default: fn(&str) -> String,
 ) -> Result<Ident, ModelError> {
   match (common.name(), common.rename()) {
-    (Some(name), _) | (None, Some(name)) => Ok(name.clone()),
+    (Some(name), _) | (None, Some(name)) => Ok(explicit_method_ident(name)),
     (None, None) => Ok(method_ident(&default(cx.stem()?), cx.span())),
   }
 }

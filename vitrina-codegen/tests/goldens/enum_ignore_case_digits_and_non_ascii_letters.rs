@@ -63,6 +63,7 @@ impl ::core::fmt::Display for ParseStatusCodeError<'_> {
     }
 }
 impl ::core::error::Error for ParseStatusCodeError<'_> {}
+#[allow(rustdoc::all)]
 impl StatusCode {
     /// Returns whether `self` is `HTTP2XXResponse`.
     pub const fn is_http2xx_response(&self) -> ::core::primitive::bool {
@@ -159,6 +160,7 @@ impl StatusCode {
         )
     }
 }
+#[allow(rustdoc::all)]
 impl ::core::str::FromStr for StatusCode {
     type Err = ParseStatusCodeError<'static>;
     fn from_str(
@@ -170,6 +172,7 @@ impl ::core::str::FromStr for StatusCode {
         )
     }
 }
+#[allow(rustdoc::all)]
 impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
 for StatusCode {
     type Error = ParseStatusCodeError<'__vitrina>;

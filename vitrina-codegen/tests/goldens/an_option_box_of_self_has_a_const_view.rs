@@ -2,6 +2,7 @@ pub struct S {
     child: Option<Box<Self>>,
     value: u32,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `child`.
     pub const fn child(&self) -> ::vitrina::View<'_, Option<Box<Self>>> {

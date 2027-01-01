@@ -1,6 +1,7 @@
 pub struct S<T: ?Sized> {
     payload: Box<T>,
 }
+#[allow(rustdoc::all)]
 impl<T: ?Sized> S<T> {
     #[inline(always)]
     fn __vitrina_ctor_0_0(__vitrina_value: T) -> Box<T>

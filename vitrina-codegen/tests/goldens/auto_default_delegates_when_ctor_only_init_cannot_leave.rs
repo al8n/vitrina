@@ -2,6 +2,7 @@ pub struct S {
     a: u8,
     b: u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the default value of `b`.
     fn default_b() -> u8 {
@@ -21,6 +22,7 @@ impl S {
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for S {
     fn default() -> Self {
         Self::new()

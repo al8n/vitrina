@@ -30,7 +30,7 @@ fn a_variant_with_named_fields_holds_a_struct() {
         #[view(unwrap(name = size))]
         KeySize {
           /// The name.
-          #[view(set)]
+          #[view(setter)]
           definition: String,
           has: usize,
         } = 3,
@@ -55,7 +55,7 @@ fn a_variant_with_named_fields_holds_a_struct() {
       #[view(new(vis = pub(crate)))]
       pub struct KeySize {
         /// The name.
-        #[view(set)]
+        #[view(setter)]
         definition: String,
         has: usize,
       }
@@ -83,7 +83,7 @@ fn a_struct_takes_the_common_derives_and_those_asked_for() {
     .push_derive(parse_quote!(Default))
     .set_view(TokenStream::new());
   check(
-    &model.with_view(quote!(new, set)),
+    &model.with_view(quote!(new, setter)),
     quote! {
       #[derive(core::clone::Clone, Copy, Default, Serialize)]
       #[derive(PartialOrd, Ord, Hash)]
@@ -97,7 +97,7 @@ fn a_struct_takes_the_common_derives_and_those_asked_for() {
 
       #[derive(core::clone::Clone, Copy, PartialOrd, Ord, Hash, Serialize, ::vitrina::View)]
       #[cfg_attr(feature = "extra", derive(Debug))]
-      #[view(new, set)]
+      #[view(new, setter)]
       struct A { a: u8 }
 
       #[derive(core::clone::Clone, Copy, PartialOrd, Ord, Hash, Serialize, Default, ::vitrina::View)]

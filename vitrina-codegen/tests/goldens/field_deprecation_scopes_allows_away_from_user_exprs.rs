@@ -3,6 +3,7 @@ pub struct InactiveDep {
     gated: u32,
     plain: u32,
 }
+#[allow(rustdoc::all)]
 impl InactiveDep {
     #[inline(always)]
     fn __vitrina_ctor_0_0() -> u32 {
@@ -51,12 +52,14 @@ impl InactiveDep {
         <u32 as ::vitrina::Viewable>::view(&self.plain)
     }
 }
+#[allow(rustdoc::all)]
 impl InactiveDep {
     #[inline(always)]
     fn __vitrina_default_0() -> u32 {
         1
     }
 }
+#[allow(rustdoc::all)]
 impl InactiveDep {
     #[inline(always)]
     fn __vitrina_default_1() -> u32 {
@@ -64,6 +67,7 @@ impl InactiveDep {
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for InactiveDep {
     fn default() -> Self {
         Self {

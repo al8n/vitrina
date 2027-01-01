@@ -2,6 +2,7 @@ pub struct S {
     label: String,
     timeout: Option<u64>,
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]

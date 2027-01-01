@@ -4,6 +4,7 @@ pub struct S {
     foreign: Option<Foreign>,
     plain: Option<String>,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `nick`.
     pub const fn nick(&self) -> ::vitrina::View<'_, Option<String>> {
@@ -29,12 +30,6 @@ impl S {
     ) -> ::core::option::Option<&::vitrina::Inner<Option<String>>> {
         ::core::option::Option::as_ref(&self.nick)
     }
-    /// Returns `nick` as an `Option` of a mutable reference.
-    pub const fn nick_ref_mut(
-        &mut self,
-    ) -> ::core::option::Option<&mut ::vitrina::Inner<Option<String>>> {
-        ::core::option::Option::as_mut(&mut self.nick)
-    }
     /// Returns the view of `stated`.
     pub fn stated(&self) -> ::vitrina::View<'_, Option<String>> {
         <Option<String> as ::vitrina::Viewable>::view(&self.stated)
@@ -43,11 +38,6 @@ impl S {
     pub const fn stated_ref(&self) -> ::core::option::Option<&String> {
         ::vitrina::__private::__assert_optional::<Option<String>>();
         ::core::option::Option::as_ref(&self.stated)
-    }
-    /// Returns `stated` as an `Option` of a mutable reference.
-    pub const fn stated_ref_mut(&mut self) -> ::core::option::Option<&mut String> {
-        ::vitrina::__private::__assert_optional::<Option<String>>();
-        ::core::option::Option::as_mut(&mut self.stated)
     }
     /// Returns `foreign` as an `Option` of a reference.
     pub const fn foreign_ref(

@@ -4,6 +4,7 @@ pub struct OldUnit;
 const _: () = {
     #[allow(deprecated)]
     type __VitrinaItem = OldUnit;
+    #[allow(rustdoc::all)]
     impl __VitrinaItem {
         /// Creates a new instance.
         pub const fn new() -> Self {
@@ -11,6 +12,7 @@ const _: () = {
         }
     }
     #[automatically_derived]
+    #[allow(rustdoc::all)]
     impl ::core::default::Default for __VitrinaItem {
         fn default() -> Self {
             Self::new()

@@ -2,6 +2,7 @@ pub struct Holder {
     one: Option<S>,
     many: Vec<S>,
 }
+#[allow(rustdoc::all)]
 impl Holder {
     /// Returns the view of `one`.
     pub const fn one(&self) -> ::vitrina::View<'_, Option<S>> {

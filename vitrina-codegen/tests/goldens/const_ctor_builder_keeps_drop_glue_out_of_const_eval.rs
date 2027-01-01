@@ -2,6 +2,7 @@ pub struct S {
     n: u8,
     items: Vec<u8>,
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]

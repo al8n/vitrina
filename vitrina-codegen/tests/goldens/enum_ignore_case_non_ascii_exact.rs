@@ -62,6 +62,7 @@ impl ::core::fmt::Display for ParseAccentError<'_> {
     }
 }
 impl ::core::error::Error for ParseAccentError<'_> {}
+#[allow(rustdoc::all)]
 impl Accent {
     /// Returns whether `self` is `Upper`.
     pub const fn is_upper(&self) -> ::core::primitive::bool {
@@ -131,6 +132,7 @@ impl Accent {
         )
     }
 }
+#[allow(rustdoc::all)]
 impl ::core::str::FromStr for Accent {
     type Err = ParseAccentError<'static>;
     fn from_str(
@@ -142,6 +144,7 @@ impl ::core::str::FromStr for Accent {
         )
     }
 }
+#[allow(rustdoc::all)]
 impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
 for Accent {
     type Error = ParseAccentError<'__vitrina>;

@@ -4,6 +4,7 @@ pub struct BorrowOrder {
     first: bool,
     free: bool,
 }
+#[allow(rustdoc::all)]
 impl BorrowOrder {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]

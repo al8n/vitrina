@@ -3,8 +3,8 @@
 
 use syn::{Generics, WherePredicate, parse_quote};
 use vitrina_codegen::{
-  ClearSpec, Families, Family, FieldModel, FieldShape, MapRow, MapShape, OptionCollection,
-  OptionMapRow, OptionSetRow, OptionVecRow, SetRow, SetShape, StructModel, VecKey, VecShape,
+  ClearSpec, Families, Family, FieldModel, FieldShape, MapRow, MapShape, OptionalCollection,
+  OptionalMapRow, OptionalSeqRow, OptionalSetRow, SeqKey, SeqShape, SetRow, SetShape, StructModel,
   WithoutSpec,
 };
 
@@ -24,10 +24,10 @@ fn map_field(field: FieldModel, shape: MapShape, rows: &[MapRow], clears: bool) 
 
 /// A field of the `members` table, as [`map_field`] is of the `map` table.
 fn members_field(field: FieldModel, shape: SetShape, rows: &[SetRow], clears: bool) -> FieldModel {
-  with_families(field.with_shape(FieldShape::Members(shape)), |f| {
+  with_families(field.with_shape(FieldShape::Set(shape)), |f| {
     let mut f = with_clears(f.with_skips(vec![Family::Get]), clears);
     for &row in rows {
-      f.members_mut().row_mut(row).set_enabled(true);
+      f.set_mut().row_mut(row).set_enabled(true);
     }
     f
   })
@@ -46,7 +46,7 @@ fn only_map_rows(field: FieldModel, shape: MapShape, rows: &[MapRow]) -> FieldMo
 fn only_members_rows(field: FieldModel, shape: SetShape, rows: &[SetRow]) -> FieldModel {
   let mut field = members_field(field, shape, rows, false);
   field.families_mut().push_skip(Family::Take);
-  let table = field.families_mut().members_mut();
+  let table = field.families_mut().set_mut();
   for &row in SetRow::ALL {
     table.row_mut(row).set_enabled(rows.contains(&row));
   }
@@ -891,7 +891,7 @@ fn a_bound_of_the_field_or_the_row_equates_concrete_storage() {
     false,
   );
   s.families_mut()
-    .members_mut()
+    .set_mut()
     .row_mut(SetRow::Insert)
     .common_mut()
     .set_bounds(vec![parse_quote!(BTreeSet<u8>: ::vitrina::Set<Member = T>)]);
@@ -1020,7 +1020,7 @@ fn const_equality_model(kind: &str, scope: &str, binder: bool) -> vitrina_codege
     for &row in SetRow::ALL {
       field
         .families_mut()
-        .members_mut()
+        .set_mut()
         .row_mut(row)
         .set_enabled(row == SetRow::Insert);
     }
@@ -1059,7 +1059,7 @@ fn const_equality_model(kind: &str, scope: &str, binder: bool) -> vitrina_codege
     "row" => {
       field
         .families_mut()
-        .members_mut()
+        .set_mut()
         .row_mut(SetRow::Insert)
         .common_mut()
         .set_bounds(vec![predicate]);
@@ -1126,7 +1126,7 @@ fn const_spellings_match_own_map_and_set_projections() {
   );
   for &row in SetRow::ALL {
     s.families_mut()
-      .members_mut()
+      .set_mut()
       .row_mut(row)
       .set_enabled(row == SetRow::Insert);
   }
@@ -1152,7 +1152,7 @@ fn const_spellings_match_own_map_and_set_projections() {
   );
   let mut tree = model(vec![s, m, marker]).with_generics(parse_quote!(<T: ?Sized>));
   tree.defaults_mut().map_mut().set_take(false);
-  tree.defaults_mut().members_mut().set_take(false);
+  tree.defaults_mut().set_mut().set_take(false);
   let text = golden("const_spellings_match_own_map_and_set_projections", &tree);
   let compact = without_whitespace(&text);
   for part in [
@@ -1220,13 +1220,13 @@ fn r6_equality_model(
     for &row in SetRow::ALL {
       field
         .families_mut()
-        .members_mut()
+        .set_mut()
         .row_mut(row)
         .set_enabled(row == SetRow::Insert);
     }
     field
       .families_mut()
-      .members_mut()
+      .set_mut()
       .row_mut(SetRow::Insert)
       .common_mut()
       .set_bounds(vec![predicate]);
@@ -1379,7 +1379,7 @@ fn macro_paths_and_scoped_binders_remain_in_user_bounds() {
       } else {
         field
           .families_mut()
-          .members_mut()
+          .set_mut()
           .row_mut(SetRow::Insert)
           .common_mut()
           .set_bounds(vec![predicate]);
@@ -1400,7 +1400,7 @@ fn concrete_tables_with_negation_and_qualified_constants_use_equalities() {
     true,
   );
   s.families_mut()
-    .members_mut()
+    .set_mut()
     .row_mut(SetRow::Insert)
     .common_mut()
     .set_bounds(vec![
@@ -1521,12 +1521,12 @@ fn equality_bounds_keep_the_original_types_and_closed_binders() {
   );
   for &row in SetRow::ALL {
     s.families_mut()
-      .members_mut()
+      .set_mut()
       .row_mut(row)
       .set_enabled(row == SetRow::Insert);
   }
   s.families_mut()
-    .members_mut()
+    .set_mut()
     .row_mut(SetRow::Insert)
     .common_mut()
     .set_bounds(vec![
@@ -1542,7 +1542,7 @@ fn equality_bounds_keep_the_original_types_and_closed_binders() {
   );
   for &row in SetRow::ALL {
     n.families_mut()
-      .members_mut()
+      .set_mut()
       .row_mut(row)
       .set_enabled(row == SetRow::Insert);
   }
@@ -1600,7 +1600,7 @@ fn equalities_keep_original_rhs_at_every_scope_and_for_lookup_traits() {
         for &row in SetRow::ALL {
           field
             .families_mut()
-            .members_mut()
+            .set_mut()
             .row_mut(row)
             .set_enabled(row == SetRow::Insert);
         }
@@ -1626,7 +1626,7 @@ fn equalities_keep_original_rhs_at_every_scope_and_for_lookup_traits() {
         "row" => {
           field
             .families_mut()
-            .members_mut()
+            .set_mut()
             .row_mut(SetRow::Insert)
             .common_mut()
             .set_bounds(vec![predicate.clone()]);
@@ -1704,13 +1704,13 @@ fn user_equality_supplies_nested_sized_bound() {
   for &row in SetRow::ALL {
     field
       .families_mut()
-      .members_mut()
+      .set_mut()
       .row_mut(row)
       .set_enabled(row == SetRow::Insert);
   }
   field
     .families_mut()
-    .members_mut()
+    .set_mut()
     .row_mut(SetRow::Insert)
     .common_mut()
     .set_bounds(vec![
@@ -1945,7 +1945,7 @@ fn table_take_goes_through_the_runtime_helper() {
     &[],
     false,
   );
-  let items = named("items", "Vec<K>").with_shape(FieldShape::Vec(VecShape::new()));
+  let items = named("items", "Vec<K>").with_shape(FieldShape::Seq(SeqShape::new()));
   let mut generics: Generics = parse_quote!(<K: Ord>);
   let predicates = &mut generics.make_where_clause().predicates;
   predicates.push(parse_quote!(BTreeMap<K, fn(&str)>: ::core::default::Default));
@@ -2474,15 +2474,15 @@ fn option_collections_tables() {
   // `option_map`/`option_members` across every row, plus `clear`, `without` and `take`.
   let tags = with_families(
     named("tags", "Option<Vec<String>>")
-      .with_shape(FieldShape::Vec(VecShape::new().with_singular(ident("tag"))))
-      .with_option_collection(OptionCollection::Vec),
+      .with_shape(FieldShape::Seq(SeqShape::new().with_singular(ident("tag"))))
+      .with_optional_collection(OptionalCollection::Seq),
     |f| {
       let mut f = with_clears(f.with_skips(vec![Family::Get]), true);
-      for key in VecKey::ALL {
-        f.vec_mut().row_mut(key).set_enabled(true);
+      for key in SeqKey::ALL {
+        f.seq_mut().row_mut(key).set_enabled(true);
       }
-      for &row in OptionVecRow::ALL {
-        f.option_vec_mut().row_mut(row).set_enabled(true);
+      for &row in OptionalSeqRow::ALL {
+        f.optional_seq_mut().row_mut(row).set_enabled(true);
       }
       f
     },
@@ -2492,31 +2492,31 @@ fn option_collections_tables() {
       .with_shape(FieldShape::Map(
         MapShape::new().with_singular(ident("score")),
       ))
-      .with_option_collection(OptionCollection::Map),
+      .with_optional_collection(OptionalCollection::Map),
     |f| {
       let mut f = with_clears(f.with_skips(vec![Family::Get]), true);
       for &row in MapRow::ALL {
         f.map_mut().row_mut(row).set_enabled(true);
       }
-      for &row in OptionMapRow::ALL {
-        f.option_map_mut().row_mut(row).set_enabled(true);
+      for &row in OptionalMapRow::ALL {
+        f.optional_map_mut().row_mut(row).set_enabled(true);
       }
       f
     },
   );
   let flags = with_families(
     named("flags", "Option<BTreeSet<String>>")
-      .with_shape(FieldShape::Members(
+      .with_shape(FieldShape::Set(
         SetShape::new().with_singular(ident("flag")),
       ))
-      .with_option_collection(OptionCollection::Members),
+      .with_optional_collection(OptionalCollection::Set),
     |f| {
       let mut f = with_clears(f.with_skips(vec![Family::Get]), true);
       for &row in SetRow::ALL {
-        f.members_mut().row_mut(row).set_enabled(true);
+        f.set_mut().row_mut(row).set_enabled(true);
       }
-      for &row in OptionSetRow::ALL {
-        f.option_members_mut().row_mut(row).set_enabled(true);
+      for &row in OptionalSetRow::ALL {
+        f.optional_set_mut().row_mut(row).set_enabled(true);
       }
       f
     },
@@ -2562,34 +2562,35 @@ fn option_collections_defaults_and_generic() {
   // Default policy (read rows on, mutators off) on a generic optional sequence, plus opt-in
   // mutators on lifetime- and type-parameterized optional map and set fields.
   let tags = with_families(
-    named("tags", "Option<C>").with_option_collection(OptionCollection::Vec),
+    named("tags", "Option<C>").with_optional_collection(OptionalCollection::Seq),
     |f| f.with_skips(vec![Family::Get]),
   );
   let scores = with_families(
-    named("scores", "Option<BTreeMap<&'a str, V>>").with_option_collection(OptionCollection::Map),
+    named("scores", "Option<BTreeMap<&'a str, V>>")
+      .with_optional_collection(OptionalCollection::Map),
     |f| {
       let mut f = f.with_skips(vec![Family::Get]);
-      f.option_map_mut()
-        .row_mut(OptionMapRow::OrInsertDefault)
+      f.optional_map_mut()
+        .row_mut(OptionalMapRow::OrInsertDefault)
         .set_enabled(true);
-      f.option_map_mut()
-        .row_mut(OptionMapRow::MapEach)
+      f.optional_map_mut()
+        .row_mut(OptionalMapRow::MapEach)
         .set_enabled(true);
-      f.option_map_mut()
-        .row_mut(OptionMapRow::SetNone)
+      f.optional_map_mut()
+        .row_mut(OptionalMapRow::SetNone)
         .set_enabled(true);
       f
     },
   );
   let flags = with_families(
-    named("flags", "Option<BTreeSet<K>>").with_option_collection(OptionCollection::Members),
+    named("flags", "Option<BTreeSet<K>>").with_optional_collection(OptionalCollection::Set),
     |f| {
       let mut f = f.with_skips(vec![Family::Get]);
-      f.option_members_mut()
-        .row_mut(OptionSetRow::OrInsertDefault)
+      f.optional_set_mut()
+        .row_mut(OptionalSetRow::OrInsertDefault)
         .set_enabled(true);
-      f.option_members_mut()
-        .row_mut(OptionSetRow::SetNone)
+      f.optional_set_mut()
+        .row_mut(OptionalSetRow::SetNone)
         .set_enabled(true);
       f
     },

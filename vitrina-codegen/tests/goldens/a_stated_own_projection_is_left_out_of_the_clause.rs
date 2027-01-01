@@ -5,8 +5,9 @@ pub struct S<M, N, B, C> {
     c: C,
     d: HashMap<String, u32>,
 }
+#[allow(rustdoc::all)]
 impl<M, N, B, C> S<M, N, B, C> {
-    /// Takes `m` out, leaving its default value.
+    /// Takes `m` out, leaving the default of its type.
     pub fn take_m(&mut self) -> M
     where
         M: ::vitrina::__private::TakeDefault,
@@ -103,7 +104,11 @@ impl<M, N, B, C> S<M, N, B, C> {
         >: ::vitrina::__private::Witness<::vitrina::Value<M>, Out = ::vitrina::Value<M>>,
         Self: ::core::marker::Sized,
     {
-        <M as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value);
+        let _ = <M as ::vitrina::Mapping>::insert(
+            &mut self.m,
+            __vitrina_key,
+            __vitrina_value,
+        );
         self
     }
     /// Inserts every entry of `iter` into `m`.
@@ -164,7 +169,7 @@ impl<M, N, B, C> S<M, N, B, C> {
         <M as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
         self
     }
-    /// Takes `n` out, leaving its default value.
+    /// Takes `n` out, leaving the default of its type.
     pub fn take_n(&mut self) -> N
     where
         N: ::vitrina::__private::TakeDefault,
@@ -267,7 +272,11 @@ impl<M, N, B, C> S<M, N, B, C> {
         >,
         Self: ::core::marker::Sized,
     {
-        <N as ::vitrina::Mapping>::insert(&mut self.n, __vitrina_key, __vitrina_value);
+        let _ = <N as ::vitrina::Mapping>::insert(
+            &mut self.n,
+            __vitrina_key,
+            __vitrina_value,
+        );
         self
     }
     /// Inserts every entry of `iter` into `n`.
@@ -331,7 +340,7 @@ impl<M, N, B, C> S<M, N, B, C> {
         <N as ::vitrina::Mapping>::retain(&mut self.n, __vitrina_f);
         self
     }
-    /// Takes `b` out, leaving its default value.
+    /// Takes `b` out, leaving the default of its type.
     pub fn take_b(&mut self) -> B
     where
         B: ::vitrina::__private::TakeDefault,
@@ -387,7 +396,7 @@ impl<M, N, B, C> S<M, N, B, C> {
         >,
         Self: ::core::marker::Sized,
     {
-        <B as ::vitrina::Set>::insert(&mut self.b, __vitrina_member);
+        let _ = <B as ::vitrina::Set>::insert(&mut self.b, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `b`.
@@ -432,7 +441,7 @@ impl<M, N, B, C> S<M, N, B, C> {
         <B as ::vitrina::Set>::retain(&mut self.b, __vitrina_f);
         self
     }
-    /// Takes `c` out, leaving its default value.
+    /// Takes `c` out, leaving the default of its type.
     pub fn take_c(&mut self) -> C
     where
         C: ::vitrina::__private::TakeDefault,
@@ -488,7 +497,7 @@ impl<M, N, B, C> S<M, N, B, C> {
         >,
         Self: ::core::marker::Sized,
     {
-        <C as ::vitrina::Set>::insert(&mut self.c, __vitrina_member);
+        let _ = <C as ::vitrina::Set>::insert(&mut self.c, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `c`.
@@ -533,7 +542,7 @@ impl<M, N, B, C> S<M, N, B, C> {
         <C as ::vitrina::Set>::retain(&mut self.c, __vitrina_f);
         self
     }
-    /// Takes `d` out, leaving its default value.
+    /// Takes `d` out, leaving the default of its type.
     pub fn take_d(&mut self) -> HashMap<String, u32> {
         <HashMap<
             String,
@@ -646,7 +655,7 @@ impl<M, N, B, C> S<M, N, B, C> {
         >,
         Self: ::core::marker::Sized,
     {
-        <HashMap<
+        let _ = <HashMap<
             String,
             u32,
         > as ::vitrina::Mapping>::insert(&mut self.d, __vitrina_key, __vitrina_value);

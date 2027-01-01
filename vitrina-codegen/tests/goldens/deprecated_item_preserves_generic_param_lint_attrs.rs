@@ -11,6 +11,7 @@ const _: () = {
         #[allow(non_camel_case_types)]
         u,
     > = Wrap<t, u>;
+    #[allow(rustdoc::all)]
     impl<
         #[allow(non_camel_case_types)]
         t,

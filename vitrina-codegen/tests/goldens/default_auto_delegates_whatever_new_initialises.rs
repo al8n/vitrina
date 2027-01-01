@@ -1,6 +1,7 @@
 pub struct S {
     size: usize,
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
@@ -13,6 +14,7 @@ impl S {
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for S {
     fn default() -> Self {
         Self::new()

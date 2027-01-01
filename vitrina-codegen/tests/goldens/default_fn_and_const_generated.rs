@@ -4,6 +4,7 @@ pub struct S {
     items: Vec<u8>,
     flag: bool,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// The default value of `size`.
     pub const DEFAULT_SIZE: usize = 8;
@@ -32,6 +33,7 @@ impl S {
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for S {
     fn default() -> Self {
         Self::new()

@@ -6,7 +6,7 @@
 #![allow(dead_code, unused_imports)]
 
 // A path to the runtime that is not `::vitrina`, for the golden of `crate = …`.
-pub use ::vitrina as runtime;
+pub use vitrina as runtime;
 
 mod higher_ranked_callback_field {
   #![deny(unused_parens)]
@@ -350,12 +350,8 @@ mod option_const_refs {
     }
   }
 
-  const fn nick_len(s: &mut S) -> usize {
+  const fn nick_len(s: &S) -> usize {
     let a = match s.nick_ref() {
-      Some(nick) => nick.as_str().len(),
-      None => 0,
-    };
-    let b = match s.nick_ref_mut() {
       Some(nick) => nick.as_str().len(),
       None => 0,
     };
@@ -363,7 +359,7 @@ mod option_const_refs {
       Some(nick) => nick.len(),
       None => 0,
     };
-    a + b + c
+    a + c
   }
 
   #[test]
@@ -376,7 +372,7 @@ mod option_const_refs {
     };
     assert!(foreign_is_some(&s));
     assert_eq!(foreign_value(&mut s), 2);
-    assert_eq!(nick_len(&mut s), 6);
+    assert_eq!(nick_len(&s), 4);
     let stated: Option<&String> = s.stated_ref();
     assert_eq!(stated.map(String::as_str), Some("c"));
     let plain: Option<&String> = s.plain_ref();
@@ -3310,7 +3306,6 @@ mod deprecated_option_setter_preserves_coercion {
   fn option_setter_and_builder_preserve_array_to_slice_coercion() {
     let mut item = OptCoerce::new(None);
     assert_eq!(item.buf_ref(), None);
-    assert_eq!(item.buf_ref_mut(), None);
     assert_eq!(item.buf(), None);
     item.set_buf(());
     assert_eq!(item.buf(), Some(&b"abcd"[..]));
@@ -3593,8 +3588,8 @@ mod deprecated_unqualified_dyn_and_macro_chain_ctor_cfgs {
 #[deny(deprecated)]
 #[forbid(type_alias_bounds, single_use_lifetimes)]
 mod default_grouping_sequence_contains_and_anon_dyn_lt {
-  use ::core::fmt::Debug;
-  use ::core::ops::{Neg, Sub};
+  use core::fmt::Debug;
+  use core::ops::{Neg, Sub};
 
   pub struct Unit;
 
@@ -6197,5 +6192,51 @@ mod option_collections_defaults_and_generic {
     assert_eq!(vals, Some(vec![7]));
     s.flags_set_none();
     assert!(s.flags_is_none_or_empty());
+  }
+}
+
+mod generic_sequence_with_stated_element {
+  include!("generic_sequence_with_stated_element.rs");
+
+  #[test]
+  fn generic_sequence_with_stated_element_compiles_and_runs() {
+    let non_seq = Bag { items: 0u8 };
+    assert_eq!(non_seq.items, 0);
+
+    let mut bag = Bag {
+      items: vec![1u8, 2],
+    };
+    assert_eq!(bag.items_len(), 2);
+    assert!(!bag.items_is_empty());
+    assert_eq!(bag.item_at(1), Some(&2));
+    assert!(bag.contains_item(&1));
+    bag.push_item(3);
+    assert_eq!(bag.items_iter().copied().collect::<Vec<_>>(), vec![1, 2, 3]);
+    assert_eq!(bag.pop_item(), Some(3));
+    bag.clear_items();
+    assert!(bag.items_is_empty());
+    let bag = Bag { items: vec![9u8] }.with_item(10);
+    assert_eq!(bag.items, vec![9, 10]);
+    let bag = bag.without_items();
+    assert!(bag.items.is_empty());
+  }
+}
+
+#[deny(unused_results)]
+mod map_and_set_builders_unused_results {
+  use std::collections::{BTreeMap, BTreeSet};
+
+  include!("map_and_set_builders_unused_results.rs");
+
+  #[test]
+  fn builders_pass_deny_unused_results() {
+    let s = S {
+      scores: BTreeMap::new(),
+      tags: BTreeSet::new(),
+    }
+    .with_score(1, 10)
+    .with_tag(7);
+    assert_eq!(s.scores().get(&1), Some(&10));
+    assert!(s.tags().contains(&7));
   }
 }

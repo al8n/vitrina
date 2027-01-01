@@ -2,6 +2,7 @@ pub struct S<K, V> {
     m: HashMap<K, V>,
     s: BTreeSet<K>,
 }
+#[allow(rustdoc::all)]
 impl<K, V> S<K, V> {
     /// Clears `m`.
     pub fn clear_m(&mut self) -> &mut Self
@@ -21,7 +22,7 @@ impl<K, V> S<K, V> {
         <HashMap<K, V> as ::vitrina::Mapping>::clear(&mut self.m);
         self
     }
-    /// Takes `m` out, leaving its default value.
+    /// Takes `m` out, leaving the default of its type.
     pub fn take_m(&mut self) -> HashMap<K, V>
     where
         HashMap<K, V>: ::vitrina::__private::TakeDefault,
@@ -121,7 +122,7 @@ impl<K, V> S<K, V> {
         >: ::vitrina::__private::Witness<V, Out = ::vitrina::Value<HashMap<K, V>>>,
         Self: ::core::marker::Sized,
     {
-        <HashMap<
+        let _ = <HashMap<
             K,
             V,
         > as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value);
@@ -200,7 +201,7 @@ impl<K, V> S<K, V> {
         <BTreeSet<K> as ::vitrina::Set>::clear(&mut self.s);
         self
     }
-    /// Takes `s` out, leaving its default value.
+    /// Takes `s` out, leaving the default of its type.
     pub fn take_s(&mut self) -> BTreeSet<K>
     where
         BTreeSet<K>: ::vitrina::__private::TakeDefault,
@@ -255,7 +256,7 @@ impl<K, V> S<K, V> {
         Self: ::vitrina::__private::Witness<K, Out = ::vitrina::Member<BTreeSet<K>>>,
         Self: ::core::marker::Sized,
     {
-        <BTreeSet<K> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
+        let _ = <BTreeSet<K> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `s`.

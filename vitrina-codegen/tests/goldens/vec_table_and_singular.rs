@@ -3,6 +3,7 @@ pub struct S {
     tags: Vec<String>,
     nodes: Vec<Opaque>,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Sets `items` and returns `self`.
     #[must_use]
@@ -15,7 +16,7 @@ impl S {
         <Vec<u32> as ::vitrina::Sequence>::truncate(&mut self.items, 0);
         self
     }
-    /// Takes `items` out, leaving its default value.
+    /// Takes `items` out, leaving the default of its type.
     pub fn take_items(&mut self) -> Vec<u32> {
         ::core::mem::take(&mut self.items)
     }
@@ -79,7 +80,7 @@ impl S {
         <Vec<u32> as ::vitrina::Sequence>::truncate(&mut self.items, __vitrina_len);
         self
     }
-    /// Takes `tags` out, leaving its default value.
+    /// Takes `tags` out, leaving the default of its type.
     pub fn take_tags(&mut self) -> Vec<String> {
         ::core::mem::take(&mut self.tags)
     }
@@ -217,7 +218,7 @@ impl S {
         <Vec<String> as ::vitrina::Sequence>::truncate(&mut self.tags, __vitrina_len);
         self
     }
-    /// Takes `nodes` out, leaving its default value.
+    /// Takes `nodes` out, leaving the default of its type.
     pub fn take_nodes(&mut self) -> Vec<Opaque> {
         ::core::mem::take(&mut self.nodes)
     }

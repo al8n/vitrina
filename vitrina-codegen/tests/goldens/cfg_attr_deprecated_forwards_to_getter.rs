@@ -2,6 +2,7 @@ pub struct S {
     #[cfg_attr(all(), allow(dead_code), deprecated = "use `fresh`")]
     legacy: u32,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `legacy`.
     #[cfg_attr(all(), deprecated = "use `fresh`")]

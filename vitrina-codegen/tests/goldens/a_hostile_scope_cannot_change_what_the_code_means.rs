@@ -4,6 +4,7 @@ pub struct S {
     nick: ::core::option::Option<::std::string::String>,
     id: u64,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `name`.
     pub const fn name(&self) -> ::vitrina::View<'_, ::std::string::String> {

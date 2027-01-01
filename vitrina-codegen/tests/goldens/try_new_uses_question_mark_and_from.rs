@@ -2,6 +2,7 @@ pub struct S {
     port: u16,
     host: String,
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     fn __vitrina_ctor_0_0(

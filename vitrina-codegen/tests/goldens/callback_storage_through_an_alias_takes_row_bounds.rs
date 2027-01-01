@@ -3,6 +3,7 @@ pub struct S<K, T: ?Sized, const N: usize> {
     copies: BTreeMap<K, Callback>,
     marker: ::core::marker::PhantomData<*const T>,
 }
+#[allow(rustdoc::all)]
 impl<K, T: ?Sized, const N: usize> S<K, T, { N }> {
     /// Inserts `value` under `key` in `arrays`, and returns the value it replaces, if any.
     pub fn insert_array(

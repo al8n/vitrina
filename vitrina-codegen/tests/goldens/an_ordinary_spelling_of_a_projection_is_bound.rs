@@ -4,11 +4,12 @@ where
 {
     m: M,
 }
+#[allow(rustdoc::all)]
 impl<M> S<M>
 where
     M: other::Mapping,
 {
-    /// Takes `m` out, leaving its default value.
+    /// Takes `m` out, leaving the default of its type.
     pub fn take_m(&mut self) -> M
     where
         M: ::vitrina::__private::TakeDefault,
@@ -105,7 +106,11 @@ where
         >,
         Self: ::core::marker::Sized,
     {
-        <M as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value);
+        let _ = <M as ::vitrina::Mapping>::insert(
+            &mut self.m,
+            __vitrina_key,
+            __vitrina_value,
+        );
         self
     }
     /// Inserts every entry of `iter` into `m`.

@@ -1,6 +1,7 @@
 pub struct S<T> {
     callback: for<'a> fn(&'a T) -> &'a T,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
     /// Creates a new instance.
     pub fn new(callback: for<'a> fn(&'a T) -> &'a T) -> Self {
@@ -21,7 +22,7 @@ impl<T> S<T> {
         self.callback = ::core::default::Default::default();
         self
     }
-    /// Takes `callback` out, leaving its default value.
+    /// Takes `callback` out, leaving the default of its type.
     pub fn take_callback(&mut self) -> for<'a> fn(&'a T) -> &'a T
     where
         (for<'a> fn(&'a T) -> &'a T): ::core::default::Default,
@@ -30,6 +31,7 @@ impl<T> S<T> {
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl<T> ::core::default::Default for S<T>
 where
     (for<'a> fn(&'a T) -> &'a T): ::core::default::Default,

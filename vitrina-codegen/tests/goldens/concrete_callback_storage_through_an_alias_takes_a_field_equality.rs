@@ -2,6 +2,7 @@ pub struct S<T: ?Sized> {
     closed: BTreeMap<u8, Closed>,
     marker: ::core::marker::PhantomData<*const T>,
 }
+#[allow(rustdoc::all)]
 impl<T: ?Sized> S<T> {
     /// Clears `closed`.
     pub fn clear_closed(&mut self) -> &mut Self
@@ -21,7 +22,7 @@ impl<T: ?Sized> S<T> {
         <BTreeMap<u8, Closed> as ::vitrina::Mapping>::clear(&mut self.closed);
         self
     }
-    /// Takes `closed` out, leaving its default value.
+    /// Takes `closed` out, leaving the default of its type.
     pub fn take_closed(&mut self) -> BTreeMap<u8, Closed>
     where
         BTreeMap<u8, Closed>: ::vitrina::Mapping<Value = fn(&T)>,
@@ -132,7 +133,7 @@ impl<T: ?Sized> S<T> {
         Self: ::core::marker::Sized,
         BTreeMap<u8, Closed>: ::vitrina::Mapping<Value = fn(&T)>,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             u8,
             Closed,
         > as ::vitrina::Mapping>::insert(

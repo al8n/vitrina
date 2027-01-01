@@ -2,6 +2,7 @@ pub struct S<T> {
     item: T,
     count: usize,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
     #[inline(always)]
     fn __vitrina_ctor_0_1() -> usize
@@ -21,6 +22,7 @@ impl<T> S<T> {
         }
     }
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
     #[inline(always)]
     fn __vitrina_default_1() -> usize
@@ -33,6 +35,7 @@ impl<T> S<T> {
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl<T> ::core::default::Default for S<T>
 where
     T: ::core::marker::Sized,

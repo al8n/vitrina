@@ -3,6 +3,7 @@ pub struct S {
     tags: Vec<u8>,
     id: u64,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `name`.
     pub fn name(&self) -> ::vitrina::View<'_, String> {

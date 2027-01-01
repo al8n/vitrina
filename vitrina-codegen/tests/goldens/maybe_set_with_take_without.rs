@@ -2,6 +2,7 @@ pub struct S<T> {
     timeout: Option<u64>,
     value: T,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
     /// Clears `timeout`.
     pub const fn clear_timeout(&mut self) -> &mut Self {
@@ -47,7 +48,7 @@ impl<T> S<T> {
         self.timeout = ::core::option::Option::None;
         self
     }
-    /// Takes `timeout` out, leaving its default value.
+    /// Takes `timeout` out, leaving the default of its type.
     pub fn take_timeout(&mut self) -> Option<u64> {
         ::core::mem::take(&mut self.timeout)
     }
@@ -77,7 +78,7 @@ impl<T> S<T> {
         self.value = ::core::default::Default::default();
         self
     }
-    /// Takes `value` out, leaving its default value.
+    /// Takes `value` out, leaving the default of its type.
     pub fn take_value(&mut self) -> T
     where
         T: ::core::default::Default,

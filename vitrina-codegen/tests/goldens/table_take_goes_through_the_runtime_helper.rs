@@ -8,6 +8,7 @@ where
     fixed: BTreeMap<u8, u8>,
     items: Vec<K>,
 }
+#[allow(rustdoc::all)]
 impl<K: Ord> S<K>
 where
     BTreeMap<K, fn(&str)>: ::core::default::Default,
@@ -31,7 +32,7 @@ where
         <BTreeMap<K, fn(&str)> as ::vitrina::Mapping>::clear(&mut self.entries);
         self
     }
-    /// Takes `entries` out, leaving its default value.
+    /// Takes `entries` out, leaving the default of its type.
     pub fn take_entries(&mut self) -> BTreeMap<K, fn(&str)>
     where
         BTreeMap<K, fn(&str)>: ::vitrina::__private::TakeDefault,
@@ -70,7 +71,7 @@ where
         BTreeMap<K, fn(&str)>: ::vitrina::Mapping,
         Self: ::core::marker::Sized,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             K,
             fn(&str),
         > as ::vitrina::Mapping>::insert(
@@ -147,7 +148,7 @@ where
         <BTreeSet<(K, fn(&str))> as ::vitrina::Set>::clear(&mut self.members);
         self
     }
-    /// Takes `members` out, leaving its default value.
+    /// Takes `members` out, leaving the default of its type.
     pub fn take_members(&mut self) -> BTreeSet<(K, fn(&str))>
     where
         BTreeSet<(K, fn(&str))>: ::vitrina::__private::TakeDefault,
@@ -178,7 +179,7 @@ where
         BTreeSet<(K, fn(&str))>: ::vitrina::Set,
         Self: ::core::marker::Sized,
     {
-        <BTreeSet<
+        let _ = <BTreeSet<
             (K, fn(&str)),
         > as ::vitrina::Set>::insert(&mut self.members, __vitrina_member);
         self
@@ -227,7 +228,7 @@ where
         > as ::vitrina::Set>::retain(&mut self.members, __vitrina_f);
         self
     }
-    /// Takes `fixed` out, leaving its default value.
+    /// Takes `fixed` out, leaving the default of its type.
     pub fn take_fixed(&mut self) -> BTreeMap<u8, u8> {
         <BTreeMap<
             u8,
@@ -255,7 +256,7 @@ where
     where
         Self: ::core::marker::Sized,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             u8,
             u8,
         > as ::vitrina::Mapping>::insert(
@@ -309,7 +310,7 @@ where
     {
         <Vec<K> as ::vitrina::Viewable>::view(&self.items)
     }
-    /// Takes `items` out, leaving its default value.
+    /// Takes `items` out, leaving the default of its type.
     pub fn take_items(&mut self) -> Vec<K>
     where
         Vec<K>: ::vitrina::__private::TakeDefault,
@@ -317,7 +318,10 @@ where
         <Vec<K> as ::vitrina::__private::TakeDefault>::take_default(&mut self.items)
     }
     /// Appends `value` to `items`.
-    pub fn items_push(&mut self, __vitrina_value: ::vitrina::Item<Vec<K>>) -> &mut Self {
+    pub fn items_push(&mut self, __vitrina_value: ::vitrina::Item<Vec<K>>) -> &mut Self
+    where
+        Vec<K>: ::vitrina::Sequence,
+    {
         <Vec<K> as ::vitrina::Sequence>::push(&mut self.items, __vitrina_value);
         self
     }
@@ -325,7 +329,10 @@ where
     pub fn items_extend(
         &mut self,
         __vitrina_iter: impl ::core::iter::IntoIterator<Item = ::vitrina::Item<Vec<K>>>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<K>: ::vitrina::Sequence,
+    {
         <Vec<K> as ::vitrina::Sequence>::extend_from(&mut self.items, __vitrina_iter);
         self
     }
@@ -334,7 +341,10 @@ where
         &mut self,
         __vitrina_index: ::core::primitive::usize,
         __vitrina_value: ::vitrina::Item<Vec<K>>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<K>: ::vitrina::Sequence,
+    {
         <Vec<
             K,
         > as ::vitrina::Sequence>::insert(
@@ -348,11 +358,17 @@ where
     pub fn items_remove(
         &mut self,
         __vitrina_index: ::core::primitive::usize,
-    ) -> ::vitrina::Item<Vec<K>> {
+    ) -> ::vitrina::Item<Vec<K>>
+    where
+        Vec<K>: ::vitrina::Sequence,
+    {
         <Vec<K> as ::vitrina::Sequence>::remove(&mut self.items, __vitrina_index)
     }
     /// Removes and returns the last item of `items`, if any.
-    pub fn items_pop(&mut self) -> ::core::option::Option<::vitrina::Item<Vec<K>>> {
+    pub fn items_pop(&mut self) -> ::core::option::Option<::vitrina::Item<Vec<K>>>
+    where
+        Vec<K>: ::vitrina::Sequence,
+    {
         <Vec<K> as ::vitrina::Sequence>::pop(&mut self.items)
     }
     /// Keeps only the items of `items` for which `f` returns `true`.
@@ -361,7 +377,10 @@ where
         __vitrina_f: impl ::core::ops::FnMut(
             &::vitrina::Item<Vec<K>>,
         ) -> ::core::primitive::bool,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<K>: ::vitrina::Sequence,
+    {
         <Vec<K> as ::vitrina::Sequence>::retain(&mut self.items, __vitrina_f);
         self
     }
@@ -369,7 +388,10 @@ where
     pub fn items_truncate(
         &mut self,
         __vitrina_len: ::core::primitive::usize,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<K>: ::vitrina::Sequence,
+    {
         <Vec<K> as ::vitrina::Sequence>::truncate(&mut self.items, __vitrina_len);
         self
     }

@@ -5,6 +5,7 @@ pub struct OldStruct {
 const _: () = {
     #[allow(deprecated)]
     type __VitrinaItem = OldStruct;
+    #[allow(rustdoc::all)]
     impl __VitrinaItem {
         #[inline(always)]
         #[allow(clippy::too_many_arguments)]

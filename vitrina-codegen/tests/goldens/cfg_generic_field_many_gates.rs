@@ -90,14 +90,14 @@ const _: () = {
         [] [Active < 'a, T > : ::core::default::Default,] [Missing1 < 'a, T > :
         ::core::default::Default,] [Missing2 < 'a, T > : ::core::default::Default,]
         [Missing3 < 'a, T > : ::core::default::Default,] [Missing4 < 'a, T > :
-        ::core::default::Default,] [impl < 'a, T > S < 'a, T >] [#[doc =
-        " Creates a new instance."] pub fn new(marker : ::core::marker::PhantomData < &
-        'a T >) -> Self] [{ Self { marker, #[cfg(all(all(), not(any())))] g0 :
-        ::core::default::Default::default(), #[cfg(all(any(), debug_assertions))] g1 :
-        ::core::default::Default::default(), #[cfg(all(any(), unix))] g2 :
-        ::core::default::Default::default(), #[cfg(all(any(), windows))] g3 :
-        ::core::default::Default::default(), #[cfg(all(any(), doctest))] g4 :
-        ::core::default::Default::default(), } }]
+        ::core::default::Default,] [#[allow(rustdoc::all)] impl < 'a, T > S < 'a, T >]
+        [#[doc = " Creates a new instance."] pub fn new(marker :
+        ::core::marker::PhantomData < & 'a T >) -> Self] [{ Self { marker,
+        #[cfg(all(all(), not(any())))] g0 : ::core::default::Default::default(),
+        #[cfg(all(any(), debug_assertions))] g1 : ::core::default::Default::default(),
+        #[cfg(all(any(), unix))] g2 : ::core::default::Default::default(),
+        #[cfg(all(any(), windows))] g3 : ::core::default::Default::default(),
+        #[cfg(all(any(), doctest))] g4 : ::core::default::Default::default(), } }]
     );
 };
 const _: () = {
@@ -174,13 +174,13 @@ const _: () = {
         'a, T > : ::core::default::Default,] [Missing1 < 'a, T > :
         ::core::default::Default,] [Missing2 < 'a, T > : ::core::default::Default,]
         [Missing3 < 'a, T > : ::core::default::Default,] [Missing4 < 'a, T > :
-        ::core::default::Default,] [#[automatically_derived] impl < 'a, T >
-        ::core::default::Default for S < 'a, T >] [{ fn default() -> Self { Self { marker
-        : ::core::default::Default::default(), #[cfg(all(all(), not(any())))] g0 :
-        ::core::default::Default::default(), #[cfg(all(any(), debug_assertions))] g1 :
-        ::core::default::Default::default(), #[cfg(all(any(), unix))] g2 :
-        ::core::default::Default::default(), #[cfg(all(any(), windows))] g3 :
-        ::core::default::Default::default(), #[cfg(all(any(), doctest))] g4 :
+        ::core::default::Default,] [#[automatically_derived] #[allow(rustdoc::all)] impl
+        < 'a, T > ::core::default::Default for S < 'a, T >] [{ fn default() -> Self {
+        Self { marker : ::core::default::Default::default(), #[cfg(all(all(),
+        not(any())))] g0 : ::core::default::Default::default(), #[cfg(all(any(),
+        debug_assertions))] g1 : ::core::default::Default::default(), #[cfg(all(any(),
+        unix))] g2 : ::core::default::Default::default(), #[cfg(all(any(), windows))] g3
+        : ::core::default::Default::default(), #[cfg(all(any(), doctest))] g4 :
         ::core::default::Default::default(), } } }]
     );
 };

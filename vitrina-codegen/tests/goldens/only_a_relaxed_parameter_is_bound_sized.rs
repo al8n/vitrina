@@ -2,8 +2,9 @@ pub struct S<'a, T: ?Sized, U, P: ::core::ops::Deref, B> {
     parts: B,
     marker: ::core::marker::PhantomData<(&'a (), *const T, U, P)>,
 }
+#[allow(rustdoc::all)]
 impl<'a, T: ?Sized, U, P: ::core::ops::Deref, B> S<'a, T, U, P, B> {
-    /// Takes `parts` out, leaving its default value.
+    /// Takes `parts` out, leaving the default of its type.
     pub fn take_parts(&mut self) -> B
     where
         B: ::vitrina::__private::TakeDefault,
@@ -42,7 +43,7 @@ impl<'a, T: ?Sized, U, P: ::core::ops::Deref, B> S<'a, T, U, P, B> {
         Self: ::core::marker::Sized,
         <P as ::core::ops::Deref>::Target: ::core::marker::Sized,
     {
-        <B as ::vitrina::Set>::insert(&mut self.parts, __vitrina_member);
+        let _ = <B as ::vitrina::Set>::insert(&mut self.parts, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `parts`.

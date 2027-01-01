@@ -2,6 +2,7 @@ pub struct Trip {
     length: Meters,
     reach: Option<Meters>,
 }
+#[allow(rustdoc::all)]
 impl Trip {
     /// Returns the view of `length`.
     pub const fn length(&self) -> ::vitrina::View<'_, Meters> {

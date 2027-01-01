@@ -1,6 +1,7 @@
 pub struct S {
     x: u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     #[cfg(all())]
     #[inline(always)]
@@ -27,6 +28,7 @@ impl S {
 }
 #[cfg(all())]
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for S {
     fn default() -> Self {
         Self::new()
@@ -34,6 +36,7 @@ impl ::core::default::Default for S {
 }
 #[cfg(not(all()))]
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for S {
     fn default() -> Self {
         Self::new()

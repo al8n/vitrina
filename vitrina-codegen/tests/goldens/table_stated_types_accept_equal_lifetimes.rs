@@ -3,6 +3,7 @@ pub struct S<'a, 'b, M: ::vitrina::Mapping<Key = &'a str, Value = &'b str>> {
     set: BTreeSet<&'static str>,
     marker: ::core::marker::PhantomData<(&'a (), &'b ())>,
 }
+#[allow(rustdoc::all)]
 impl<'a, 'b, M: ::vitrina::Mapping<Key = &'a str, Value = &'b str>> S<'a, 'b, M> {
     /// Inserts `value` under `key` in `map`, and returns the value it replaces, if any.
     pub fn insert_entry(

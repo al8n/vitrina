@@ -5,6 +5,7 @@ pub struct GatedAttr {
 }
 #[cfg(any(not(all()), any()))]
 #[cfg_attr(all(), allow(dead_code))]
+#[allow(rustdoc::all)]
 impl GatedAttr {
     /// Returns the view of `id`.
     pub fn id(&self) -> ::vitrina::View<'_, u32> {
@@ -14,6 +15,7 @@ impl GatedAttr {
 #[cfg(any(not(all()), any()))]
 #[automatically_derived]
 #[cfg_attr(all(), allow(dead_code))]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for GatedAttr {
     fn default() -> Self {
         Self {

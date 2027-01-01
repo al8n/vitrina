@@ -3,6 +3,7 @@ pub struct S<'a, 'b, T: ?Sized, B, M> {
     arrays: M,
     marker: ::core::marker::PhantomData<(&'a (), &'b (), *const T)>,
 }
+#[allow(rustdoc::all)]
 impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     /// Clears `pairs`.
     pub fn clear_pairs(&mut self) -> &mut Self
@@ -24,7 +25,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         <B as ::vitrina::Set>::clear(&mut self.pairs);
         self
     }
-    /// Takes `pairs` out, leaving its default value.
+    /// Takes `pairs` out, leaving the default of its type.
     pub fn take_pairs(&mut self) -> B
     where
         B: ::vitrina::__private::TakeDefault,
@@ -88,7 +89,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         Self: ::core::marker::Sized,
         T: ::core::marker::Sized,
     {
-        <B as ::vitrina::Set>::insert(&mut self.pairs, __vitrina_member);
+        let _ = <B as ::vitrina::Set>::insert(&mut self.pairs, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `pairs`.
@@ -159,7 +160,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         <M as ::vitrina::Mapping>::clear(&mut self.arrays);
         self
     }
-    /// Takes `arrays` out, leaving its default value.
+    /// Takes `arrays` out, leaving the default of its type.
     pub fn take_arrays(&mut self) -> M
     where
         M: ::vitrina::__private::TakeDefault,
@@ -280,7 +281,7 @@ impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
         Self: ::core::marker::Sized,
         T: ::core::marker::Sized,
     {
-        <M as ::vitrina::Mapping>::insert(
+        let _ = <M as ::vitrina::Mapping>::insert(
             &mut self.arrays,
             __vitrina_key,
             __vitrina_value,

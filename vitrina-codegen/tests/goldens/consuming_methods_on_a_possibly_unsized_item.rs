@@ -2,6 +2,7 @@ pub struct S<T: ?Sized> {
     id: u8,
     body: T,
 }
+#[allow(rustdoc::all)]
 impl<T: ?Sized> S<T> {
     /// Returns the view of `id`.
     pub fn id(&self) -> ::vitrina::View<'_, u8> {

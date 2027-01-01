@@ -4,8 +4,9 @@ pub struct S<T: ?Sized, r#type: ?Sized> {
     n: BTreeSet<for<'a> fn([W<'a, u8>; 2])>,
     marker: ::core::marker::PhantomData<fn(&T, &r#type)>,
 }
+#[allow(rustdoc::all)]
 impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
-    /// Takes `m` out, leaving its default value.
+    /// Takes `m` out, leaving the default of its type.
     pub fn take_m(&mut self) -> BTreeMap<u8, Box<dyn Fn(u8)>>
     where
         BTreeMap<u8, Box<dyn Fn(u8)>>: ::vitrina::Mapping<Value = Box<dyn Fn(T)>>,
@@ -37,7 +38,7 @@ impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
             Box<dyn Fn(u8)>,
         > as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value)
     }
-    /// Takes `s` out, leaving its default value.
+    /// Takes `s` out, leaving the default of its type.
     pub fn take_s(&mut self) -> BTreeSet<u8> {
         <BTreeSet<u8> as ::vitrina::__private::TakeDefault>::take_default(&mut self.s)
     }
@@ -55,7 +56,7 @@ impl<T: ?Sized, r#type: ?Sized> S<T, r#type> {
     {
         <BTreeSet<u8> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member)
     }
-    /// Takes `n` out, leaving its default value.
+    /// Takes `n` out, leaving the default of its type.
     pub fn take_n(&mut self) -> BTreeSet<for<'a> fn([W<'a, u8>; 2])>
     where
         BTreeSet<

@@ -5,6 +5,7 @@ where
     r: &'a T,
     v: Vec<T>,
 }
+#[allow(rustdoc::all)]
 impl<'a, T: Clone> S<'a, T>
 where
     Vec<T>: ::core::fmt::Debug,

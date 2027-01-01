@@ -2,6 +2,7 @@ pub struct S {
     scores: F,
     tags: G,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Clears `scores`.
     pub fn clear_scores(&mut self) -> &mut Self {
@@ -14,7 +15,7 @@ impl S {
         <F as ::vitrina::Mapping>::clear(&mut self.scores);
         self
     }
-    /// Takes `scores` out, leaving its default value.
+    /// Takes `scores` out, leaving the default of its type.
     pub fn take_scores(&mut self) -> F {
         <F as ::vitrina::__private::TakeDefault>::take_default(&mut self.scores)
     }
@@ -99,7 +100,7 @@ impl S {
             Self,
         >: ::vitrina::__private::Witness<u32, Out = ::vitrina::Value<F>>,
     {
-        <F as ::vitrina::Mapping>::insert(
+        let _ = <F as ::vitrina::Mapping>::insert(
             &mut self.scores,
             __vitrina_key,
             __vitrina_value,
@@ -167,7 +168,7 @@ impl S {
         <G as ::vitrina::Set>::clear(&mut self.tags);
         self
     }
-    /// Takes `tags` out, leaving its default value.
+    /// Takes `tags` out, leaving the default of its type.
     pub fn take_tags(&mut self) -> G {
         <G as ::vitrina::__private::TakeDefault>::take_default(&mut self.tags)
     }
@@ -205,7 +206,7 @@ impl S {
     where
         Self: ::vitrina::__private::Witness<String, Out = ::vitrina::Member<G>>,
     {
-        <G as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member);
+        let _ = <G as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `tags`.

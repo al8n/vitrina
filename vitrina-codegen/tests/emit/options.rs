@@ -415,7 +415,7 @@ fn default_const_on_possibly_unsized_generic() {
   let s = model(vec![head, tail]).with_generics(parse_quote!(<T: Seed + ?Sized>));
   let text = golden("default_const_on_possibly_unsized_generic", &s);
   assert!(text.contains(
-    "#[allow(clippy::needless_maybe_sized)]\nimpl<T: Seed + ?Sized> S<T>\nwhere\n    T: ::core::marker::Sized,\n{\n    /// The default value of `tail`.\n    pub const DEFAULT_TAIL: T = T::SEED;\n}"
+    "#[allow(clippy::needless_maybe_sized)]\n#[allow(rustdoc::all)]\nimpl<T: Seed + ?Sized> S<T>\nwhere\n    T: ::core::marker::Sized,\n{\n    /// The default value of `tail`.\n    pub const DEFAULT_TAIL: T = T::SEED;\n}"
   ));
 }
 

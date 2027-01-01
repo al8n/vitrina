@@ -5,14 +5,14 @@ use syn::parse_quote;
 
 use super::{field, ident, model, refusal, rule_of};
 use crate::{
-  AsStrSpec, ClearSpec, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultConstSpec,
-  DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, EntrySite, EnumModel, Family,
-  FieldDefault, FieldIdent, FieldModel, FieldShape, FnConversion, FromStrMode, FromStrSpec,
+  AsStrSpec, Callable, ClearSpec, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole,
+  DefaultConstSpec, DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, EntrySite, EnumModel,
+  Family, FieldDefault, FieldIdent, FieldModel, FieldShape, FnConversion, FromStrMode, FromStrSpec,
   GetterSpec, Init, MapMethodSpec, MapRow, MapShape, MaybeSetSpec, MaybeWithSpec, MutSpec,
-  NameCollision, OptionShape, PinnedView, RefSpec, RenameRule, Rule, SetMethodSpec, SetRow,
-  SetShape, SetterSpec, ShapeWord, Site, StringCollision, StructModel, StructShape, TakeSpec,
-  TryIntoConversion, TryUnwrapSpec, UnwrapSpec, UpdateSpec, VariantModel, VariantShape, VecKey,
-  VecMethodSpec, VecShape, ViewSpec, WithSpec, WithoutSpec,
+  NameCollision, OptionalShape, PinnedView, RefSpec, RenameRule, Rule, SeqKey, SeqMethodSpec,
+  SeqShape, SetMethodSpec, SetRow, SetShape, SetterSpec, ShapeWord, Site, StringCollision,
+  StructModel, StructShape, TakeSpec, TryIntoConversion, TryUnwrapSpec, UnwrapSpec, UpdateSpec,
+  VariantModel, VariantShape, ViewSpec, WithSpec, WithoutSpec,
 };
 
 fn constness() -> CommonOptions {
@@ -20,11 +20,11 @@ fn constness() -> CommonOptions {
 }
 
 fn vec_field(name: &str) -> FieldModel {
-  field(name, parse_quote!(Vec<u32>)).with_shape(FieldShape::Vec(VecShape::new()))
+  field(name, parse_quote!(Vec<u32>)).with_shape(FieldShape::Seq(SeqShape::new()))
 }
 
 fn option_field(name: &str) -> FieldModel {
-  field(name, parse_quote!(Option<u32>)).with_shape(FieldShape::Option(OptionShape::new()))
+  field(name, parse_quote!(Option<u32>)).with_shape(FieldShape::Optional(OptionalShape::new()))
 }
 
 fn map_field(name: &str) -> FieldModel {
@@ -32,11 +32,11 @@ fn map_field(name: &str) -> FieldModel {
 }
 
 fn members_field(name: &str) -> FieldModel {
-  field(name, parse_quote!(BTreeSet<String>)).with_shape(FieldShape::Members(SetShape::new()))
+  field(name, parse_quote!(BTreeSet<String>)).with_shape(FieldShape::Set(SetShape::new()))
 }
 
 fn fallible(error: bool) -> Conversion {
-  let conversion = FnConversion::new(parse_quote!(parse)).with_fallible(true);
+  let conversion = FnConversion::new(Callable::Path(parse_quote!(parse))).with_fallible(true);
   Conversion::from(if error {
     conversion.with_error(parse_quote!(ParseError))
   } else {
@@ -111,13 +111,13 @@ fn skip_with_entry() {
   let mut model = model(vec![field("a", parse_quote!(u8))]);
   model.fields_mut()[0]
     .families_mut()
-    .push_skip(Family::Set)
+    .push_skip(Family::Setter)
     .push_setter(SetterSpec::new());
   let (site, rule) = refusal(model.check());
-  assert_eq!(rule, Rule::SkipWithEntry("set"));
+  assert_eq!(rule, Rule::SkipWithEntry("setter"));
   assert_eq!(
     site,
-    Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("set", 0))
+    Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("setter", 0))
   );
 
   let mut model = super::model(vec![field("a", parse_quote!(u8))]);
@@ -137,9 +137,9 @@ fn skip_with_entry() {
   let mut model = super::model(vec![vec_field("items")]);
   model.fields_mut()[0]
     .families_mut()
-    .push_skip(Family::Vec(VecKey::Len))
-    .vec_mut()
-    .set_row(VecKey::Len, VecMethodSpec::new().with_enabled(true));
+    .push_skip(Family::Seq(SeqKey::Len))
+    .seq_mut()
+    .set_row(SeqKey::Len, SeqMethodSpec::new().with_enabled(true));
   assert_eq!(rule_of(model.check()), Rule::SkipWithEntry("len"));
 }
 
@@ -187,7 +187,7 @@ fn duplicate_entry() {
   assert_eq!(rule, Rule::DuplicateOption("const"));
   assert_eq!(
     site.entry(),
-    Some(&EntrySite::new("set", 1).with_option("const"))
+    Some(&EntrySite::new("setter", 1).with_option("const"))
   );
 
   let mut dup_view = model(vec![field("a", parse_quote!(u8))]);
@@ -211,7 +211,7 @@ fn duplicate_entry() {
   assert_eq!(rule, Rule::DuplicateOption("into"));
   assert_eq!(
     site.entry(),
-    Some(&EntrySite::new("set", 1).with_option("into"))
+    Some(&EntrySite::new("setter", 1).with_option("into"))
   );
 
   // Two entries of the same family at type level remain `DuplicateEntry`.
@@ -226,9 +226,9 @@ fn duplicate_entry() {
 #[test]
 fn option_not_allowed() {
   let mut model = model(vec![vec_field("items")]);
-  model.fields_mut()[0].families_mut().vec_mut().set_row(
-    VecKey::Push,
-    VecMethodSpec::new().with_common(CommonOptions::new().with_name(ident("add"))),
+  model.fields_mut()[0].families_mut().seq_mut().set_row(
+    SeqKey::Push,
+    SeqMethodSpec::new().with_common(CommonOptions::new().with_name(ident("add"))),
   );
   assert_eq!(rule_of(model.check()), Rule::OptionNotAllowed("name"));
 
@@ -276,8 +276,8 @@ fn family_on_unit_struct() {
   assert!(model.check().is_ok());
   model.defaults_mut().push_setter(SetterSpec::new());
   let (site, rule) = refusal(model.check());
-  assert_eq!(rule, Rule::FamilyOnUnitStruct("set"));
-  assert_eq!(site, Site::item().with_entry(EntrySite::new("set", 0)));
+  assert_eq!(rule, Rule::FamilyOnUnitStruct("setter"));
+  assert_eq!(site, Site::item().with_entry(EntrySite::new("setter", 0)));
 }
 
 #[test]
@@ -368,8 +368,8 @@ fn reserved_names_are_refused() {
     reserved("__vitrina_d")
   );
 
-  let singular = vec_field("items").with_shape(FieldShape::Vec(
-    VecShape::new().with_singular(ident("__vitrina_item")),
+  let singular = vec_field("items").with_shape(FieldShape::Seq(
+    SeqShape::new().with_singular(ident("__vitrina_item")),
   ));
   assert_eq!(
     rule_of(model(vec![singular]).check()),
@@ -502,7 +502,7 @@ fn reserved_identifiers_in_the_users_syntax_are_refused() {
   assert_eq!(
     refusal(model(vec![bounded]).check()),
     (
-      Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("set", 0).with_option("bound")),
+      Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("setter", 0).with_option("bound")),
       reserved("__VitrinaV")
     )
   );
@@ -513,7 +513,7 @@ fn reserved_identifiers_in_the_users_syntax_are_refused() {
     .push_getter(
       GetterSpec::new().with_view(ViewSpec::Pinned(PinnedView::new(
         parse_quote!(&str),
-        parse_quote!(__vitrina_inner),
+        Callable::Path(parse_quote!(__vitrina_inner)),
       ))),
     );
   assert_eq!(
@@ -541,9 +541,10 @@ fn reserved_identifiers_in_the_users_syntax_are_refused() {
     rule_of(model(vec![initialised]).with_ctor(new()).check()),
     reserved("__vitrina_make")
   );
-  let converted = field("a", parse_quote!(u8)).with_ctor_role(CtorRole::new().with_conversion(
-    Conversion::from(FnConversion::new(parse_quote!(__vitrina_parse))),
-  ));
+  let converted =
+    field("a", parse_quote!(u8)).with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(Callable::Path(parse_quote!(__vitrina_parse))),
+    )));
   assert_eq!(
     refusal(model(vec![converted]).with_ctor(new()).check()),
     (
@@ -594,9 +595,10 @@ fn reserved_identifiers_in_the_users_syntax_are_refused() {
   // An identifier that only contains the prefix, and a string that holds it, are the user's.
   let fine = model(vec![
     field("a", parse_quote!(my__vitrina::T)),
-    field("b", parse_quote!(&'static str)).with_default(FieldDefault::new(DefaultSource::Value(
-      parse_quote!("__vitrina"),
-    ))),
+    field("b", parse_quote!(&'static str)).with_default(
+      FieldDefault::new(DefaultSource::Value(parse_quote!("__vitrina")))
+        .with_func(DefaultFnSpec::new()),
+    ),
   ]);
   assert!(fine.check().is_ok());
 }
@@ -847,14 +849,17 @@ fn const_on_bare_generic() {
 
 #[test]
 fn inside_option_without_option() {
-  let pinned = PinnedView::new(parse_quote!(&str), parse_quote!(String::as_str));
+  let pinned = PinnedView::new(
+    parse_quote!(&str),
+    Callable::Path(parse_quote!(String::as_str)),
+  );
   let mut model = model(vec![field("a", parse_quote!(Option<String>))]);
   model.fields_mut()[0].families_mut().push_getter(
     GetterSpec::new().with_view(ViewSpec::Pinned(pinned.clone().with_inside_option(true))),
   );
-  assert_eq!(rule_of(model.check()), Rule::InsideOptionWithoutOption);
+  assert_eq!(rule_of(model.check()), Rule::InsideOptionalWithoutOptional);
 
-  model.fields_mut()[0].set_shape(FieldShape::Option(OptionShape::new()));
+  model.fields_mut()[0].set_shape(FieldShape::Optional(OptionalShape::new()));
   assert!(model.check().is_ok());
 }
 
@@ -874,7 +879,7 @@ fn const_with_into() {
     assert_eq!(rule, Rule::ConstWithInto);
     assert_eq!(
       site.entry(),
-      Some(&EntrySite::new("set", 0).with_option("const"))
+      Some(&EntrySite::new("setter", 0).with_option("const"))
     );
   }
 
@@ -913,8 +918,9 @@ fn try_without_error() {
 
 #[test]
 fn error_without_try() {
-  let conversion =
-    Conversion::from(FnConversion::new(parse_quote!(parse)).with_error(parse_quote!(ParseError)));
+  let conversion = Conversion::from(
+    FnConversion::new(Callable::Path(parse_quote!(parse))).with_error(parse_quote!(ParseError)),
+  );
   let mut model = model(vec![field("a", parse_quote!(u16))]);
   model.fields_mut()[0]
     .families_mut()
@@ -974,14 +980,14 @@ fn needs_option() {
     .families_mut()
     .push_maybe_set(MaybeSetSpec::new());
   let (site, rule) = refusal(model.check());
-  assert_eq!(rule, Rule::NeedsOption("maybe_set"));
+  assert_eq!(rule, Rule::NeedsOptional("maybe_set"));
   assert_eq!(site.entry(), Some(&EntrySite::new("maybe_set", 0)));
 
   let mut model = super::model(vec![field("a", parse_quote!(Option<u8>))]);
   model.fields_mut()[0]
     .families_mut()
     .push_maybe_with(MaybeWithSpec::new());
-  assert_eq!(rule_of(model.check()), Rule::NeedsOption("maybe_with"));
+  assert_eq!(rule_of(model.check()), Rule::NeedsOptional("maybe_with"));
 }
 
 #[test]
@@ -990,7 +996,7 @@ fn wrap_without_option() {
   model.fields_mut()[0]
     .families_mut()
     .push_setter(SetterSpec::new().with_wrap_some(true));
-  assert_eq!(rule_of(model.check()), Rule::WrapWithoutOption);
+  assert_eq!(rule_of(model.check()), Rule::WrapWithoutOptional);
 }
 
 #[test]
@@ -998,25 +1004,25 @@ fn needs_vec() {
   let mut model = model(vec![field("a", parse_quote!(Vec<u8>))]);
   model.fields_mut()[0]
     .families_mut()
-    .vec_mut()
-    .set_row(VecKey::Remove, VecMethodSpec::new().with_enabled(false));
+    .seq_mut()
+    .set_row(SeqKey::Remove, SeqMethodSpec::new().with_enabled(false));
   let (site, rule) = refusal(model.check());
-  assert_eq!(rule, Rule::NeedsVec("remove"));
+  assert_eq!(rule, Rule::NeedsSeq("remove"));
   assert_eq!(site.entry(), Some(&EntrySite::new("remove", 0)));
 }
 
 #[test]
 fn vec_option_at_type_level() {
   let mut model = model(vec![vec_field("items")]);
-  model.defaults_mut().vec_mut().set_row(
-    VecKey::Pop,
-    VecMethodSpec::new().with_common(CommonOptions::new().with_doc("d".into())),
+  model.defaults_mut().seq_mut().set_row(
+    SeqKey::Pop,
+    SeqMethodSpec::new().with_common(CommonOptions::new().with_doc("d".into())),
   );
-  assert_eq!(rule_of(model.check()), Rule::VecOptionAtTypeLevel("doc"));
+  assert_eq!(rule_of(model.check()), Rule::SeqOptionAtTypeLevel("doc"));
 
   // `item` at type level has no place in the model; a grammar refuses it with this rule.
   assert!(
-    Rule::VecOptionAtTypeLevel("item")
+    Rule::SeqOptionAtTypeLevel("item")
       .to_string()
       .contains("`item` belongs on a field")
   );
@@ -1027,10 +1033,10 @@ fn const_vec_method() {
   let mut model = model(vec![vec_field("items")]);
   model.fields_mut()[0]
     .families_mut()
-    .vec_mut()
-    .set_row(VecKey::Push, VecMethodSpec::new().with_common(constness()));
+    .seq_mut()
+    .set_row(SeqKey::Push, SeqMethodSpec::new().with_common(constness()));
   let (site, rule) = refusal(model.check());
-  assert_eq!(rule, Rule::ConstVecMethod("push"));
+  assert_eq!(rule, Rule::ConstSeqMethod("push"));
   assert_eq!(
     site.entry(),
     Some(&EntrySite::new("push", 0).with_option("const"))
@@ -1042,8 +1048,8 @@ fn append_without_item() {
   let mut model = model(vec![vec_field("items")]);
   model.fields_mut()[0]
     .families_mut()
-    .vec_mut()
-    .set_row(VecKey::With, VecMethodSpec::new().with_enabled(true));
+    .seq_mut()
+    .set_row(SeqKey::With, SeqMethodSpec::new().with_enabled(true));
   let (site, rule) = refusal(model.check());
   assert_eq!(rule, Rule::AppendWithoutItem);
   assert_eq!(
@@ -1054,12 +1060,12 @@ fn append_without_item() {
   assert_eq!(
     rule.to_string(),
     "the append builder `with_<item>` needs a singular name: write `item = ...` in the field's \
-     table, as `vec(item = ...)`, `map(item = ...)` or `members(item = ...)`"
+     table, as `seq(item = ...)`, `map(item = ...)` or `set(item = ...)`"
   );
 
   // With a singular it is on.
-  model.fields_mut()[0].set_shape(FieldShape::Vec(
-    VecShape::new().with_singular(ident("item")),
+  model.fields_mut()[0].set_shape(FieldShape::Seq(
+    SeqShape::new().with_singular(ident("item")),
   ));
   assert!(model.check().is_ok());
 }
@@ -1083,19 +1089,16 @@ fn append_without_item_in_a_map_or_members_table_names_the_word_at_its_site() {
   ));
   model.fields_mut()[1]
     .families_mut()
-    .members_mut()
+    .set_mut()
     .set_row(SetRow::With, SetMethodSpec::new().with_enabled(true));
   let (site, rule) = refusal(model.check());
   assert_eq!(rule, Rule::AppendWithoutItem);
   assert_eq!(
     site,
-    Site::field(1, Some(ident("tags")))
-      .with_entry(EntrySite::new("members", 0).with_option("with"))
+    Site::field(1, Some(ident("tags"))).with_entry(EntrySite::new("set", 0).with_option("with"))
   );
 
-  model.fields_mut()[1].set_shape(FieldShape::Members(
-    SetShape::new().with_singular(ident("tag")),
-  ));
+  model.fields_mut()[1].set_shape(FieldShape::Set(SetShape::new().with_singular(ident("tag"))));
   assert!(model.check().is_ok());
 }
 
@@ -1118,11 +1121,11 @@ fn needs_shape() {
   let mut model = super::model(vec![map_field("scores")]);
   model.fields_mut()[0]
     .families_mut()
-    .members_mut()
+    .set_mut()
     .set_row(SetRow::Contains, SetMethodSpec::new().with_enabled(true));
   assert_eq!(
     rule_of(model.check()),
-    Rule::NeedsShape(ShapeWord::Members, "contains")
+    Rule::NeedsShape(ShapeWord::Set, "contains")
   );
 }
 
@@ -1147,29 +1150,29 @@ fn table_option_at_type_level() {
 
   // `item` at type level has no place in the model; a grammar refuses it with this rule.
   assert!(
-    Rule::TableOptionAtTypeLevel(ShapeWord::Members, "item")
+    Rule::TableOptionAtTypeLevel(ShapeWord::Set, "item")
       .to_string()
-      .contains("at type level `members(...)` takes switches only")
+      .contains("at type level `set(...)` takes switches only")
   );
 }
 
 #[test]
 fn const_table_method() {
   let mut model = model(vec![members_field("tags")]);
-  model.fields_mut()[0].families_mut().members_mut().set_row(
+  model.fields_mut()[0].families_mut().set_mut().set_row(
     SetRow::Insert,
     SetMethodSpec::new().with_common(constness()),
   );
   let (site, rule) = refusal(model.check());
-  assert_eq!(rule, Rule::ConstTableMethod(ShapeWord::Members, "insert"));
+  assert_eq!(rule, Rule::ConstTableMethod(ShapeWord::Set, "insert"));
   assert_eq!(
     site.entry(),
     Some(&EntrySite::new("insert", 0).with_option("const"))
   );
   assert_eq!(
     rule.to_string(),
-    "the `members` methods are never const, and `insert` asks for `const`: the const reads are \
-     `x()` and `x_mut()`"
+    "the `set` methods are never const, and `insert` asks for `const`: the const reads are `x()` \
+     and `x_mut()`"
   );
 }
 
@@ -1219,18 +1222,18 @@ fn elided_lifetime_in_stated_type() {
     Rule::ElidedLifetimeInStatedType(ShapeWord::Map, "value")
   );
   let members = model(vec![
-    field("tags", parse_quote!(BTreeSet<&'static str>)).with_shape(FieldShape::Members(
+    field("tags", parse_quote!(BTreeSet<&'static str>)).with_shape(FieldShape::Set(
       SetShape::new().with_member(parse_quote!(&str)),
     )),
   ]);
   let (site, rule) = refusal(members.check());
   assert_eq!(
     rule,
-    Rule::ElidedLifetimeInStatedType(ShapeWord::Members, "member")
+    Rule::ElidedLifetimeInStatedType(ShapeWord::Set, "member")
   );
   assert_eq!(
     site.entry(),
-    Some(&EntrySite::new("members", 0).with_option("member"))
+    Some(&EntrySite::new("set", 0).with_option("member"))
   );
 
   // A named lifetime, and one elided inside a function pointer, which a clause takes as written.
@@ -1266,8 +1269,8 @@ fn explicit_binders_in_stated_shapes_are_refused_even_when_rows_are_off() {
       "value",
     ),
     (
-      FieldShape::Members(SetShape::new().with_member(parse_quote!((u8, for<'a> fn(&'a u8))))),
-      ShapeWord::Members,
+      FieldShape::Set(SetShape::new().with_member(parse_quote!((u8, for<'a> fn(&'a u8))))),
+      ShapeWord::Set,
       "member",
     ),
   ];
@@ -1277,15 +1280,12 @@ fn explicit_binders_in_stated_shapes_are_refused_even_when_rows_are_off() {
       f.families_mut().map_mut().row_mut(row).set_enabled(false);
     }
     for &row in SetRow::ALL {
-      f.families_mut()
-        .members_mut()
-        .row_mut(row)
-        .set_enabled(false);
+      f.families_mut().set_mut().row_mut(row).set_enabled(false);
     }
     // The other table must remain unauthored on the field.
     match word {
-      ShapeWord::Map => f.families_mut().set_members(crate::SetTable::new()),
-      ShapeWord::Members => f.families_mut().set_map(crate::MapTable::new()),
+      ShapeWord::Map => f.families_mut().set_set(crate::SetTable::new()),
+      ShapeWord::Set => f.families_mut().set_map(crate::MapTable::new()),
       _ => unreachable!(),
     };
     let m = model(vec![f]);
@@ -1308,10 +1308,10 @@ fn explicit_binders_in_stated_shapes_are_refused_even_when_rows_are_off() {
     "opaque!(for<'a> fn(&'a u8))",
   ] {
     let ty: syn::Type = syn::parse_str(ty).unwrap();
-    let m =
-      model(vec![field("s", parse_quote!(BTreeSet<u8>)).with_shape(
-        FieldShape::Members(SetShape::new().with_member(ty)),
-      )]);
+    let m = model(vec![
+      field("s", parse_quote!(BTreeSet<u8>))
+        .with_shape(FieldShape::Set(SetShape::new().with_member(ty))),
+    ]);
     assert!(m.check().is_ok());
   }
 }
@@ -1325,7 +1325,7 @@ fn explicit_binders_in_user_equalities_are_left_to_rustc() {
     *f.ty_mut() = parse_quote!(BTreeSet<u8>);
     for &row in SetRow::ALL {
       f.families_mut()
-        .members_mut()
+        .set_mut()
         .row_mut(row)
         .set_enabled(row == SetRow::Insert);
     }
@@ -1340,7 +1340,7 @@ fn explicit_binders_in_user_equalities_are_left_to_rustc() {
       }
       "row" => {
         f.families_mut()
-          .members_mut()
+          .set_mut()
           .row_mut(SetRow::Insert)
           .common_mut()
           .set_bounds(vec![predicate.clone()]);
@@ -1380,7 +1380,7 @@ fn binders_outside_a_read_equality_do_not_trigger_the_rule() {
   *f.ty_mut() = parse_quote!(BTreeSet<u8>);
   for &row in SetRow::ALL {
     f.families_mut()
-      .members_mut()
+      .set_mut()
       .row_mut(row)
       .set_enabled(row == SetRow::Len);
   }
@@ -1389,10 +1389,10 @@ fn binders_outside_a_read_equality_do_not_trigger_the_rule() {
   assert!(m.check().is_ok(), "len reads no associated type");
 
   f.families_mut()
-    .members_mut()
+    .set_mut()
     .row_mut(SetRow::Insert)
     .set_enabled(true);
-  f.set_shape(FieldShape::Members(
+  f.set_shape(FieldShape::Set(
     SetShape::new().with_member(parse_quote!(T)),
   ));
   let m = model(vec![f.clone()]).with_generics(parse_quote!(<T: ?Sized>));
@@ -1401,7 +1401,7 @@ fn binders_outside_a_read_equality_do_not_trigger_the_rule() {
     "a stated generic type does not read equalities"
   );
 
-  f.set_shape(FieldShape::Members(SetShape::new()));
+  f.set_shape(FieldShape::Set(SetShape::new()));
   f.set_bounds(vec![
     parse_quote!(BTreeSet<u16>: for<'a> ::vitrina::Set<Member = T>),
   ]);
@@ -1543,7 +1543,8 @@ fn try_into_in_ctor_role() {
 
 #[test]
 fn init_with_param_in_ctor_role() {
-  let validate = Conversion::from(FnConversion::new(parse_quote!(validate)).with_fallible(true));
+  let validate =
+    Conversion::from(FnConversion::new(Callable::Path(parse_quote!(validate))).with_fallible(true));
   let role = CtorRole::new()
     .with_init(Init::Value(parse_quote!(raw)))
     .with_conversion(validate);
@@ -1881,8 +1882,8 @@ fn nested_attributes_keep_foreign_payloads_opaque() {
     r#"{ #[allow(__vitrina_lint)] #[cfg_attr(any(), foreign = __vitrina_value)] let _ = stringify!(__vitrina_arg, "x"tag); 7 }"#,
   )
   .unwrap();
-  let field =
-    field("a", parse_quote!(u8)).with_default(FieldDefault::new(DefaultSource::Value(expr)));
+  let field = field("a", parse_quote!(u8))
+    .with_default(FieldDefault::new(DefaultSource::Value(expr)).with_func(DefaultFnSpec::new()));
   assert!(super::model(vec![field]).check().is_ok());
 }
 
@@ -2053,9 +2054,12 @@ fn a_suffixed_string_literal_in_a_value_is_refused() {
     Rule::LiteralSuffix(ident("y"))
   );
   // A suffix inside a macro's tokens is the macro's, and a number's suffix is Rust's own.
-  let fine = field("a", parse_quote!(u8)).with_default(FieldDefault::new(DefaultSource::Value(
-    syn::parse_str(r#"{ let _ = stringify!("x"y); 1u8 }"#).unwrap(),
-  )));
+  let fine = field("a", parse_quote!(u8)).with_default(
+    FieldDefault::new(DefaultSource::Value(
+      syn::parse_str(r#"{ let _ = stringify!("x"y); 1u8 }"#).unwrap(),
+    ))
+    .with_func(DefaultFnSpec::new()),
+  );
   assert!(super::model(vec![fine]).check().is_ok());
 
   // Name-value expressions and built-in attribute lists supplied through explicit `attrs(...)`
@@ -2479,37 +2483,64 @@ fn grammar_rules_name_their_cause() {
   let cases = [
     (
       Rule::UnknownWord("sett".into()),
-      "`sett` is not a vitrina word",
+      "`sett` is not a known word",
+    ),
+    (
+      Rule::RenamedWord("vec", "seq"),
+      "`vec` was renamed to `seq`",
     ),
     (Rule::DuplicateOption("vis"), "`vis` is given twice"),
     (Rule::WrongItemKind("unwrap"), "`unwrap` does not apply"),
-    (Rule::Union, "not for unions"),
+    (
+      Rule::Union,
+      "only structs and enums are supported, not unions",
+    ),
     (Rule::FnWithoutType, "needs `type`"),
     (Rule::TypeWithoutFn, "needs `fn`"),
-    (Rule::OptionWithVec, "a nullable list is `option`-shaped"),
     (
-      Rule::TwoShapeWords(ShapeWord::Option, ShapeWord::Map),
-      "`option` and `map` on one field: a field has one shape, and a nullable map or set takes \
-       `option` alone",
+      Rule::OptionalWithSeq,
+      "for an `Option` of a list, write `seq` alone (or with `optional(seq)`)",
+    ),
+    (
+      Rule::TwoShapeWords(ShapeWord::Optional, ShapeWord::Map),
+      "`optional` and `map` on one field: a field has one shape; for an `Option` of a map, write \
+       `map` alone (or with `optional(map)`)",
+    ),
+    (
+      Rule::TwoShapeWords(ShapeWord::Set, ShapeWord::Optional),
+      "`set` and `optional` on one field: a field has one shape; for an `Option` of a set, write \
+       `set` alone (or with `optional(set)`)",
+    ),
+    (
+      Rule::TwoShapeWords(ShapeWord::Map, ShapeWord::Set),
+      "`map` and `set` on one field: a field has one shape",
     ),
     (
       Rule::UnknownTableKey(ShapeWord::Map, "push".into()),
       "`push` is not a key of `map(...)`",
     ),
     (
-      Rule::UnknownTableKey(ShapeWord::Members, "get".into()),
-      "`get` is not a key of `members(...)`",
+      Rule::UnknownTableKey(ShapeWord::Set, "get".into()),
+      "`get` is not a key of `set(...)`",
+    ),
+    (
+      Rule::UnknownTableKey(ShapeWord::Set, "into".into()),
+      "to generate `set_x`, write `setter(...)`",
     ),
     (
       Rule::TableOptionAtTypeLevel(ShapeWord::Map, "item"),
       "`item` belongs on a field",
     ),
     (
-      Rule::UnknownVecKey("push_all".into()),
-      "`push_all` is not a `vec` key",
+      Rule::TableOptionAtTypeLevel(ShapeWord::OptionalSeq, "item"),
+      "at type level `optional(seq(...))` takes switches only",
     ),
     (
-      Rule::VecOptionAtTypeLevel("item"),
+      Rule::UnknownSeqKey("push_all".into()),
+      "`push_all` is not a `seq` key",
+    ),
+    (
+      Rule::SeqOptionAtTypeLevel("item"),
       "`item` belongs on a field",
     ),
     (Rule::TryNewWithoutError, "`try_new` needs `error = E`"),
@@ -2543,12 +2574,13 @@ fn grammar_rules_name_their_cause() {
 #[test]
 fn an_error_names_its_site_and_rule() {
   let error = crate::ModelError::new(
-    Site::field(2, Some(ident("port"))).with_entry(EntrySite::new("set", 0).with_option("const")),
+    Site::field(2, Some(ident("port")))
+      .with_entry(EntrySite::new("setter", 0).with_option("const")),
     Rule::ConstWithInto,
   );
   assert_eq!(
     error.to_string(),
-    "field `port`, `set` entry 0, option `const`: `into` and `try_into` call a trait method, \
+    "field `port`, `setter` entry 0, option `const`: `into` and `try_into` call a trait method, \
      which a `const fn` cannot: write `const = false`"
   );
   let error = crate::ModelError::new(Site::field(1, None), Rule::TupleFieldNeedsRename);
@@ -2705,5 +2737,1434 @@ fn a_gated_parser_defers_its_string_rules_to_compile_time() {
   assert_eq!(
     rule_of(ungated.check()),
     Rule::TrimmedStringWhitespace(" open ".into())
+  );
+}
+
+#[test]
+fn every_rule_message_is_neutral_to_crate_and_attribute_name() {
+  let id = ident("X");
+  let rules: Vec<Rule> = vec![
+    Rule::UnknownWord("foo".into()),
+    Rule::RenamedWord("vec", "seq"),
+    Rule::DuplicateOption("vis"),
+    Rule::NameAndRename,
+    Rule::NotAtTypeLevel("name"),
+    Rule::OptionNotAllowed("name"),
+    Rule::SkipWithEntry("setter"),
+    Rule::DuplicateEntry("setter"),
+    Rule::WrongItemKind("unwrap"),
+    Rule::Union,
+    Rule::FamilyOnUnitStruct("setter"),
+    Rule::TupleFieldNeedsRename,
+    Rule::FieldShapeMismatch,
+    Rule::CfgOnTupleField,
+    Rule::NameCollision(NameCollision::new(id.clone(), Site::item())),
+    Rule::ReservedName(ident("__vitrina_x")),
+    Rule::ParamNamedLikeItem(id.clone()),
+    Rule::ConstOnBareGeneric,
+    Rule::FnWithoutType,
+    Rule::InsideOptionalWithoutOptional,
+    Rule::ConstWithInto,
+    Rule::TryWithoutError,
+    Rule::ErrorWithoutTry,
+    Rule::TypeWithoutFn,
+    Rule::ConstUpdate,
+    Rule::ConstClear("clear"),
+    Rule::ConstTake,
+    Rule::OptionalWithSeq,
+    Rule::NeedsOptional("maybe_set"),
+    Rule::WrapWithoutOptional,
+    Rule::NeedsSeq("push"),
+    Rule::UnknownSeqKey("foo".into()),
+    Rule::SeqOptionAtTypeLevel("vis"),
+    Rule::ConstSeqMethod("push"),
+    Rule::AppendWithoutItem,
+    Rule::TwoShapeWords(ShapeWord::Optional, ShapeWord::Map),
+    Rule::TwoShapeWords(ShapeWord::OptionalSeq, ShapeWord::Map),
+    Rule::NeedsShape(ShapeWord::Set, "insert"),
+    Rule::SkipNeedsShape(ShapeWord::Set),
+    Rule::SkipNeedsShape(ShapeWord::Seq),
+    Rule::SkipNeedsShape(ShapeWord::Optional),
+    Rule::UnknownTableKey(ShapeWord::Set, "foo".into()),
+    Rule::UnknownTableKey(ShapeWord::Set, "into".into()),
+    Rule::UnknownTableKey(ShapeWord::OptionalMap, "foo".into()),
+    Rule::TableOptionAtTypeLevel(ShapeWord::Set, "vis"),
+    Rule::TableOptionAtTypeLevel(ShapeWord::OptionalSeq, "vis"),
+    Rule::ConstTableMethod(ShapeWord::Set, "insert"),
+    Rule::OptionsOnDisabledRow(ShapeWord::Seq, "len"),
+    Rule::ElidedLifetimeInStatedType(ShapeWord::Map, "key"),
+    Rule::ExplicitBinderInShape(ShapeWord::Set, "member"),
+    Rule::CrossedProjection("key"),
+    Rule::TryNewWithoutError,
+    Rule::OpaqueCtorError(id.clone()),
+    Rule::DuplicateCtor(id.clone()),
+    Rule::UnknownCtor(id.clone()),
+    Rule::DuplicateCtorRole(Some(id.clone())),
+    Rule::DuplicateCtorRole(None),
+    Rule::TryOutsideTryNew,
+    Rule::TryIntoInCtorRole,
+    Rule::InitWithParam("arg"),
+    Rule::CtorRoleWithoutCtor("init"),
+    Rule::DelegateToCtorWithParams(id.clone()),
+    Rule::DelegateToFallibleCtor(id.clone()),
+    Rule::FieldWithoutDefault,
+    Rule::UnusedFieldDefault,
+    Rule::AutoDefaultBesideGatedParam(id.clone()),
+    Rule::TargetFeatureOnCalledItem(id.clone()),
+    Rule::ParamNamedLikeGeneric(id.clone()),
+    Rule::DuplicateArg(id.clone()),
+    Rule::UnwrapWithoutPayload("unwrap"),
+    Rule::StringFormOnNonUnitVariant,
+    Rule::DisplayWithoutAsStr,
+    Rule::ParseErrorNamedLikeEnum(id.clone()),
+    Rule::AliasWithoutFromStr,
+    Rule::StrWithoutStringForm,
+    Rule::StringCollision(StringCollision::new("a".into(), id.clone())),
+    Rule::TrimmedStringWhitespace(" a ".into()),
+    Rule::UnparsableString("a/b".into()),
+    Rule::VariantsOnNonEnum,
+    Rule::EmptyNamedVariant,
+    Rule::NonExhaustiveVariant,
+    Rule::VisibilityInVariant,
+    Rule::VariantStructWithoutFields,
+    Rule::VariantStructNameTaken(id.clone()),
+    Rule::DuplicateVariantStruct(id.clone()),
+    Rule::VariantSelfHiddenByParam(id.clone()),
+    Rule::LiteralSuffix(id),
+    Rule::AttributedPath,
+    Rule::GenericArgsInModulePath,
+  ];
+
+  // Exhaustive match keeps the list above synced when a new variant is added to `Rule`.
+  let mut covered = 0usize;
+  for rule in &rules {
+    match rule {
+      Rule::UnknownWord(_)
+      | Rule::RenamedWord(_, _)
+      | Rule::DuplicateOption(_)
+      | Rule::NameAndRename
+      | Rule::NotAtTypeLevel(_)
+      | Rule::OptionNotAllowed(_)
+      | Rule::SkipWithEntry(_)
+      | Rule::DuplicateEntry(_)
+      | Rule::WrongItemKind(_)
+      | Rule::Union
+      | Rule::FamilyOnUnitStruct(_)
+      | Rule::TupleFieldNeedsRename
+      | Rule::FieldShapeMismatch
+      | Rule::CfgOnTupleField
+      | Rule::NameCollision(_)
+      | Rule::ReservedName(_)
+      | Rule::ParamNamedLikeItem(_)
+      | Rule::ConstOnBareGeneric
+      | Rule::FnWithoutType
+      | Rule::InsideOptionalWithoutOptional
+      | Rule::ConstWithInto
+      | Rule::TryWithoutError
+      | Rule::ErrorWithoutTry
+      | Rule::TypeWithoutFn
+      | Rule::ConstUpdate
+      | Rule::ConstClear(_)
+      | Rule::ConstTake
+      | Rule::OptionalWithSeq
+      | Rule::NeedsOptional(_)
+      | Rule::WrapWithoutOptional
+      | Rule::NeedsSeq(_)
+      | Rule::UnknownSeqKey(_)
+      | Rule::SeqOptionAtTypeLevel(_)
+      | Rule::ConstSeqMethod(_)
+      | Rule::AppendWithoutItem
+      | Rule::TwoShapeWords(_, _)
+      | Rule::NeedsShape(_, _)
+      | Rule::SkipNeedsShape(_)
+      | Rule::UnknownTableKey(_, _)
+      | Rule::TableOptionAtTypeLevel(_, _)
+      | Rule::ConstTableMethod(_, _)
+      | Rule::OptionsOnDisabledRow(_, _)
+      | Rule::ElidedLifetimeInStatedType(_, _)
+      | Rule::ExplicitBinderInShape(_, _)
+      | Rule::CrossedProjection(_)
+      | Rule::TryNewWithoutError
+      | Rule::OpaqueCtorError(_)
+      | Rule::DuplicateCtor(_)
+      | Rule::UnknownCtor(_)
+      | Rule::DuplicateCtorRole(_)
+      | Rule::TryOutsideTryNew
+      | Rule::TryIntoInCtorRole
+      | Rule::InitWithParam(_)
+      | Rule::CtorRoleWithoutCtor(_)
+      | Rule::DelegateToCtorWithParams(_)
+      | Rule::DelegateToFallibleCtor(_)
+      | Rule::FieldWithoutDefault
+      | Rule::UnusedFieldDefault
+      | Rule::AutoDefaultBesideGatedParam(_)
+      | Rule::TargetFeatureOnCalledItem(_)
+      | Rule::ParamNamedLikeGeneric(_)
+      | Rule::DuplicateArg(_)
+      | Rule::UnwrapWithoutPayload(_)
+      | Rule::StringFormOnNonUnitVariant
+      | Rule::DisplayWithoutAsStr
+      | Rule::ParseErrorNamedLikeEnum(_)
+      | Rule::AliasWithoutFromStr
+      | Rule::StrWithoutStringForm
+      | Rule::StringCollision(_)
+      | Rule::TrimmedStringWhitespace(_)
+      | Rule::UnparsableString(_)
+      | Rule::VariantsOnNonEnum
+      | Rule::EmptyNamedVariant
+      | Rule::NonExhaustiveVariant
+      | Rule::VisibilityInVariant
+      | Rule::VariantStructWithoutFields
+      | Rule::VariantStructNameTaken(_)
+      | Rule::DuplicateVariantStruct(_)
+      | Rule::VariantSelfHiddenByParam(_)
+      | Rule::LiteralSuffix(_)
+      | Rule::AttributedPath
+      | Rule::GenericArgsInModulePath => covered += 1,
+    }
+    let message = rule.to_string();
+    let lower = message.to_ascii_lowercase();
+    let without_prefix = lower.replace("__vitrina", "");
+    assert!(
+      !without_prefix.contains("vitrina"),
+      "diagnostic mentions crate name: {message:?} ({rule:?})"
+    );
+    assert!(
+      !lower.contains("#[view"),
+      "diagnostic mentions attribute name: {message:?} ({rule:?})"
+    );
+  }
+  assert_eq!(covered, rules.len());
+}
+
+#[test]
+fn reserved_name_in_method_vis_is_refused() {
+  let vis: syn::Visibility = parse_quote!(pub(in crate::__vitrina_mod));
+  let reserved = Rule::ReservedName(ident("__vitrina_mod"));
+
+  let s = model(vec![field("a", parse_quote!(u8))]).with_method_vis(vis.clone());
+  assert_eq!(
+    refusal(s.check()),
+    (
+      Site::item().with_entry(EntrySite::new("vis", 0)),
+      reserved.clone()
+    )
+  );
+
+  let f = model(vec![
+    field("a", parse_quote!(u8)).with_method_vis(vis.clone()),
+  ]);
+  assert_eq!(
+    refusal(f.check()),
+    (
+      Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("vis", 0)),
+      reserved.clone()
+    )
+  );
+
+  let e = unit_enum(&["A"]).with_method_vis(vis.clone());
+  assert_eq!(
+    refusal(e.check()),
+    (
+      Site::item().with_entry(EntrySite::new("vis", 0)),
+      reserved.clone()
+    )
+  );
+
+  let v =
+    EnumModel::new(ident("E")).with_variant(VariantModel::new(ident("A")).with_method_vis(vis));
+  assert_eq!(
+    refusal(v.check()),
+    (
+      Site::variant(0, ident("A")).with_entry(EntrySite::new("vis", 0)),
+      reserved
+    )
+  );
+}
+
+#[test]
+fn skip_shape_mismatch_is_refused_in_model() {
+  // Field-level `skip(set)` on a plain field.
+  let mut balance = field("balance", parse_quote!(u64));
+  balance
+    .families_mut()
+    .skips_extend(SetRow::ALL.iter().copied().map(Family::Set));
+  let mut account = model(vec![balance]);
+  account.defaults_mut().push_setter(SetterSpec::new());
+  let (site, rule) = refusal(account.check());
+  assert_eq!(rule, Rule::SkipNeedsShape(ShapeWord::Set));
+  assert_eq!(
+    site,
+    Site::field(0, Some(ident("balance"))).with_entry(EntrySite::new("skip", 0).with_option("set"))
+  );
+  assert!(rule.to_string().contains("skip(setter)"));
+
+  // Field-level mismatches for every other shape word.
+  for (family, expected) in [
+    (Family::Seq(SeqKey::Push), ShapeWord::Seq),
+    (Family::SeqTake, ShapeWord::Seq),
+    (Family::Map(MapRow::Insert), ShapeWord::Map),
+    (Family::MapReplace, ShapeWord::Map),
+    (Family::SetTake, ShapeWord::Set),
+    (Family::MaybeSet, ShapeWord::Optional),
+    (
+      Family::OptionalSeq(crate::OptionalSeqRow::Map),
+      ShapeWord::OptionalSeq,
+    ),
+    (
+      Family::OptionalMap(crate::OptionalMapRow::Map),
+      ShapeWord::OptionalMap,
+    ),
+    (
+      Family::OptionalSet(crate::OptionalSetRow::Map),
+      ShapeWord::OptionalSet,
+    ),
+  ] {
+    let mut plain = field("x", parse_quote!(u8));
+    plain.families_mut().push_skip(family);
+    let (_, rule) = refusal(model(vec![plain]).check());
+    assert_eq!(rule, Rule::SkipNeedsShape(expected), "{family:?}");
+  }
+
+  // Type-level `skip(set)` where no field is a `set`.
+  let mut no_set = model(vec![field("x", parse_quote!(u8))]);
+  no_set
+    .defaults_mut()
+    .skips_extend(SetRow::ALL.iter().copied().map(Family::Set));
+  let (site, rule) = refusal(no_set.check());
+  assert_eq!(rule, Rule::SkipNeedsShape(ShapeWord::Set));
+  assert_eq!(
+    site,
+    Site::item().with_entry(EntrySite::new("skip", 0).with_option("len"))
+  );
+
+  // Type-level `skip(set)` is accepted once a `set` field exists.
+  let mut has_set = model(vec![
+    field("tags", parse_quote!(BTreeSet<u8>)).with_shape(FieldShape::Set(SetShape::new())),
+    field("x", parse_quote!(u8)),
+  ]);
+  has_set
+    .defaults_mut()
+    .skips_extend(SetRow::ALL.iter().copied().map(Family::Set));
+  assert!(has_set.check().is_ok());
+}
+
+#[test]
+fn explicit_table_replace_false_conflicts_with_inherited_replace() {
+  for (shape, word, set_off) in [
+    (
+      FieldShape::Seq(SeqShape::new()),
+      "seq",
+      (|d: &mut crate::Families| {
+        d.seq_mut().set_replace(false);
+      }) as fn(&mut crate::Families),
+    ),
+    (
+      FieldShape::Map(MapShape::new()),
+      "map",
+      (|d: &mut crate::Families| {
+        d.map_mut().set_replace(false);
+      }) as fn(&mut crate::Families),
+    ),
+    (
+      FieldShape::Set(SetShape::new()),
+      "set",
+      (|d: &mut crate::Families| {
+        d.set_mut().set_replace(false);
+      }) as fn(&mut crate::Families),
+    ),
+  ] {
+    let mut s = model(vec![field("values", parse_quote!(T)).with_shape(shape)]);
+    s.defaults_mut().push_replace(crate::ReplaceSpec::new());
+    set_off(s.defaults_mut());
+    let (site, rule) = refusal(s.check());
+    assert_eq!(rule, Rule::SkipWithEntry("replace"), "{word}");
+    assert_eq!(
+      site,
+      Site::item().with_entry(EntrySite::new(word, 0).with_option("replace")),
+      "{word}"
+    );
+
+    // Settled on the field by `skip(replace)` or an unnamed `replace` entry.
+    let mut settled_skip = s.clone();
+    settled_skip.fields_mut()[0]
+      .families_mut()
+      .push_skip(Family::Replace);
+    assert!(settled_skip.check().is_ok(), "{word} skip");
+    assert!(
+      settled_skip
+        .merge_field(0)
+        .unwrap()
+        .families()
+        .replaces()
+        .is_empty()
+    );
+
+    let mut settled_on = s;
+    settled_on.fields_mut()[0]
+      .families_mut()
+      .push_replace(crate::ReplaceSpec::new());
+    assert!(settled_on.check().is_ok(), "{word} replace");
+    assert_eq!(
+      settled_on
+        .merge_field(0)
+        .unwrap()
+        .families()
+        .replaces()
+        .len(),
+      1
+    );
+  }
+}
+
+#[test]
+fn explicit_table_take_true_conflicts_with_skip_take_in_model() {
+  for (shape, word, scoped_skip, set_on) in [
+    (
+      FieldShape::Seq(SeqShape::new()),
+      "seq",
+      Family::SeqTake,
+      (|d: &mut crate::Families| {
+        d.seq_mut().set_take(true);
+      }) as fn(&mut crate::Families),
+    ),
+    (
+      FieldShape::Map(MapShape::new()),
+      "map",
+      Family::MapTake,
+      (|d: &mut crate::Families| {
+        d.map_mut().set_take(true);
+      }) as fn(&mut crate::Families),
+    ),
+    (
+      FieldShape::Set(SetShape::new()),
+      "set",
+      Family::SetTake,
+      (|d: &mut crate::Families| {
+        d.set_mut().set_take(true);
+      }) as fn(&mut crate::Families),
+    ),
+  ] {
+    for skip in [Family::Take, scoped_skip] {
+      let mut s = model(vec![
+        field("values", parse_quote!(Vec<u8>)).with_shape(shape.clone()),
+      ]);
+      s.defaults_mut().push_skip(skip);
+      set_on(s.defaults_mut());
+      let (site, rule) = refusal(s.check());
+      assert_eq!(rule, Rule::SkipWithEntry("take"), "{word} {skip:?}");
+      assert_eq!(
+        site,
+        Site::item().with_entry(EntrySite::new(word, 0).with_option("take")),
+        "{word} {skip:?}"
+      );
+    }
+  }
+}
+
+#[test]
+fn unit_struct_refuses_skips_and_table_switches_in_model() {
+  let mut marker = StructModel::new(ident("Marker"), StructShape::Unit);
+  marker.defaults_mut().push_skip(Family::Setter);
+  let (site, rule) = refusal(marker.check());
+  assert_eq!(rule, Rule::FamilyOnUnitStruct("setter"));
+  assert_eq!(
+    site,
+    Site::item().with_entry(EntrySite::new("skip", 0).with_option("setter"))
+  );
+
+  let mut skip_all = StructModel::new(ident("Marker"), StructShape::Unit);
+  skip_all.defaults_mut().set_skip_all(true);
+  let (site, rule) = refusal(skip_all.check());
+  assert_eq!(rule, Rule::FamilyOnUnitStruct("skip"));
+  assert_eq!(site, Site::item().with_entry(EntrySite::new("skip", 0)));
+
+  let mut seq_take_false = StructModel::new(ident("Marker"), StructShape::Unit);
+  seq_take_false.defaults_mut().seq_mut().set_take(false);
+  assert_eq!(
+    refusal(seq_take_false.check()),
+    (
+      Site::item().with_entry(EntrySite::new("seq", 0)),
+      Rule::FamilyOnUnitStruct("seq")
+    )
+  );
+
+  let mut map_replace_false = StructModel::new(ident("Marker"), StructShape::Unit);
+  map_replace_false
+    .defaults_mut()
+    .map_mut()
+    .set_replace(false);
+  assert_eq!(
+    refusal(map_replace_false.check()),
+    (
+      Site::item().with_entry(EntrySite::new("map", 0)),
+      Rule::FamilyOnUnitStruct("map")
+    )
+  );
+
+  let mut set_take_false = StructModel::new(ident("Marker"), StructShape::Unit);
+  set_take_false.defaults_mut().set_mut().set_take(false);
+  assert_eq!(
+    refusal(set_take_false.check()),
+    (
+      Site::item().with_entry(EntrySite::new("set", 0)),
+      Rule::FamilyOnUnitStruct("set")
+    )
+  );
+}
+
+#[test]
+fn callable_expr_checks_reserved_names_and_string_suffixes() {
+  let mut pinned = field("a", parse_quote!(String));
+  pinned
+    .families_mut()
+    .push_getter(
+      GetterSpec::new().with_view(ViewSpec::Pinned(PinnedView::new(
+        parse_quote!(&str),
+        Callable::Expr(parse_quote!(|s: &String| {
+          let _ = __vitrina_secret;
+          s.as_str()
+        })),
+      ))),
+    );
+  assert_eq!(
+    refusal(model(vec![pinned]).check()),
+    (
+      Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("get", 0).with_option("fn")),
+      Rule::ReservedName(ident("__vitrina_secret"))
+    )
+  );
+
+  let mut converted = field("a", parse_quote!(u8));
+  converted
+    .families_mut()
+    .push_setter(
+      SetterSpec::new().with_conversion(Conversion::from(FnConversion::new(Callable::Expr(
+        parse_quote!(|x: u8| {
+          let _ = "a"bad;
+          x
+        }),
+      )))),
+    );
+  assert_eq!(
+    refusal(model(vec![converted]).check()),
+    (
+      Site::field(0, Some(ident("a"))).with_entry(EntrySite::new("setter", 0).with_option("fn")),
+      Rule::LiteralSuffix(ident("bad"))
+    )
+  );
+}
+
+#[test]
+fn keyword_ctor_selection_distinguishes_gen_and_raw_gen() {
+  let gen_ident: syn::Ident = parse_quote!(gen);
+  let raw_gen: syn::Ident = parse_quote!(r#gen);
+
+  let mut x = field("x", parse_quote!(u8));
+  x.push_ctor_role(
+    CtorRole::new()
+      .with_ctor(raw_gen.clone())
+      .with_init(Init::Value(parse_quote!(7))),
+  );
+  let s = model(vec![x])
+    .with_ctor(CtorModel::new(gen_ident.clone()))
+    .with_ctor(CtorModel::new(raw_gen.clone()))
+    .with_default(DefaultModel::new().with_mode(DefaultMode::Delegate(raw_gen.clone())));
+  assert!(s.check().is_ok());
+
+  let emitted = s.emit_impls().unwrap().to_string();
+  assert!(emitted.contains("fn gen_ (x : u8)"), "{emitted}");
+  assert!(emitted.contains("fn r#gen ()"), "{emitted}");
+  assert_eq!(
+    emitted
+      .matches("impl :: core :: default :: Default")
+      .count(),
+    1,
+    "{emitted}"
+  );
+  assert!(emitted.contains("Self :: r#gen ()"), "{emitted}");
+
+  // Distinct roles targeting `gen` and `r#gen` do not collide.
+  let mut y = field("y", parse_quote!(u8));
+  y.push_ctor_role(
+    CtorRole::new()
+      .with_ctor(gen_ident.clone())
+      .with_init(Init::Value(parse_quote!(1))),
+  );
+  y.push_ctor_role(
+    CtorRole::new()
+      .with_ctor(raw_gen.clone())
+      .with_init(Init::Value(parse_quote!(2))),
+  );
+  let both = model(vec![y])
+    .with_ctor(CtorModel::new(gen_ident))
+    .with_ctor(CtorModel::new(raw_gen));
+  assert!(both.check().is_ok());
+
+  // `gen` and `gen_` denote the same emitted constructor name and collide in ctor roles.
+  let mut dup = field("z", parse_quote!(u8));
+  dup.push_ctor_role(
+    CtorRole::new()
+      .with_ctor(parse_quote!(gen))
+      .with_init(Init::Value(parse_quote!(1))),
+  );
+  dup.push_ctor_role(
+    CtorRole::new()
+      .with_ctor(parse_quote!(gen_))
+      .with_init(Init::Value(parse_quote!(2))),
+  );
+  let dup_model = model(vec![dup]).with_ctor(CtorModel::new(parse_quote!(gen)));
+  assert_eq!(
+    rule_of(dup_model.check()),
+    Rule::DuplicateCtorRole(Some(parse_quote!(gen_)))
+  );
+}
+
+#[test]
+fn ctor_role_without_applicable_constructor_is_refused() {
+  // No constructor declared at all: `init`, `into`, and `fn` are each refused at their option.
+  let mut with_init = field("x", parse_quote!(u8));
+  with_init.push_ctor_role(CtorRole::new().with_init(Init::Path(parse_quote!(missing_factory))));
+  let s_init =
+    model(vec![with_init]).with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
+  assert_eq!(
+    refusal(s_init.check()),
+    (
+      Site::field(0, Some(ident("x"))).with_entry(EntrySite::new("new", 0).with_option("init")),
+      Rule::CtorRoleWithoutCtor("init")
+    )
+  );
+
+  let mut with_into = field("x", parse_quote!(String));
+  with_into.push_ctor_role(CtorRole::new().with_conversion(Conversion::Into));
+  assert_eq!(
+    refusal(model(vec![with_into]).check()),
+    (
+      Site::field(0, Some(ident("x"))).with_entry(EntrySite::new("new", 0).with_option("into")),
+      Rule::CtorRoleWithoutCtor("into")
+    )
+  );
+
+  let mut with_fn = field("x", parse_quote!(u8));
+  with_fn.push_ctor_role(CtorRole::new().with_conversion(Conversion::from(
+    FnConversion::new(Callable::Path(parse_quote!(parse_u8))).with_fallible(true),
+  )));
+  assert_eq!(
+    refusal(model(vec![with_fn]).check()),
+    (
+      Site::field(0, Some(ident("x"))).with_entry(EntrySite::new("new", 0).with_option("fn")),
+      Rule::CtorRoleWithoutCtor("fn")
+    )
+  );
+
+  // Every constructor already has its own explicit role on the field, leaving the unrestricted
+  // role with no constructor to apply to.
+  let mut shadowed = field("x", parse_quote!(u8));
+  shadowed.push_ctor_role(CtorRole::new().with_ctor(ident("new")).with_arg(true));
+  shadowed.push_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(1))));
+  let s_shadowed = model(vec![shadowed]).with_ctor(CtorModel::new(ident("new")));
+  assert_eq!(
+    refusal(s_shadowed.check()),
+    (
+      Site::field(0, Some(ident("x"))).with_entry(EntrySite::new("new", 1).with_option("init")),
+      Rule::CtorRoleWithoutCtor("init")
+    )
+  );
+}
+
+#[test]
+fn table_row_options_on_inactive_or_disabled_rows_are_refused_in_all_tables() {
+  let rename_count = CommonOptions::new().with_rename(parse_quote!(count));
+
+  // 1. `seq`: opt-in row `Len` with options but not enabled, and explicitly disabled `Push`.
+  let mut seq_inactive = model(vec![vec_field("items")]);
+  seq_inactive.fields_mut()[0]
+    .families_mut()
+    .seq_mut()
+    .set_row(
+      SeqKey::Len,
+      SeqMethodSpec::new().with_common(rename_count.clone()),
+    );
+  assert_eq!(
+    rule_of(seq_inactive.check()),
+    Rule::OptionsOnDisabledRow(ShapeWord::Seq, "len")
+  );
+
+  let mut seq_disabled = model(vec![vec_field("items")]);
+  seq_disabled.fields_mut()[0]
+    .families_mut()
+    .seq_mut()
+    .set_row(
+      SeqKey::Push,
+      SeqMethodSpec::new()
+        .with_enabled(false)
+        .with_common(rename_count.clone()),
+    );
+  assert_eq!(
+    rule_of(seq_disabled.check()),
+    Rule::OptionsOnDisabledRow(ShapeWord::Seq, "push")
+  );
+
+  // 2. `map`: opt-in row `Len` inactive, and explicitly disabled `Insert`.
+  let mut map_inactive = model(vec![map_field("scores")]);
+  map_inactive.fields_mut()[0]
+    .families_mut()
+    .map_mut()
+    .set_row(
+      MapRow::Len,
+      MapMethodSpec::new().with_common(rename_count.clone()),
+    );
+  assert_eq!(
+    rule_of(map_inactive.check()),
+    Rule::OptionsOnDisabledRow(ShapeWord::Map, "len")
+  );
+
+  let mut map_disabled = model(vec![map_field("scores")]);
+  map_disabled.fields_mut()[0]
+    .families_mut()
+    .map_mut()
+    .set_row(
+      MapRow::Insert,
+      MapMethodSpec::new()
+        .with_enabled(false)
+        .with_common(rename_count.clone()),
+    );
+  assert_eq!(
+    rule_of(map_disabled.check()),
+    Rule::OptionsOnDisabledRow(ShapeWord::Map, "insert")
+  );
+
+  // 3. `set`: opt-in row `Len` inactive, and explicitly disabled `Insert`.
+  let mut set_inactive = model(vec![members_field("tags")]);
+  set_inactive.fields_mut()[0]
+    .families_mut()
+    .set_mut()
+    .set_row(
+      SetRow::Len,
+      SetMethodSpec::new().with_common(rename_count.clone()),
+    );
+  assert_eq!(
+    rule_of(set_inactive.check()),
+    Rule::OptionsOnDisabledRow(ShapeWord::Set, "len")
+  );
+
+  let mut set_disabled = model(vec![members_field("tags")]);
+  set_disabled.fields_mut()[0]
+    .families_mut()
+    .set_mut()
+    .set_row(
+      SetRow::Insert,
+      SetMethodSpec::new()
+        .with_enabled(false)
+        .with_common(rename_count.clone()),
+    );
+  assert_eq!(
+    rule_of(set_disabled.check()),
+    Rule::OptionsOnDisabledRow(ShapeWord::Set, "insert")
+  );
+
+  // 4. Optional-collection tables: `optional(seq)`, `optional(map)`, `optional(set)`.
+  let mut opt_seq = field("xs", parse_quote!(Option<Vec<u8>>))
+    .with_optional_collection(crate::OptionalCollection::Seq);
+  opt_seq.families_mut().optional_seq_mut().set_row(
+    crate::OptionalSeqRow::MapMut,
+    crate::OptionalSeqMethodSpec::new().with_common(rename_count.clone()),
+  );
+  assert_eq!(
+    rule_of(model(vec![opt_seq]).check()),
+    Rule::OptionsOnDisabledRow(ShapeWord::OptionalSeq, "map_mut")
+  );
+
+  let mut opt_map = field("m", parse_quote!(Option<BTreeMap<u8, u8>>))
+    .with_optional_collection(crate::OptionalCollection::Map);
+  opt_map.families_mut().optional_map_mut().set_row(
+    crate::OptionalMapRow::Map,
+    crate::OptionalMapMethodSpec::new()
+      .with_enabled(false)
+      .with_common(rename_count.clone()),
+  );
+  assert_eq!(
+    rule_of(model(vec![opt_map]).check()),
+    Rule::OptionsOnDisabledRow(ShapeWord::OptionalMap, "map")
+  );
+
+  let mut opt_set = field("s", parse_quote!(Option<BTreeSet<u8>>))
+    .with_optional_collection(crate::OptionalCollection::Set);
+  opt_set.families_mut().optional_set_mut().set_row(
+    crate::OptionalSetRow::Replace,
+    crate::OptionalSetMethodSpec::new().with_common(rename_count),
+  );
+  assert_eq!(
+    rule_of(model(vec![opt_set]).check()),
+    Rule::OptionsOnDisabledRow(ShapeWord::OptionalSet, "replace")
+  );
+}
+
+#[test]
+fn model_checks_attributed_expr_paths_and_generic_module_paths() {
+  let attributed: syn::ExprPath = parse_quote!(
+    #[cfg(any())]
+    make
+  );
+
+  // `DefaultSource::Path`
+  let with_default = field("a", parse_quote!(u8))
+    .with_default(FieldDefault::new(DefaultSource::Path(attributed.clone())));
+  assert_eq!(
+    rule_of(model(vec![with_default]).check()),
+    Rule::AttributedPath
+  );
+
+  // `Init::Path`
+  let mut with_init = field("a", parse_quote!(u8));
+  with_init.push_ctor_role(CtorRole::new().with_init(Init::Path(attributed.clone())));
+  assert_eq!(
+    rule_of(
+      model(vec![with_init])
+        .with_ctor(CtorModel::new(ident("new")))
+        .check()
+    ),
+    Rule::AttributedPath
+  );
+
+  // `Callable::Path` in getter, setter, and ctor role
+  let mut with_getter = field("a", parse_quote!(u8));
+  with_getter
+    .families_mut()
+    .push_getter(
+      GetterSpec::new().with_view(ViewSpec::Pinned(PinnedView::new(
+        parse_quote!(u8),
+        Callable::Path(attributed.clone()),
+      ))),
+    );
+  assert_eq!(
+    rule_of(model(vec![with_getter]).check()),
+    Rule::AttributedPath
+  );
+
+  let mut with_setter = field("a", parse_quote!(u8));
+  with_setter
+    .families_mut()
+    .push_setter(
+      SetterSpec::new().with_conversion(Conversion::from(FnConversion::new(Callable::Path(
+        attributed.clone(),
+      )))),
+    );
+  assert_eq!(
+    rule_of(model(vec![with_setter]).check()),
+    Rule::AttributedPath
+  );
+
+  let mut with_ctor_fn = field("a", parse_quote!(u8));
+  with_ctor_fn.push_ctor_role(CtorRole::new().with_conversion(Conversion::from(
+    FnConversion::new(Callable::Path(attributed)),
+  )));
+  assert_eq!(
+    rule_of(
+      model(vec![with_ctor_fn])
+        .with_ctor(CtorModel::new(ident("new")))
+        .check()
+    ),
+    Rule::AttributedPath
+  );
+
+  // Generic arguments in module paths: `crate_path` and `derives` on structs, enums, and variants.
+  let bad_mod: syn::Path = parse_quote!(::vitrina::<u8>);
+  let bad_derive: syn::Path = parse_quote!(Clone::<u8>);
+
+  assert_eq!(
+    rule_of(
+      model(vec![field("a", parse_quote!(u8))])
+        .with_crate_path(bad_mod.clone())
+        .check()
+    ),
+    Rule::GenericArgsInModulePath
+  );
+  assert_eq!(
+    rule_of(
+      model(vec![field("a", parse_quote!(u8))])
+        .with_derive(bad_derive.clone())
+        .check()
+    ),
+    Rule::GenericArgsInModulePath
+  );
+  assert_eq!(
+    rule_of(unit_enum(&["A"]).with_crate_path(bad_mod.clone()).check()),
+    Rule::GenericArgsInModulePath
+  );
+  assert_eq!(
+    rule_of(unit_enum(&["A"]).with_derive(bad_derive.clone()).check()),
+    Rule::GenericArgsInModulePath
+  );
+
+  let item_enum: syn::ItemEnum = parse_quote!(
+    enum E {
+      A { x: u8 },
+    }
+  );
+  assert_eq!(
+    rule_of(
+      crate::VariantStructs::new(item_enum.clone())
+        .with_crate_path(bad_mod)
+        .check()
+    ),
+    Rule::GenericArgsInModulePath
+  );
+  assert_eq!(
+    rule_of(
+      crate::VariantStructs::new(item_enum.clone())
+        .with_derive(bad_derive.clone())
+        .check()
+    ),
+    Rule::GenericArgsInModulePath
+  );
+  let mut variant_derive = crate::VariantStructs::new(item_enum);
+  variant_derive.spec_mut(0).push_derive(bad_derive);
+  assert_eq!(
+    rule_of(variant_derive.check()),
+    Rule::GenericArgsInModulePath
+  );
+}
+
+#[test]
+fn skip_optional_stays_scoped_to_optional_fields_and_suppresses_take_and_replace() {
+  use crate::{OptionalShape, RefSpec, ReplaceSpec, TakeSpec};
+
+  let mut m = model(vec![
+    field("count", parse_quote!(u8)),
+    field("limit", parse_quote!(Option<u8>)).with_shape(FieldShape::Optional(OptionalShape::new())),
+  ]);
+  m.defaults_mut().push_ref(RefSpec::new());
+  m.defaults_mut().push_take(TakeSpec::new());
+  m.defaults_mut().push_replace(ReplaceSpec::new());
+  m.defaults_mut().skips_extend([
+    Family::OptionalRef,
+    Family::OptionalRefMut,
+    Family::MaybeSet,
+    Family::MaybeWith,
+    Family::OptionalTake,
+    Family::OptionalReplace,
+  ]);
+  let merged = m.merge_fields().unwrap();
+  assert_eq!(merged[0].families().refs().len(), 1);
+  assert_eq!(merged[0].families().takes().len(), 1);
+  assert_eq!(merged[0].families().replaces().len(), 1);
+  assert!(merged[1].families().refs().is_empty());
+  assert!(merged[1].families().ref_muts().is_empty());
+  assert!(merged[1].families().takes().is_empty());
+  assert!(merged[1].families().replaces().is_empty());
+
+  // Field-level `skip(optional)` on a plain field is refused with `SkipNeedsShape(Optional)`.
+  let mut plain = field("count", parse_quote!(u8));
+  plain.families_mut().push_skip(Family::OptionalRef);
+  assert_eq!(
+    rule_of(model(vec![plain]).check()),
+    Rule::SkipNeedsShape(ShapeWord::Optional)
+  );
+
+  // Field-level `ref` plus `skip(optional)` on an optional field conflicts.
+  let mut conflict =
+    field("limit", parse_quote!(Option<u8>)).with_shape(FieldShape::Optional(OptionalShape::new()));
+  conflict.families_mut().push_ref(RefSpec::new());
+  conflict.families_mut().push_skip(Family::OptionalRef);
+  assert_eq!(
+    rule_of(model(vec![conflict]).check()),
+    Rule::SkipWithEntry("ref")
+  );
+}
+
+#[test]
+fn unused_field_default_is_refused_unless_consumed() {
+  let raw = field("count", parse_quote!(u32))
+    .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(3))));
+  let (site, rule) = refusal(model(vec![raw.clone()]).check());
+  assert_eq!(rule, Rule::UnusedFieldDefault);
+  assert_eq!(
+    site,
+    Site::field(0, Some(ident("count"))).with_entry(EntrySite::new("default", 0))
+  );
+
+  // Any of the four consumers satisfies the check.
+  assert!(
+    model(vec![raw.clone()])
+      .with_ctor(CtorModel::new(ident("new")))
+      .check()
+      .is_ok()
+  );
+  assert!(
+    model(vec![raw.clone()])
+      .with_default(DefaultModel::new())
+      .check()
+      .is_ok()
+  );
+  let with_fn = field("count", parse_quote!(u32)).with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(3))).with_func(DefaultFnSpec::new()),
+  );
+  assert!(model(vec![with_fn]).check().is_ok());
+  let with_const = field("count", parse_quote!(u32)).with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(3))).with_constant(DefaultConstSpec::new()),
+  );
+  assert!(model(vec![with_const]).check().is_ok());
+}
+
+#[test]
+fn ctor_role_arg_without_applicable_ctor_is_refused() {
+  let arg_field = field("count", parse_quote!(u32))
+    .with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(3))))
+    .with_ctor_role(CtorRole::new().with_arg(true));
+  let m = model(vec![arg_field]).with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
+  let (site, rule) = refusal(m.check());
+  assert_eq!(rule, Rule::CtorRoleWithoutCtor("arg"));
+  assert_eq!(
+    site,
+    Site::field(0, Some(ident("count"))).with_entry(EntrySite::new("new", 0).with_option("arg"))
+  );
+
+  // Also refused when every declared constructor already has an explicit role on that field.
+  let shadowed = field("x", parse_quote!(u8))
+    .with_ctor_role(
+      CtorRole::new()
+        .with_ctor(ident("new"))
+        .with_init(Init::Value(parse_quote!(1))),
+    )
+    .with_ctor_role(CtorRole::new().with_arg(true));
+  let m = model(vec![shadowed]).with_ctor(CtorModel::new(ident("new")));
+  let (site, rule) = refusal(m.check());
+  assert_eq!(rule, Rule::CtorRoleWithoutCtor("arg"));
+  assert_eq!(
+    site,
+    Site::field(0, Some(ident("x"))).with_entry(EntrySite::new("new", 1).with_option("arg"))
+  );
+}
+
+#[test]
+fn two_shape_words_on_one_field_are_refused_in_model() {
+  for (first, second, expected_rule, expected_word) in [
+    (
+      FieldShape::Optional(OptionalShape::new()),
+      FieldShape::Seq(SeqShape::new()),
+      Rule::OptionalWithSeq,
+      "seq",
+    ),
+    (
+      FieldShape::Seq(SeqShape::new()),
+      FieldShape::Optional(OptionalShape::new()),
+      Rule::OptionalWithSeq,
+      "optional",
+    ),
+    (
+      FieldShape::Optional(OptionalShape::new()),
+      FieldShape::Map(MapShape::new()),
+      Rule::TwoShapeWords(ShapeWord::Optional, ShapeWord::Map),
+      "map",
+    ),
+    (
+      FieldShape::Optional(OptionalShape::new()),
+      FieldShape::Set(SetShape::new()),
+      Rule::TwoShapeWords(ShapeWord::Optional, ShapeWord::Set),
+      "set",
+    ),
+    (
+      FieldShape::Seq(SeqShape::new()),
+      FieldShape::Map(MapShape::new()),
+      Rule::TwoShapeWords(ShapeWord::Seq, ShapeWord::Map),
+      "map",
+    ),
+    (
+      FieldShape::Map(MapShape::new()),
+      FieldShape::Set(SetShape::new()),
+      Rule::TwoShapeWords(ShapeWord::Map, ShapeWord::Set),
+      "set",
+    ),
+  ] {
+    let f = field("items", parse_quote!(Vec<u8>))
+      .with_shape(first)
+      .with_shape(second);
+    let m = model(vec![f]);
+    let (site, rule) = refusal(m.check());
+    assert_eq!(rule, expected_rule);
+    assert_eq!(
+      site,
+      Site::field(0, Some(ident("items"))).with_entry(EntrySite::new(expected_word, 0))
+    );
+    assert_eq!(rule_of(m.emit_impls()), expected_rule);
+  }
+
+  for (first, second, expected_word) in [
+    (
+      crate::OptionalCollection::Seq,
+      crate::OptionalCollection::Map,
+      "optional(map)",
+    ),
+    (
+      crate::OptionalCollection::Map,
+      crate::OptionalCollection::Set,
+      "optional(set)",
+    ),
+    (
+      crate::OptionalCollection::Set,
+      crate::OptionalCollection::Seq,
+      "optional(seq)",
+    ),
+  ] {
+    let f = field("items", parse_quote!(Option<Vec<u8>>))
+      .with_optional_collection(first)
+      .with_optional_collection(second);
+    let m = model(vec![f]);
+    let (site, rule) = refusal(m.check());
+    assert_eq!(rule, Rule::TwoShapeWords(first.word(), second.word()));
+    assert_eq!(
+      site,
+      Site::field(0, Some(ident("items"))).with_entry(EntrySite::new(expected_word, 0))
+    );
+  }
+
+  // Updating the same shape, combining `optional` with an optional-collection table, or
+  // explicitly resetting to `Plain` / `None` before choosing another shape remains valid.
+  let same_shape = field("items", parse_quote!(Vec<u8>))
+    .with_shape(FieldShape::Seq(SeqShape::new()))
+    .with_shape(FieldShape::Seq(
+      SeqShape::new().with_singular(ident("item")),
+    ));
+  assert!(model(vec![same_shape]).check().is_ok());
+
+  let opt_with_opt_seq = field("items", parse_quote!(Option<Vec<u8>>))
+    .with_shape(FieldShape::Optional(OptionalShape::new()))
+    .with_optional_collection(crate::OptionalCollection::Seq);
+  assert!(model(vec![opt_with_opt_seq]).check().is_ok());
+
+  let reset_shape = field("items", parse_quote!(Vec<u8>))
+    .with_shape(FieldShape::Optional(OptionalShape::new()))
+    .with_shape(FieldShape::Plain)
+    .with_shape(FieldShape::Seq(SeqShape::new()));
+  assert!(model(vec![reset_shape]).check().is_ok());
+
+  let reset_opt_col = field("items", parse_quote!(Option<Vec<u8>>))
+    .with_optional_collection(crate::OptionalCollection::Seq)
+    .without_optional_collection()
+    .with_optional_collection(crate::OptionalCollection::Map);
+  assert!(model(vec![reset_opt_col]).check().is_ok());
+}
+
+#[test]
+fn type_level_skips_must_fit_at_least_one_field_for_every_shape_word() {
+  use crate::{OptionalCollection, OptionalMapRow, OptionalSeqRow, OptionalSetRow, OptionalShape};
+
+  let plain_field = || field("x", parse_quote!(u8));
+  let optional_field = || {
+    field("opt", parse_quote!(Option<u8>)).with_shape(FieldShape::Optional(OptionalShape::new()))
+  };
+  let seq_field =
+    || field("items", parse_quote!(Vec<u8>)).with_shape(FieldShape::Seq(SeqShape::new()));
+  let map_field =
+    || field("scores", parse_quote!(BTreeMap<u8, u8>)).with_shape(FieldShape::Map(MapShape::new()));
+  let set_field =
+    || field("tags", parse_quote!(BTreeSet<u8>)).with_shape(FieldShape::Set(SetShape::new()));
+  let opt_seq_field = || {
+    field("opt_items", parse_quote!(Option<Vec<u8>>))
+      .with_optional_collection(OptionalCollection::Seq)
+  };
+  let opt_map_field = || {
+    field("opt_scores", parse_quote!(Option<BTreeMap<u8, u8>>))
+      .with_optional_collection(OptionalCollection::Map)
+  };
+  let opt_set_field = || {
+    field("opt_tags", parse_quote!(Option<BTreeSet<u8>>))
+      .with_optional_collection(OptionalCollection::Set)
+  };
+
+  type FieldFactory = fn() -> FieldModel;
+
+  // Whole-shape type-level skips are refused on a struct with no field of that shape,
+  // and accepted once one field carries it.
+  let whole_cases: [(ShapeWord, Vec<Family>, FieldFactory); 7] = [
+    (
+      ShapeWord::Optional,
+      vec![
+        Family::OptionalRef,
+        Family::OptionalRefMut,
+        Family::MaybeSet,
+        Family::MaybeWith,
+        Family::OptionalTake,
+        Family::OptionalReplace,
+      ],
+      optional_field,
+    ),
+    (
+      ShapeWord::Seq,
+      SeqKey::ALL
+        .into_iter()
+        .map(Family::Seq)
+        .chain([Family::SeqTake, Family::SeqReplace])
+        .collect(),
+      seq_field,
+    ),
+    (
+      ShapeWord::Map,
+      MapRow::ALL
+        .iter()
+        .copied()
+        .map(Family::Map)
+        .chain([Family::MapTake, Family::MapReplace])
+        .collect(),
+      map_field,
+    ),
+    (
+      ShapeWord::Set,
+      SetRow::ALL
+        .iter()
+        .copied()
+        .map(Family::Set)
+        .chain([Family::SetTake, Family::SetReplace])
+        .collect(),
+      set_field,
+    ),
+    (
+      ShapeWord::OptionalSeq,
+      OptionalSeqRow::ALL
+        .iter()
+        .copied()
+        .map(Family::OptionalSeq)
+        .collect(),
+      opt_seq_field,
+    ),
+    (
+      ShapeWord::OptionalMap,
+      OptionalMapRow::ALL
+        .iter()
+        .copied()
+        .map(Family::OptionalMap)
+        .collect(),
+      opt_map_field,
+    ),
+    (
+      ShapeWord::OptionalSet,
+      OptionalSetRow::ALL
+        .iter()
+        .copied()
+        .map(Family::OptionalSet)
+        .collect(),
+      opt_set_field,
+    ),
+  ];
+
+  for (word, skips, matching) in whole_cases {
+    let mut without = model(vec![plain_field()]);
+    without.defaults_mut().skips_extend(skips.clone());
+    let (site, rule) = refusal(without.check());
+    assert_eq!(rule, Rule::SkipNeedsShape(word), "{word:?}");
+    assert_eq!(
+      site,
+      Site::item().with_entry(EntrySite::new("skip", 0).with_option(skips[0].word())),
+      "{word:?}"
+    );
+
+    let mut with = model(vec![plain_field(), matching()]);
+    with.defaults_mut().skips_extend(skips);
+    assert!(with.check().is_ok(), "{word:?}");
+  }
+
+  // Whole-shape skips on a struct that only has another collection shape are still refused.
+  let mut map_on_seq = model(vec![seq_field()]);
+  map_on_seq.defaults_mut().skips_extend(
+    MapRow::ALL
+      .iter()
+      .copied()
+      .map(Family::Map)
+      .chain([Family::MapTake, Family::MapReplace]),
+  );
+  assert_eq!(
+    rule_of(map_on_seq.check()),
+    Rule::SkipNeedsShape(ShapeWord::Map)
+  );
+
+  let mut set_on_seq = model(vec![seq_field()]);
+  set_on_seq.defaults_mut().skips_extend(
+    SetRow::ALL
+      .iter()
+      .copied()
+      .map(Family::Set)
+      .chain([Family::SetTake, Family::SetReplace]),
+  );
+  assert_eq!(
+    rule_of(set_on_seq.check()),
+    Rule::SkipNeedsShape(ShapeWord::Set)
+  );
+
+  let mut opt_set_on_opt_seq = model(vec![opt_seq_field()]);
+  opt_set_on_opt_seq
+    .defaults_mut()
+    .skips_extend(OptionalSetRow::ALL.iter().copied().map(Family::OptionalSet));
+  assert_eq!(
+    rule_of(opt_set_on_opt_seq.check()),
+    Rule::SkipNeedsShape(ShapeWord::OptionalSet)
+  );
+
+  // Single-shape bare words and shape-qualified skips at type level are refused when no field
+  // matches, and accepted once a matching field exists.
+  let single_cases: [(Family, ShapeWord, &'static str, FieldFactory); 11] = [
+    (Family::Seq(SeqKey::Push), ShapeWord::Seq, "push", seq_field),
+    (Family::SeqTake, ShapeWord::Seq, "take", seq_field),
+    (
+      Family::Map(MapRow::ContainsKey),
+      ShapeWord::Map,
+      "contains_key",
+      map_field,
+    ),
+    (Family::MapReplace, ShapeWord::Map, "replace", map_field),
+    (
+      Family::Set(SetRow::Insert),
+      ShapeWord::Set,
+      "insert",
+      set_field,
+    ),
+    (Family::SetTake, ShapeWord::Set, "take", set_field),
+    (
+      Family::MaybeSet,
+      ShapeWord::Optional,
+      "maybe_set",
+      optional_field,
+    ),
+    (
+      Family::OptionalSeq(OptionalSeqRow::OrEmpty),
+      ShapeWord::OptionalSeq,
+      "or_empty",
+      opt_seq_field,
+    ),
+    (
+      Family::OptionalSeq(OptionalSeqRow::Map),
+      ShapeWord::OptionalSeq,
+      "map",
+      opt_seq_field,
+    ),
+    (
+      Family::OptionalMap(OptionalMapRow::Map),
+      ShapeWord::OptionalMap,
+      "map",
+      opt_map_field,
+    ),
+    (
+      Family::OptionalSet(OptionalSetRow::Map),
+      ShapeWord::OptionalSet,
+      "map",
+      opt_set_field,
+    ),
+  ];
+
+  for (family, word, opt, matching) in single_cases {
+    let mut without = model(vec![plain_field()]);
+    without.defaults_mut().push_skip(family);
+    let (site, rule) = refusal(without.check());
+    assert_eq!(rule, Rule::SkipNeedsShape(word), "{family:?}");
+    assert_eq!(
+      site,
+      Site::item().with_entry(EntrySite::new("skip", 0).with_option(opt)),
+      "{family:?}"
+    );
+
+    let mut with = model(vec![plain_field(), matching()]);
+    with.defaults_mut().push_skip(family);
+    assert!(with.check().is_ok(), "{family:?}");
+  }
+
+  // Empty named struct refuses shape-scoped type-level skips.
+  let mut empty = model(Vec::new());
+  empty.defaults_mut().push_skip(Family::Seq(SeqKey::Push));
+  assert_eq!(rule_of(empty.check()), Rule::SkipNeedsShape(ShapeWord::Seq));
+
+  // Shared bare word `contains` (`seq` or `set`): refused on a `map`-only struct, accepted once
+  // a `seq` or `set` field exists.
+  let contains = [Family::Seq(SeqKey::Contains), Family::Set(SetRow::Contains)];
+  let mut map_only = model(vec![map_field()]);
+  map_only.defaults_mut().skips_extend(contains);
+  let (site, rule) = refusal(map_only.check());
+  assert_eq!(rule, Rule::SkipNeedsShape(ShapeWord::Seq));
+  assert_eq!(
+    site,
+    Site::item().with_entry(EntrySite::new("skip", 0).with_option("contains"))
+  );
+
+  let mut with_set = model(vec![map_field(), set_field()]);
+  with_set.defaults_mut().skips_extend(contains);
+  assert!(with_set.check().is_ok());
+
+  // Shared bare word `insert` (`seq`, `map`, or `set`): refused on plain/`optional`, accepted on
+  // a `map`-only struct.
+  let insert = [
+    Family::Seq(SeqKey::Insert),
+    Family::Map(MapRow::Insert),
+    Family::Set(SetRow::Insert),
+  ];
+  let mut opt_only = model(vec![optional_field()]);
+  opt_only.defaults_mut().skips_extend(insert);
+  assert_eq!(
+    refusal(opt_only.check()),
+    (
+      Site::item().with_entry(EntrySite::new("skip", 0).with_option("insert")),
+      Rule::SkipNeedsShape(ShapeWord::Seq),
+    )
+  );
+  let mut map_accepts_insert = model(vec![map_field()]);
+  map_accepts_insert.defaults_mut().skips_extend(insert);
+  assert!(map_accepts_insert.check().is_ok());
+
+  // Shared bare word `map_each` (`optional(seq)` or `optional(map)`, not `optional(set)`):
+  // refused on an `optional(set)`-only struct, accepted once `optional(map)` exists.
+  let map_each = [
+    Family::OptionalSeq(OptionalSeqRow::MapEach),
+    Family::OptionalMap(OptionalMapRow::MapEach),
+  ];
+  let mut opt_set_only = model(vec![opt_set_field()]);
+  opt_set_only.defaults_mut().skips_extend(map_each);
+  assert_eq!(
+    refusal(opt_set_only.check()),
+    (
+      Site::item().with_entry(EntrySite::new("skip", 0).with_option("map_each")),
+      Rule::SkipNeedsShape(ShapeWord::OptionalSeq),
+    )
+  );
+  let mut opt_map_accepts = model(vec![opt_set_field(), opt_map_field()]);
+  opt_map_accepts.defaults_mut().skips_extend(map_each);
+  assert!(opt_map_accepts.check().is_ok());
+
+  // Shared bare word `map_or` (`optional(seq/map/set)`): refused on bare `optional`, accepted on
+  // `optional(set)`.
+  let map_or = [
+    Family::OptionalSeq(OptionalSeqRow::MapOr),
+    Family::OptionalMap(OptionalMapRow::MapOr),
+    Family::OptionalSet(OptionalSetRow::MapOr),
+  ];
+  let mut bare_opt = model(vec![optional_field()]);
+  bare_opt.defaults_mut().skips_extend(map_or);
+  assert_eq!(
+    refusal(bare_opt.check()),
+    (
+      Site::item().with_entry(EntrySite::new("skip", 0).with_option("map_or")),
+      Rule::SkipNeedsShape(ShapeWord::OptionalSeq),
+    )
+  );
+  let mut opt_set_accepts_map_or = model(vec![opt_set_field()]);
+  opt_set_accepts_map_or.defaults_mut().skips_extend(map_or);
+  assert!(opt_set_accepts_map_or.check().is_ok());
+
+  // Bare `skip(replace)` applies to plain fields too, while a lone shape-scoped `replace` skip
+  // still needs that shape.
+  let bare_replace = [
+    Family::Replace,
+    Family::OptionalSeq(OptionalSeqRow::Replace),
+    Family::OptionalMap(OptionalMapRow::Replace),
+    Family::OptionalSet(OptionalSetRow::Replace),
+  ];
+  let mut plain_replace = model(vec![plain_field()]);
+  plain_replace.defaults_mut().skips_extend(bare_replace);
+  assert!(plain_replace.check().is_ok());
+
+  let mut opt_seq_replace = model(vec![plain_field()]);
+  opt_seq_replace
+    .defaults_mut()
+    .push_skip(Family::OptionalSeq(OptionalSeqRow::Replace));
+  assert_eq!(
+    rule_of(opt_seq_replace.check()),
+    Rule::SkipNeedsShape(ShapeWord::OptionalSeq)
   );
 }

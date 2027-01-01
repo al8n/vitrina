@@ -1,6 +1,7 @@
 pub struct Renamed<Alloc: ::core::alloc::Allocator = ::std::alloc::Global> {
     items: Vec<u32, Alloc>,
 }
+#[allow(rustdoc::all)]
 impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc> {
     /// Creates a new instance.
     pub fn new(items: Vec<u32, Alloc>) -> Self {
@@ -13,7 +14,7 @@ impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc> {
     {
         <Vec<u32, Alloc> as ::vitrina::Viewable>::view(&self.items)
     }
-    /// Takes `items` out, leaving its default value.
+    /// Takes `items` out, leaving the default of its type.
     pub fn take_items(&mut self) -> Vec<u32, Alloc>
     where
         Vec<u32, Alloc>: ::vitrina::__private::TakeDefault,
@@ -34,7 +35,10 @@ impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc> {
     pub fn push_item(
         &mut self,
         __vitrina_value: ::vitrina::Item<Vec<u32, Alloc>>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, Alloc>: ::vitrina::Sequence,
+    {
         <Vec<u32, Alloc> as ::vitrina::Sequence>::push(&mut self.items, __vitrina_value);
         self
     }
@@ -42,6 +46,7 @@ impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc> {
     #[must_use]
     pub fn with_item(mut self, __vitrina_value: ::vitrina::Item<Vec<u32, Alloc>>) -> Self
     where
+        Vec<u32, Alloc>: ::vitrina::Sequence,
         Self: ::core::marker::Sized,
     {
         <Vec<u32, Alloc> as ::vitrina::Sequence>::push(&mut self.items, __vitrina_value);
@@ -53,7 +58,10 @@ impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc> {
         __vitrina_iter: impl ::core::iter::IntoIterator<
             Item = ::vitrina::Item<Vec<u32, Alloc>>,
         >,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, Alloc>: ::vitrina::Sequence,
+    {
         <Vec<
             u32,
             Alloc,
@@ -65,7 +73,10 @@ impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc> {
         &mut self,
         __vitrina_index: ::core::primitive::usize,
         __vitrina_value: ::vitrina::Item<Vec<u32, Alloc>>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, Alloc>: ::vitrina::Sequence,
+    {
         <Vec<
             u32,
             Alloc,
@@ -80,7 +91,10 @@ impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc> {
     pub fn remove_item(
         &mut self,
         __vitrina_index: ::core::primitive::usize,
-    ) -> ::vitrina::Item<Vec<u32, Alloc>> {
+    ) -> ::vitrina::Item<Vec<u32, Alloc>>
+    where
+        Vec<u32, Alloc>: ::vitrina::Sequence,
+    {
         <Vec<
             u32,
             Alloc,
@@ -89,7 +103,10 @@ impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc> {
     /// Removes and returns the last item of `items`, if any.
     pub fn pop_item(
         &mut self,
-    ) -> ::core::option::Option<::vitrina::Item<Vec<u32, Alloc>>> {
+    ) -> ::core::option::Option<::vitrina::Item<Vec<u32, Alloc>>>
+    where
+        Vec<u32, Alloc>: ::vitrina::Sequence,
+    {
         <Vec<u32, Alloc> as ::vitrina::Sequence>::pop(&mut self.items)
     }
     /// Keeps only the items of `items` for which `f` returns `true`.
@@ -98,7 +115,10 @@ impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc> {
         __vitrina_f: impl ::core::ops::FnMut(
             &::vitrina::Item<Vec<u32, Alloc>>,
         ) -> ::core::primitive::bool,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, Alloc>: ::vitrina::Sequence,
+    {
         <Vec<u32, Alloc> as ::vitrina::Sequence>::retain(&mut self.items, __vitrina_f);
         self
     }
@@ -106,7 +126,10 @@ impl<Alloc: ::core::alloc::Allocator> Renamed<Alloc> {
     pub fn items_truncate(
         &mut self,
         __vitrina_len: ::core::primitive::usize,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, Alloc>: ::vitrina::Sequence,
+    {
         <Vec<
             u32,
             Alloc,

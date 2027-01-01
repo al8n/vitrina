@@ -2,6 +2,7 @@ pub enum Msg {
     Ping,
     Text(String),
 }
+#[allow(rustdoc::all)]
 impl Msg {
     /// Returns whether `self` is `Ping`.
     pub const fn is_ping(&self) -> ::core::primitive::bool {

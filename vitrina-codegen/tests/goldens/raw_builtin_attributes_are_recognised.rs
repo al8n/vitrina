@@ -5,6 +5,7 @@ pub struct S {
     #[r#cfg(any())]
     gone: u32,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `old`.
     #[r#deprecated = "use `current`"]

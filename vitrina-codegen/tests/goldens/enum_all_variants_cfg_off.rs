@@ -63,6 +63,7 @@ impl ::core::fmt::Display for ParseEmptyAfterCfgError<'_> {
     }
 }
 impl ::core::error::Error for ParseEmptyAfterCfgError<'_> {}
+#[allow(rustdoc::all)]
 impl EmptyAfterCfg {
     #[cfg(any())]
     /// Returns whether `self` is `Alpha`.
@@ -120,11 +121,13 @@ impl EmptyAfterCfg {
         }
     }
 }
+#[allow(rustdoc::all)]
 impl ::core::fmt::Display for EmptyAfterCfg {
     fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
     }
 }
+#[allow(rustdoc::all)]
 impl ::core::str::FromStr for EmptyAfterCfg {
     type Err = ParseEmptyAfterCfgError<'static>;
     fn from_str(
@@ -136,6 +139,7 @@ impl ::core::str::FromStr for EmptyAfterCfg {
         )
     }
 }
+#[allow(rustdoc::all)]
 impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
 for EmptyAfterCfg {
     type Error = ParseEmptyAfterCfgError<'__vitrina>;

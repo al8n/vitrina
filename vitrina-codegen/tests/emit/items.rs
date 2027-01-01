@@ -538,7 +538,68 @@ fn generic_body_impls_keep_authored_lints_without_copying_forbid() {
     syn::Item::Impl(item) if item.trait_.is_none() => Some(item),
     _ => None,
   });
-  assert!(inherent.unwrap().attrs.is_empty());
+  let inherent_attrs: Vec<String> = inherent
+    .unwrap()
+    .attrs
+    .iter()
+    .map(|attr| {
+      attr
+        .to_token_stream()
+        .to_string()
+        .split_whitespace()
+        .collect()
+    })
+    .collect();
+  assert_eq!(inherent_attrs, vec!["#[allow(rustdoc::all)]"]);
+
+  // An item that already carries `#[allow(rustdoc::all)]` does not duplicate it on emitted impls,
+  // while a `#[warn(rustdoc::all)]` on the item is overridden by a trailing `#[allow(rustdoc::all)]`.
+  let already_allowed = StructModel::new(ident("Allowed"), StructShape::Named)
+    .with_item_attrs(vec![attr(quote!(#[allow(rustdoc::all)]))])
+    .with_fields(vec![named("value", "u8")]);
+  let file: syn::File = syn::parse2(already_allowed.emit_impls().unwrap()).unwrap();
+  let inherent = file.items.iter().find_map(|item| match item {
+    syn::Item::Impl(item) if item.trait_.is_none() => Some(item),
+    _ => None,
+  });
+  let allowed_attrs: Vec<String> = inherent
+    .unwrap()
+    .attrs
+    .iter()
+    .map(|attr| {
+      attr
+        .to_token_stream()
+        .to_string()
+        .split_whitespace()
+        .collect()
+    })
+    .collect();
+  assert_eq!(allowed_attrs, vec!["#[allow(rustdoc::all)]"]);
+
+  let warned = StructModel::new(ident("Warned"), StructShape::Named)
+    .with_item_attrs(vec![attr(quote!(#[warn(rustdoc::all)]))])
+    .with_fields(vec![named("value", "u8")]);
+  let file: syn::File = syn::parse2(warned.emit_impls().unwrap()).unwrap();
+  let inherent = file.items.iter().find_map(|item| match item {
+    syn::Item::Impl(item) if item.trait_.is_none() => Some(item),
+    _ => None,
+  });
+  let warned_attrs: Vec<String> = inherent
+    .unwrap()
+    .attrs
+    .iter()
+    .map(|attr| {
+      attr
+        .to_token_stream()
+        .to_string()
+        .split_whitespace()
+        .collect()
+    })
+    .collect();
+  assert_eq!(
+    warned_attrs,
+    vec!["#[warn(rustdoc::all)]", "#[allow(rustdoc::all)]"]
+  );
 
   let old = StructModel::new(ident("Old"), StructShape::Named)
     .with_generics(parse_quote!(<t>))

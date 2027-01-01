@@ -3,8 +3,9 @@ pub struct S<T: ?Sized, M, B> {
     s: B,
     __phantom: ::core::marker::PhantomData<Box<T>>,
 }
+#[allow(rustdoc::all)]
 impl<T: ?Sized, M, B> S<T, M, B> {
-    /// Takes `m` out, leaving its default value.
+    /// Takes `m` out, leaving the default of its type.
     pub fn take_m(&mut self) -> M
     where
         M: ::vitrina::__private::TakeDefault,
@@ -109,7 +110,11 @@ impl<T: ?Sized, M, B> S<T, M, B> {
         T: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
-        <M as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value);
+        let _ = <M as ::vitrina::Mapping>::insert(
+            &mut self.m,
+            __vitrina_key,
+            __vitrina_value,
+        );
         self
     }
     /// Inserts every entry of `iter` into `m`.
@@ -173,7 +178,7 @@ impl<T: ?Sized, M, B> S<T, M, B> {
         <M as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
         self
     }
-    /// Takes `s` out, leaving its default value.
+    /// Takes `s` out, leaving the default of its type.
     pub fn take_s(&mut self) -> B
     where
         B: ::vitrina::__private::TakeDefault,
@@ -227,7 +232,7 @@ impl<T: ?Sized, M, B> S<T, M, B> {
         T: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
-        <B as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
+        let _ = <B as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `s`.

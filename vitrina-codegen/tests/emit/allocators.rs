@@ -9,8 +9,8 @@
 use syn::parse_quote;
 use vitrina_codegen::{
   CtorModel, DefaultModel, DefaultSource, Family, FieldDefault, FieldShape, MutSpec,
-  OptionCollection, OptionShape, OptionVecRow, RefMutSpec, RefSpec, ReplaceSpec, StructModel,
-  StructShape, VecKey, VecShape, ViewImpl,
+  OptionalCollection, OptionalSeqRow, OptionalShape, RefMutSpec, RefSpec, ReplaceSpec, SeqKey,
+  SeqShape, StructModel, StructShape, ViewImpl,
 };
 
 use super::common::{constant, getter, golden, ident, model, named, pub_vis, with_families};
@@ -18,11 +18,11 @@ use super::common::{constant, getter, golden, ident, model, named, pub_vis, with
 #[test]
 fn allocator_spellings_and_defaults() {
   let fills = with_families(
-    named("fills", "Vec<u32, A>").with_shape(FieldShape::Vec(
-      VecShape::new().with_singular(ident("fill")),
+    named("fills", "Vec<u32, A>").with_shape(FieldShape::Seq(
+      SeqShape::new().with_singular(ident("fill")),
     )),
     |mut f| {
-      f.vec_mut().row_mut(VecKey::Len).set_enabled(true);
+      f.seq_mut().row_mut(SeqKey::Len).set_enabled(true);
       f.with_getters(vec![getter(constant())])
         .with_muts(vec![MutSpec::new().with_common(constant())])
         .with_refs(vec![RefSpec::new().with_common(constant())])
@@ -31,7 +31,7 @@ fn allocator_spellings_and_defaults() {
     },
   );
   let qualified = with_families(
-    named("qualified", "std::vec::Vec<u16, A>").with_shape(FieldShape::Vec(VecShape::new())),
+    named("qualified", "std::vec::Vec<u16, A>").with_shape(FieldShape::Seq(SeqShape::new())),
     |f| {
       f.with_getters(vec![getter(constant())])
         .with_muts(vec![MutSpec::new().with_common(constant())])
@@ -39,14 +39,14 @@ fn allocator_spellings_and_defaults() {
   );
   let maybe_list = with_families(
     named("maybe_list", "Option<Vec<u8, A>>")
-      .with_shape(FieldShape::Option(OptionShape::new()))
-      .with_option_collection(OptionCollection::Vec),
+      .with_shape(FieldShape::Optional(OptionalShape::new()))
+      .with_optional_collection(OptionalCollection::Seq),
     |mut f| {
-      f.option_vec_mut()
-        .row_mut(OptionVecRow::OrInsertWith)
+      f.optional_seq_mut()
+        .row_mut(OptionalSeqRow::OrInsertWith)
         .set_enabled(true);
-      f.option_vec_mut()
-        .row_mut(OptionVecRow::Replace)
+      f.optional_seq_mut()
+        .row_mut(OptionalSeqRow::Replace)
         .set_enabled(true);
       f.with_getters(vec![getter(constant())])
         .with_muts(vec![MutSpec::new().with_common(constant())])
@@ -58,7 +58,8 @@ fn allocator_spellings_and_defaults() {
       .with_replaces(vec![ReplaceSpec::new()])
   });
   let maybe_box = with_families(
-    named("maybe_box", "Option<Box<u64, A>>").with_shape(FieldShape::Option(OptionShape::new())),
+    named("maybe_box", "Option<Box<u64, A>>")
+      .with_shape(FieldShape::Optional(OptionalShape::new())),
     |f| {
       f.with_getters(vec![getter(constant())])
         .with_muts(vec![MutSpec::new().with_common(constant())])
@@ -86,8 +87,8 @@ fn allocator_spellings_and_defaults() {
 fn allocator_renamed_concrete_and_phantom() {
   // Renamed allocator parameter `Alloc`.
   let items = with_families(
-    named("items", "Vec<u32, Alloc>").with_shape(FieldShape::Vec(
-      VecShape::new().with_singular(ident("item")),
+    named("items", "Vec<u32, Alloc>").with_shape(FieldShape::Seq(
+      SeqShape::new().with_singular(ident("item")),
     )),
     |f| f.with_replaces(vec![ReplaceSpec::new()]),
   );
@@ -104,8 +105,8 @@ fn allocator_renamed_concrete_and_phantom() {
 
   // Concrete allocator `Lane` with `take = false, replace`.
   let concrete_fills = with_families(
-    named("fills", "Vec<u32, Lane>").with_shape(FieldShape::Vec(
-      VecShape::new().with_singular(ident("fill")),
+    named("fills", "Vec<u32, Lane>").with_shape(FieldShape::Seq(
+      SeqShape::new().with_singular(ident("fill")),
     )),
     |f| {
       f.with_skips(vec![Family::Take])
@@ -144,8 +145,8 @@ fn allocator_renamed_concrete_and_phantom() {
   let trade_fills = with_families(
     named("fills", "Vec<u32, A>")
       .with_default(FieldDefault::new(DefaultSource::Default))
-      .with_shape(FieldShape::Vec(
-        VecShape::new().with_singular(ident("fill")),
+      .with_shape(FieldShape::Seq(
+        SeqShape::new().with_singular(ident("fill")),
       )),
     |f| f,
   );

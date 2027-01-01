@@ -3,6 +3,7 @@ pub struct S<'a, 'b, T, M: ::vitrina::Mapping<Key = (&'a (), T), Value = (&'b ()
     callbacks: BTreeMap<(fn(&str),), (fn(&str),)>,
     marker: ::core::marker::PhantomData<(&'a (), &'b (), T)>,
 }
+#[allow(rustdoc::all)]
 impl<
     'a,
     'b,
@@ -27,7 +28,7 @@ impl<
         <M as ::vitrina::Mapping>::clear(&mut self.pairs);
         self
     }
-    /// Takes `pairs` out, leaving its default value.
+    /// Takes `pairs` out, leaving the default of its type.
     pub fn take_pairs(&mut self) -> M
     where
         M: ::vitrina::__private::TakeDefault,
@@ -104,7 +105,7 @@ impl<
         M: ::vitrina::Mapping,
         Self: ::core::marker::Sized,
     {
-        <M as ::vitrina::Mapping>::insert(
+        let _ = <M as ::vitrina::Mapping>::insert(
             &mut self.pairs,
             __vitrina_key,
             __vitrina_value,
@@ -168,7 +169,7 @@ impl<
         > as ::vitrina::Mapping>::clear(&mut self.callbacks);
         self
     }
-    /// Takes `callbacks` out, leaving its default value.
+    /// Takes `callbacks` out, leaving the default of its type.
     pub fn take_callbacks(&mut self) -> BTreeMap<(fn(&str),), (fn(&str),)> {
         <BTreeMap<
             (fn(&str),),
@@ -256,7 +257,7 @@ impl<
     where
         Self: ::core::marker::Sized,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             (fn(&str),),
             (fn(&str),),
         > as ::vitrina::Mapping>::insert(

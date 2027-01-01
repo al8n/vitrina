@@ -5,6 +5,7 @@ pub struct S<'a, 'b, T, M, N, C, F> {
     free: F,
     marker: ::core::marker::PhantomData<(&'a (), &'b (), T)>,
 }
+#[allow(rustdoc::all)]
 impl<'a, 'b, T, M, N, C, F> S<'a, 'b, T, M, N, C, F> {
     /// Returns the number of entries in `direct`.
     pub fn direct_len(&self) -> ::core::primitive::usize

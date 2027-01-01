@@ -2,8 +2,9 @@ pub struct S {
     scores: F,
     tags: G,
 }
+#[allow(rustdoc::all)]
 impl S {
-    /// Takes `scores` out, leaving its default value.
+    /// Takes `scores` out, leaving the default of its type.
     pub fn take_scores(&mut self) -> F {
         <F as ::vitrina::__private::TakeDefault>::take_default(&mut self.scores)
     }
@@ -90,7 +91,7 @@ impl S {
         <F as ::vitrina::Mapping>::retain(&mut self.scores, __vitrina_f);
         self
     }
-    /// Takes `tags` out, leaving its default value.
+    /// Takes `tags` out, leaving the default of its type.
     pub fn take_tags(&mut self) -> G {
         <G as ::vitrina::__private::TakeDefault>::take_default(&mut self.tags)
     }

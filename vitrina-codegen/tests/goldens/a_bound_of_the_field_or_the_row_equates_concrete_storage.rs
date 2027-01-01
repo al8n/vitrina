@@ -3,8 +3,9 @@ pub struct S<T: ?Sized, V: ?Sized> {
     s: BTreeSet<u8>,
     __phantom: ::core::marker::PhantomData<(Box<T>, Box<V>)>,
 }
+#[allow(rustdoc::all)]
 impl<T: ?Sized, V: ?Sized> S<T, V> {
-    /// Takes `m` out, leaving its default value.
+    /// Takes `m` out, leaving the default of its type.
     pub fn take_m(&mut self) -> BTreeMap<String, u8>
     where
         BTreeMap<String, u8>: ::vitrina::Mapping<Value = V>,
@@ -111,7 +112,7 @@ impl<T: ?Sized, V: ?Sized> S<T, V> {
         Self: ::core::marker::Sized,
         BTreeMap<String, u8>: ::vitrina::Mapping<Value = V>,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             String,
             u8,
         > as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value);
@@ -176,7 +177,7 @@ impl<T: ?Sized, V: ?Sized> S<T, V> {
         <BTreeMap<String, u8> as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
         self
     }
-    /// Takes `s` out, leaving its default value.
+    /// Takes `s` out, leaving the default of its type.
     pub fn take_s(&mut self) -> BTreeSet<u8> {
         <BTreeSet<u8> as ::vitrina::__private::TakeDefault>::take_default(&mut self.s)
     }
@@ -224,7 +225,7 @@ impl<T: ?Sized, V: ?Sized> S<T, V> {
         >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
-        <BTreeSet<u8> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
+        let _ = <BTreeSet<u8> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `s`.

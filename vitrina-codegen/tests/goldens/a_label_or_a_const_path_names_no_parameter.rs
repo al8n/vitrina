@@ -10,6 +10,7 @@ pub struct S<'done, T: ?Sized, const N: usize> {
     sized: BTreeMap<[u8; N::SIZE], fn(&str)>,
     marker: ::core::marker::PhantomData<(&'done (), *const T)>,
 }
+#[allow(rustdoc::all)]
 impl<'done, T: ?Sized, const N: usize> S<'done, T, { N }>
 where
     (): ::vitrina::__private::UseLt<'done>,

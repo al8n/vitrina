@@ -3,6 +3,7 @@ pub struct Gated {
     id: u32,
 }
 #[cfg(any())]
+#[allow(rustdoc::all)]
 impl Gated {
     /// Creates a new instance.
     pub fn new(id: u32) -> Self {
@@ -15,6 +16,7 @@ impl Gated {
 }
 #[cfg(any())]
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for Gated {
     fn default() -> Self {
         Self {

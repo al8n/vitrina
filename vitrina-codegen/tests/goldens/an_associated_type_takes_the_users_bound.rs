@@ -3,8 +3,9 @@ pub struct S<'a, 'b, P: Tr<'a>, B, C> {
     wrapped: C,
     marker: ::core::marker::PhantomData<(&'a (), &'b (), P)>,
 }
+#[allow(rustdoc::all)]
 impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
-    /// Takes `pairs` out, leaving its default value.
+    /// Takes `pairs` out, leaving the default of its type.
     pub fn take_pairs(&mut self) -> B
     where
         B: ::vitrina::__private::TakeDefault,
@@ -39,7 +40,7 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
         Self: ::core::marker::Sized,
         <P as Tr<'a>>::Out: ::core::marker::Sized,
     {
-        <B as ::vitrina::Set>::insert(&mut self.pairs, __vitrina_member);
+        let _ = <B as ::vitrina::Set>::insert(&mut self.pairs, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `pairs`.
@@ -89,7 +90,7 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
         <B as ::vitrina::Set>::retain(&mut self.pairs, __vitrina_f);
         self
     }
-    /// Takes `wrapped` out, leaving its default value.
+    /// Takes `wrapped` out, leaving the default of its type.
     pub fn take_wrapped(&mut self) -> C
     where
         C: ::vitrina::__private::TakeDefault,
@@ -124,7 +125,7 @@ impl<'a, 'b, P: Tr<'a>, B, C> S<'a, 'b, P, B, C> {
         Self: ::core::marker::Sized,
         <P as Tr<'a>>::Out: ::core::marker::Sized,
     {
-        <C as ::vitrina::Set>::insert(&mut self.wrapped, __vitrina_member);
+        let _ = <C as ::vitrina::Set>::insert(&mut self.wrapped, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `wrapped`.

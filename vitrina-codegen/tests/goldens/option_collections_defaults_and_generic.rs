@@ -3,6 +3,7 @@ pub struct S<'a, K, V, C> {
     scores: Option<BTreeMap<&'a str, V>>,
     flags: Option<BTreeSet<K>>,
 }
+#[allow(rustdoc::all)]
 impl<'a, K, V, C> S<'a, K, V, C> {
     /// Applies `f` to `tags` when present, returning `None` when absent.
     pub fn tags_map<'__vitrina, __VitrinaR, __VitrinaF>(

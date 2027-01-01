@@ -1,6 +1,7 @@
 pub struct S {
     n: u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline]
     #[allow(clippy::too_many_arguments)]

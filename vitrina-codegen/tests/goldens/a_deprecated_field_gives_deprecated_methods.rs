@@ -3,6 +3,7 @@ pub struct S {
     old: u32,
     current: u32,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `old`.
     #[deprecated = "use `current`"]

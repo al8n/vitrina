@@ -1,14 +1,14 @@
 //! The accessors of a few model types: each kind of part, as the model writes it.
 
-use syn::{Attribute, ExprPath, Path, Type, Visibility, WherePredicate, parse_quote};
+use syn::{Attribute, Path, Type, Visibility, WherePredicate, parse_quote};
 
 use super::{field, ident};
 use crate::{
-  CommonOptions, CtorModel, DebugOut, Families, Family, FieldShape, MapMethodSpec, MapRow,
-  MapShape, MapTable, OptionCollection, OptionMapMethodSpec, OptionMapRow, OptionMapTable,
-  OptionSetMethodSpec, OptionSetRow, OptionSetTable, OptionVecMethodSpec, OptionVecRow,
-  OptionVecTable, PinnedView, SetMethodSpec, SetRow, SetShape, SetTable, StructModel, StructShape,
-  VecKey, VecMethodSpec, VecShape, VecTable, ViewImpl, ViewSpec,
+  Callable, CommonOptions, CtorModel, DebugOut, Families, Family, FieldShape, MapMethodSpec,
+  MapRow, MapShape, MapTable, OptionalCollection, OptionalMapMethodSpec, OptionalMapRow,
+  OptionalMapTable, OptionalSeqMethodSpec, OptionalSeqRow, OptionalSeqTable, OptionalSetMethodSpec,
+  OptionalSetRow, OptionalSetTable, PinnedView, SeqKey, SeqMethodSpec, SeqShape, SeqTable,
+  SetMethodSpec, SetRow, SetShape, SetTable, StructModel, StructShape, ViewImpl, ViewSpec,
 };
 
 #[test]
@@ -132,7 +132,7 @@ fn parts_by_reference_and_by_copy() {
 #[test]
 fn a_field_and_its_families() {
   let mut port = field("tags", parse_quote!(Vec<String>))
-    .with_shape(FieldShape::Vec(VecShape::new().with_singular(ident("tag"))))
+    .with_shape(FieldShape::Seq(SeqShape::new().with_singular(ident("tag"))))
     .with_rename(ident("labels"))
     .with_cfg(parse_quote!(#[cfg(feature = "tags")]));
   port.families_mut().push_skip(Family::Take);
@@ -143,7 +143,7 @@ fn a_field_and_its_families() {
   assert!(port.families().skips_family(Family::Take));
   assert!(!port.families().skips_family(Family::Get));
   match port.shape() {
-    FieldShape::Vec(shape) => assert_eq!(shape.singular(), Some(&ident("tag"))),
+    FieldShape::Seq(shape) => assert_eq!(shape.singular(), Some(&ident("tag"))),
     shape => panic!("{shape:?}"),
   }
 }
@@ -162,25 +162,25 @@ fn a_field_has_an_ordered_list_of_bounds() {
 }
 
 #[test]
-fn the_vec_table_by_key() {
-  let mut table = VecTable::new();
-  for key in VecKey::ALL {
-    assert_eq!(table.row(key), &VecMethodSpec::new());
+fn the_seq_table_by_key() {
+  let mut table = SeqTable::new();
+  for key in SeqKey::ALL {
+    assert_eq!(table.row(key), &SeqMethodSpec::new());
   }
-  table.row_mut(VecKey::Len).set_enabled(true);
-  table.set_row(VecKey::Pop, VecMethodSpec::new().with_enabled(false));
+  table.row_mut(SeqKey::Len).set_enabled(true);
+  table.set_row(SeqKey::Pop, SeqMethodSpec::new().with_enabled(false));
   let table = table.with_row(
-    VecKey::Push,
-    VecMethodSpec::new().with_common(CommonOptions::new().with_rename(ident("add_tag"))),
+    SeqKey::Push,
+    SeqMethodSpec::new().with_common(CommonOptions::new().with_rename(ident("add_tag"))),
   );
-  assert_eq!(table.row(VecKey::Len).enabled(), Some(true));
-  assert_eq!(table.row(VecKey::Pop).enabled(), Some(false));
+  assert_eq!(table.row(SeqKey::Len).enabled(), Some(true));
+  assert_eq!(table.row(SeqKey::Pop).enabled(), Some(false));
   assert_eq!(
-    table.row(VecKey::Push).common().rename(),
+    table.row(SeqKey::Push).common().rename(),
     Some(&ident("add_tag"))
   );
   assert_eq!(
-    table.row(VecKey::IsEmpty).enabled(),
+    table.row(SeqKey::IsEmpty).enabled(),
     None,
     "rows are distinct"
   );
@@ -188,11 +188,14 @@ fn the_vec_table_by_key() {
 
 #[test]
 fn a_pinned_view() {
-  let pinned = PinnedView::new(parse_quote!(&[u8]), parse_quote!(<[u8]>::as_ref));
+  let pinned = PinnedView::new(
+    parse_quote!(&[u8]),
+    Callable::Path(parse_quote!(<[u8]>::as_ref)),
+  );
   assert!(!pinned.inside_option());
   let pinned = pinned.with_inside_option(true);
   assert!(pinned.inside_option());
-  let func: ExprPath = parse_quote!(<[u8]>::as_ref);
+  let func = Callable::Path(parse_quote!(<[u8]>::as_ref));
   assert_eq!(pinned.func(), &func);
   let view = ViewSpec::Pinned(pinned);
   let ty: Type = parse_quote!(&[u8]);
@@ -205,7 +208,8 @@ fn the_map_and_members_tables_by_row() {
   for &row in MapRow::ALL {
     assert_eq!(table.row(row), &MapMethodSpec::new());
   }
-  assert!(table.take());
+  assert_eq!(table.take(), None);
+  assert_eq!(table.replace(), None);
   table.row_mut(MapRow::Len).set_enabled(true);
   table.set_row(MapRow::Remove, MapMethodSpec::new().with_enabled(false));
   let table = table
@@ -225,7 +229,7 @@ fn the_map_and_members_tables_by_row() {
     None,
     "rows are distinct"
   );
-  assert!(!table.take());
+  assert_eq!(table.take(), Some(false));
 
   let mut table = SetTable::new();
   for &row in SetRow::ALL {
@@ -241,7 +245,7 @@ fn the_map_and_members_tables_by_row() {
     None,
     "rows are distinct"
   );
-  assert!(!table.take());
+  assert_eq!(table.take(), Some(false));
 }
 
 #[test]
@@ -265,91 +269,118 @@ fn the_map_and_members_shapes_and_families_parts() {
 
   let mut families = Families::new();
   families.map_mut().row_mut(MapRow::Len).set_enabled(true);
-  let families = families.with_members(SetTable::new().with_take(false));
+  let families = families.with_set(SetTable::new().with_take(false));
   assert_eq!(families.map().row(MapRow::Len).enabled(), Some(true));
-  assert!(!families.members().take());
-  assert!(families.vec().take(), "the parts are distinct");
-  assert!(!families.vec().replace());
-  assert!(!families.map().replace());
-  assert!(!families.members().replace());
+  assert_eq!(families.set().take(), Some(false));
+  assert_eq!(families.seq().take(), None, "the parts are distinct");
+  assert_eq!(families.seq().replace(), None);
+  assert_eq!(families.map().replace(), None);
+  assert_eq!(families.set().replace(), None);
   let families = families
-    .with_vec(VecTable::new().with_replace(true))
+    .with_seq(SeqTable::new().with_replace(true))
     .with_map(MapTable::new().with_replace(true))
-    .with_members(SetTable::new().with_replace(true));
-  assert!(families.vec().replace());
-  assert!(families.map().replace());
-  assert!(families.members().replace());
+    .with_set(SetTable::new().with_replace(true));
+  assert_eq!(families.seq().replace(), Some(true));
+  assert_eq!(families.map().replace(), Some(true));
+  assert_eq!(families.set().replace(), Some(true));
 }
 
 #[test]
-fn the_option_collection_tables_by_row() {
-  let mut vec_table = OptionVecTable::new();
-  for &row in OptionVecRow::ALL {
-    assert_eq!(vec_table.row(row), &OptionVecMethodSpec::new());
+fn the_optional_collection_tables_by_row() {
+  let mut seq_table = OptionalSeqTable::new();
+  for &row in OptionalSeqRow::ALL {
+    assert_eq!(seq_table.row(row), &OptionalSeqMethodSpec::new());
   }
-  vec_table.row_mut(OptionVecRow::MapMut).set_enabled(true);
-  vec_table.set_row(
-    OptionVecRow::OrEmpty,
-    OptionVecMethodSpec::new()
+  seq_table.row_mut(OptionalSeqRow::MapMut).set_enabled(true);
+  seq_table.set_row(
+    OptionalSeqRow::OrEmpty,
+    OptionalSeqMethodSpec::new()
       .with_enabled(true)
       .with_common(CommonOptions::new().with_rename(ident("tags_slice"))),
   );
-  let vec_table = vec_table.with_row(
-    OptionVecRow::SetNone,
-    OptionVecMethodSpec::new().with_enabled(true),
+  let seq_table = seq_table.with_row(
+    OptionalSeqRow::SetNone,
+    OptionalSeqMethodSpec::new().with_enabled(true),
   );
-  assert_eq!(vec_table.row(OptionVecRow::MapMut).enabled(), Some(true));
+  assert_eq!(seq_table.row(OptionalSeqRow::MapMut).enabled(), Some(true));
   assert_eq!(
-    vec_table.row(OptionVecRow::OrEmpty).common().rename(),
+    seq_table.row(OptionalSeqRow::OrEmpty).common().rename(),
     Some(&ident("tags_slice"))
   );
-  assert_eq!(vec_table.row(OptionVecRow::SetNone).enabled(), Some(true));
-  assert_eq!(vec_table.row(OptionVecRow::Map).enabled(), None);
+  assert_eq!(seq_table.row(OptionalSeqRow::SetNone).enabled(), Some(true));
+  assert_eq!(seq_table.row(OptionalSeqRow::Map).enabled(), None);
 
-  let mut map_table = OptionMapTable::new();
-  for &row in OptionMapRow::ALL {
-    assert_eq!(map_table.row(row), &OptionMapMethodSpec::new());
+  let mut map_table = OptionalMapTable::new();
+  for &row in OptionalMapRow::ALL {
+    assert_eq!(map_table.row(row), &OptionalMapMethodSpec::new());
   }
-  map_table.row_mut(OptionMapRow::MapEach).set_enabled(true);
-  assert_eq!(map_table.row(OptionMapRow::MapEach).enabled(), Some(true));
-  assert_eq!(map_table.row(OptionMapRow::Map).enabled(), None);
+  map_table.row_mut(OptionalMapRow::MapEach).set_enabled(true);
+  assert_eq!(map_table.row(OptionalMapRow::MapEach).enabled(), Some(true));
+  assert_eq!(map_table.row(OptionalMapRow::Map).enabled(), None);
 
-  let mut set_table = OptionSetTable::new();
-  for &row in OptionSetRow::ALL {
-    assert_eq!(set_table.row(row), &OptionSetMethodSpec::new());
+  let mut set_table = OptionalSetTable::new();
+  for &row in OptionalSetRow::ALL {
+    assert_eq!(set_table.row(row), &OptionalSetMethodSpec::new());
   }
   set_table
-    .row_mut(OptionSetRow::OrInsertDefault)
+    .row_mut(OptionalSetRow::OrInsertDefault)
     .set_enabled(true);
   assert_eq!(
-    set_table.row(OptionSetRow::OrInsertDefault).enabled(),
+    set_table.row(OptionalSetRow::OrInsertDefault).enabled(),
     Some(true)
   );
-  assert_eq!(set_table.row(OptionSetRow::Map).enabled(), None);
+  assert_eq!(set_table.row(OptionalSetRow::Map).enabled(), None);
 
-  let mut f =
-    field("tags", parse_quote!(Option<Vec<String>>)).with_option_collection(OptionCollection::Vec);
-  assert_eq!(f.option_collection(), Some(OptionCollection::Vec));
-  assert_eq!(f.take_option_collection(), Some(OptionCollection::Vec));
-  assert_eq!(f.option_collection(), None);
+  let mut f = field("tags", parse_quote!(Option<Vec<String>>))
+    .with_optional_collection(OptionalCollection::Seq);
+  assert_eq!(f.optional_collection(), Some(OptionalCollection::Seq));
+  assert_eq!(f.take_optional_collection(), Some(OptionalCollection::Seq));
+  assert_eq!(f.optional_collection(), None);
 
   let families = Families::new()
-    .with_option_vec(vec_table)
-    .with_option_map(map_table)
-    .with_option_members(set_table);
+    .with_optional_seq(seq_table)
+    .with_optional_map(map_table)
+    .with_optional_set(set_table);
   assert_eq!(
-    families.option_vec().row(OptionVecRow::MapMut).enabled(),
-    Some(true)
-  );
-  assert_eq!(
-    families.option_map().row(OptionMapRow::MapEach).enabled(),
+    families
+      .optional_seq()
+      .row(OptionalSeqRow::MapMut)
+      .enabled(),
     Some(true)
   );
   assert_eq!(
     families
-      .option_members()
-      .row(OptionSetRow::OrInsertDefault)
+      .optional_map()
+      .row(OptionalMapRow::MapEach)
       .enabled(),
     Some(true)
   );
+  assert_eq!(
+    families
+      .optional_set()
+      .row(OptionalSetRow::OrInsertDefault)
+      .enabled(),
+    Some(true)
+  );
+}
+
+#[test]
+fn callable_keeps_path_and_expr_distinct() {
+  let path: syn::ExprPath = parse_quote!(String::len);
+  let expr: syn::Expr = parse_quote!(String::len);
+  let as_path = Callable::from(path);
+  let as_expr = Callable::from(expr);
+  assert_ne!(as_path, as_expr);
+  assert!(matches!(as_path, Callable::Path(_)));
+  assert!(matches!(as_expr, Callable::Expr(_)));
+
+  let closure = Callable::Expr(parse_quote!(|s: &String| s.len()));
+  let mut pinned = PinnedView::new(parse_quote!(usize), as_path.clone());
+  assert_eq!(pinned.func(), &as_path);
+  pinned.set_func(closure.clone());
+  assert_eq!(pinned.func(), &closure);
+
+  let mut conv = crate::FnConversion::new(as_path);
+  conv.set_func(as_expr.clone());
+  assert_eq!(conv.func(), &as_expr);
 }

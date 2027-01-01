@@ -2,6 +2,7 @@ pub struct S<'a> {
     label: &'a str,
     flag: bool,
 }
+#[allow(rustdoc::all)]
 impl<'a> S<'a> {
     #[inline(always)]
     fn __vitrina_ctor_0_1(

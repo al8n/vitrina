@@ -18,6 +18,7 @@ where
         fn(&str),
     >,
 }
+#[allow(rustdoc::all)]
 impl<const N: usize> S<{ N }>
 where
     BTreeMap<
@@ -57,7 +58,7 @@ where
         > as ::vitrina::Mapping>::clear(&mut self.labeled);
         self
     }
-    /// Takes `labeled` out, leaving its default value.
+    /// Takes `labeled` out, leaving the default of its type.
     pub fn take_labeled(
         &mut self,
     ) -> BTreeMap<
@@ -187,7 +188,7 @@ where
     where
         Self: ::core::marker::Sized,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             [u8; {
                 'done: loop {
                     break 'done !(usize::MAX);

@@ -2,6 +2,7 @@ pub struct S<T> {
     items: Vec<T>,
     bound_items: Vec<T>,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
     /// Returns the view of `items`.
     pub fn items(&self) -> &[T] {

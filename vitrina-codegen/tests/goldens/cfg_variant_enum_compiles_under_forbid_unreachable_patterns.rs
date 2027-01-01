@@ -3,6 +3,7 @@ pub enum TwoCfg {
     #[cfg(any())]
     B(i64),
 }
+#[allow(rustdoc::all)]
 impl TwoCfg {
     /// Returns whether `self` is `A`.
     pub const fn is_a(&self) -> ::core::primitive::bool {

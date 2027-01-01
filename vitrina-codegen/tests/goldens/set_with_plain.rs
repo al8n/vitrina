@@ -2,6 +2,7 @@ pub struct S {
     port: u16,
     name: String,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `port`.
     pub fn port(&self) -> ::vitrina::View<'_, u16> {

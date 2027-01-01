@@ -4,8 +4,8 @@ use quote::{ToTokens, quote};
 use syn::{Generics, ImplItem, Item, ItemImpl, WherePredicate, parse_quote};
 use vitrina_codegen::{
   CommonOptions, CtorModel, DefaultConstSpec, DefaultFnSpec, DefaultMode, DefaultModel,
-  DefaultSource, Families, FieldDefault, FieldShape, GetterSpec, OptionShape, SetterSpec,
-  StructModel, VecShape, ViewImpl,
+  DefaultSource, Families, FieldDefault, FieldShape, GetterSpec, OptionalShape, RefMutSpec,
+  SeqShape, SetterSpec, StructModel, ViewImpl,
 };
 
 use super::common::{attr, constant, ident, model, named, with_families};
@@ -146,12 +146,19 @@ fn fields_add_predicates_only_to_their_operations_and_callers() {
         .unwrap();
       assert_eq!(count(&constant_impl.generics, &policy), 1);
       assert_eq!(count(&constant_impl.generics, &helper), 0);
-      assert!(
-        constant_impl
-          .attrs
-          .iter()
-          .all(|attr| !attr.path().is_ident("allow"))
-      );
+      let constant_allows: Vec<String> = constant_impl
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("allow"))
+        .map(|attr| {
+          attr
+            .to_token_stream()
+            .to_string()
+            .split_whitespace()
+            .collect()
+        })
+        .collect();
+      assert_eq!(constant_allows, vec!["#[allow(rustdoc::all)]"]);
       let default_impl = impls(&file)
         .find(|item| {
           item.trait_.as_ref().is_some_and(|(path, _)| {
@@ -267,13 +274,17 @@ fn inferred_option_and_sequence_methods_keep_the_field_predicate() {
   let option = with_families(
     named("option", "Option<u8>")
       .with_bound(policy.clone())
-      .with_shape(FieldShape::Option(OptionShape::new())),
-    |families| families.with_setters(vec![SetterSpec::new()]),
+      .with_shape(FieldShape::Optional(OptionalShape::new())),
+    |families| {
+      families
+        .with_setters(vec![SetterSpec::new()])
+        .with_ref_muts(vec![RefMutSpec::new()])
+    },
   );
   let sequence = named("items", "Vec<u8>")
     .with_bound(policy.clone())
-    .with_shape(FieldShape::Vec(
-      VecShape::new().with_singular(ident("item")),
+    .with_shape(FieldShape::Seq(
+      SeqShape::new().with_singular(ident("item")),
     ));
   let model = model(vec![generic, option, sequence]).with_generics(parse_quote!(<T>));
   for file in outputs(&model) {

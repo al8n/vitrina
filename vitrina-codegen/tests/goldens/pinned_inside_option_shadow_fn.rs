@@ -1,6 +1,7 @@
 pub struct S {
     label: Option<String>,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the pinned view of `label`.
     #[allow(clippy::unnecessary_unwrap)]
@@ -39,11 +40,5 @@ impl S {
         &self,
     ) -> ::core::option::Option<&::vitrina::Inner<Option<String>>> {
         ::core::option::Option::as_ref(&self.label)
-    }
-    /// Returns `label` as an `Option` of a mutable reference.
-    pub const fn label_ref_mut(
-        &mut self,
-    ) -> ::core::option::Option<&mut ::vitrina::Inner<Option<String>>> {
-        ::core::option::Option::as_mut(&mut self.label)
     }
 }

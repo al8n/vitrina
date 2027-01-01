@@ -58,6 +58,7 @@ impl ::core::fmt::Display for ParseRoleError<'_> {
     }
 }
 impl ::core::error::Error for ParseRoleError<'_> {}
+#[allow(rustdoc::all)]
 impl Role {
     /// Returns whether `self` is `Member`.
     pub const fn is_member(&self) -> ::core::primitive::bool {
@@ -107,11 +108,13 @@ impl Role {
         }
     }
 }
+#[allow(rustdoc::all)]
 impl ::core::fmt::Display for Role {
     fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
     }
 }
+#[allow(rustdoc::all)]
 impl ::core::str::FromStr for Role {
     type Err = ParseRoleError<'static>;
     fn from_str(
@@ -123,6 +126,7 @@ impl ::core::str::FromStr for Role {
         )
     }
 }
+#[allow(rustdoc::all)]
 impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str> for Role {
     type Error = ParseRoleError<'__vitrina>;
     fn try_from(

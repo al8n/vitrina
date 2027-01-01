@@ -1,5 +1,6 @@
 #[derive(Clone, Copy)]
 pub struct Meters(u32);
+#[allow(rustdoc::all)]
 impl Meters {
     /// Returns the view of `inner`.
     pub fn inner(&self) -> ::vitrina::View<'_, u32> {

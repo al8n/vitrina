@@ -3,6 +3,7 @@ pub struct S<T> {
     nick: Option<String>,
     port: Option<u16>,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
     /// Sets `item`.
     pub fn set_item(

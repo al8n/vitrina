@@ -155,7 +155,7 @@ pub struct Fill {
 #[derive(Debug, PartialEq, Eq, View)]
 #[view(new)]
 pub struct Note<A: Allocator = Global> {
-  #[view(mut, vec(item = byte, len))]
+  #[view(mut, seq(item = byte, len))]
   bytes: Vec<u8, A>,
 }
 
@@ -164,20 +164,20 @@ pub struct Note<A: Allocator = Global> {
 #[derive(View)]
 #[view(new)]
 pub struct AllSpellings<A: Allocator = Global> {
-  #[view(get(const), mut(const), ref(const), ref_mut(const), vec(item = fill, len, replace))]
+  #[view(get(const), mut(const), ref(const), ref_mut(const), seq(item = fill, len, replace))]
   fills: Vec<Fill, A>,
-  #[view(get(const), mut(const), ref(const), ref_mut(const), vec(len, replace))]
+  #[view(get(const), mut(const), ref(const), ref_mut(const), seq(len, replace))]
   qualified: std::vec::Vec<u16, A>,
   #[view(
     get(const),
     mut(const),
-    option,
-    option_vec(as_deref_mut, or_insert_with, replace, set_none)
+    optional,
+    optional(seq(as_deref_mut, or_insert_with, replace, set_none))
   )]
   maybe_list: Option<Vec<u8, A>>,
   #[view(get(const), mut(const), ref(const), ref_mut(const), replace)]
   boxed_slice: Box<[u32], A>,
-  #[view(get(const), mut(const), option, replace)]
+  #[view(get(const), mut(const), optional, replace)]
   maybe_box: Option<Box<Note<A>, A>>,
   #[view(get(const), mut(const), replace)]
   boxed_scalar: Box<u64, A>,
@@ -187,7 +187,7 @@ pub struct AllSpellings<A: Allocator = Global> {
 #[derive(View)]
 #[view(new)]
 pub struct RenamedParam<Alloc: Allocator = Global> {
-  #[view(get(const), mut(const), vec(item = item, len, replace))]
+  #[view(get(const), mut(const), seq(item = item, len, replace))]
   items: Vec<u32, Alloc>,
   #[view(get(const), mut(const))]
   boxed: Box<[u8], Alloc>,
@@ -197,13 +197,13 @@ pub struct RenamedParam<Alloc: Allocator = Global> {
 #[derive(View)]
 #[view(new)]
 pub struct ConcreteLane {
-  #[view(get(const), mut(const), vec(item = fill, len, take = false, replace))]
+  #[view(get(const), mut(const), seq(item = fill, len, take = false, replace))]
   fills: Vec<Fill, Lane>,
   #[view(
     get(const),
     mut(const),
-    option,
-    option_vec(or_insert_with, replace, set_none)
+    optional,
+    optional(seq(or_insert_with, replace, set_none))
   )]
   extra: Option<Vec<u8, Lane>>,
   #[view(get(const), mut(const), replace)]
@@ -226,9 +226,9 @@ pub struct PhantomAlloc<A: Allocator = Global> {
 pub struct Trade<A: Allocator = Global> {
   #[view(default(value = 0))]
   id: u64,
-  #[view(default, vec(item = fill, len))]
+  #[view(default, seq(item = fill, len))]
   fills: Vec<Fill, A>,
-  #[view(default, vec(item = code, len))]
+  #[view(default, seq(item = code, len))]
   codes: Vec<u16, A>,
 }
 
@@ -236,9 +236,9 @@ pub struct Trade<A: Allocator = Global> {
 #[view(new)]
 pub struct TradeWithArg<A: Allocator = Global> {
   id: u64,
-  #[view(default, vec(item = fill, len))]
+  #[view(default, seq(item = fill, len))]
   fills: Vec<Fill, A>,
-  #[view(default, vec(item = code, len))]
+  #[view(default, seq(item = code, len))]
   codes: Vec<u16, A>,
 }
 
@@ -247,7 +247,7 @@ pub struct TradeWithArg<A: Allocator = Global> {
 #[view(new)]
 pub struct TradeWithForeign<A: Allocator = Global> {
   id: u64,
-  #[view(default, vec(item = fill, len))]
+  #[view(default, seq(item = fill, len))]
   fills: Vec<Fill, A>,
   #[view(default, get(by = ref))]
   foreign: ForeignBuf<A>,
@@ -258,7 +258,7 @@ pub struct TradeWithForeign<A: Allocator = Global> {
 #[view(new)]
 pub struct ExplicitLaneCtor<A: Allocator = Lane> {
   id: u64,
-  #[view(vec(item = fill, take = false, replace))]
+  #[view(seq(item = fill, take = false, replace))]
   fills: Vec<Fill, A>,
 }
 
@@ -547,7 +547,7 @@ struct Callbacks<A: Allocator>
 where
   Vec<fn(&str), A>: Default,
 {
-  #[view(vec)]
+  #[view(seq)]
   hooks: Vec<fn(&str), A>,
 }
 

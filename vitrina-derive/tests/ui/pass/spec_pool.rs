@@ -35,7 +35,7 @@ pub struct Pool {
   name: Name,
   #[view(default(value = 8))]
   size: usize,
-  #[view(default = Vec::new, new(ctor = with_capacity, init(value = Vec::with_capacity(cap))))]
+  #[view(default = "Vec::new", new(ctor = with_capacity, init(value = Vec::with_capacity(cap))))]
   items: Vec<Item>,
   #[view(default(value = 3), new(arg))]
   retries: u32,

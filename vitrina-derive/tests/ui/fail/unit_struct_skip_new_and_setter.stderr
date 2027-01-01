@@ -1,0 +1,5 @@
+error: a unit struct has no fields for `setter` to act on: it takes only `new`, `default` and `vis`
+ --> tests/ui/fail/unit_struct_skip_new_and_setter.rs:8:13
+  |
+8 | #[view(skip(setter))]
+  |             ^^^^^^

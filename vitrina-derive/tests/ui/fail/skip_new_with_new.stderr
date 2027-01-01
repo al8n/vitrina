@@ -1,0 +1,5 @@
+error: `skip(new)` does not exist: `new` is written only where it is asked for
+ --> tests/ui/fail/skip_new_with_new.rs:8:13
+  |
+8 | #[view(skip(new), new)]
+  |             ^^^

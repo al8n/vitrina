@@ -9,7 +9,7 @@ mod reexport {
 use reexport::vitrina::View;
 
 #[derive(View)]
-#[view(crate = crate::reexport::vitrina, new, set, get(const))]
+#[view(crate = crate::reexport::vitrina, new, setter, get(const))]
 pub struct Config {
   port: u16,
   #[view(get(const = false), default(value = String::from("local"), fn))]

@@ -1,4 +1,4 @@
-//! A `members` field with `item` and one without, each calling every row of its table.
+//! A `set` field with `item` and one without, each calling every row of its table.
 #![allow(dead_code)]
 
 extern crate vitrina_runtime as vitrina;
@@ -10,9 +10,9 @@ use vitrina::View;
 #[derive(View, Default)]
 #[view(skip(get))]
 pub struct Labels {
-  #[view(members(item = tag, len, is_empty, contains), clear, without)]
+  #[view(set(item = tag, len, is_empty, contains), clear, without)]
   tags: BTreeSet<String>,
-  #[view(members(len, is_empty, contains))]
+  #[view(set(len, is_empty, contains))]
   ids: HashSet<u64>,
 }
 

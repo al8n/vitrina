@@ -12,22 +12,22 @@ fn parse_port(s: &str) -> Result<u16, ParseIntError> {
 }
 
 #[derive(View)]
-#[view(set, with)]
+#[view(setter, with)]
 pub struct Server {
   #[view(
     get(const),
-    set(const),
-    set(name = set_port_str, type = &str, fn = parse_port, try, error = ParseIntError),
+    setter(const),
+    setter(name = set_port_str, type = &str, fn = parse_port, try, error = ParseIntError),
     with(name = with_port_str, type = &str, fn = parse_port, try, error = ParseIntError),
   )]
   port: u16,
   #[view(
-    set(into),
+    setter(into),
     with(into, rename = named),
     get(name = name_bytes, type = &[u8], fn = String::as_bytes, const),
   )]
   name: String,
-  #[view(set(type = Duration, fn = Some), clear, skip(with))]
+  #[view(setter(type = Duration, fn = Some), clear, skip(with))]
   timeout: Option<Duration>,
 }
 

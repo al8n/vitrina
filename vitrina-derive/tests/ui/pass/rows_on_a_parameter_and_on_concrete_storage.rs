@@ -1,5 +1,5 @@
 //! A `map` field whose type is a parameter of the item, answered by the item's own bound, and `map`
-//! and `members` fields of concrete types on an item with a parameter, which their impls answer.
+//! and `set` fields of concrete types on an item with a parameter, which their impls answer.
 #![allow(dead_code)]
 
 extern crate vitrina_runtime as vitrina;
@@ -20,7 +20,7 @@ pub struct Index<M: Mapping> {
 pub struct Holder<T> {
   #[view(map(item = entry, len, get))]
   data: HashMap<String, usize>,
-  #[view(members(item = tag, contains))]
+  #[view(set(item = tag, contains))]
   tags: BTreeSet<usize>,
   other: T,
 }

@@ -1,0 +1,5 @@
+error: `skip(set)` applies only to a `set` field: to leave `set_x` out, write `skip(setter)`
+  --> tests/ui/fail/skip_set_on_non_set_field.rs:10:15
+   |
+10 |   #[view(skip(set))]
+   |               ^^^

@@ -1,5 +1,7 @@
 //! Derive expansion and runtime behavior for a downstream edition-2024 consumer.
 
+#[path = "shared/attribute_syntax.rs"]
+pub mod attribute_syntax;
 #[path = "shared/constructor_bounds.rs"]
 pub mod constructor_bounds;
 #[path = "shared/consumer.rs"]

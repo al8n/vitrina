@@ -16,7 +16,7 @@ pub enum Shape<T> {
     #[view(get(by = ref))]
     radius: T,
   },
-  #[variant(rename = Oblong, view(new(name = square, args(side: u32)), set))]
+  #[variant(rename = Oblong, view(new(name = square, args(side: u32)), setter))]
   Rectangle {
     #[view(new(init(value = side)))]
     width: u32,

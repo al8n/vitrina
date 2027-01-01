@@ -1,5 +1,5 @@
 //! End-to-end `#[derive(View)]` coverage for expression grouping in generated default helpers,
-//! `vec(contains)` beside concrete `Sequence<Item = …>` bounds and non-`PartialEq` sequence items,
+//! `seq(contains)` beside concrete `Sequence<Item = …>` bounds and non-`PartialEq` sequence items,
 //! and anonymous trait-object lifetimes on deprecated self-referential types.
 #![deny(deprecated)]
 #![forbid(type_alias_bounds, single_use_lifetimes)]
@@ -64,7 +64,7 @@ pub struct GroupedFieldDefaults {
 
 #[derive(View)]
 pub struct Bytes<V: vitrina::Sequence<Item = u8>> {
-  #[view(skip(get), vec(contains, take = false))]
+  #[view(skip(get), seq(contains, take = false))]
   items: V,
 }
 
@@ -72,7 +72,7 @@ pub struct NoEq;
 
 #[derive(View)]
 pub struct NonEqItems {
-  #[view(skip(get), vec(contains, take = false))]
+  #[view(skip(get), seq(contains, take = false))]
   items: Vec<NoEq>,
 }
 
@@ -149,7 +149,7 @@ fn deprecated_item_preserves_anonymous_trait_object_lifetimes() {
 #[derive(View)]
 #[view(view = none, new)]
 pub struct TupleWrapper<T: ?Sized> {
-  #[view(ref, set, into)]
+  #[view(ref, setter, into)]
   x: (T,),
 }
 
@@ -162,7 +162,7 @@ pub struct MultiPlaceholderNode<'a, 'b, T: ?Sized + 'a> {
   other: &'b (),
   #[view(
     get(by = copy),
-    set(type = MultiPlaceholderNode<'_, '_, dyn Debug>, fn = extract_multi),
+    setter(type = MultiPlaceholderNode<'_, '_, dyn Debug>, fn = extract_multi),
     with(
       type = MultiPlaceholderNode<'_, '_, dyn Debug>,
       fn = try_extract_multi,
@@ -303,7 +303,7 @@ pub struct HrtbPredNode<'a, T: ?Sized + 'a> {
 #[deprecated]
 #[allow(deprecated)]
 #[derive(View)]
-#[view(get(by = ref), set, with, new, view = none)]
+#[view(get(by = ref), setter, with, new, view = none)]
 pub struct ArraySelfNode {
   bytes: [u8; core::mem::size_of::<*const ArraySelfNode>() + ArraySelfNode::PAD],
   holder: ArrayHolder<{ core::mem::size_of::<*const ArraySelfNode>() }>,
@@ -401,14 +401,14 @@ pub struct GroupedDepNode {
   raw_default: usize,
 
   #[view(
-    default = GroupedDepNode::make_limit,
-    new(ctor = preset, init = GroupedDepNode::make_init)
+    default = "GroupedDepNode::make_limit",
+    new(ctor = preset, init = "GroupedDepNode::make_init")
   )]
   by_path: usize,
 
   #[view(
     get(type = usize, fn = GroupedDepNode::pin_view),
-    set(fn = GroupedDepNode::convert),
+    setter(fn = GroupedDepNode::convert),
     with(fn = GroupedDepNode::convert),
     default(value = GroupedDepNode::convert(1)),
     new(ctor = new, arg, fn = GroupedDepNode::convert),
@@ -473,13 +473,13 @@ fn grouped_self_imports_and_deprecated_initializer_helpers_work_via_derive() {
 }
 
 #[derive(View)]
-#[view(option_vec(replace), option_map(replace), option_members(replace))]
+#[view(optional(seq(replace)), optional(map(replace)), optional(set(replace)))]
 pub struct SkipReplaceFilter {
-  #[view(option_vec, skip(replace))]
+  #[view(optional(seq), skip(replace))]
   tags: Option<Vec<u8>>,
-  #[view(option_map, skip(replace))]
+  #[view(optional(map), skip(replace))]
   scores: Option<std::collections::BTreeMap<u8, u8>>,
-  #[view(option_members, skip(replace))]
+  #[view(optional(set), skip(replace))]
   flags: Option<std::collections::BTreeSet<u8>>,
 }
 
@@ -527,4 +527,102 @@ fn skip_replace_does_not_emit_optional_collection_replace_methods() {
     None
   );
   assert!(filter.flags().unwrap().contains(&7));
+}
+
+#[derive(View)]
+#[view(view = none)]
+pub struct OptionalRefMutOptIn {
+  #[view(optional, setter)]
+  limit: Option<u32>,
+  #[view(optional, ref_mut)]
+  editable: Option<u32>,
+}
+
+impl OptionalRefMutOptIn {
+  pub fn limit_ref_mut(&self) -> u32 {
+    99
+  }
+}
+
+#[test]
+fn optional_does_not_emit_ref_mut_unless_requested() {
+  let mut item = OptionalRefMutOptIn {
+    limit: Some(10),
+    editable: Some(20),
+  };
+  assert_eq!(item.limit_ref(), Some(&10));
+  assert_eq!(item.limit_ref_mut(), 99);
+  item.set_limit(15);
+  assert_eq!(item.limit(), Some(15));
+  if let Some(v) = item.editable_ref_mut() {
+    *v += 5;
+  }
+  assert_eq!(item.editable(), Some(25));
+}
+
+#[derive(View)]
+#[view(new, view = none)]
+pub struct NineFields {
+  f1: u8,
+  f2: u8,
+  f3: u8,
+  f4: u8,
+  f5: u8,
+  f6: u8,
+  f7: u8,
+  f8: u8,
+  f9: u8,
+}
+
+#[test]
+fn constructor_with_more_than_seven_fields_is_clippy_clean() {
+  let item = NineFields::new(1, 2, 3, 4, 5, 6, 7, 8, 9);
+  assert_eq!(
+    (
+      item.f1(),
+      item.f2(),
+      item.f3(),
+      item.f4(),
+      item.f5(),
+      item.f6(),
+      item.f7(),
+      item.f8(),
+      item.f9(),
+    ),
+    (1, 2, 3, 4, 5, 6, 7, 8, 9)
+  );
+}
+
+#[derive(View)]
+#[view(view = none, skip(push, contains))]
+pub struct MixedWithBareTypeSkips {
+  x: u8,
+  #[view(seq)]
+  items: Vec<u8>,
+  #[view(set)]
+  tags: std::collections::BTreeSet<u8>,
+}
+
+impl MixedWithBareTypeSkips {
+  pub fn items_push(&self) -> u8 {
+    self.x
+  }
+
+  pub fn tags_contains(&self) -> bool {
+    self.tags.is_empty()
+  }
+}
+
+#[test]
+fn type_level_bare_skips_apply_when_matching_field_exists() {
+  let mut mixed = MixedWithBareTypeSkips {
+    x: 42,
+    items: vec![1, 2],
+    tags: std::collections::BTreeSet::new(),
+  };
+  assert_eq!(mixed.items_push(), 42);
+  assert!(mixed.tags_contains());
+  assert_eq!(mixed.items_pop(), Some(2));
+  assert!(mixed.tags_insert(7));
+  assert!(!mixed.tags_contains());
 }

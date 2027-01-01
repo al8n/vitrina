@@ -23,7 +23,7 @@ unsafe impl Allocator for Lane {
 #[view(new)]
 pub struct Custom<A: Allocator = Lane> {
   id: u64,
-  #[view(default, vec(take = false))]
+  #[view(default, seq(take = false))]
   fills: Vec<u32, A>,
 }
 

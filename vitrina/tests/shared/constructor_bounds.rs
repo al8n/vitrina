@@ -104,7 +104,7 @@ fn from_default<'a, T: 'a>() -> (Option<T>, &'a ()) {
 struct Converted<'a, T> {
   #[view(new(type = T, fn = convert))]
   pair: (T, &'a ()),
-  #[view(new(init = from_path))]
+  #[view(new(init = "from_path"))]
   from_path: (Option<T>, &'a ()),
   #[view(default(value = from_default()))]
   from_default: (Option<T>, &'a ()),
@@ -644,7 +644,7 @@ struct Projection<S: for<'a> Source<'a>> {
   source: S,
   #[view(
     new(type = <S as Source<'_>>::Input, fn = count),
-    set(type = <S as Source<'_>>::Input, fn = count, bound = "for<'b> <S as Source<'b>>::Input: Sized"),
+    setter(type = <S as Source<'_>>::Input, fn = count, bound = "for<'b> <S as Source<'b>>::Input: Sized"),
     with(type = <S as Source<'_>>::Input, fn = count, bound = "for<'b> <S as Source<'b>>::Input: Sized")
   )]
   length: usize,
@@ -684,7 +684,7 @@ struct NaturallySizedProjection<S: for<'a> SizedSource<'a>> {
   source: S,
   #[view(
     new(type = <S as SizedSource<'_>>::Input, fn = count),
-    set(type = <S as SizedSource<'_>>::Input, fn = count),
+    setter(type = <S as SizedSource<'_>>::Input, fn = count),
     with(type = <S as SizedSource<'_>>::Input, fn = count)
   )]
   length: usize,
@@ -740,7 +740,7 @@ struct ErrorImpliedBounds<'a, T> {
   #[view(new(ctor = try_new, type = T, fn = convert))]
   pair: (T, &'a ()),
   #[cfg(test)]
-  #[view(new(ctor = try_new, init = from_path))]
+  #[view(new(ctor = try_new, init = "from_path"))]
   path: (Option<T>, &'a ()),
   #[cfg(not(test))]
   disabled: MissingType<'a, T>,
@@ -821,7 +821,7 @@ const fn const_error_path<'a, T: 'a>() -> (Option<T>, &'a ()) {
 struct ConstErrorBounds<'a, T> {
   #[view(new(ctor = try_new, type = T, fn = const_convert))]
   pair: (T, &'a ()),
-  #[view(new(ctor = try_new, init = const_error_path))]
+  #[view(new(ctor = try_new, init = "const_error_path"))]
   path: (Option<T>, &'a ()),
 }
 
@@ -1094,12 +1094,12 @@ mod captured_constructor_field_types {
     data: [u8; width()],
     #[view(new(init(value = width)))]
     tag: u8,
-    #[view(new(init = init_bytes))]
+    #[view(new(init = "init_bytes"))]
     init_path: [u8; width()],
-    #[view(default = default_bytes)]
+    #[view(default = "default_bytes")]
     default_path: [u8; width()],
     #[cfg(test)]
-    #[view(default = default_bytes)]
+    #[view(default = "default_bytes")]
     gated: [u8; width()],
   }
 
@@ -1159,13 +1159,13 @@ mod opaque_projection_inputs {
     family: T,
     #[view(
       new(type = T::Arg<copied_input!()>, fn = width),
-      set(type = T::Arg<copied_input!()>, fn = width),
+      setter(type = T::Arg<copied_input!()>, fn = width),
       with(type = T::Arg<copied_input!()>, fn = width)
     )]
     copied: usize,
     #[view(
       new(type = T::Arg<text_input!()>, fn = width),
-      set(type = T::Arg<text_input!()>, fn = width),
+      setter(type = T::Arg<text_input!()>, fn = width),
       with(type = T::Arg<text_input!()>, fn = width)
     )]
     text: usize,
@@ -1191,7 +1191,7 @@ mod opaque_projection_inputs {
     family: T,
     #[view(
       new(type = T::Arg<byte_input!()>, fn = width),
-      set(type = T::Arg<byte_input!()>, fn = width, bound = "T::Arg<u8>: Sized"),
+      setter(type = T::Arg<byte_input!()>, fn = width, bound = "T::Arg<u8>: Sized"),
       with(type = T::Arg<byte_input!()>, fn = width, bound = "T::Arg<u8>: Sized")
     )]
     value: usize,
@@ -1280,7 +1280,7 @@ mod opaque_projection_inputs {
       new(ctor = try_new, init(value = extra_size(seed, &extra)))
     )]
     extra_size: (u8, usize),
-    #[view(default = from_path)]
+    #[view(default = "from_path")]
     from_path: u8,
     #[view(default(value = default_value()))]
     fallback: u8,
@@ -1296,7 +1296,7 @@ mod opaque_projection_inputs {
     seed: u8,
     #[view(default(value = default_value(), fn(attrs(cfg(test)), bound = T: Family<Arg<u8> = u8>)))]
     fallback: u8,
-    #[view(default = from_path)]
+    #[view(default = "from_path")]
     from_path: u8,
   }
 
@@ -1310,7 +1310,7 @@ mod opaque_projection_inputs {
     seed: u8,
     #[view(default(value = default_value(), fn(attrs(cfg(not(test))), bound = T: Family<Arg<u8> = u8>)))]
     fallback: u8,
-    #[view(default = from_path)]
+    #[view(default = "from_path")]
     from_path: u8,
   }
 

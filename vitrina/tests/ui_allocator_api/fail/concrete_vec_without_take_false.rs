@@ -21,7 +21,7 @@ unsafe impl Allocator for Lane {
 
 #[derive(View)]
 pub struct ConcreteNoSwitch {
-  #[view(vec)]
+  #[view(seq)]
   fills: Vec<u32, Lane>,
 }
 

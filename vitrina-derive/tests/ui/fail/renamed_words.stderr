@@ -1,0 +1,35 @@
+error: `vec` was renamed to `seq`
+  --> tests/ui/fail/renamed_words.rs:11:10
+   |
+11 |   #[view(vec)]
+   |          ^^^
+
+error: `members` was renamed to `set`
+  --> tests/ui/fail/renamed_words.rs:17:10
+   |
+17 |   #[view(members)]
+   |          ^^^^^^^
+
+error: `option` was renamed to `optional`
+  --> tests/ui/fail/renamed_words.rs:23:10
+   |
+23 |   #[view(option)]
+   |          ^^^^^^
+
+error: `option_vec` was renamed to `optional(seq)`
+  --> tests/ui/fail/renamed_words.rs:29:10
+   |
+29 |   #[view(option_vec)]
+   |          ^^^^^^^^^^
+
+error: `option_map` was renamed to `optional(map)`
+  --> tests/ui/fail/renamed_words.rs:35:10
+   |
+35 |   #[view(option_map)]
+   |          ^^^^^^^^^^
+
+error: `option_members` was renamed to `optional(set)`
+  --> tests/ui/fail/renamed_words.rs:41:10
+   |
+41 |   #[view(option_members)]
+   |          ^^^^^^^^^^^^^^

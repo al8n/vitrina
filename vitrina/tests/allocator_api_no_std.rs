@@ -29,9 +29,9 @@ unsafe impl Allocator for GlobalWrap {
 #[derive(View)]
 #[view(new)]
 struct Packet<A: Allocator> {
-  #[view(get(const), mut(const), vec(item = byte, take = false, replace))]
+  #[view(get(const), mut(const), seq(item = byte, take = false, replace))]
   bytes: Vec<u8, A>,
-  #[view(get(const), mut(const), vec(take = false, replace))]
+  #[view(get(const), mut(const), seq(take = false, replace))]
   qualified: alloc::vec::Vec<u16, A>,
   #[view(get(const), mut(const), replace)]
   header: Box<[u8], A>,

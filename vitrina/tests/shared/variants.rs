@@ -52,7 +52,7 @@ fn a_variant_holds_its_struct() {
 }
 
 mod options {
-  #[vitrina::variants(prefix = Model, suffix = "Event", derive(Default), view(new, set))]
+  #[vitrina::variants(prefix = Model, suffix = "Event", derive(Default), view(new, setter))]
   #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
   pub(super) enum Event {
     Key {
@@ -62,7 +62,7 @@ mod options {
     Resize {
       #[view(with)]
       width: u16,
-      #[view(rename = tall, set)]
+      #[view(rename = tall, setter)]
       height: u16,
     },
   }

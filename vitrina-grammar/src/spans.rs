@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use proc_macro2::{Ident, Span};
 use syn::ext::IdentExt;
 use vitrina_codegen::{
-  Conversion, EnumModel, Family, FromStrMode, ModelError, OptionMapRow, OptionSetRow, OptionVecRow,
-  Rule, ShapeWord, Site, StructModel, Target, VecKey, ViewSpec,
+  __private::ident_key, Conversion, EnumModel, Family, FieldShape, FromStrMode, ModelError,
+  OptionalMapRow, OptionalSeqRow, OptionalSetRow, Rule, SeqKey, ShapeWord, Site, StructModel,
+  Target, ViewSpec,
 };
 
 use crate::value;
@@ -26,12 +27,12 @@ fn struct_target_feature_span(site: &Site, model: &StructModel, name: &Ident) ->
       value::first_target_feature_span(attrs)
     }
     Target::Item => {
-      let raw = name.unraw();
+      let ctor_key = ident_key(name);
       model
         .ctors()
         .iter()
         .filter(|ctor| {
-          ctor.name().unraw() == raw
+          ident_key(ctor.name()) == ctor_key
             && !ctor.is_fallible()
             && !crate::conflict::ctor_takes_params(model, ctor)
         })
@@ -41,68 +42,68 @@ fn struct_target_feature_span(site: &Site, model: &StructModel, name: &Ident) ->
   }
 }
 
-/// Returns the span-map key for a `vec` row, distinguishing `VecKey::With` (`"vec::with"`) from
+/// Returns the span-map key for a `seq` row, distinguishing `SeqKey::With` (`"seq::with"`) from
 /// the ordinary `with` family (`"with"`).
-pub(crate) fn vec_span_word(key: VecKey) -> &'static str {
+pub(crate) fn seq_span_word(key: SeqKey) -> &'static str {
   match key {
-    VecKey::With => "vec::with",
+    SeqKey::With => "seq::with",
     _ => key.key(),
   }
 }
 
 /// Returns the span-map key for the row `key` of a collection or optional-collection table. The
 /// rows spelled like a family (`get`, `with`) or shared across optional-collection tables take
-/// their table's word as a prefix, as `vec::with` does.
+/// their table's word as a prefix, as `seq::with` does.
 pub(crate) fn table_span_word(word: ShapeWord, key: &'static str) -> &'static str {
   match (word, key) {
     (ShapeWord::Map, "get") => "map::get",
     (ShapeWord::Map, "with") => "map::with",
-    (ShapeWord::Members, "with") => "members::with",
-    (ShapeWord::OptionVec, "map") => "option_vec::map",
-    (ShapeWord::OptionVec, "map_or") => "option_vec::map_or",
-    (ShapeWord::OptionVec, "map_or_else") => "option_vec::map_or_else",
-    (ShapeWord::OptionVec, "is_some_and") => "option_vec::is_some_and",
-    (ShapeWord::OptionVec, "is_none_or") => "option_vec::is_none_or",
-    (ShapeWord::OptionVec, "map_mut") => "option_vec::map_mut",
-    (ShapeWord::OptionVec, "map_each") => "option_vec::map_each",
-    (ShapeWord::OptionVec, "map_into") => "option_vec::map_into",
-    (ShapeWord::OptionVec, "or_empty") => "option_vec::or_empty",
-    (ShapeWord::OptionVec, "as_deref") => "option_vec::as_deref",
-    (ShapeWord::OptionVec, "as_deref_mut") => "option_vec::as_deref_mut",
-    (ShapeWord::OptionVec, "or_insert_default") => "option_vec::or_insert_default",
-    (ShapeWord::OptionVec, "or_insert_with") => "option_vec::or_insert_with",
-    (ShapeWord::OptionVec, "is_none_or_empty") => "option_vec::is_none_or_empty",
-    (ShapeWord::OptionVec, "replace") => "option_vec::replace",
-    (ShapeWord::OptionVec, "set_none") => "option_vec::set_none",
-    (ShapeWord::OptionMap, "map") => "option_map::map",
-    (ShapeWord::OptionMap, "map_or") => "option_map::map_or",
-    (ShapeWord::OptionMap, "map_or_else") => "option_map::map_or_else",
-    (ShapeWord::OptionMap, "is_some_and") => "option_map::is_some_and",
-    (ShapeWord::OptionMap, "is_none_or") => "option_map::is_none_or",
-    (ShapeWord::OptionMap, "map_mut") => "option_map::map_mut",
-    (ShapeWord::OptionMap, "map_each") => "option_map::map_each",
-    (ShapeWord::OptionMap, "map_into") => "option_map::map_into",
-    (ShapeWord::OptionMap, "as_deref") => "option_map::as_deref",
-    (ShapeWord::OptionMap, "as_deref_mut") => "option_map::as_deref_mut",
-    (ShapeWord::OptionMap, "or_insert_default") => "option_map::or_insert_default",
-    (ShapeWord::OptionMap, "or_insert_with") => "option_map::or_insert_with",
-    (ShapeWord::OptionMap, "is_none_or_empty") => "option_map::is_none_or_empty",
-    (ShapeWord::OptionMap, "replace") => "option_map::replace",
-    (ShapeWord::OptionMap, "set_none") => "option_map::set_none",
-    (ShapeWord::OptionMembers, "map") => "option_members::map",
-    (ShapeWord::OptionMembers, "map_or") => "option_members::map_or",
-    (ShapeWord::OptionMembers, "map_or_else") => "option_members::map_or_else",
-    (ShapeWord::OptionMembers, "is_some_and") => "option_members::is_some_and",
-    (ShapeWord::OptionMembers, "is_none_or") => "option_members::is_none_or",
-    (ShapeWord::OptionMembers, "map_mut") => "option_members::map_mut",
-    (ShapeWord::OptionMembers, "map_into") => "option_members::map_into",
-    (ShapeWord::OptionMembers, "as_deref") => "option_members::as_deref",
-    (ShapeWord::OptionMembers, "as_deref_mut") => "option_members::as_deref_mut",
-    (ShapeWord::OptionMembers, "or_insert_default") => "option_members::or_insert_default",
-    (ShapeWord::OptionMembers, "or_insert_with") => "option_members::or_insert_with",
-    (ShapeWord::OptionMembers, "is_none_or_empty") => "option_members::is_none_or_empty",
-    (ShapeWord::OptionMembers, "replace") => "option_members::replace",
-    (ShapeWord::OptionMembers, "set_none") => "option_members::set_none",
+    (ShapeWord::Set, "with") => "set::with",
+    (ShapeWord::OptionalSeq, "map") => "optional_seq::map",
+    (ShapeWord::OptionalSeq, "map_or") => "optional_seq::map_or",
+    (ShapeWord::OptionalSeq, "map_or_else") => "optional_seq::map_or_else",
+    (ShapeWord::OptionalSeq, "is_some_and") => "optional_seq::is_some_and",
+    (ShapeWord::OptionalSeq, "is_none_or") => "optional_seq::is_none_or",
+    (ShapeWord::OptionalSeq, "map_mut") => "optional_seq::map_mut",
+    (ShapeWord::OptionalSeq, "map_each") => "optional_seq::map_each",
+    (ShapeWord::OptionalSeq, "map_into") => "optional_seq::map_into",
+    (ShapeWord::OptionalSeq, "or_empty") => "optional_seq::or_empty",
+    (ShapeWord::OptionalSeq, "as_deref") => "optional_seq::as_deref",
+    (ShapeWord::OptionalSeq, "as_deref_mut") => "optional_seq::as_deref_mut",
+    (ShapeWord::OptionalSeq, "or_insert_default") => "optional_seq::or_insert_default",
+    (ShapeWord::OptionalSeq, "or_insert_with") => "optional_seq::or_insert_with",
+    (ShapeWord::OptionalSeq, "is_none_or_empty") => "optional_seq::is_none_or_empty",
+    (ShapeWord::OptionalSeq, "replace") => "optional_seq::replace",
+    (ShapeWord::OptionalSeq, "set_none") => "optional_seq::set_none",
+    (ShapeWord::OptionalMap, "map") => "optional_map::map",
+    (ShapeWord::OptionalMap, "map_or") => "optional_map::map_or",
+    (ShapeWord::OptionalMap, "map_or_else") => "optional_map::map_or_else",
+    (ShapeWord::OptionalMap, "is_some_and") => "optional_map::is_some_and",
+    (ShapeWord::OptionalMap, "is_none_or") => "optional_map::is_none_or",
+    (ShapeWord::OptionalMap, "map_mut") => "optional_map::map_mut",
+    (ShapeWord::OptionalMap, "map_each") => "optional_map::map_each",
+    (ShapeWord::OptionalMap, "map_into") => "optional_map::map_into",
+    (ShapeWord::OptionalMap, "as_deref") => "optional_map::as_deref",
+    (ShapeWord::OptionalMap, "as_deref_mut") => "optional_map::as_deref_mut",
+    (ShapeWord::OptionalMap, "or_insert_default") => "optional_map::or_insert_default",
+    (ShapeWord::OptionalMap, "or_insert_with") => "optional_map::or_insert_with",
+    (ShapeWord::OptionalMap, "is_none_or_empty") => "optional_map::is_none_or_empty",
+    (ShapeWord::OptionalMap, "replace") => "optional_map::replace",
+    (ShapeWord::OptionalMap, "set_none") => "optional_map::set_none",
+    (ShapeWord::OptionalSet, "map") => "optional_set::map",
+    (ShapeWord::OptionalSet, "map_or") => "optional_set::map_or",
+    (ShapeWord::OptionalSet, "map_or_else") => "optional_set::map_or_else",
+    (ShapeWord::OptionalSet, "is_some_and") => "optional_set::is_some_and",
+    (ShapeWord::OptionalSet, "is_none_or") => "optional_set::is_none_or",
+    (ShapeWord::OptionalSet, "map_mut") => "optional_set::map_mut",
+    (ShapeWord::OptionalSet, "map_into") => "optional_set::map_into",
+    (ShapeWord::OptionalSet, "as_deref") => "optional_set::as_deref",
+    (ShapeWord::OptionalSet, "as_deref_mut") => "optional_set::as_deref_mut",
+    (ShapeWord::OptionalSet, "or_insert_default") => "optional_set::or_insert_default",
+    (ShapeWord::OptionalSet, "or_insert_with") => "optional_set::or_insert_with",
+    (ShapeWord::OptionalSet, "is_none_or_empty") => "optional_set::is_none_or_empty",
+    (ShapeWord::OptionalSet, "replace") => "optional_set::replace",
+    (ShapeWord::OptionalSet, "set_none") => "optional_set::set_none",
     _ => key,
   }
 }
@@ -413,9 +414,9 @@ impl SpanMap {
       Rule::ConstClear(word) => self.inherited_const_span(err.site(), word),
       Rule::ConstWithInto => self.const_with_into_span(err.site(), model),
       Rule::AppendWithoutItem
-      | Rule::ConstVecMethod("with")
-      | Rule::NeedsVec("with")
-      | Rule::VecOptionAtTypeLevel(_)
+      | Rule::ConstSeqMethod("with")
+      | Rule::NeedsSeq("with")
+      | Rule::SeqOptionAtTypeLevel(_)
         if err
           .site()
           .entry()
@@ -424,7 +425,7 @@ impl SpanMap {
         let target = target_key_of(err.site().target());
         let opt = err.site().entry().and_then(|e| e.option());
         self
-          .lookup(target, "vec::with", 0, opt)
+          .lookup(target, "seq::with", 0, opt)
           .unwrap_or_else(|| self.span_for_site(err.site()))
       }
       Rule::SkipWithEntry("with") => self.skip_with_span(err.site(), model),
@@ -475,7 +476,7 @@ impl SpanMap {
           .args()
           .iter()
           .rev()
-          .find(|arg| arg.name().unraw() == raw)
+          .find(|arg| ident_key(arg.name()) == raw)
           .map(|arg| arg.name().span())
       }
       _ => None,
@@ -578,6 +579,8 @@ impl SpanMap {
           .is_some_and(|s| is_const_trait_view(s.common(), s.view())),
         field.is_some_and(|f| {
           f.families().skips_family(Family::Ref)
+            || (matches!(f.shape(), FieldShape::Optional(_))
+              && f.families().skips_family(Family::OptionalRef))
             || f
               .families()
               .refs()
@@ -593,6 +596,8 @@ impl SpanMap {
           .is_some_and(|s| is_const_trait_view(s.common(), s.view())),
         field.is_some_and(|f| {
           f.families().skips_family(Family::RefMut)
+            || (matches!(f.shape(), FieldShape::Optional(_))
+              && f.families().skips_family(Family::OptionalRefMut))
             || f
               .families()
               .ref_muts()
@@ -625,7 +630,7 @@ impl SpanMap {
     };
     let defaults = model.defaults();
     let set_handled = field.is_some_and(|f| {
-      f.families().skips_family(Family::Set)
+      f.families().skips_family(Family::Setter)
         || f
           .families()
           .setters()
@@ -641,7 +646,7 @@ impl SpanMap {
           )
       });
     if set_conflict {
-      if let Some(span) = self.lookup_exact_option(TargetKey::Item, "set", 0, "const") {
+      if let Some(span) = self.lookup_exact_option(TargetKey::Item, "setter", 0, "const") {
         return span;
       }
     }
@@ -667,7 +672,7 @@ impl SpanMap {
       }
     }
     self
-      .lookup_exact_option(TargetKey::Item, "set", 0, "const")
+      .lookup_exact_option(TargetKey::Item, "setter", 0, "const")
       .or_else(|| self.lookup_exact_option(TargetKey::Item, "with", 0, "const"))
       .unwrap_or_else(|| self.span_for_site(site))
   }
@@ -725,12 +730,20 @@ impl SpanMap {
       self.span_for_site(site)
     } else {
       self
-        .lookup(target, "vec::with", 0, None)
+        .lookup(target, "seq::with", 0, None)
+        .or_else(|| self.lookup(target, "map::with", 0, None))
+        .or_else(|| self.lookup(target, "set::with", 0, None))
         .unwrap_or_else(|| self.span_for_site(site))
     }
   }
 
   fn skip_option_row_span(&self, site: &Site, model: &StructModel, key: &'static str) -> Span {
+    if site.entry().is_some_and(|entry| {
+      matches!(entry.word(), "seq" | "map" | "set")
+        && matches!(entry.option(), Some("take" | "replace"))
+    }) {
+      return self.span_for_site(site);
+    }
     let target = target_key_of(site.target());
     let families = match target {
       TargetKey::Item => Some(model.defaults()),
@@ -739,44 +752,54 @@ impl SpanMap {
     };
     if let Some(families) = families {
       if key == "replace"
-        && families.skips_family(Family::Replace)
+        && (families.skips_family(Family::Replace)
+          || families.skips_family(Family::OptionalReplace)
+          || families.skips_family(Family::SeqReplace)
+          || families.skips_family(Family::MapReplace)
+          || families.skips_family(Family::SetReplace))
         && (!families.replaces().is_empty()
           || (target == TargetKey::Item
-            && (families.vec().replace()
-              || families.map().replace()
-              || families.members().replace())))
+            && (families.seq().replace() == Some(true)
+              || families.map().replace() == Some(true)
+              || families.set().replace() == Some(true))))
       {
         return self.span_for_site(site);
       }
-      if let Some(&row) = OptionVecRow::ALL.iter().find(|row| row.key() == key) {
-        if families.option_vec().row(row).enabled() == Some(true)
-          && families.skips_family(Family::OptionVec(row))
-        {
-          if let Some(span) =
-            self.lookup(target, table_span_word(ShapeWord::OptionVec, key), 0, None)
-          {
-            return span;
-          }
-        }
-      }
-      if let Some(&row) = OptionMapRow::ALL.iter().find(|row| row.key() == key) {
-        if families.option_map().row(row).enabled() == Some(true)
-          && families.skips_family(Family::OptionMap(row))
-        {
-          if let Some(span) =
-            self.lookup(target, table_span_word(ShapeWord::OptionMap, key), 0, None)
-          {
-            return span;
-          }
-        }
-      }
-      if let Some(&row) = OptionSetRow::ALL.iter().find(|row| row.key() == key) {
-        if families.option_members().row(row).enabled() == Some(true)
-          && families.skips_family(Family::OptionMembers(row))
+      if let Some(&row) = OptionalSeqRow::ALL.iter().find(|row| row.key() == key) {
+        if families.optional_seq().row(row).enabled() == Some(true)
+          && families.skips_family(Family::OptionalSeq(row))
         {
           if let Some(span) = self.lookup(
             target,
-            table_span_word(ShapeWord::OptionMembers, key),
+            table_span_word(ShapeWord::OptionalSeq, key),
+            0,
+            None,
+          ) {
+            return span;
+          }
+        }
+      }
+      if let Some(&row) = OptionalMapRow::ALL.iter().find(|row| row.key() == key) {
+        if families.optional_map().row(row).enabled() == Some(true)
+          && families.skips_family(Family::OptionalMap(row))
+        {
+          if let Some(span) = self.lookup(
+            target,
+            table_span_word(ShapeWord::OptionalMap, key),
+            0,
+            None,
+          ) {
+            return span;
+          }
+        }
+      }
+      if let Some(&row) = OptionalSetRow::ALL.iter().find(|row| row.key() == key) {
+        if families.optional_set().row(row).enabled() == Some(true)
+          && families.skips_family(Family::OptionalSet(row))
+        {
+          if let Some(span) = self.lookup(
+            target,
+            table_span_word(ShapeWord::OptionalSet, key),
             0,
             None,
           ) {

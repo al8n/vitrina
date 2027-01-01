@@ -7,13 +7,13 @@ use proc_macro2::{Ident, Span};
 use syn::{Field, Token, ext::IdentExt, parse::ParseStream, spanned::Spanned};
 use vitrina_codegen::{
   ClearSpec, Families, Family, FieldIdent, FieldModel, FieldShape, GetterSpec, IntoSpec, MapShape,
-  MaybeSetSpec, MaybeWithSpec, MutSpec, OptionCollection, OptionShape, RefMutSpec, RefSpec,
-  ReplaceSpec, Rule, SetIfSpec, SetShape, SetterSpec, ShapeWord, TakeSpec, ToggleSpec, UpdateSpec,
-  VecShape, WithIfSpec, WithSpec, WithoutSpec,
+  MaybeSetSpec, MaybeWithSpec, MutSpec, OptionalCollection, OptionalShape, RefMutSpec, RefSpec,
+  ReplaceSpec, Rule, SeqShape, SetIfSpec, SetShape, SetterSpec, ShapeWord, TakeSpec, ToggleSpec,
+  UpdateSpec, WithIfSpec, WithSpec, WithoutSpec,
 };
 
 use crate::{
-  entry::{self, EntryCtx, OptionTable, Table},
+  entry::{self, EntryCtx, Table},
   spans::{SpanMap, TargetKey},
   value, words,
 };
@@ -71,25 +71,54 @@ pub(crate) fn parse_field(
 
   match state.shape_state {
     ShapeState::Plain => {}
-    ShapeState::Option => {
-      model.set_shape(FieldShape::Option(OptionShape::new()));
+    ShapeState::Optional => {
+      model.set_shape(FieldShape::Optional(OptionalShape::new()));
     }
-    ShapeState::Vec(vec_shape) => {
-      model.set_shape(FieldShape::Vec(*vec_shape));
+    ShapeState::Seq(seq_shape) => {
+      model.set_shape(FieldShape::Seq(*seq_shape));
     }
     ShapeState::Map(singular) => {
       model.set_shape(FieldShape::Map(
         MapShape::new().maybe_with_singular(singular),
       ));
     }
-    ShapeState::Members(singular) => {
-      model.set_shape(FieldShape::Members(
+    ShapeState::Set(singular) => {
+      model.set_shape(FieldShape::Set(
         SetShape::new().maybe_with_singular(singular),
       ));
     }
   }
-  if let Some(opt_col) = state.option_collection {
-    model.set_option_collection(opt_col);
+  if let Some(opt_col) = state.optional_collection {
+    model.set_optional_collection(opt_col);
+  }
+  let shape_word = model.shape().word();
+  let opt_col = model.optional_collection();
+  for (skipped, skip_span) in state.bare_skips {
+    let applicable: Vec<Family> = skipped
+      .iter()
+      .copied()
+      .filter(|family| match family.needs() {
+        None => true,
+        Some(ShapeWord::Optional) => shape_word == Some(ShapeWord::Optional),
+        Some(ShapeWord::Seq) => shape_word == Some(ShapeWord::Seq),
+        Some(ShapeWord::Map) => shape_word == Some(ShapeWord::Map),
+        Some(ShapeWord::Set) => shape_word == Some(ShapeWord::Set),
+        Some(ShapeWord::OptionalSeq) => opt_col == Some(OptionalCollection::Seq),
+        Some(ShapeWord::OptionalMap) => opt_col == Some(OptionalCollection::Map),
+        Some(ShapeWord::OptionalSet) => opt_col == Some(OptionalCollection::Set),
+        Some(_) => false,
+      })
+      .collect();
+    if applicable.is_empty() {
+      if let Some(&first) = skipped.first() {
+        if let Some(word) = first.needs() {
+          spans.record_option(TargetKey::Field(index), "skip", 0, word.word(), skip_span);
+        }
+        model.families_mut().push_skip(first);
+      }
+    } else {
+      model.families_mut().skips_extend(applicable);
+    }
   }
 
   Ok(model)
@@ -98,24 +127,26 @@ pub(crate) fn parse_field(
 #[derive(Default)]
 struct FieldParseState {
   shape_state: ShapeState,
-  option_collection: Option<OptionCollection>,
-  seen_vec_keys: Vec<&'static str>,
+  optional_collection: Option<OptionalCollection>,
+  seen_seq_keys: Vec<&'static str>,
   seen_table_keys: Vec<&'static str>,
-  seen_option_table_keys: Vec<&'static str>,
+  seen_optional_table_keys: Vec<&'static str>,
   has_rename: bool,
+  has_vis: bool,
   pending: PendingFieldEntries,
+  bare_skips: Vec<(Vec<Family>, Span)>,
 }
 
 #[derive(Default)]
 enum ShapeState {
   #[default]
   Plain,
-  Option,
-  Vec(Box<VecShape>),
+  Optional,
+  Seq(Box<SeqShape>),
   /// `map`, with the singular its `item = …` gives.
   Map(Option<Ident>),
-  /// `members`, with the singular its `item = …` gives.
-  Members(Option<Ident>),
+  /// `set`, with the singular its `item = …` gives.
+  Set(Option<Ident>),
 }
 
 impl ShapeState {
@@ -123,10 +154,10 @@ impl ShapeState {
   fn word(&self) -> Option<ShapeWord> {
     match self {
       Self::Plain => None,
-      Self::Option => Some(ShapeWord::Option),
-      Self::Vec(_) => Some(ShapeWord::Vec),
+      Self::Optional => Some(ShapeWord::Optional),
+      Self::Seq(_) => Some(ShapeWord::Seq),
       Self::Map(_) => Some(ShapeWord::Map),
-      Self::Members(_) => Some(ShapeWord::Members),
+      Self::Set(_) => Some(ShapeWord::Set),
     }
   }
 }
@@ -211,7 +242,7 @@ impl PendingFieldEntries {
       let index = families.setters().len();
       let ctx = EntryCtx {
         target,
-        word: Family::Set.word(),
+        word: Family::Setter.word(),
         index,
         at_type_level: false,
       };
@@ -254,6 +285,10 @@ fn parse_field_view_list(
     let word = value::grammar_word(&word_ident);
     let word_span = word_ident.span();
 
+    if let Some((old, new)) = words::renamed_word(&word) {
+      return Err(syn::Error::new(word_span, Rule::RenamedWord(old, new)));
+    }
+
     if let Some(family) = words::family_from_word(&word) {
       parse_field_family(
         family,
@@ -283,87 +318,114 @@ fn parse_field_view_list(
           model.set_rename(ident);
           state.has_rename = true;
         }
-        "option" => {
-          entry::reject_args_or_eq(input, "option")?;
-          match state.shape_state {
-            ShapeState::Plain => {
-              spans.record_entry(target, "option", 0, word_span);
-              state.shape_state = ShapeState::Option;
-            }
-            ShapeState::Option => {
-              return Err(syn::Error::new(word_span, Rule::DuplicateOption("option")));
-            }
-            ShapeState::Vec(_) => {
-              return Err(syn::Error::new(word_span, Rule::OptionWithVec));
-            }
-            ShapeState::Map(_) => {
-              return Err(syn::Error::new(
-                word_span,
-                Rule::TwoShapeWords(ShapeWord::Map, ShapeWord::Option),
-              ));
-            }
-            ShapeState::Members(_) => {
-              return Err(syn::Error::new(
-                word_span,
-                Rule::TwoShapeWords(ShapeWord::Members, ShapeWord::Option),
-              ));
+        "vis" => {
+          if state.has_vis {
+            return Err(syn::Error::new(word_span, Rule::DuplicateOption("vis")));
+          }
+          let _eq: Token![=] = input.parse()?;
+          let vis = value::parse_vis(input)?;
+          spans.record_entry(target, "vis", 0, word_span);
+          model.set_method_vis(vis);
+          state.has_vis = true;
+        }
+        "optional" => {
+          entry::reject_eq(input, "optional")?;
+          if input.peek(syn::token::Paren) {
+            let table = entry::parse_optional_field_level(
+              word_span,
+              input,
+              state.shape_state.word(),
+              state.optional_collection,
+              model.families_mut(),
+              &mut state.seen_optional_table_keys,
+              spans,
+              field_index,
+            )?;
+            state.optional_collection = Some(table.collection());
+          } else {
+            match state.shape_state {
+              ShapeState::Plain => {
+                spans.record_entry(target, "optional", 0, word_span);
+                state.shape_state = ShapeState::Optional;
+              }
+              ShapeState::Optional => {
+                return Err(syn::Error::new(
+                  word_span,
+                  Rule::DuplicateOption("optional"),
+                ));
+              }
+              ShapeState::Seq(_) => {
+                return Err(syn::Error::new(word_span, Rule::OptionalWithSeq));
+              }
+              ShapeState::Map(_) => {
+                return Err(syn::Error::new(
+                  word_span,
+                  Rule::TwoShapeWords(ShapeWord::Map, ShapeWord::Optional),
+                ));
+              }
+              ShapeState::Set(_) => {
+                return Err(syn::Error::new(
+                  word_span,
+                  Rule::TwoShapeWords(ShapeWord::Set, ShapeWord::Optional),
+                ));
+              }
             }
           }
         }
-        "vec" => {
-          if let Some(opt_col) = state.option_collection {
-            if opt_col != OptionCollection::Vec {
+        "seq" => {
+          if let Some(opt_col) = state.optional_collection {
+            if opt_col != OptionalCollection::Seq {
               return Err(syn::Error::new(
                 word_span,
-                Rule::TwoShapeWords(opt_col.word(), ShapeWord::Vec),
+                Rule::TwoShapeWords(opt_col.word(), ShapeWord::Seq),
               ));
             }
           }
-          let vec_shape = match &mut state.shape_state {
-            ShapeState::Option => {
-              return Err(syn::Error::new(word_span, Rule::OptionWithVec));
+          let seq_shape = match &mut state.shape_state {
+            ShapeState::Optional => {
+              return Err(syn::Error::new(word_span, Rule::OptionalWithSeq));
             }
             ShapeState::Map(_) => {
               return Err(syn::Error::new(
                 word_span,
-                Rule::TwoShapeWords(ShapeWord::Map, ShapeWord::Vec),
+                Rule::TwoShapeWords(ShapeWord::Map, ShapeWord::Seq),
               ));
             }
-            ShapeState::Members(_) => {
+            ShapeState::Set(_) => {
               return Err(syn::Error::new(
                 word_span,
-                Rule::TwoShapeWords(ShapeWord::Members, ShapeWord::Vec),
+                Rule::TwoShapeWords(ShapeWord::Set, ShapeWord::Seq),
               ));
             }
             ShapeState::Plain => {
-              state.shape_state = ShapeState::Vec(Box::new(VecShape::new()));
+              state.shape_state = ShapeState::Seq(Box::new(SeqShape::new()));
               match &mut state.shape_state {
-                ShapeState::Vec(s) => s.as_mut(),
+                ShapeState::Seq(s) => s.as_mut(),
                 _ => unreachable!(),
               }
             }
-            ShapeState::Vec(s) => s.as_mut(),
+            ShapeState::Seq(s) => s.as_mut(),
           };
-          entry::parse_vec_field_level(
+          entry::parse_seq_field_level(
             word_span,
             input,
-            vec_shape,
+            seq_shape,
             model.families_mut(),
-            &mut state.seen_vec_keys,
+            &mut state.seen_seq_keys,
             spans,
             field_index,
           )?;
         }
-        "map" | "members" => {
+        "map" | "set" => {
           let table = if word == "map" {
             Table::Map
           } else {
-            Table::Members
+            Table::Set
           };
-          if let Some(opt_col) = state.option_collection {
+          if let Some(opt_col) = state.optional_collection {
             let expected = match table {
-              Table::Map => OptionCollection::Map,
-              Table::Members => OptionCollection::Members,
+              Table::Map => OptionalCollection::Map,
+              Table::Set => OptionalCollection::Set,
             };
             if opt_col != expected {
               return Err(syn::Error::new(
@@ -376,7 +438,7 @@ fn parse_field_view_list(
             None => {
               state.shape_state = match table {
                 Table::Map => ShapeState::Map(None),
-                Table::Members => ShapeState::Members(None),
+                Table::Set => ShapeState::Set(None),
               };
             }
             Some(first) if first != table.word() => {
@@ -385,11 +447,11 @@ fn parse_field_view_list(
                 Rule::TwoShapeWords(first, table.word()),
               ));
             }
-            // A second entry of the same word adds to the first, as a second `vec(...)` does.
+            // A second entry of the same word adds to the first, as a second `seq(...)` does.
             Some(_) => {}
           }
           let singular = match &mut state.shape_state {
-            ShapeState::Map(singular) | ShapeState::Members(singular) => singular,
+            ShapeState::Map(singular) | ShapeState::Set(singular) => singular,
             _ => unreachable!("the field's shape is the table's"),
           };
           entry::parse_table_field_level(
@@ -403,49 +465,15 @@ fn parse_field_view_list(
             field_index,
           )?;
         }
-        "option_vec" | "option_map" | "option_members" => {
-          let table = match word.as_str() {
-            "option_vec" => OptionTable::Vec,
-            "option_map" => OptionTable::Map,
-            "option_members" => OptionTable::Members,
-            _ => unreachable!(),
-          };
-          if let Some(existing) = state.option_collection {
-            if existing != table.collection() {
-              return Err(syn::Error::new(
-                word_span,
-                Rule::TwoShapeWords(existing.word(), table.word()),
-              ));
-            }
-          }
-          if let Some(shape_word) = state.shape_state.word() {
-            let compatible = matches!(
-              (shape_word, table),
-              (ShapeWord::Option, _)
-                | (ShapeWord::Vec, OptionTable::Vec)
-                | (ShapeWord::Map, OptionTable::Map)
-                | (ShapeWord::Members, OptionTable::Members)
-            );
-            if !compatible {
-              return Err(syn::Error::new(
-                word_span,
-                Rule::TwoShapeWords(shape_word, table.word()),
-              ));
-            }
-          }
-          state.option_collection = Some(table.collection());
-          entry::parse_option_table_field_level(
-            table,
+        "skip" => {
+          entry::parse_struct_skip(
             word_span,
             input,
             model.families_mut(),
-            &mut state.seen_option_table_keys,
             spans,
-            field_index,
+            target,
+            Some(&mut state.bare_skips),
           )?;
-        }
-        "skip" => {
-          entry::parse_struct_skip(input, model.families_mut())?;
         }
         "new" => {
           let role_index = model.ctor_roles().len();
@@ -532,7 +560,7 @@ fn parse_field_family(
     Family::Mut => field_role!(&mut pending.mut_, muts, push_mut, MutSpec),
     Family::Ref => field_role!(&mut pending.ref_, refs, push_ref, RefSpec),
     Family::RefMut => field_role!(&mut pending.ref_mut, ref_muts, push_ref_mut, RefMutSpec),
-    Family::Set => {
+    Family::Setter => {
       let raw = entry::RawSetter::parse(word, word_span, input, false)?;
       if raw.is_named() {
         let index = families.setters().len();
@@ -626,7 +654,7 @@ pub(crate) fn parse_struct_family(
     Family::Ref => role!(refs, push_ref, RefSpec),
     Family::RefMut => role!(ref_muts, push_ref_mut, RefMutSpec),
     Family::Into => common_only!(intos, push_into, IntoSpec),
-    Family::Set => {
+    Family::Setter => {
       let index = families.setters().len();
       let ctx = EntryCtx {
         target,

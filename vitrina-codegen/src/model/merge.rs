@@ -9,7 +9,7 @@
 //!   view as a whole;
 //! - an extra method, an entry with a `name`, inherits only the visibility of the type-level
 //!   entry;
-//! - a type-level `vec(...)`, `map(...)` or `members(...)` gives the rows' switch defaults only;
+//! - a type-level `seq(...)`, `map(...)` or `set(...)` gives the rows' switch defaults only;
 //! - a family that a shape word switches on merges like any other, so a type-level `skip(...)`
 //!   reaches it.
 
@@ -18,11 +18,11 @@ use quote::ToTokens;
 use syn::{Attribute, Generics, Meta, Path, Type, Visibility, ext::IdentExt, parse::Parser};
 
 use super::{
-  CommonOptions, Conversion, CtorModel, CtorRole, DefaultMode, DefaultSource, EnumModel, Families,
-  Family, FieldIdent, FieldModel, FieldShape, Init, MapRow, MapTable, OptionCollection,
-  OptionMapRow, OptionMapTable, OptionSetRow, OptionSetTable, OptionVecRow, OptionVecTable, SetRow,
-  SetTable, SetterSpec, ShapeWord, StructModel, StructShape, VariantFamilies, VariantFamily,
-  VariantModel, VariantShape, VecKey, VecTable, ViewSpec, WithSpec,
+  Callable, CommonOptions, Conversion, CtorModel, CtorRole, DefaultMode, DefaultSource, EnumModel,
+  Families, Family, FieldIdent, FieldModel, FieldShape, Init, MapRow, MapTable, OptionalCollection,
+  OptionalMapRow, OptionalMapTable, OptionalSeqRow, OptionalSeqTable, OptionalSetRow,
+  OptionalSetTable, SeqKey, SeqTable, SetRow, SetTable, SetterSpec, ShapeWord, StructModel,
+  StructShape, VariantFamilies, VariantFamily, VariantModel, VariantShape, ViewSpec, WithSpec,
   spec::{FamilySpec, ViewRole},
   strings,
 };
@@ -34,7 +34,7 @@ impl StructModel {
   ///
   /// In the result each family's list holds exactly the methods to generate, the default one
   /// first, and `skip` is spent. Each row of an applicable table is switched on or off; rows of
-  /// an inapplicable `map` or `members` table remain unset. Each `set` and `with` states whether
+  /// an inapplicable `map` or `set` table remain unset. Each `setter` and `with` states whether
   /// it wraps the value in `Some`.
   ///
   /// # Errors
@@ -50,6 +50,7 @@ impl StructModel {
     merge_field(
       self.defaults(),
       self.generics(),
+      self.method_vis(),
       field,
       &field_site(index, field),
     )
@@ -70,6 +71,7 @@ impl StructModel {
         merge_field(
           self.defaults(),
           self.generics(),
+          self.method_vis(),
           field,
           &field_site(index, field),
         )
@@ -93,18 +95,21 @@ impl StructModel {
     self.check_field_shape()?;
     check_reserved(self.user_names())?;
     check_reserved_syntax(self.user_syntax())?;
+    self.check_paths()?;
     check_item_name(self.ident(), self.generics())?;
-    let merged = self.merge_fields()?;
-
     if self.shape() == StructShape::Unit {
-      if let Some(word) = first_written_family(self.defaults()) {
+      if let Some((entry, word)) = first_written_family(self.defaults()) {
         return Err(ModelError::new(
-          Site::item().with_entry(EntrySite::new(word, 0)),
+          Site::item().with_entry(entry),
           Rule::FamilyOnUnitStruct(word),
         ));
       }
     }
+    let merged = self.merge_fields()?;
 
+    self.check_type_level_skips()?;
+
+    let has_ctor_or_default = !self.ctors().is_empty() || self.default().is_some();
     for (index, (field, merged)) in self.fields().iter().zip(&merged).enumerate() {
       let site = field_site(index, field);
       if self.shape() == StructShape::Tuple
@@ -116,13 +121,48 @@ impl StructModel {
       {
         return Err(ModelError::new(site, Rule::TupleFieldNeedsRename));
       }
-      check_field_default(field, &site)?;
+      check_field_default(field, &site, has_ctor_or_default)?;
       let stem = crate::emit::stem(field, self.shape(), self.fields().len());
       check_default_helper_features(field, &site, stem.as_deref().unwrap_or_default())?;
     }
 
     self.check_generic_params()?;
     self.check_ctors()
+  }
+
+  /// Refuses every type-level `skip(...)` family that fits no field on the struct.
+  fn check_type_level_skips(&self) -> Result<(), ModelError> {
+    if self.shape() == StructShape::Unit || self.defaults().skip_all() {
+      return Ok(());
+    }
+    let skips = self.defaults().skips();
+    let has_shape = |word: ShapeWord| {
+      self
+        .fields()
+        .iter()
+        .any(|field| field_has_shape(field, word))
+    };
+
+    for &family in skips {
+      let Some(word) = family.needs() else {
+        continue;
+      };
+      if has_shape(word) {
+        continue;
+      }
+      let key = family.word();
+      let shared_fits = skips
+        .iter()
+        .any(|&other| other.word() == key && other.needs().is_none_or(has_shape));
+      if !shared_fits {
+        return Err(ModelError::new(
+          Site::item().with_entry(EntrySite::new("skip", 0).with_option(key)),
+          Rule::SkipNeedsShape(word),
+        ));
+      }
+    }
+
+    Ok(())
   }
 
   /// Refuses a constructor parameter, a field's or an extra argument, named like a type or const
@@ -158,12 +198,49 @@ impl StructModel {
     }
     for (index, ctor) in self.ctors().iter().enumerate() {
       for arg in ctor.args() {
-        if let Some(constant) = constant(&arg.name().unraw().to_string()) {
+        let arg_name = crate::emit::names::ident_key(arg.name()).to_string();
+        if let Some(constant) = constant(&arg_name) {
           let at = EntrySite::new("new", index).with_option("args");
           return Err(ModelError::new(
             Site::item().with_entry(at),
             Rule::ParamNamedLikeGeneric(constant.clone()),
           ));
+        }
+      }
+    }
+    Ok(())
+  }
+
+  /// Checks every expression path and module path held by the struct model.
+  fn check_paths(&self) -> Result<(), ModelError> {
+    check_module_path(
+      self.crate_path(),
+      Site::item().with_entry(EntrySite::new("crate", 0)),
+    )?;
+    for derive in self.derives() {
+      check_module_path(derive, Site::item())?;
+    }
+    check_families_paths(self.defaults(), &Site::item())?;
+    for (index, field) in self.fields().iter().enumerate() {
+      let site = field_site(index, field);
+      check_families_paths(field.families(), &site)?;
+      for (position, role) in field.ctor_roles().iter().enumerate() {
+        let at = EntrySite::new("new", position);
+        if let Conversion::Fn(conv) = role.conversion() {
+          check_callable_path(conv.func(), &site, at.with_option("fn"))?;
+        }
+        if let Some(Init::Path(path)) = role.init() {
+          check_expr_path(path, site.clone().with_entry(at.with_option("init")))?;
+        }
+      }
+      if let Some(default) = field.default() {
+        if let DefaultSource::Path(path) = default.source() {
+          check_expr_path(
+            path,
+            site
+              .clone()
+              .with_entry(EntrySite::new("default", 0).with_option("value")),
+          )?;
         }
       }
     }
@@ -177,11 +254,25 @@ impl StructModel {
   fn user_syntax(&self) -> Vec<CheckedSyntax> {
     let mut out = Vec::new();
     item_syntax(self.generics(), self.vis(), self.crate_path(), &mut out);
+    if let Some(vis) = self.method_vis() {
+      push_syntax(
+        &mut out,
+        Site::item().with_entry(EntrySite::new("vis", 0)),
+        vis,
+      );
+    }
     kept_syntax(self.item_attrs(), self.derives(), &mut out);
     families_syntax(self.defaults(), &Site::item(), &mut out);
     for (index, field) in self.fields().iter().enumerate() {
       let site = field_site(index, field);
       push_syntax(&mut out, site.clone(), field.ty());
+      if let Some(vis) = field.method_vis() {
+        push_syntax(
+          &mut out,
+          site.clone().with_entry(EntrySite::new("vis", 0)),
+          vis,
+        );
+      }
       attrs_syntax(field.cfgs(), &site, &mut out);
       attrs_syntax(field.attrs(), &site, &mut out);
       for (position, bound) in field.bounds().iter().enumerate() {
@@ -192,12 +283,12 @@ impl StructModel {
         );
       }
       match field.shape() {
-        FieldShape::Option(shape) => {
+        FieldShape::Optional(shape) => {
           if let Some(inner) = shape.inner() {
             push_syntax(&mut out, site.clone(), inner);
           }
         }
-        FieldShape::Vec(shape) => {
+        FieldShape::Seq(shape) => {
           if let Some(element) = shape.element() {
             push_syntax(&mut out, site.clone(), element);
           }
@@ -207,7 +298,7 @@ impl StructModel {
             push_syntax(&mut out, site.clone(), ty);
           }
         }
-        FieldShape::Members(shape) => {
+        FieldShape::Set(shape) => {
           if let Some(member) = shape.member() {
             push_syntax(&mut out, site.clone(), member);
           }
@@ -232,7 +323,7 @@ impl StructModel {
           DefaultSource::Path(path) => {
             push_syntax(
               &mut out,
-              site.clone().with_entry(at.with_option("path")),
+              site.clone().with_entry(at.with_option("value")),
               path,
             );
           }
@@ -395,11 +486,11 @@ impl StructModel {
     // They may share a name under `cfg`s the user makes exclusive.
     for (index, ctor) in ctors.iter().enumerate() {
       let at = EntrySite::new("new", index);
-      let ctor_name = ctor.name().unraw();
+      let ctor_name = crate::emit::names::ident_key(ctor.name());
       let cfgs = cfg_text(ctor.common().attrs());
       if ctors[..index].iter().any(|other| {
         let other_cfgs = cfg_text(other.common().attrs());
-        other.name().unraw() == ctor_name
+        crate::emit::names::ident_key(other.name()) == ctor_name
           && (cfgs.is_empty() || other_cfgs.is_empty() || cfgs == other_cfgs)
       }) {
         return Err(ModelError::new(
@@ -421,10 +512,10 @@ impl StructModel {
       }
       let args = ctor.args();
       for (position, arg) in args.iter().enumerate() {
-        let name = arg.name().unraw();
+        let name = crate::emit::names::ident_key(arg.name());
         if args[..position]
           .iter()
-          .any(|other| other.name().unraw() == name)
+          .any(|other| crate::emit::names::ident_key(other.name()) == name)
         {
           return Err(ModelError::new(
             Site::item().with_entry(at.with_option("args")),
@@ -440,8 +531,11 @@ impl StructModel {
       for (position, role) in roles.iter().enumerate() {
         let at = EntrySite::new("new", position);
         if let Some(name) = role.ctor() {
-          let raw_name = name.unraw();
-          if !ctors.iter().any(|ctor| ctor.name().unraw() == raw_name) {
+          let ctor_key = crate::emit::names::ident_key(name);
+          if !ctors
+            .iter()
+            .any(|ctor| crate::emit::names::ident_key(ctor.name()) == ctor_key)
+          {
             return Err(refuse(
               &site,
               at.with_option("ctor"),
@@ -449,10 +543,10 @@ impl StructModel {
             ));
           }
         }
-        let role_ctor = role.ctor().map(IdentExt::unraw);
+        let role_ctor = role.ctor().map(crate::emit::names::ident_key);
         if roles[..position]
           .iter()
-          .any(|other| other.ctor().map(IdentExt::unraw) == role_ctor)
+          .any(|other| other.ctor().map(crate::emit::names::ident_key) == role_ctor)
         {
           return Err(refuse(
             &site,
@@ -506,23 +600,49 @@ impl StructModel {
         }
         // The constructors this entry applies to: its own, or every one without an entry of its
         // own on this field.
-        let mut applies = ctors.iter().filter(|ctor| match &role_ctor {
-          Some(name) => ctor.name().unraw() == *name,
-          None => {
-            let ctor_raw = ctor.name().unraw();
-            !roles
-              .iter()
-              .any(|other| other.ctor().is_some_and(|c| c.unraw() == ctor_raw))
+        let applies: Vec<&CtorModel> = ctors
+          .iter()
+          .filter(|ctor| match &role_ctor {
+            Some(name) => crate::emit::names::ident_key(ctor.name()) == *name,
+            None => {
+              let ctor_key = crate::emit::names::ident_key(ctor.name());
+              !roles.iter().any(|other| {
+                other
+                  .ctor()
+                  .is_some_and(|c| crate::emit::names::ident_key(c) == ctor_key)
+              })
+            }
+          })
+          .collect();
+        if applies.is_empty() {
+          let option = if role.init().is_some() {
+            Some("init")
+          } else {
+            match role.conversion() {
+              Conversion::Into => Some("into"),
+              Conversion::Fn(_) => Some("fn"),
+              Conversion::None | Conversion::TryInto(_) => role.arg().then_some("arg"),
+            }
+          };
+          if let Some(option) = option {
+            return Err(refuse(
+              &site,
+              at.with_option(option),
+              Rule::CtorRoleWithoutCtor(option),
+            ));
           }
-        });
+        }
         match role.conversion() {
           Conversion::Fn(conversion) => {
-            if conversion.fallible() && applies.any(|ctor| !ctor.is_fallible()) {
+            if conversion.fallible() && applies.iter().any(|ctor| !ctor.is_fallible()) {
               return Err(refuse(&site, at.with_option("try"), Rule::TryOutsideTryNew));
             }
           }
           Conversion::Into => {
-            if applies.any(|ctor| ctor.common().constness() == Some(true)) {
+            if applies
+              .iter()
+              .any(|ctor| ctor.common().constness() == Some(true))
+            {
               return Err(refuse(&site, at.with_option("into"), Rule::ConstWithInto));
             }
           }
@@ -535,10 +655,10 @@ impl StructModel {
       match default.mode() {
         DefaultMode::Delegate(name) => {
           let at = Site::item().with_entry(EntrySite::new("default", 0).with_option("new"));
-          let raw_name = name.unraw();
+          let ctor_key = crate::emit::names::ident_key(name);
           let delegates: Vec<&CtorModel> = ctors
             .iter()
-            .filter(|ctor| ctor.name().unraw() == raw_name)
+            .filter(|ctor| crate::emit::names::ident_key(ctor.name()) == ctor_key)
             .collect();
           if delegates.is_empty() {
             return Err(ModelError::new(at, Rule::UnknownCtor(name.clone())));
@@ -556,7 +676,10 @@ impl StructModel {
         DefaultMode::Auto => {
           // Beside a `new` whose arity changes with the configuration, `Default` would change its
           // source with it. The user writes `default(...)` to select the source explicitly.
-          for ctor in ctors.iter().filter(|ctor| ctor.name().unraw() == "new") {
+          for ctor in ctors
+            .iter()
+            .filter(|ctor| crate::emit::names::ident_key(ctor.name()) == "new")
+          {
             if let Some((index, field)) = self.fields().iter().enumerate().find(|(_, field)| {
               is_parameter(field, role_for(field, ctor.name()))
                 && !crate::emit::existence_predicates(&[field.cfgs(), field.attrs()]).is_empty()
@@ -599,7 +722,9 @@ impl StructModel {
     self
       .ctors()
       .iter()
-      .filter(|ctor| ctor.name().unraw() == "new" && !self.ctor_takes_params(ctor))
+      .filter(|ctor| {
+        crate::emit::names::ident_key(ctor.name()) == "new" && !self.ctor_takes_params(ctor)
+      })
       .collect()
   }
 
@@ -630,7 +755,12 @@ impl EnumModel {
   pub fn merge_variant(&self, index: usize) -> Result<VariantModel, ModelError> {
     check_variant_type_level(self.defaults())?;
     let variant = &self.variants()[index];
-    merge_variant(self.defaults(), variant, &variant_site(index, variant))
+    merge_variant(
+      self.defaults(),
+      self.method_vis(),
+      variant,
+      &variant_site(index, variant),
+    )
   }
 
   /// Merges the type-level entries into every variant; see
@@ -646,7 +776,12 @@ impl EnumModel {
       .iter()
       .enumerate()
       .map(|(index, variant)| {
-        merge_variant(self.defaults(), variant, &variant_site(index, variant))
+        merge_variant(
+          self.defaults(),
+          self.method_vis(),
+          variant,
+          &variant_site(index, variant),
+        )
       })
       .collect()
   }
@@ -660,6 +795,7 @@ impl EnumModel {
   pub fn check(&self) -> Result<(), ModelError> {
     check_reserved(self.user_names())?;
     check_reserved_syntax(self.user_syntax())?;
+    self.check_paths()?;
     check_item_name(self.ident(), self.generics())?;
     self.merge_variants()?;
 
@@ -686,7 +822,7 @@ impl EnumModel {
       // The generated error sits beside the enum and therefore shares its type namespace,
       // regardless of any `cfg` on the parser.
       if let Some(error) = parse.error() {
-        if error.unraw() == self.ident().unraw() {
+        if crate::emit::names::ident_key(error) == self.ident().unraw() {
           return Err(ModelError::new(
             Site::item().with_entry(EntrySite::new("from_str", 0).with_option("error")),
             Rule::ParseErrorNamedLikeEnum(error.clone()),
@@ -760,7 +896,7 @@ impl EnumModel {
       let parse_fn = parse
         .common()
         .rename()
-        .cloned()
+        .map(crate::emit::names::explicit_method_ident)
         .unwrap_or_else(|| Ident::new("try_from_str", Span::call_site()));
       let parse_fn_raw = parse_fn.unraw();
       for (index, variant) in self.variants().iter().enumerate() {
@@ -820,16 +956,42 @@ impl EnumModel {
     Ok(())
   }
 
+  /// Checks every module path held by the enum model.
+  fn check_paths(&self) -> Result<(), ModelError> {
+    check_module_path(
+      self.crate_path(),
+      Site::item().with_entry(EntrySite::new("crate", 0)),
+    )?;
+    for derive in self.derives() {
+      check_module_path(derive, Site::item())?;
+    }
+    Ok(())
+  }
+
   /// The user's types and bounds that the emitters write into generated code, each with its site:
   /// the item's generics, visibility and runtime path, each variant's payload type, and the bounds
   /// of every entry.
   fn user_syntax(&self) -> Vec<CheckedSyntax> {
     let mut out = Vec::new();
     item_syntax(self.generics(), self.vis(), self.crate_path(), &mut out);
+    if let Some(vis) = self.method_vis() {
+      push_syntax(
+        &mut out,
+        Site::item().with_entry(EntrySite::new("vis", 0)),
+        vis,
+      );
+    }
     kept_syntax(self.item_attrs(), self.derives(), &mut out);
     variant_families_syntax(self.defaults(), &Site::item(), &mut out);
     for (index, variant) in self.variants().iter().enumerate() {
       let site = variant_site(index, variant);
+      if let Some(vis) = variant.method_vis() {
+        push_syntax(
+          &mut out,
+          site.clone().with_entry(EntrySite::new("vis", 0)),
+          vis,
+        );
+      }
       match variant.shape() {
         VariantShape::Unit => {}
         VariantShape::Tuple(types) => {
@@ -925,13 +1087,13 @@ impl EnumModel {
 /// The facts about a field that its merge reads.
 struct FieldCx<'a> {
   site: &'a Site,
-  is_option: bool,
-  is_vec: bool,
+  is_optional: bool,
+  is_seq: bool,
   is_map: bool,
-  is_members: bool,
-  is_option_vec: bool,
-  is_option_map: bool,
-  is_option_members: bool,
+  is_set: bool,
+  is_optional_seq: bool,
+  is_optional_map: bool,
+  is_optional_set: bool,
   bare_generic: bool,
 }
 
@@ -950,16 +1112,31 @@ impl<S> Merged<S> {
 fn merge_field(
   defaults: &Families,
   generics: &Generics,
+  model_vis: Option<&Visibility>,
   field: &FieldModel,
   site: &Site,
 ) -> Result<FieldModel, ModelError> {
-  if let (Some(shape_word), Some(opt_col)) = (field.shape().word(), field.option_collection()) {
+  if let Some((first, second)) = field.shape_conflict() {
+    let rule = if matches!(
+      (first, second),
+      (ShapeWord::Optional, ShapeWord::Seq) | (ShapeWord::Seq, ShapeWord::Optional)
+    ) {
+      Rule::OptionalWithSeq
+    } else {
+      Rule::TwoShapeWords(first, second)
+    };
+    return Err(ModelError::new(
+      site.clone().with_entry(EntrySite::new(second.word(), 0)),
+      rule,
+    ));
+  }
+  if let (Some(shape_word), Some(opt_col)) = (field.shape().word(), field.optional_collection()) {
     let compatible = matches!(
       (shape_word, opt_col),
-      (ShapeWord::Option, _)
-        | (ShapeWord::Vec, OptionCollection::Vec)
-        | (ShapeWord::Map, OptionCollection::Map)
-        | (ShapeWord::Members, OptionCollection::Members)
+      (ShapeWord::Optional, _)
+        | (ShapeWord::Seq, OptionalCollection::Seq)
+        | (ShapeWord::Map, OptionalCollection::Map)
+        | (ShapeWord::Set, OptionalCollection::Set)
     );
     if !compatible {
       return Err(ModelError::new(
@@ -969,15 +1146,27 @@ fn merge_field(
     }
   }
   let own = field.families();
+  for &family in own.skips() {
+    if let Some(word) = family.needs() {
+      if !field_has_shape(field, word) {
+        return Err(refuse(
+          site,
+          EntrySite::new("skip", 0).with_option(word.word()),
+          Rule::SkipNeedsShape(word),
+        ));
+      }
+    }
+  }
+  let field_vis = field.method_vis();
   let cx = FieldCx {
     site,
-    is_option: matches!(field.shape(), FieldShape::Option(_)),
-    is_vec: matches!(field.shape(), FieldShape::Vec(_)),
+    is_optional: matches!(field.shape(), FieldShape::Optional(_)),
+    is_seq: matches!(field.shape(), FieldShape::Seq(_)),
     is_map: matches!(field.shape(), FieldShape::Map(_)),
-    is_members: matches!(field.shape(), FieldShape::Members(_)),
-    is_option_vec: field.option_collection() == Some(OptionCollection::Vec),
-    is_option_map: field.option_collection() == Some(OptionCollection::Map),
-    is_option_members: field.option_collection() == Some(OptionCollection::Members),
+    is_set: matches!(field.shape(), FieldShape::Set(_)),
+    is_optional_seq: field.optional_collection() == Some(OptionalCollection::Seq),
+    is_optional_map: field.optional_collection() == Some(OptionalCollection::Map),
+    is_optional_set: field.optional_collection() == Some(OptionalCollection::Set),
     bare_generic: field.is_bare_generic(generics),
   };
   let skips = |family: Family| (defaults.skips_family(family), own.skips_family(family));
@@ -990,6 +1179,8 @@ fn merge_field(
         type_skips,
         field_skips,
         $on_by_default,
+        field_vis,
+        model_vis,
         site,
       )?
     }};
@@ -999,18 +1190,44 @@ fn merge_field(
   check_roles(&getters, &cx)?;
   let muts = family!(Family::Mut, muts, false);
   check_roles(&muts, &cx)?;
-  let refs = family!(Family::Ref, refs, cx.is_option);
+  let type_skips_ref = defaults.skips_family(Family::Ref)
+    || (cx.is_optional && defaults.skips_family(Family::OptionalRef));
+  let field_skips_ref =
+    own.skips_family(Family::Ref) || (cx.is_optional && own.skips_family(Family::OptionalRef));
+  let refs = merge_family(
+    defaults.refs(),
+    own.refs(),
+    type_skips_ref,
+    field_skips_ref,
+    cx.is_optional,
+    field_vis,
+    model_vis,
+    site,
+  )?;
   check_roles(&refs, &cx)?;
-  let ref_muts = family!(Family::RefMut, ref_muts, cx.is_option);
+  let type_skips_ref_mut = defaults.skips_family(Family::RefMut)
+    || (cx.is_optional && defaults.skips_family(Family::OptionalRefMut));
+  let field_skips_ref_mut = own.skips_family(Family::RefMut)
+    || (cx.is_optional && own.skips_family(Family::OptionalRefMut));
+  let ref_muts = merge_family(
+    defaults.ref_muts(),
+    own.ref_muts(),
+    type_skips_ref_mut,
+    field_skips_ref_mut,
+    false,
+    field_vis,
+    model_vis,
+    site,
+  )?;
   check_roles(&ref_muts, &cx)?;
   let intos = family!(Family::Into, intos, false);
 
-  // `set` and `with` state the wrapping: unset, it follows the shape.
-  let mut setters = family!(Family::Set, setters, false);
+  // `setter` and `with` state the wrapping: unset, it follows the shape.
+  let mut setters = family!(Family::Setter, setters, false);
   for merged in &mut setters {
-    let at = merged.entry(Family::Set.word());
+    let at = merged.entry(Family::Setter.word());
     let spec = &mut merged.spec;
-    let wrap_some = spec.wrap_some().unwrap_or(cx.is_option);
+    let wrap_some = spec.wrap_some().unwrap_or(cx.is_optional);
     spec.set_wrap_some(wrap_some);
     check_conversion(
       spec.conversion(),
@@ -1024,7 +1241,7 @@ fn merge_field(
   for merged in &mut withs {
     let at = merged.entry(Family::With.word());
     let spec = &mut merged.spec;
-    let wrap_some = spec.wrap_some().unwrap_or(cx.is_option);
+    let wrap_some = spec.wrap_some().unwrap_or(cx.is_optional);
     spec.set_wrap_some(wrap_some);
     check_conversion(
       spec.conversion(),
@@ -1043,14 +1260,34 @@ fn merge_field(
   // The table's word switches `take` on, unless the type-level table switches that default off.
   // Beside a type-level `take` entry, that switch is a conflict for the field to settle.
   let table_take = match field.shape() {
-    FieldShape::Vec(_) => Some((ShapeWord::Vec, defaults.vec().take())),
+    FieldShape::Seq(_) => Some((ShapeWord::Seq, defaults.seq().take())),
     FieldShape::Map(_) => Some((ShapeWord::Map, defaults.map().take())),
-    FieldShape::Members(_) => Some((ShapeWord::Members, defaults.members().take())),
-    FieldShape::Plain | FieldShape::Option(_) => None,
+    FieldShape::Set(_) => Some((ShapeWord::Set, defaults.set().take())),
+    FieldShape::Plain | FieldShape::Optional(_) => None,
   };
-  if let Some((word, false)) = table_take {
+  let own_table_take = match field.shape() {
+    FieldShape::Seq(_) => own.seq().take(),
+    FieldShape::Map(_) => own.map().take(),
+    FieldShape::Set(_) => own.set().take(),
+    FieldShape::Plain | FieldShape::Optional(_) => None,
+  };
+  let shape_take = shape_take_skip(field.shape());
+  let type_skips_take =
+    defaults.skips_family(Family::Take) || shape_take.is_some_and(|f| defaults.skips_family(f));
+  let field_skips_take = own.skips_family(Family::Take)
+    || shape_take.is_some_and(|f| own.skips_family(f))
+    || own_table_take == Some(false);
+  if own_table_take == Some(true) && field_skips_take {
+    return Err(refuse(
+      site,
+      EntrySite::new("take", 0),
+      Rule::SkipWithEntry("take"),
+    ));
+  }
+  if let Some((word, Some(false))) = table_take {
     if !defaults.takes().is_empty()
-      && !own.skips_family(Family::Take)
+      && !field_skips_take
+      && own_table_take != Some(true)
       && !own
         .takes()
         .iter()
@@ -1062,35 +1299,91 @@ fn merge_field(
       ));
     }
   }
-  let takes = family!(Family::Take, takes, matches!(table_take, Some((_, true))));
+  let takes = merge_family(
+    defaults.takes(),
+    own.takes(),
+    type_skips_take && own_table_take != Some(true),
+    field_skips_take,
+    own_table_take == Some(true) || matches!(table_take, Some((_, None | Some(true)))),
+    field_vis,
+    model_vis,
+    site,
+  )?;
+
+  // `replace` is opt-in on collection tables; an explicit `replace = false` at type level beside
+  // a type-level `replace` entry is a conflict for the field to settle, as `take = false` is.
   let table_replace = match field.shape() {
-    FieldShape::Vec(_) => defaults.vec().replace(),
-    FieldShape::Map(_) => defaults.map().replace(),
-    FieldShape::Members(_) => defaults.members().replace(),
-    FieldShape::Plain | FieldShape::Option(_) => false,
+    FieldShape::Seq(_) => Some((ShapeWord::Seq, defaults.seq().replace())),
+    FieldShape::Map(_) => Some((ShapeWord::Map, defaults.map().replace())),
+    FieldShape::Set(_) => Some((ShapeWord::Set, defaults.set().replace())),
+    FieldShape::Plain | FieldShape::Optional(_) => None,
   };
-  let replaces = family!(Family::Replace, replaces, table_replace);
+  let own_table_replace = match field.shape() {
+    FieldShape::Seq(_) => own.seq().replace(),
+    FieldShape::Map(_) => own.map().replace(),
+    FieldShape::Set(_) => own.set().replace(),
+    FieldShape::Plain | FieldShape::Optional(_) => None,
+  };
+  let shape_replace = shape_replace_skip(field.shape());
+  let type_skips_replace = defaults.skips_family(Family::Replace)
+    || shape_replace.is_some_and(|f| defaults.skips_family(f));
+  let field_skips_replace = own.skips_family(Family::Replace)
+    || shape_replace.is_some_and(|f| own.skips_family(f))
+    || own_table_replace == Some(false);
+  if own_table_replace == Some(true) && field_skips_replace {
+    return Err(refuse(
+      site,
+      EntrySite::new("replace", 0),
+      Rule::SkipWithEntry("replace"),
+    ));
+  }
+  if let Some((word, Some(false))) = table_replace {
+    if !defaults.replaces().is_empty()
+      && !field_skips_replace
+      && own_table_replace != Some(true)
+      && !own
+        .replaces()
+        .iter()
+        .any(|spec| spec.common().name().is_none())
+    {
+      return Err(ModelError::new(
+        Site::item().with_entry(EntrySite::new(word.word(), 0).with_option("replace")),
+        Rule::SkipWithEntry("replace"),
+      ));
+    }
+  }
+  let replaces = merge_family(
+    defaults.replaces(),
+    own.replaces(),
+    type_skips_replace && own_table_replace != Some(true),
+    field_skips_replace,
+    own_table_replace == Some(true) || matches!(table_replace, Some((_, Some(true)))),
+    field_vis,
+    model_vis,
+    site,
+  )?;
   let toggles = family!(Family::Toggle, toggles, false);
   let set_ifs = family!(Family::SetIf, set_ifs, false);
   let with_ifs = family!(Family::WithIf, with_ifs, false);
 
   refuse_const(&updates, site, Rule::ConstUpdate)?;
   refuse_const(&takes, site, Rule::ConstTake)?;
-  if !cx.is_option {
+  if !cx.is_optional {
     refuse_const(&clears, site, Rule::ConstClear(Family::Clear.word()))?;
     refuse_const(&withouts, site, Rule::ConstClear(Family::Without.word()))?;
     // A family that needs the word: refused where the field asks for it, and off where only
     // the type does, as a type-level entry reaches only the fields it applies to.
-    needs_option(&mut maybe_sets, site)?;
-    needs_option(&mut maybe_withs, site)?;
+    needs_optional(&mut maybe_sets, site)?;
+    needs_optional(&mut maybe_withs, site)?;
   }
 
-  let vec = merge_vec(defaults, field, &cx)?;
-  let map = merge_map(defaults, field, &cx)?;
-  let members = merge_members(defaults, field, &cx)?;
-  let option_vec = merge_option_vec(defaults, field, &cx)?;
-  let option_map = merge_option_map(defaults, field, &cx)?;
-  let option_members = merge_option_members(defaults, field, &cx)?;
+  let table_vis = field_vis.or(model_vis);
+  let seq = merge_seq(defaults, field, table_vis, &cx)?;
+  let map = merge_map(defaults, field, table_vis, &cx)?;
+  let set = merge_set(defaults, field, table_vis, &cx)?;
+  let optional_seq = merge_optional_seq(defaults, field, table_vis, &cx)?;
+  let optional_map = merge_optional_map(defaults, field, table_vis, &cx)?;
+  let optional_set = merge_optional_set(defaults, field, table_vis, &cx)?;
 
   let mut families = Families::new();
   families
@@ -1111,22 +1404,25 @@ fn merge_field(
     .set_toggles(specs(toggles))
     .set_set_ifs(specs(set_ifs))
     .set_with_ifs(specs(with_ifs))
-    .set_vec(vec)
+    .set_seq(seq)
     .set_map(map)
-    .set_members(members)
-    .set_option_vec(option_vec)
-    .set_option_map(option_map)
-    .set_option_members(option_members);
+    .set_set(set)
+    .set_optional_seq(optional_seq)
+    .set_optional_map(optional_map)
+    .set_optional_set(optional_set);
   Ok(field.clone().with_families(families))
 }
 
 /// Merges the entries of one family: the field's own, and the type's at most one.
+#[allow(clippy::too_many_arguments)]
 fn merge_family<S: FamilySpec>(
   type_entries: &[S],
   entries: &[S],
   type_skips: bool,
   field_skips: bool,
   on_by_default: bool,
+  own_vis: Option<&Visibility>,
+  item_vis: Option<&Visibility>,
   site: &Site,
 ) -> Result<Vec<Merged<S>>, ModelError> {
   let word = S::WORD;
@@ -1187,17 +1483,37 @@ fn merge_family<S: FamilySpec>(
       Some((index, entry)) => (Some(index), entry),
       None => (None, S::fresh()),
     };
+    if spec.spec_common().vis().is_none() {
+      if let Some(vis) = own_vis {
+        spec.spec_common_mut().set_vis(vis.clone());
+      }
+    }
     if let Some(type_level) = inherited {
       spec.spec_common_mut().inherit(type_level.spec_common());
       spec.inherit_family(type_level);
+    }
+    if spec.spec_common().vis().is_none() {
+      if let Some(vis) = item_vis {
+        spec.spec_common_mut().set_vis(vis.clone());
+      }
     }
     merged.push(Merged { origin, spec });
   }
   for (index, entry) in entries.iter().enumerate() {
     if entry.spec_common().name().is_some() {
       let mut spec = entry.clone();
+      if spec.spec_common().vis().is_none() {
+        if let Some(vis) = own_vis {
+          spec.spec_common_mut().set_vis(vis.clone());
+        }
+      }
       if let Some(type_level) = inherited {
         spec.spec_common_mut().inherit_vis(type_level.spec_common());
+      }
+      if spec.spec_common().vis().is_none() {
+        if let Some(vis) = item_vis {
+          spec.spec_common_mut().set_vis(vis.clone());
+        }
       }
       merged.push(Merged {
         origin: Some(index),
@@ -1219,12 +1535,12 @@ fn check_roles<S: ViewRole>(merged: &[Merged<S>], cx: &FieldCx<'_>) -> Result<()
       return Err(refuse_at(cx.site, at, "const", Rule::ConstOnBareGeneric));
     }
     if let Some(ViewSpec::Pinned(pinned)) = view {
-      if pinned.inside_option() && !cx.is_option {
+      if pinned.inside_option() && !cx.is_optional {
         return Err(refuse_at(
           cx.site,
           at,
           "fn",
-          Rule::InsideOptionWithoutOption,
+          Rule::InsideOptionalWithoutOptional,
         ));
       }
     }
@@ -1232,7 +1548,7 @@ fn check_roles<S: ViewRole>(merged: &[Merged<S>], cx: &FieldCx<'_>) -> Result<()
   Ok(())
 }
 
-/// The conversion of a `set` or `with`, with its merged `const` and wrapping.
+/// The conversion of a `setter` or `with`, with its merged `const` and wrapping.
 fn check_conversion(
   conversion: Option<&Conversion>,
   constness: Option<bool>,
@@ -1253,8 +1569,8 @@ fn check_conversion(
       }
     }
   }
-  if wrap_some && !cx.is_option {
-    return Err(refuse_entry(cx.site, at, Rule::WrapWithoutOption));
+  if wrap_some && !cx.is_optional {
+    return Err(refuse_entry(cx.site, at, Rule::WrapWithoutOptional));
   }
   Ok(())
 }
@@ -1274,40 +1590,60 @@ fn refuse_const<S: FamilySpec>(
   }
 }
 
-/// A family that needs the `option` word, on a field without it: the field's own entries are
+/// A family that needs the `optional` word, on a field without it: the field's own entries are
 /// refused, and an inherited entry is dropped.
-fn needs_option<S: FamilySpec>(merged: &mut Vec<Merged<S>>, site: &Site) -> Result<(), ModelError> {
+fn needs_optional<S: FamilySpec>(
+  merged: &mut Vec<Merged<S>>,
+  site: &Site,
+) -> Result<(), ModelError> {
   if let Some(entry) = merged.iter().find(|entry| entry.origin.is_some()) {
     return Err(refuse_entry(
       site,
       entry.entry(S::WORD),
-      Rule::NeedsOption(S::WORD),
+      Rule::NeedsOptional(S::WORD),
     ));
   }
   merged.clear();
   Ok(())
 }
 
-/// Merges the `vec` table: each row's switch.
-fn merge_vec(
+/// Merges the `seq` table: each row's switch.
+fn merge_seq(
   defaults: &Families,
   field: &FieldModel,
+  table_vis: Option<&Visibility>,
   cx: &FieldCx<'_>,
-) -> Result<VecTable, ModelError> {
+) -> Result<SeqTable, ModelError> {
   let own = field.families();
   let singular = match field.shape() {
-    FieldShape::Vec(shape) => shape.singular(),
+    FieldShape::Seq(shape) => shape.singular(),
     _ => None,
   };
-  let mut table = VecTable::new();
+  let mut table = SeqTable::new();
+  if !cx.is_seq {
+    if own.seq().take().is_some() {
+      return Err(refuse(
+        cx.site,
+        EntrySite::new("take", 0),
+        Rule::NeedsSeq("take"),
+      ));
+    }
+    if own.seq().replace().is_some() {
+      return Err(refuse(
+        cx.site,
+        EntrySite::new("replace", 0),
+        Rule::NeedsSeq("replace"),
+      ));
+    }
+  }
 
-  for key in VecKey::ALL {
-    let row = own.vec().row(key);
+  for key in SeqKey::ALL {
+    let row = own.seq().row(key);
     let word = key.key();
     let at = EntrySite::new(word, 0);
-    if !cx.is_vec {
+    if !cx.is_seq {
       if row.is_written() {
-        return Err(refuse(cx.site, at, Rule::NeedsVec(word)));
+        return Err(refuse(cx.site, at, Rule::NeedsSeq(word)));
       }
       table.row_mut(key).set_enabled(false);
       continue;
@@ -1323,12 +1659,20 @@ fn merge_vec(
       return Err(refuse(
         cx.site,
         at.with_option("const"),
-        Rule::ConstVecMethod(word),
+        Rule::ConstSeqMethod(word),
       ));
     }
-    let family = Family::Vec(key);
+    let has_options = !row.common().is_empty();
+    if row.enabled() == Some(false) && has_options {
+      return Err(refuse(
+        cx.site,
+        at,
+        Rule::OptionsOnDisabledRow(ShapeWord::Seq, word),
+      ));
+    }
+    let family = Family::Seq(key);
     let field_skips = own.skips_family(family);
-    if field_skips && row.enabled() == Some(true) {
+    if field_skips && (row.enabled() == Some(true) || has_options) {
       return Err(refuse(cx.site, at, Rule::SkipWithEntry(word)));
     }
     let mut enabled = if field_skips {
@@ -1337,19 +1681,31 @@ fn merge_vec(
       enabled
     } else if defaults.skips_family(family) {
       false
-    } else if let Some(enabled) = defaults.vec().row(key).enabled() {
+    } else if let Some(enabled) = defaults.seq().row(key).enabled() {
       enabled
     } else {
       key.on_by_default()
     };
     if key.needs_singular() && singular.is_none() {
-      if row.enabled() == Some(true) {
+      if row.enabled() == Some(true) || has_options {
         return Err(refuse(cx.site, at, Rule::AppendWithoutItem));
       }
       enabled = false;
     }
+    if !enabled && has_options {
+      return Err(refuse(
+        cx.site,
+        at,
+        Rule::OptionsOnDisabledRow(ShapeWord::Seq, word),
+      ));
+    }
     let mut merged = row.clone();
     merged.set_enabled(enabled);
+    if enabled && merged.common().vis().is_none() {
+      if let Some(vis) = table_vis {
+        merged.common_mut().set_vis(vis.clone());
+      }
+    }
     table.set_row(key, merged);
   }
   Ok(table)
@@ -1359,11 +1715,28 @@ fn merge_vec(
 fn merge_map(
   defaults: &Families,
   field: &FieldModel,
+  table_vis: Option<&Visibility>,
   cx: &FieldCx<'_>,
 ) -> Result<MapTable, ModelError> {
   let own = field.families();
   let has_singular = matches!(field.shape(), FieldShape::Map(shape) if shape.singular().is_some());
   let mut table = MapTable::new();
+  if !cx.is_map {
+    if own.map().take().is_some() {
+      return Err(refuse(
+        cx.site,
+        EntrySite::new("take", 0),
+        Rule::NeedsShape(ShapeWord::Map, "take"),
+      ));
+    }
+    if own.map().replace().is_some() {
+      return Err(refuse(
+        cx.site,
+        EntrySite::new("replace", 0),
+        Rule::NeedsShape(ShapeWord::Map, "replace"),
+      ));
+    }
+  }
   for &row in MapRow::ALL {
     let spec = own.map().row(row);
     let enabled = merge_table_row(
@@ -1386,6 +1759,11 @@ fn merge_map(
     let mut merged = spec.clone();
     if let Some(enabled) = enabled {
       merged.set_enabled(enabled);
+      if enabled && merged.common().vis().is_none() {
+        if let Some(vis) = table_vis {
+          merged.common_mut().set_vis(vis.clone());
+        }
+      }
     }
     table.set_row(row, merged);
   }
@@ -1415,29 +1793,45 @@ fn merge_map(
   Ok(table)
 }
 
-/// Merges the `members` table: each row's switch.
-fn merge_members(
+/// Merges the `set` table: each row's switch.
+fn merge_set(
   defaults: &Families,
   field: &FieldModel,
+  table_vis: Option<&Visibility>,
   cx: &FieldCx<'_>,
 ) -> Result<SetTable, ModelError> {
   let own = field.families();
-  let has_singular =
-    matches!(field.shape(), FieldShape::Members(shape) if shape.singular().is_some());
+  let has_singular = matches!(field.shape(), FieldShape::Set(shape) if shape.singular().is_some());
   let mut table = SetTable::new();
+  if !cx.is_set {
+    if own.set().take().is_some() {
+      return Err(refuse(
+        cx.site,
+        EntrySite::new("take", 0),
+        Rule::NeedsShape(ShapeWord::Set, "take"),
+      ));
+    }
+    if own.set().replace().is_some() {
+      return Err(refuse(
+        cx.site,
+        EntrySite::new("replace", 0),
+        Rule::NeedsShape(ShapeWord::Set, "replace"),
+      ));
+    }
+  }
   for &row in SetRow::ALL {
-    let spec = own.members().row(row);
+    let spec = own.set().row(row);
     let enabled = merge_table_row(
       defaults,
       own,
       TableRow {
-        word: ShapeWord::Members,
-        has_word: cx.is_members,
+        word: ShapeWord::Set,
+        has_word: cx.is_set,
         key: row.key(),
-        family: Family::Members(row),
+        family: Family::Set(row),
         enabled: spec.enabled(),
         common: spec.common(),
-        inherited: defaults.members().row(row).enabled(),
+        inherited: defaults.set().row(row).enabled(),
         on_by_default: row.on_by_default(),
         needs_singular: row.needs_singular(),
         has_singular,
@@ -1447,16 +1841,21 @@ fn merge_members(
     let mut merged = spec.clone();
     if let Some(enabled) = enabled {
       merged.set_enabled(enabled);
+      if enabled && merged.common().vis().is_none() {
+        if let Some(vis) = table_vis {
+          merged.common_mut().set_vis(vis.clone());
+        }
+      }
     }
     table.set_row(row, merged);
   }
-  if let FieldShape::Members(shape) = field.shape() {
+  if let FieldShape::Set(shape) = field.shape() {
     // The rows whose signatures name the member.
     let named = [SetRow::Insert, SetRow::With, SetRow::Extend, SetRow::Retain]
       .iter()
       .any(|&row| table.row(row).enabled() == Some(true));
     check_stated_lifetimes(
-      ShapeWord::Members,
+      ShapeWord::Set,
       &[("member", shape.member(), named)],
       cx.site,
     )?;
@@ -1464,27 +1863,28 @@ fn merge_members(
   Ok(table)
 }
 
-/// Merges the `option_vec` table: each row's switch.
-fn merge_option_vec(
+/// Merges the `optional(seq)` table: each row's switch.
+fn merge_optional_seq(
   defaults: &Families,
   field: &FieldModel,
+  table_vis: Option<&Visibility>,
   cx: &FieldCx<'_>,
-) -> Result<OptionVecTable, ModelError> {
+) -> Result<OptionalSeqTable, ModelError> {
   let own = field.families();
-  let mut table = OptionVecTable::new();
-  for &row in OptionVecRow::ALL {
-    let spec = own.option_vec().row(row);
+  let mut table = OptionalSeqTable::new();
+  for &row in OptionalSeqRow::ALL {
+    let spec = own.optional_seq().row(row);
     let enabled = merge_table_row(
       defaults,
       own,
       TableRow {
-        word: ShapeWord::OptionVec,
-        has_word: cx.is_option_vec,
+        word: ShapeWord::OptionalSeq,
+        has_word: cx.is_optional_seq,
         key: row.key(),
-        family: Family::OptionVec(row),
+        family: Family::OptionalSeq(row),
         enabled: spec.enabled(),
         common: spec.common(),
-        inherited: defaults.option_vec().row(row).enabled(),
+        inherited: defaults.optional_seq().row(row).enabled(),
         on_by_default: row.on_by_default(),
         needs_singular: false,
         has_singular: false,
@@ -1494,33 +1894,39 @@ fn merge_option_vec(
     let mut merged = spec.clone();
     if let Some(enabled) = enabled {
       merged.set_enabled(enabled);
+      if enabled && merged.common().vis().is_none() {
+        if let Some(vis) = table_vis {
+          merged.common_mut().set_vis(vis.clone());
+        }
+      }
     }
     table.set_row(row, merged);
   }
   Ok(table)
 }
 
-/// Merges the `option_map` table: each row's switch.
-fn merge_option_map(
+/// Merges the `optional(map)` table: each row's switch.
+fn merge_optional_map(
   defaults: &Families,
   field: &FieldModel,
+  table_vis: Option<&Visibility>,
   cx: &FieldCx<'_>,
-) -> Result<OptionMapTable, ModelError> {
+) -> Result<OptionalMapTable, ModelError> {
   let own = field.families();
-  let mut table = OptionMapTable::new();
-  for &row in OptionMapRow::ALL {
-    let spec = own.option_map().row(row);
+  let mut table = OptionalMapTable::new();
+  for &row in OptionalMapRow::ALL {
+    let spec = own.optional_map().row(row);
     let enabled = merge_table_row(
       defaults,
       own,
       TableRow {
-        word: ShapeWord::OptionMap,
-        has_word: cx.is_option_map,
+        word: ShapeWord::OptionalMap,
+        has_word: cx.is_optional_map,
         key: row.key(),
-        family: Family::OptionMap(row),
+        family: Family::OptionalMap(row),
         enabled: spec.enabled(),
         common: spec.common(),
-        inherited: defaults.option_map().row(row).enabled(),
+        inherited: defaults.optional_map().row(row).enabled(),
         on_by_default: row.on_by_default(),
         needs_singular: false,
         has_singular: false,
@@ -1530,33 +1936,39 @@ fn merge_option_map(
     let mut merged = spec.clone();
     if let Some(enabled) = enabled {
       merged.set_enabled(enabled);
+      if enabled && merged.common().vis().is_none() {
+        if let Some(vis) = table_vis {
+          merged.common_mut().set_vis(vis.clone());
+        }
+      }
     }
     table.set_row(row, merged);
   }
   Ok(table)
 }
 
-/// Merges the `option_members` table: each row's switch.
-fn merge_option_members(
+/// Merges the `optional(set)` table: each row's switch.
+fn merge_optional_set(
   defaults: &Families,
   field: &FieldModel,
+  table_vis: Option<&Visibility>,
   cx: &FieldCx<'_>,
-) -> Result<OptionSetTable, ModelError> {
+) -> Result<OptionalSetTable, ModelError> {
   let own = field.families();
-  let mut table = OptionSetTable::new();
-  for &row in OptionSetRow::ALL {
-    let spec = own.option_members().row(row);
+  let mut table = OptionalSetTable::new();
+  for &row in OptionalSetRow::ALL {
+    let spec = own.optional_set().row(row);
     let enabled = merge_table_row(
       defaults,
       own,
       TableRow {
-        word: ShapeWord::OptionMembers,
-        has_word: cx.is_option_members,
+        word: ShapeWord::OptionalSet,
+        has_word: cx.is_optional_set,
         key: row.key(),
-        family: Family::OptionMembers(row),
+        family: Family::OptionalSet(row),
         enabled: spec.enabled(),
         common: spec.common(),
-        inherited: defaults.option_members().row(row).enabled(),
+        inherited: defaults.optional_set().row(row).enabled(),
         on_by_default: row.on_by_default(),
         needs_singular: false,
         has_singular: false,
@@ -1566,6 +1978,11 @@ fn merge_option_members(
     let mut merged = spec.clone();
     if let Some(enabled) = enabled {
       merged.set_enabled(enabled);
+      if enabled && merged.common().vis().is_none() {
+        if let Some(vis) = table_vis {
+          merged.common_mut().set_vis(vis.clone());
+        }
+      }
     }
     table.set_row(row, merged);
   }
@@ -1679,8 +2096,16 @@ fn merge_table_row(
       Rule::ConstTableMethod(row.word, row.key),
     ));
   }
+  let has_options = !row.common.is_empty();
+  if row.enabled == Some(false) && has_options {
+    return Err(refuse(
+      site,
+      at,
+      Rule::OptionsOnDisabledRow(row.word, row.key),
+    ));
+  }
   let field_skips = own.skips_family(row.family);
-  if field_skips && row.enabled == Some(true) {
+  if field_skips && (row.enabled == Some(true) || has_options) {
     return Err(refuse(site, at, Rule::SkipWithEntry(row.key)));
   }
   let mut enabled = if field_skips {
@@ -1695,22 +2120,31 @@ fn merge_table_row(
     row.on_by_default
   };
   if row.needs_singular && !row.has_singular {
-    if row.enabled == Some(true) {
+    if row.enabled == Some(true) || has_options {
       // The rule cannot name the table, so its site does.
       let at = EntrySite::new(row.word.word(), 0).with_option(row.key);
       return Err(refuse(site, at, Rule::AppendWithoutItem));
     }
     enabled = false;
   }
+  if !enabled && has_options {
+    return Err(refuse(
+      site,
+      at,
+      Rule::OptionsOnDisabledRow(row.word, row.key),
+    ));
+  }
   Ok(Some(enabled))
 }
 
 fn merge_variant(
   defaults: &VariantFamilies,
+  model_vis: Option<&Visibility>,
   variant: &VariantModel,
   site: &Site,
 ) -> Result<VariantModel, ModelError> {
   let own = variant.families();
+  let variant_vis = variant.method_vis();
   let skips = |family: VariantFamily| (defaults.skips_family(family), own.skips_family(family));
 
   let (type_skips, field_skips) = skips(VariantFamily::Is);
@@ -1720,6 +2154,8 @@ fn merge_variant(
     type_skips,
     field_skips,
     true,
+    variant_vis,
+    model_vis,
     site,
   )?;
   let (type_skips, field_skips) = skips(VariantFamily::Unwrap);
@@ -1729,6 +2165,8 @@ fn merge_variant(
     type_skips,
     field_skips,
     false,
+    variant_vis,
+    model_vis,
     site,
   )?;
   let (type_skips, field_skips) = skips(VariantFamily::TryUnwrap);
@@ -1738,6 +2176,8 @@ fn merge_variant(
     type_skips,
     field_skips,
     false,
+    variant_vis,
+    model_vis,
     site,
   )?;
 
@@ -1772,15 +2212,15 @@ fn needs_payload<S: FamilySpec>(
 }
 
 /// The type-level entries of a struct: at most one per family, no option that belongs to one
-/// field, no family both skipped and asked for, and switches only in `vec(...)`, `map(...)` and
-/// `members(...)`.
+/// field, no family both skipped and asked for, and switches only in `seq(...)`, `map(...)` and
+/// `set(...)`.
 fn check_type_level(defaults: &Families) -> Result<(), ModelError> {
   type_level_family(defaults.getters(), defaults.skips_family(Family::Get))?;
   type_level_family(defaults.muts(), defaults.skips_family(Family::Mut))?;
   type_level_family(defaults.refs(), defaults.skips_family(Family::Ref))?;
   type_level_family(defaults.ref_muts(), defaults.skips_family(Family::RefMut))?;
   type_level_family(defaults.intos(), defaults.skips_family(Family::Into))?;
-  type_level_family(defaults.setters(), defaults.skips_family(Family::Set))?;
+  type_level_family(defaults.setters(), defaults.skips_family(Family::Setter))?;
   type_level_family(defaults.withs(), defaults.skips_family(Family::With))?;
   type_level_family(defaults.clears(), defaults.skips_family(Family::Clear))?;
   type_level_family(defaults.updates(), defaults.skips_family(Family::Update))?;
@@ -1799,35 +2239,65 @@ fn check_type_level(defaults: &Families) -> Result<(), ModelError> {
   type_level_family(defaults.set_ifs(), defaults.skips_family(Family::SetIf))?;
   type_level_family(defaults.with_ifs(), defaults.skips_family(Family::WithIf))?;
 
-  if defaults.vec().replace() && defaults.skips_family(Family::Replace) {
+  if defaults.seq().take() == Some(true)
+    && (defaults.skips_family(Family::Take) || defaults.skips_family(Family::SeqTake))
+  {
     return Err(ModelError::new(
-      Site::item().with_entry(EntrySite::new("vec", 0).with_option("replace")),
+      Site::item().with_entry(EntrySite::new("seq", 0).with_option("take")),
+      Rule::SkipWithEntry("take"),
+    ));
+  }
+  if defaults.map().take() == Some(true)
+    && (defaults.skips_family(Family::Take) || defaults.skips_family(Family::MapTake))
+  {
+    return Err(ModelError::new(
+      Site::item().with_entry(EntrySite::new("map", 0).with_option("take")),
+      Rule::SkipWithEntry("take"),
+    ));
+  }
+  if defaults.set().take() == Some(true)
+    && (defaults.skips_family(Family::Take) || defaults.skips_family(Family::SetTake))
+  {
+    return Err(ModelError::new(
+      Site::item().with_entry(EntrySite::new("set", 0).with_option("take")),
+      Rule::SkipWithEntry("take"),
+    ));
+  }
+  if defaults.seq().replace() == Some(true)
+    && (defaults.skips_family(Family::Replace) || defaults.skips_family(Family::SeqReplace))
+  {
+    return Err(ModelError::new(
+      Site::item().with_entry(EntrySite::new("seq", 0).with_option("replace")),
       Rule::SkipWithEntry("replace"),
     ));
   }
-  if defaults.map().replace() && defaults.skips_family(Family::Replace) {
+  if defaults.map().replace() == Some(true)
+    && (defaults.skips_family(Family::Replace) || defaults.skips_family(Family::MapReplace))
+  {
     return Err(ModelError::new(
       Site::item().with_entry(EntrySite::new("map", 0).with_option("replace")),
       Rule::SkipWithEntry("replace"),
     ));
   }
-  if defaults.members().replace() && defaults.skips_family(Family::Replace) {
+  if defaults.set().replace() == Some(true)
+    && (defaults.skips_family(Family::Replace) || defaults.skips_family(Family::SetReplace))
+  {
     return Err(ModelError::new(
-      Site::item().with_entry(EntrySite::new("members", 0).with_option("replace")),
+      Site::item().with_entry(EntrySite::new("set", 0).with_option("replace")),
       Rule::SkipWithEntry("replace"),
     ));
   }
 
-  for key in VecKey::ALL {
-    let row = defaults.vec().row(key);
+  for key in SeqKey::ALL {
+    let row = defaults.seq().row(key);
     let at = EntrySite::new(key.key(), 0);
     if let Some(option) = row.common().first_set() {
       return Err(ModelError::new(
         Site::item().with_entry(at.with_option(option)),
-        Rule::VecOptionAtTypeLevel(option),
+        Rule::SeqOptionAtTypeLevel(option),
       ));
     }
-    if row.enabled() == Some(true) && defaults.skips_family(Family::Vec(key)) {
+    if row.enabled() == Some(true) && defaults.skips_family(Family::Seq(key)) {
       return Err(ModelError::new(
         Site::item().with_entry(at),
         Rule::SkipWithEntry(key.key()),
@@ -1846,45 +2316,45 @@ fn check_type_level(defaults: &Families) -> Result<(), ModelError> {
     )?;
   }
   for &row in SetRow::ALL {
-    let spec = defaults.members().row(row);
+    let spec = defaults.set().row(row);
     type_level_table_row(
       defaults,
-      ShapeWord::Members,
+      ShapeWord::Set,
       row.key(),
-      Family::Members(row),
+      Family::Set(row),
       spec.enabled(),
       spec.common(),
     )?;
   }
-  for &row in OptionVecRow::ALL {
-    let spec = defaults.option_vec().row(row);
+  for &row in OptionalSeqRow::ALL {
+    let spec = defaults.optional_seq().row(row);
     type_level_table_row(
       defaults,
-      ShapeWord::OptionVec,
+      ShapeWord::OptionalSeq,
       row.key(),
-      Family::OptionVec(row),
+      Family::OptionalSeq(row),
       spec.enabled(),
       spec.common(),
     )?;
   }
-  for &row in OptionMapRow::ALL {
-    let spec = defaults.option_map().row(row);
+  for &row in OptionalMapRow::ALL {
+    let spec = defaults.optional_map().row(row);
     type_level_table_row(
       defaults,
-      ShapeWord::OptionMap,
+      ShapeWord::OptionalMap,
       row.key(),
-      Family::OptionMap(row),
+      Family::OptionalMap(row),
       spec.enabled(),
       spec.common(),
     )?;
   }
-  for &row in OptionSetRow::ALL {
-    let spec = defaults.option_members().row(row);
+  for &row in OptionalSetRow::ALL {
+    let spec = defaults.optional_set().row(row);
     type_level_table_row(
       defaults,
-      ShapeWord::OptionMembers,
+      ShapeWord::OptionalSet,
       row.key(),
-      Family::OptionMembers(row),
+      Family::OptionalSet(row),
       spec.enabled(),
       spec.common(),
     )?;
@@ -1977,6 +2447,90 @@ pub(crate) fn is_reserved(ident: &Ident) -> bool {
     .as_bytes()
     .get(..RESERVED_PREFIX.len())
     .is_some_and(|prefix| prefix.eq_ignore_ascii_case(RESERVED_PREFIX.as_bytes()))
+}
+
+/// A path checked by [`check_path`].
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub enum PathRef<'a> {
+  /// An expression path (`init = "..."`, `default = "..."`, `fn = "..."`): no outer attributes.
+  Expr(&'a syn::ExprPath),
+  /// A module-style path (`crate = ...`, `derive(...)`): no generic arguments on any segment.
+  Module(&'a Path),
+}
+
+/// Checks a path for both the grammar and the model: expression paths carry no outer attributes,
+/// and module paths carry no generic arguments.
+#[doc(hidden)]
+pub fn check_path(path: PathRef<'_>) -> Result<(), Rule> {
+  match path {
+    PathRef::Expr(path) => {
+      if !path.attrs.is_empty() {
+        return Err(Rule::AttributedPath);
+      }
+    }
+    PathRef::Module(path) => {
+      if path.segments.iter().any(|seg| !seg.arguments.is_empty()) {
+        return Err(Rule::GenericArgsInModulePath);
+      }
+    }
+  }
+  Ok(())
+}
+
+fn check_expr_path(path: &syn::ExprPath, site: Site) -> Result<(), ModelError> {
+  check_path(PathRef::Expr(path)).map_err(|rule| ModelError::new(site, rule))
+}
+
+fn check_module_path(path: &Path, site: Site) -> Result<(), ModelError> {
+  check_path(PathRef::Module(path)).map_err(|rule| ModelError::new(site, rule))
+}
+
+fn check_callable_path(callable: &Callable, site: &Site, at: EntrySite) -> Result<(), ModelError> {
+  if let Callable::Path(path) = callable {
+    check_expr_path(path, site.clone().with_entry(at))?;
+  }
+  Ok(())
+}
+
+fn check_role_paths<S: ViewRole>(specs: &[S], site: &Site) -> Result<(), ModelError> {
+  for (index, spec) in specs.iter().enumerate() {
+    if let Some(ViewSpec::Pinned(pinned)) = spec.role_view() {
+      check_callable_path(
+        pinned.func(),
+        site,
+        EntrySite::new(S::WORD, index).with_option("fn"),
+      )?;
+    }
+  }
+  Ok(())
+}
+
+fn check_conversion_paths<S: FamilySpec>(
+  specs: &[S],
+  conversion: impl Fn(&S) -> Option<&Conversion>,
+  site: &Site,
+) -> Result<(), ModelError> {
+  for (index, spec) in specs.iter().enumerate() {
+    if let Some(Conversion::Fn(conv)) = conversion(spec) {
+      check_callable_path(
+        conv.func(),
+        site,
+        EntrySite::new(S::WORD, index).with_option("fn"),
+      )?;
+    }
+  }
+  Ok(())
+}
+
+fn check_families_paths(families: &Families, site: &Site) -> Result<(), ModelError> {
+  check_role_paths(families.getters(), site)?;
+  check_role_paths(families.muts(), site)?;
+  check_role_paths(families.refs(), site)?;
+  check_role_paths(families.ref_muts(), site)?;
+  check_conversion_paths(families.setters(), SetterSpec::conversion, site)?;
+  check_conversion_paths(families.withs(), WithSpec::conversion, site)?;
+  Ok(())
 }
 
 /// Refuses the first of `names` that begins with the reserved prefix: then no name of the user's
@@ -2461,15 +3015,22 @@ fn conversion_syntax(
       if let Some(ty) = conversion.ty() {
         push_syntax(out, site.clone().with_entry(at.with_option("type")), ty);
       }
-      push_syntax(
-        out,
-        site.clone().with_entry(at.with_option("fn")),
+      callable_syntax(
         conversion.func(),
+        site.clone().with_entry(at.with_option("fn")),
+        out,
       );
       if let Some(error) = conversion.error() {
         push_syntax(out, site.clone().with_entry(at.with_option("error")), error);
       }
     }
+  }
+}
+
+fn callable_syntax(callable: &Callable, site: Site, out: &mut Vec<CheckedSyntax>) {
+  match callable {
+    Callable::Path(path) => push_syntax(out, site, path),
+    Callable::Expr(expr) => push_syntax(out, site, expr),
   }
 }
 
@@ -2500,10 +3061,10 @@ fn roles_syntax<S: ViewRole>(specs: &[S], site: &Site, out: &mut Vec<CheckedSynt
           site.clone().with_entry(at.with_option("type")),
           pinned.ty(),
         );
-        push_syntax(
-          out,
-          site.clone().with_entry(at.with_option("fn")),
+        callable_syntax(
           pinned.func(),
+          site.clone().with_entry(at.with_option("fn")),
+          out,
         );
       }
       _ => {}
@@ -2545,9 +3106,9 @@ fn families_syntax(families: &Families, site: &Site, out: &mut Vec<CheckedSyntax
   entries_syntax(families.toggles(), site, out);
   entries_syntax(families.set_ifs(), site, out);
   entries_syntax(families.with_ifs(), site, out);
-  for key in VecKey::ALL {
+  for key in SeqKey::ALL {
     let at = EntrySite::new(key.key(), 0);
-    common_syntax(families.vec().row(key).common(), site, at, out);
+    common_syntax(families.seq().row(key).common(), site, at, out);
   }
   for &row in MapRow::ALL {
     let at = EntrySite::new(row.key(), 0);
@@ -2555,19 +3116,19 @@ fn families_syntax(families: &Families, site: &Site, out: &mut Vec<CheckedSyntax
   }
   for &row in SetRow::ALL {
     let at = EntrySite::new(row.key(), 0);
-    common_syntax(families.members().row(row).common(), site, at, out);
+    common_syntax(families.set().row(row).common(), site, at, out);
   }
-  for &row in OptionVecRow::ALL {
+  for &row in OptionalSeqRow::ALL {
     let at = EntrySite::new(row.key(), 0);
-    common_syntax(families.option_vec().row(row).common(), site, at, out);
+    common_syntax(families.optional_seq().row(row).common(), site, at, out);
   }
-  for &row in OptionMapRow::ALL {
+  for &row in OptionalMapRow::ALL {
     let at = EntrySite::new(row.key(), 0);
-    common_syntax(families.option_map().row(row).common(), site, at, out);
+    common_syntax(families.optional_map().row(row).common(), site, at, out);
   }
-  for &row in OptionSetRow::ALL {
+  for &row in OptionalSetRow::ALL {
     let at = EntrySite::new(row.key(), 0);
-    common_syntax(families.option_members().row(row).common(), site, at, out);
+    common_syntax(families.optional_set().row(row).common(), site, at, out);
   }
 }
 
@@ -2640,9 +3201,9 @@ fn family_names(families: &Families) -> Vec<(EntrySite, &Ident)> {
     .chain(entry_names(families.set_ifs()))
     .chain(entry_names(families.with_ifs()))
     .collect();
-  let rows = VecKey::ALL
+  let rows = SeqKey::ALL
     .into_iter()
-    .map(|key| (key.key(), families.vec().row(key).common()))
+    .map(|key| (key.key(), families.seq().row(key).common()))
     .chain(
       MapRow::ALL
         .iter()
@@ -2651,22 +3212,22 @@ fn family_names(families: &Families) -> Vec<(EntrySite, &Ident)> {
     .chain(
       SetRow::ALL
         .iter()
-        .map(|&row| (row.key(), families.members().row(row).common())),
+        .map(|&row| (row.key(), families.set().row(row).common())),
     )
     .chain(
-      OptionVecRow::ALL
+      OptionalSeqRow::ALL
         .iter()
-        .map(|&row| (row.key(), families.option_vec().row(row).common())),
+        .map(|&row| (row.key(), families.optional_seq().row(row).common())),
     )
     .chain(
-      OptionMapRow::ALL
+      OptionalMapRow::ALL
         .iter()
-        .map(|&row| (row.key(), families.option_map().row(row).common())),
+        .map(|&row| (row.key(), families.optional_map().row(row).common())),
     )
     .chain(
-      OptionSetRow::ALL
+      OptionalSetRow::ALL
         .iter()
-        .map(|&row| (row.key(), families.option_members().row(row).common())),
+        .map(|&row| (row.key(), families.optional_set().row(row).common())),
     );
   for (key, common) in rows {
     for (option, name) in [("name", common.name()), ("rename", common.rename())] {
@@ -2678,9 +3239,13 @@ fn family_names(families: &Families) -> Vec<(EntrySite, &Ident)> {
   names
 }
 
-/// The function and the constant generated from a field's default have one name each, and the
-/// constant is no `const fn` and takes no `bound`.
-fn check_field_default(field: &FieldModel, site: &Site) -> Result<(), ModelError> {
+/// The function and the constant generated from a field's default have one name each, the
+/// constant is no `const fn` and takes no `bound`, and the default itself needs a consumer.
+fn check_field_default(
+  field: &FieldModel,
+  site: &Site,
+  has_ctor_or_default: bool,
+) -> Result<(), ModelError> {
   let Some(default) = field.default() else {
     return Ok(());
   };
@@ -2704,6 +3269,13 @@ fn check_field_default(field: &FieldModel, site: &Site) -> Result<(), ModelError
       let at = EntrySite::new("default", 0).with_option(option);
       return Err(refuse(site, at, Rule::OptionNotAllowed(option)));
     }
+  }
+  if !has_ctor_or_default && default.func().is_none() && default.constant().is_none() {
+    return Err(refuse(
+      site,
+      EntrySite::new("default", 0),
+      Rule::UnusedFieldDefault,
+    ));
   }
   Ok(())
 }
@@ -2764,10 +3336,14 @@ fn check_default_helper_features(
 /// The entry of `field` for the constructor `ctor`: its own, or the one for every constructor.
 pub(crate) fn role_for<'a>(field: &'a FieldModel, ctor: &Ident) -> Option<&'a CtorRole> {
   let roles = field.ctor_roles();
-  let raw_ctor = ctor.unraw();
+  let ctor_key = crate::emit::names::ident_key(ctor);
   roles
     .iter()
-    .find(|role| role.ctor().is_some_and(|c| c.unraw() == raw_ctor))
+    .find(|role| {
+      role
+        .ctor()
+        .is_some_and(|c| crate::emit::names::ident_key(c) == ctor_key)
+    })
     .or_else(|| roles.iter().find(|role| role.ctor().is_none()))
 }
 
@@ -2819,36 +3395,36 @@ fn generates_any(families: &Families) -> bool {
     families.with_ifs().is_empty(),
   ];
   empty.into_iter().any(|empty| !empty)
-    || VecKey::ALL
+    || SeqKey::ALL
       .into_iter()
-      .any(|key| families.vec().row(key).enabled() == Some(true))
+      .any(|key| families.seq().row(key).enabled() == Some(true))
     || MapRow::ALL
       .iter()
       .any(|&row| families.map().row(row).enabled() == Some(true))
     || SetRow::ALL
       .iter()
-      .any(|&row| families.members().row(row).enabled() == Some(true))
-    || OptionVecRow::ALL
+      .any(|&row| families.set().row(row).enabled() == Some(true))
+    || OptionalSeqRow::ALL
       .iter()
-      .any(|&row| families.option_vec().row(row).enabled() == Some(true))
-    || OptionMapRow::ALL
+      .any(|&row| families.optional_seq().row(row).enabled() == Some(true))
+    || OptionalMapRow::ALL
       .iter()
-      .any(|&row| families.option_map().row(row).enabled() == Some(true))
-    || OptionSetRow::ALL
+      .any(|&row| families.optional_map().row(row).enabled() == Some(true))
+    || OptionalSetRow::ALL
       .iter()
-      .any(|&row| families.option_members().row(row).enabled() == Some(true))
+      .any(|&row| families.optional_set().row(row).enabled() == Some(true))
 }
 
-/// The word of the first family that a set of type-level entries asks for: an entry, or a row of
-/// a table.
-fn first_written_family(defaults: &Families) -> Option<&'static str> {
+/// The entry site and word of the first family, table switch, or skip that a set of type-level
+/// entries writes.
+fn first_written_family(defaults: &Families) -> Option<(EntrySite, &'static str)> {
   let written = [
     (!defaults.getters().is_empty(), Family::Get),
     (!defaults.muts().is_empty(), Family::Mut),
     (!defaults.refs().is_empty(), Family::Ref),
     (!defaults.ref_muts().is_empty(), Family::RefMut),
     (!defaults.intos().is_empty(), Family::Into),
-    (!defaults.setters().is_empty(), Family::Set),
+    (!defaults.setters().is_empty(), Family::Setter),
     (!defaults.withs().is_empty(), Family::With),
     (!defaults.clears().is_empty(), Family::Clear),
     (!defaults.updates().is_empty(), Family::Update),
@@ -2863,29 +3439,155 @@ fn first_written_family(defaults: &Families) -> Option<&'static str> {
   ];
   written
     .into_iter()
-    .find_map(|(written, family)| written.then_some(family.word()))
-    .or_else(|| (defaults.vec().is_written() || defaults.vec().replace()).then_some("vec"))
-    .or_else(|| (defaults.map().is_written() || defaults.map().replace()).then_some("map"))
-    .or_else(|| {
-      (defaults.members().is_written() || defaults.members().replace()).then_some("members")
+    .find_map(|(written, family)| {
+      written.then(|| {
+        let word = family.word();
+        (EntrySite::new(word, 0), word)
+      })
     })
-    .or_else(|| defaults.option_vec().is_written().then_some("option_vec"))
-    .or_else(|| defaults.option_map().is_written().then_some("option_map"))
     .or_else(|| {
       defaults
-        .option_members()
+        .seq()
         .is_written()
-        .then_some("option_members")
+        .then(|| (EntrySite::new("seq", 0), "seq"))
     })
+    .or_else(|| {
+      defaults
+        .map()
+        .is_written()
+        .then(|| (EntrySite::new("map", 0), "map"))
+    })
+    .or_else(|| {
+      defaults
+        .set()
+        .is_written()
+        .then(|| (EntrySite::new("set", 0), "set"))
+    })
+    .or_else(|| {
+      defaults
+        .optional_seq()
+        .is_written()
+        .then(|| (EntrySite::new("optional(seq)", 0), "optional(seq)"))
+    })
+    .or_else(|| {
+      defaults
+        .optional_map()
+        .is_written()
+        .then(|| (EntrySite::new("optional(map)", 0), "optional(map)"))
+    })
+    .or_else(|| {
+      defaults
+        .optional_set()
+        .is_written()
+        .then(|| (EntrySite::new("optional(set)", 0), "optional(set)"))
+    })
+    .or_else(|| {
+      defaults
+        .skip_all()
+        .then(|| (EntrySite::new("skip", 0), "skip"))
+    })
+    .or_else(|| first_skipped_family(defaults.skips()))
+}
+
+fn first_skipped_family(skips: &[Family]) -> Option<(EntrySite, &'static str)> {
+  let &first = skips.first()?;
+  let (opt, word) = if SeqKey::ALL
+    .iter()
+    .all(|&key| skips.contains(&Family::Seq(key)))
+  {
+    ("seq", "seq")
+  } else if MapRow::ALL
+    .iter()
+    .all(|&row| skips.contains(&Family::Map(row)))
+  {
+    ("map", "map")
+  } else if SetRow::ALL
+    .iter()
+    .all(|&row| skips.contains(&Family::Set(row)))
+  {
+    ("set", "set")
+  } else if OptionalSeqRow::ALL
+    .iter()
+    .all(|&row| skips.contains(&Family::OptionalSeq(row)))
+  {
+    ("optional(seq)", "optional(seq)")
+  } else if OptionalMapRow::ALL
+    .iter()
+    .all(|&row| skips.contains(&Family::OptionalMap(row)))
+  {
+    ("optional(map)", "optional(map)")
+  } else if OptionalSetRow::ALL
+    .iter()
+    .all(|&row| skips.contains(&Family::OptionalSet(row)))
+  {
+    ("optional(set)", "optional(set)")
+  } else if [
+    Family::OptionalRef,
+    Family::OptionalRefMut,
+    Family::MaybeSet,
+    Family::MaybeWith,
+  ]
+  .iter()
+  .all(|family| skips.contains(family))
+  {
+    ("optional", "optional")
+  } else {
+    match first {
+      Family::OptionalRef
+      | Family::OptionalRefMut
+      | Family::OptionalTake
+      | Family::OptionalReplace => ("optional", "optional"),
+      Family::SeqTake | Family::SeqReplace => ("seq", "seq"),
+      Family::MapTake | Family::MapReplace => ("map", "map"),
+      Family::SetTake | Family::SetReplace => ("set", "set"),
+      _ => (first.word(), first.word()),
+    }
+  };
+  Some((EntrySite::new("skip", 0).with_option(opt), word))
+}
+
+/// Whether `field` carries the shape word `word`.
+fn field_has_shape(field: &FieldModel, word: ShapeWord) -> bool {
+  match word {
+    ShapeWord::Optional => matches!(field.shape(), FieldShape::Optional(_)),
+    ShapeWord::Seq => matches!(field.shape(), FieldShape::Seq(_)),
+    ShapeWord::Map => matches!(field.shape(), FieldShape::Map(_)),
+    ShapeWord::Set => matches!(field.shape(), FieldShape::Set(_)),
+    ShapeWord::OptionalSeq => field.optional_collection() == Some(OptionalCollection::Seq),
+    ShapeWord::OptionalMap => field.optional_collection() == Some(OptionalCollection::Map),
+    ShapeWord::OptionalSet => field.optional_collection() == Some(OptionalCollection::Set),
+  }
+}
+
+/// The shape-scoped `take` skip family for a field's shape, if any.
+fn shape_take_skip(shape: &FieldShape) -> Option<Family> {
+  match shape {
+    FieldShape::Optional(_) => Some(Family::OptionalTake),
+    FieldShape::Seq(_) => Some(Family::SeqTake),
+    FieldShape::Map(_) => Some(Family::MapTake),
+    FieldShape::Set(_) => Some(Family::SetTake),
+    FieldShape::Plain => None,
+  }
+}
+
+/// The shape-scoped `replace` skip family for a field's shape, if any.
+fn shape_replace_skip(shape: &FieldShape) -> Option<Family> {
+  match shape {
+    FieldShape::Optional(_) => Some(Family::OptionalReplace),
+    FieldShape::Seq(_) => Some(Family::SeqReplace),
+    FieldShape::Map(_) => Some(Family::MapReplace),
+    FieldShape::Set(_) => Some(Family::SetReplace),
+    FieldShape::Plain => None,
+  }
 }
 
 /// The singular of a field's table, `item = …`, if the field has a table and the table one.
 fn table_singular(shape: &FieldShape) -> Option<&Ident> {
   match shape {
-    FieldShape::Vec(shape) => shape.singular(),
+    FieldShape::Seq(shape) => shape.singular(),
     FieldShape::Map(shape) => shape.singular(),
-    FieldShape::Members(shape) => shape.singular(),
-    FieldShape::Plain | FieldShape::Option(_) => None,
+    FieldShape::Set(shape) => shape.singular(),
+    FieldShape::Plain | FieldShape::Optional(_) => None,
   }
 }
 

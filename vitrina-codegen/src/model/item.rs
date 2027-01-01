@@ -45,6 +45,7 @@ pub struct StructModel {
   ident: Ident,
   generics: Generics,
   vis: Visibility,
+  method_vis: Option<Visibility>,
   crate_path: Path,
   item_attrs: Vec<Attribute>,
   derives: Vec<Path>,
@@ -66,6 +67,7 @@ impl StructModel {
       ident,
       generics: Generics::default(),
       vis: Visibility::Inherited,
+      method_vis: None,
       crate_path: default_crate_path(),
       item_attrs: Vec::new(),
       derives: Vec::new(),
@@ -86,8 +88,15 @@ impl StructModel {
     /// Every impl carries them, with their where-clause.
     ref generics: Generics, "the struct's generics" => generics_mut, set_generics, with_generics;
 
-    /// It is the default visibility of every generated method.
+    /// It is the default visibility of every generated method unless `method_vis` overrides it.
     ref vis: Visibility, "the struct's visibility" => vis_mut, set_vis, with_vis;
+
+    /// The type-level bare `vis = …`: the default visibility for every generated method of the
+    /// struct, unless a field or entry sets its own `vis`.
+    option method_vis: Visibility, "the default visibility of the struct's generated methods" =>
+      method_vis_mut, set_method_vis, with_method_vis,
+      maybe_set_method_vis, maybe_with_method_vis, clear_method_vis, without_method_vis,
+      take_method_vis;
 
     /// `crate = …`: generated code reaches the runtime through it, `::vitrina` by default.
     ref crate_path: Path, "the path of the vitrina runtime" =>
@@ -154,7 +163,7 @@ pub enum StructShape {
   /// `struct S(A, B);`. The only field of a newtype is named `inner`; with several, each field
   /// that generates anything needs a `rename`.
   Tuple,
-  /// `struct S;`, which takes only `new` and `default`.
+  /// `struct S;`, which takes only `new`, `default` and `vis`.
   Unit,
 }
 
@@ -194,6 +203,7 @@ pub struct EnumModel {
   ident: Ident,
   generics: Generics,
   vis: Visibility,
+  method_vis: Option<Visibility>,
   crate_path: Path,
   item_attrs: Vec<Attribute>,
   derives: Vec<Path>,
@@ -216,6 +226,7 @@ impl EnumModel {
       ident,
       generics: Generics::default(),
       vis: Visibility::Inherited,
+      method_vis: None,
       crate_path: default_crate_path(),
       item_attrs: Vec::new(),
       derives: Vec::new(),
@@ -237,8 +248,16 @@ impl EnumModel {
     /// Every impl carries them, with their where-clause.
     ref generics: Generics, "the enum's generics" => generics_mut, set_generics, with_generics;
 
-    /// It is the default visibility of every generated method, and of the parse error.
+    /// It is the default visibility of every generated method unless `method_vis` overrides it,
+    /// and of the parse error.
     ref vis: Visibility, "the enum's visibility" => vis_mut, set_vis, with_vis;
+
+    /// The type-level bare `vis = …`: the default visibility for every generated method of the
+    /// enum, unless a variant or entry sets its own `vis`.
+    option method_vis: Visibility, "the default visibility of the enum's generated methods" =>
+      method_vis_mut, set_method_vis, with_method_vis,
+      maybe_set_method_vis, maybe_with_method_vis, clear_method_vis, without_method_vis,
+      take_method_vis;
 
     /// `crate = …`: generated code reaches the runtime through it, `::vitrina` by default.
     ref crate_path: Path, "the path of the vitrina runtime" =>

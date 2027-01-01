@@ -51,9 +51,9 @@ impl FieldDefault {
 pub enum DefaultSource {
   /// `default`: `Default::default()`.
   Default,
-  /// `default = path` or `default(path = …)`: the function `path()`.
+  /// `default = "path"` or `default(value = "path")`: calls `path()`.
   Path(ExprPath),
-  /// `default(value = expr)`: the expression.
+  /// `default = expr` or `default(value = expr)`: the expression.
   Value(Expr),
 }
 

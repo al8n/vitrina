@@ -187,7 +187,7 @@ impl VariantSite {
 /// One attribute entry: its word, its position among the entries of that word, and the option
 /// in it that breaks the rule.
 ///
-/// The word is the attribute's own, such as `set`, `vec` or `new`; a row of the `vec` table is
+/// The word is the attribute's own, such as `setter`, `seq` or `new`; a row of the `seq` table is
 /// named by its key, such as `push`. The position counts the entries of that word on the item,
 /// field or variant, from 0, in the order the model holds them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -241,6 +241,8 @@ pub enum Rule {
   // ---- words and levels ----
   /// A word the attribute does not know (grammar).
   UnknownWord(String),
+  /// A 0.1 word that was renamed in 0.2 (grammar): `(old, new)`.
+  RenamedWord(&'static str, &'static str),
   /// An option given twice in one entry or across merged unnamed entries.
   DuplicateOption(&'static str),
   /// `name` and `rename` are both set on one entry.
@@ -288,58 +290,64 @@ pub enum Rule {
   ConstOnBareGeneric,
   /// A getter with `fn` and no `type` (grammar).
   FnWithoutType,
-  /// A view marked as reading inside the `Option` on a field without the `option` word.
-  InsideOptionWithoutOption,
+  /// A view marked as reading inside the `Option` on a field without the `optional` word.
+  InsideOptionalWithoutOptional,
 
   // ---- setters and the other mutators ----
   /// `const` with `into` or `try_into`.
   ConstWithInto,
-  /// `try` on `set` or `with` without `error = E`.
+  /// `try` on `setter` or `with` without `error = E`.
   TryWithoutError,
   /// `error = E` without `try` or `try_into`.
   ErrorWithoutTry,
-  /// `type` on `set` or `with` without `fn` (grammar).
+  /// `type` on `setter` or `with` without `fn` (grammar).
   TypeWithoutFn,
   /// `update(const)`.
   ConstUpdate,
-  /// `clear(const)` or `without(const)` on a field without the `option` word.
+  /// `clear(const)` or `without(const)` on a field without the `optional` word.
   ConstClear(&'static str),
   /// `take(const)`.
   ConstTake,
 
   // ---- the shape words ----
-  /// `option` and `vec` on one field (grammar).
-  OptionWithVec,
-  /// A family that needs the `option` word, on a field without it.
-  NeedsOption(&'static str),
-  /// The `Some` wrapping on a field without the `option` word.
-  WrapWithoutOption,
-  /// A row of the `vec` table on a field without the `vec` word.
-  NeedsVec(&'static str),
-  /// A key that the `vec` table does not have (grammar).
-  UnknownVecKey(String),
-  /// An option of `vec(...)` at type level, which takes switches only; `item` among them.
-  VecOptionAtTypeLevel(&'static str),
-  /// `const` on a row of the `vec` table.
-  ConstVecMethod(&'static str),
-  /// The append builder on a field whose table has no `item`: `vec`, `map` or `members`. On a
-  /// `map` or `members` field the site's entry is the word, with the option `with`.
+  /// `optional` and `seq` on one field.
+  OptionalWithSeq,
+  /// A family that needs the `optional` word, on a field without it.
+  NeedsOptional(&'static str),
+  /// The `Some` wrapping on a field without the `optional` word.
+  WrapWithoutOptional,
+  /// A row of the `seq` table on a field without the `seq` word.
+  NeedsSeq(&'static str),
+  /// A key that the `seq` table does not have (grammar).
+  UnknownSeqKey(String),
+  /// An option of `seq(...)` at type level, which takes switches only; `item` among them.
+  SeqOptionAtTypeLevel(&'static str),
+  /// `const` on a row of the `seq` table.
+  ConstSeqMethod(&'static str),
+  /// The append builder on a field whose table has no `item`: `seq`, `map` or `set`. On a `map` or
+  /// `set` field the site's entry is the word, with the option `with`.
   AppendWithoutItem,
-  /// Two shape words on one field, other than `option` with `vec`, which is
-  /// [`OptionWithVec`](Rule::OptionWithVec) (grammar): a field has one shape.
+  /// Two shape words on one field, other than `optional` with `seq`, which is
+  /// [`OptionalWithSeq`](Rule::OptionalWithSeq): a field has one shape.
   TwoShapeWords(ShapeWord, ShapeWord),
-  /// A row of the `map` or `members` table, named by its key, on a field without that word.
+  /// A row of the `map`, `set`, `optional(seq)`, `optional(map)` or `optional(set)` table, named
+  /// by its key, on a field without that word.
   NeedsShape(ShapeWord, &'static str),
-  /// A key that the `map` or `members` table does not have (grammar).
+  /// A shape word in `skip(...)` that does not match the field's shape, or a type-level
+  /// shape-scoped or bare-word `skip(...)` that fits no field on the struct.
+  SkipNeedsShape(ShapeWord),
+  /// A key that the `map`, `set` or optional-collection table does not have (grammar).
   UnknownTableKey(ShapeWord, String),
-  /// An option of `map(...)` or `members(...)` at type level, which takes switches only; `item`
-  /// among them.
+  /// An option of `map(...)`, `set(...)` or an optional-collection table at type level, which
+  /// takes switches only; `item` among them.
   TableOptionAtTypeLevel(ShapeWord, &'static str),
-  /// `const` on a row of the `map` or `members` table.
+  /// `const` on a row of the `map`, `set` or optional-collection table.
   ConstTableMethod(ShapeWord, &'static str),
-  /// A stated key, value or member of a `map` or `members` field, named by its option, that
-  /// elides a lifetime, as `&str` and `'_` do, where a row names it: the row binds it in a
-  /// where-clause, which cannot elide one (E0637).
+  /// Method options on a table row that is disabled or not turned on.
+  OptionsOnDisabledRow(ShapeWord, &'static str),
+  /// A stated key, value or member of a `map` or `set` field, named by its option, that elides a
+  /// lifetime, as `&str` and `'_` do, where a row names it: the row binds it in a where-clause,
+  /// which cannot elide one (E0637).
   ElidedLifetimeInStatedType(ShapeWord, &'static str),
   /// A stated key, value or member contains an explicit nonempty `for<…>` binder.
   ExplicitBinderInShape(ShapeWord, &'static str),
@@ -364,6 +372,9 @@ pub enum Rule {
   TryIntoInCtorRole,
   /// `init` combined with `arg` or a parameter conversion in one constructor entry.
   InitWithParam(&'static str),
+  /// `init`, `arg`, or a parameter conversion in a field's constructor entry that applies to no
+  /// constructor.
+  CtorRoleWithoutCtor(&'static str),
   /// `default(new = …)` that names a constructor with parameters.
   DelegateToCtorWithParams(Ident),
   /// `default(new = …)`, or an automatic `default` beside a `new` that takes no parameter, that
@@ -372,6 +383,9 @@ pub enum Rule {
   /// An automatic `default` with no `new` that takes no parameter builds field by field from the
   /// declared defaults, and this field has none.
   FieldWithoutDefault,
+  /// A field's `default` with no consumer: no constructor, no generated `Default` implementation,
+  /// no default function (`fn`), and no default constant (`const`).
+  UnusedFieldDefault,
   /// An automatic `default` beside this `new`, which takes a `cfg`-gated field as a parameter in
   /// some configurations only. `Default`'s source would change with the configuration.
   AutoDefaultBesideGatedParam(Ident),
@@ -436,12 +450,18 @@ pub enum Rule {
   /// literal, and the suffix would be dropped. The suffix is an identifier with the literal's
   /// span.
   LiteralSuffix(Ident),
+  /// A path value carrying outer attributes (`DefaultSource::Path`, `Init::Path`,
+  /// `Callable::Path`).
+  AttributedPath,
+  /// A module-style path carrying generic arguments (`crate = ...` or `derive(...)`).
+  GenericArgsInModulePath,
 }
 
 impl fmt::Display for Rule {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
-      Self::UnknownWord(word) => write!(f, "`{word}` is not a vitrina word"),
+      Self::UnknownWord(word) => write!(f, "`{word}` is not a known word"),
+      Self::RenamedWord(old, new) => write!(f, "`{old}` was renamed to `{new}`"),
       Self::DuplicateOption(option) => write!(f, "`{option}` is given twice in one entry"),
       Self::NameAndRename => f.write_str("`name` and `rename` cannot both be set in one entry"),
       Self::NotAtTypeLevel(option) => write!(
@@ -459,10 +479,11 @@ impl fmt::Display for Rule {
          one entry, and each extra method takes a `name`"
       ),
       Self::WrongItemKind(word) => write!(f, "`{word}` does not apply to this kind of item"),
-      Self::Union => f.write_str("vitrina generates for structs and enums, not for unions"),
+      Self::Union => f.write_str("only structs and enums are supported, not unions"),
       Self::FamilyOnUnitStruct(word) => write!(
         f,
-        "a unit struct has no fields for `{word}` to act on: it takes only `new` and `default`"
+        "a unit struct has no fields for `{word}` to act on: it takes only `new`, `default` and \
+         `vis`"
       ),
       Self::TupleFieldNeedsRename => f.write_str(
         "a field of a tuple struct with several fields needs `rename = ...` to name its methods",
@@ -482,12 +503,11 @@ impl fmt::Display for Rule {
       ),
       Self::ReservedName(name) => write!(
         f,
-        "`{name}` begins with `__vitrina`, which vitrina reserves for the names it generates: \
-         choose another name"
+        "`{name}` begins with the reserved prefix `__vitrina`: choose another name"
       ),
       Self::ParamNamedLikeItem(name) => write!(
         f,
-        "the generic parameter `{name}` has the item's name, so in each impl vitrina writes, \
+        "the generic parameter `{name}` has the item's name, so in each generated impl, \
          `impl<{name}> {name}<{name}>`, it would hide the item: rename the parameter"
       ),
       Self::ConstOnBareGeneric => f.write_str(
@@ -495,81 +515,99 @@ impl fmt::Display for Rule {
          `const = false` on this field",
       ),
       Self::FnWithoutType => f.write_str("a getter's `fn` needs `type`, the type it returns"),
-      Self::InsideOptionWithoutOption => {
-        f.write_str("a view that reads inside the `Option` needs the `option` word on the field")
+      Self::InsideOptionalWithoutOptional => {
+        f.write_str("a view that reads inside the `Option` needs the `optional` word on the field")
       }
       Self::ConstWithInto => f.write_str(
         "`into` and `try_into` call a trait method, which a `const fn` cannot: write \
          `const = false`",
       ),
-      Self::TryWithoutError => {
-        f.write_str("`try` on `set` or `with` needs `error = E`, the error type the method returns")
-      }
+      Self::TryWithoutError => f.write_str(
+        "`try` on `setter` or `with` needs `error = E`, the error type the method returns",
+      ),
       Self::ErrorWithoutTry => f.write_str("`error` needs `try` or `try_into`"),
       Self::TypeWithoutFn => {
-        f.write_str("`type` on `set` or `with` needs `fn`, the function that converts it")
+        f.write_str("`type` on `setter` or `with` needs `fn`, the function that converts it")
       }
       Self::ConstUpdate => {
         f.write_str("`update` calls a closure, which a `const fn` cannot: remove `const`")
       }
       Self::ConstClear(word) => write!(
         f,
-        "`{word}` is const only on an `option` field: elsewhere it assigns \
+        "`{word}` is const only on an `optional` field: elsewhere it assigns \
          `Default::default()` or truncates a list, which a `const fn` cannot"
       ),
       Self::ConstTake => {
         f.write_str("`take` calls `core::mem::take`, which a `const fn` cannot: remove `const`")
       }
-      Self::OptionWithVec => f.write_str(
-        "`option` and `vec` on one field: a nullable list is `option`-shaped, and its elements \
-         are reached through `x_ref_mut()` or `update`",
+      Self::OptionalWithSeq => f.write_str(
+        "`optional` and `seq` on one field: a field has one shape; for an `Option` of a list, \
+         write `seq` alone (or with `optional(seq)`)",
       ),
-      Self::NeedsOption(word) => write!(f, "`{word}` needs the `option` word on the field"),
-      Self::WrapWithoutOption => {
-        f.write_str("wrapping the value in `Some` needs the `option` word on the field")
+      Self::NeedsOptional(word) => write!(f, "`{word}` needs the `optional` word on the field"),
+      Self::WrapWithoutOptional => {
+        f.write_str("wrapping the value in `Some` needs the `optional` word on the field")
       }
-      Self::NeedsVec(key) => write!(f, "`{key}` is a `vec` method: write `vec` on the field"),
-      Self::UnknownVecKey(key) => write!(
+      Self::NeedsSeq(key) => write!(f, "`{key}` is a `seq` method: write `seq` on the field"),
+      Self::UnknownSeqKey(key) => write!(
         f,
-        "`{key}` is not a `vec` key; the keys are `len`, `is_empty`, `at`, `at_mut`, \
+        "`{key}` is not a `seq` key; the keys are `len`, `is_empty`, `at`, `at_mut`, \
          `contains`, `iter`, `iter_mut`, `push`, `with`, `extend`, `insert`, `remove`, `pop`, \
-         `retain`, `truncate` and `take`"
+         `retain`, `truncate`, `take` and `replace`"
       ),
-      Self::VecOptionAtTypeLevel(option) => write!(
+      Self::SeqOptionAtTypeLevel(option) => write!(
         f,
-        "at type level `vec(...)` takes switches only, such as `len` or `remove = false`: \
+        "at type level `seq(...)` takes switches only, such as `len` or `remove = false`: \
          `{option}` belongs on a field"
       ),
-      Self::ConstVecMethod(key) => write!(
+      Self::ConstSeqMethod(key) => write!(
         f,
-        "the `vec` methods are never const, and `{key}` asks for `const`: the const reads are \
+        "the `seq` methods are never const, and `{key}` asks for `const`: the const reads are \
          `x()` and `x_mut()`"
       ),
       Self::AppendWithoutItem => f.write_str(
         "the append builder `with_<item>` needs a singular name: write `item = ...` in the \
-         field's table, as `vec(item = ...)`, `map(item = ...)` or `members(item = ...)`",
+         field's table, as `seq(item = ...)`, `map(item = ...)` or `set(item = ...)`",
       ),
       Self::TwoShapeWords(first, second) => {
         if matches!(
           first,
-          ShapeWord::OptionVec | ShapeWord::OptionMap | ShapeWord::OptionMembers
+          ShapeWord::OptionalSeq | ShapeWord::OptionalMap | ShapeWord::OptionalSet
         ) || matches!(
           second,
-          ShapeWord::OptionVec | ShapeWord::OptionMap | ShapeWord::OptionMembers
+          ShapeWord::OptionalSeq | ShapeWord::OptionalMap | ShapeWord::OptionalSet
         ) {
           write!(
             f,
             "`{}` and `{}` on one field: an optional-collection table combines only with its \
-             matching collection shape (`vec` with `option_vec`, `map` with `option_map`, \
-             `members` with `option_members`) or `option`",
+             matching collection shape (`seq` with `optional(seq)`, `map` with `optional(map)`, \
+             `set` with `optional(set)`) or `optional`",
+            first.word(),
+            second.word()
+          )
+        } else if let Some((kind, shape, opt)) = match (first, second) {
+          (ShapeWord::Optional, ShapeWord::Seq) | (ShapeWord::Seq, ShapeWord::Optional) => {
+            Some(("list", "seq", "optional(seq)"))
+          }
+          (ShapeWord::Optional, ShapeWord::Map) | (ShapeWord::Map, ShapeWord::Optional) => {
+            Some(("map", "map", "optional(map)"))
+          }
+          (ShapeWord::Optional, ShapeWord::Set) | (ShapeWord::Set, ShapeWord::Optional) => {
+            Some(("set", "set", "optional(set)"))
+          }
+          _ => None,
+        } {
+          write!(
+            f,
+            "`{}` and `{}` on one field: a field has one shape; for an `Option` of a {kind}, \
+             write `{shape}` alone (or with `{opt}`)",
             first.word(),
             second.word()
           )
         } else {
           write!(
             f,
-            "`{}` and `{}` on one field: a field has one shape, and a nullable map or set takes \
-             `option` alone",
+            "`{}` and `{}` on one field: a field has one shape",
             first.word(),
             second.word()
           )
@@ -582,21 +620,64 @@ impl fmt::Display for Rule {
           "`{row}` is a row of the `{word}` table: write `{word}` on the field"
         )
       }
+      Self::SkipNeedsShape(ShapeWord::Set) => f.write_str(
+        "`skip(set)` applies only to a `set` field: to leave `set_x` out, write `skip(setter)`",
+      ),
+      Self::SkipNeedsShape(word) => {
+        let article = match word {
+          ShapeWord::Optional
+          | ShapeWord::OptionalSeq
+          | ShapeWord::OptionalMap
+          | ShapeWord::OptionalSet => "an",
+          ShapeWord::Seq | ShapeWord::Map | ShapeWord::Set => "a",
+        };
+        write!(
+          f,
+          "`skip({})` applies only to {article} `{}` field",
+          word.word(),
+          word.word()
+        )
+      }
       Self::UnknownTableKey(word, key) => {
-        write!(f, "`{key}` is not a key of `{}(...)`", word.word())
+        if *word == ShapeWord::Set
+          && matches!(
+            key.as_str(),
+            "into"
+              | "try_into"
+              | "fn"
+              | "type"
+              | "try"
+              | "error"
+              | "const"
+              | "vis"
+              | "name"
+              | "rename"
+              | "doc"
+              | "attrs"
+              | "bound"
+          )
+        {
+          write!(
+            f,
+            "`{key}` is not a key of `{}`; to generate `set_x`, write `setter(...)`",
+            word.table_spelling()
+          )
+        } else {
+          write!(f, "`{key}` is not a key of `{}`", word.table_spelling())
+        }
       }
       Self::TableOptionAtTypeLevel(word, option) => {
         let example = match word {
-          ShapeWord::OptionVec | ShapeWord::OptionMap | ShapeWord::OptionMembers => {
+          ShapeWord::OptionalSeq | ShapeWord::OptionalMap | ShapeWord::OptionalSet => {
             "`map = false` or `set_none`"
           }
           _ => "`len` or `remove = false`",
         };
         write!(
           f,
-          "at type level `{}(...)` takes switches only, such as {example}: `{option}` belongs on \
-           a field",
-          word.word()
+          "at type level `{}` takes switches only, such as {example}: `{option}` belongs on a \
+           field",
+          word.table_spelling()
         )
       }
       Self::ConstTableMethod(word, key) => write!(
@@ -604,6 +685,12 @@ impl fmt::Display for Rule {
         "the `{}` methods are never const, and `{key}` asks for `const`: the const reads are \
          `x()` and `x_mut()`",
         word.word()
+      ),
+      Self::OptionsOnDisabledRow(word, key) => write!(
+        f,
+        "row `{key}` of `{}` carries options but is not enabled: enable the row or remove its \
+         options",
+        word.table_spelling()
       ),
       Self::CrossedProjection(option) => {
         let other = if *option == "key" { "Value" } else { "Key" };
@@ -653,6 +740,11 @@ impl fmt::Display for Rule {
         "`init` cannot be combined with `{option}`: a field with `init` is not a constructor \
          parameter"
       ),
+      Self::CtorRoleWithoutCtor(option) => write!(
+        f,
+        "`{option}` in a field's constructor entry applies to no constructor: declare `new` or \
+         `try_new` on the struct, or remove the entry"
+      ),
       Self::DelegateToCtorWithParams(name) => write!(
         f,
         "`default` delegates to `{name}`, which takes parameters: write `default(fields)`"
@@ -671,6 +763,10 @@ impl fmt::Display for Rule {
         "`default` builds field by field, since no `new` takes zero parameters, and this field \
          has no `default`: declare one, or write `default(fields)`, which gives it \
          `Default::default()`",
+      ),
+      Self::UnusedFieldDefault => f.write_str(
+        "this field's `default` is not used by any generated item: declare `new` or `default` on \
+         the struct, or add `fn` or `const` to the field's `default(...)`",
       ),
       Self::DuplicateArg(name) => write!(
         f,
@@ -767,6 +863,10 @@ impl fmt::Display for Rule {
         "this string literal ends in the suffix `{suffix}`, which would be dropped: a comma is \
          missing before it"
       ),
+      Self::AttributedPath => f.write_str("attributes are not allowed on a path value"),
+      Self::GenericArgsInModulePath => {
+        f.write_str("generic arguments are not allowed in a module path")
+      }
     }
   }
 }

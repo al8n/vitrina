@@ -1,9 +1,119 @@
 //! One spec type per method family of a field, and what the specs of the view roles and of the
 //! setters carry: the view and the conversion.
 
-use syn::{ExprPath, Type};
+use proc_macro2::{Span, TokenStream};
+use quote::{ToTokens, quote, quote_spanned};
+use syn::{Expr, ExprPath, Path, Type, spanned::Spanned};
 
 use super::{CommonOptions, Family};
+
+/// A callable given to `fn = …`: a function path written in quotes, or a callable expression such
+/// as a closure or bare path.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Callable {
+  /// `fn = "path::to::f"`: a function path written in quotes.
+  Path(ExprPath),
+  /// `fn = |v: &String| v.len()` or `fn = String::len`: a callable expression.
+  Expr(Expr),
+}
+
+impl From<ExprPath> for Callable {
+  fn from(path: ExprPath) -> Self {
+    Self::Path(path)
+  }
+}
+
+impl From<Expr> for Callable {
+  fn from(expr: Expr) -> Self {
+    Self::Expr(expr)
+  }
+}
+
+impl Callable {
+  /// Returns the inner path when this callable is a plain path without outer attributes: either
+  /// `Callable::Path` or `Callable::Expr(Expr::Path(_))` (unwrapping attribute-free `macro_rules!`
+  /// groups).
+  pub(crate) fn plain_path(&self) -> Option<&ExprPath> {
+    match self {
+      Self::Path(path) if path.attrs.is_empty() => Some(path),
+      Self::Expr(expr) => {
+        let mut inner = expr;
+        while let Expr::Group(group) = inner {
+          if !group.attrs.is_empty() {
+            break;
+          }
+          inner = &group.expr;
+        }
+        match inner {
+          Expr::Path(path) if path.attrs.is_empty() => Some(path),
+          _ => None,
+        }
+      }
+      _ => None,
+    }
+  }
+
+  /// Returns whether this callable is a literal closure expression (unwrapping attribute-free
+  /// groups and parentheses).
+  pub(crate) fn is_closure(&self) -> bool {
+    let Self::Expr(expr) = self else {
+      return false;
+    };
+    let mut inner = expr;
+    loop {
+      match inner {
+        Expr::Group(group) if group.attrs.is_empty() => inner = &group.expr,
+        Expr::Paren(paren) if paren.attrs.is_empty() => inner = &paren.expr,
+        _ => break,
+      }
+    }
+    matches!(inner, Expr::Closure(_))
+  }
+
+  /// Returns the tokens representing this callable as an expression.
+  pub(crate) fn inline_callee_tokens(&self) -> TokenStream {
+    match self {
+      Self::Path(path) => path.to_token_stream(),
+      Self::Expr(expr) => expr.to_token_stream(),
+    }
+  }
+
+  /// Returns the span of this callable.
+  pub(crate) fn span(&self) -> Span {
+    match self {
+      Self::Path(path) => path.span(),
+      Self::Expr(expr) => expr.span(),
+    }
+  }
+
+  /// Emits a call to this callable with `arg`.
+  ///
+  /// Plain paths call directly (`path(arg)`). Literal closures outside `const` contexts route
+  /// through `<crate>::__private::apply` so closures returning a borrow of their argument compile
+  /// cleanly. Every other callable expression — including `Deref`-callable wrappers, callable
+  /// fields such as `self.convert`, and `const`-context closures — is called in place as
+  /// `(expr)(arg)`, preserving ordinary Rust call and borrow semantics.
+  pub(crate) fn emit_call(
+    &self,
+    crate_path: &Path,
+    arg: TokenStream,
+    constness: bool,
+  ) -> TokenStream {
+    if let Some(path) = self.plain_path() {
+      return quote!(#path(#arg));
+    }
+    let tokens = self.inline_callee_tokens();
+    let span = self.span();
+    if !constness && self.is_closure() {
+      quote_spanned!(span => #crate_path::__private::apply(#tokens, #arg))
+    } else if matches!(self, Self::Expr(Expr::Paren(_))) {
+      quote_spanned!(span => #tokens(#arg))
+    } else {
+      quote_spanned!(span => (#tokens)(#arg))
+    }
+  }
+}
 
 /// How a view role reads the field: `by = …`, or a pinned type and function.
 ///
@@ -11,6 +121,10 @@ use super::{CommonOptions, Family};
 /// `ref_mut` (`x_ref_mut()`). An entry that sets it replaces the inherited one as a whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
+#[allow(
+  clippy::large_enum_variant,
+  reason = "boxing `PinnedView` would change the public variant and add an allocation"
+)]
 pub enum ViewSpec {
   /// Through the view traits, `by = view`: `View<'_, T>` from `Viewable` for `x()`, and the
   /// matching role of `ViewableMut` for the others; under `const`, through `ConstViewable`'s
@@ -35,17 +149,17 @@ pub enum ViewSpec {
 ///
 /// `func` takes the storage, `&F` for a read role and `&mut F` for a write role. Marked as
 /// reading inside the `Option`, it takes the inner value instead, and the emitter writes the
-/// `match` (`Option::as_deref` is not `const`); the mark needs the `option` word on the field.
+/// `match` (`Option::as_deref` is not `const`); the mark needs the `optional` word on the field.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PinnedView {
   ty: Type,
-  func: ExprPath,
+  func: Callable,
   inside_option: bool,
 }
 
 impl PinnedView {
   /// Creates the pin of `func`, returning `ty`, applied to the storage.
-  pub const fn new(ty: Type, func: ExprPath) -> Self {
+  pub const fn new(ty: Type, func: Callable) -> Self {
     Self {
       ty,
       func,
@@ -58,8 +172,8 @@ impl PinnedView {
     /// `Option` by the emitter.
     ref ty: Type, "the type the view returns" => ty_mut, set_ty, with_ty;
 
-    /// A path such as `String::as_str`, `<[u8]>::len` or `<T as Trait>::f`.
-    ref func: ExprPath, "the function that takes the field and returns the view" =>
+    /// A path such as `"String::as_str"` or a callable expression such as `|s: &String| s.as_str()`.
+    ref func: Callable, "the function that takes the field and returns the view" =>
       func_mut, set_func, with_func;
 
     /// The function then takes the value inside the `Option`, and the view of `None` is
@@ -69,9 +183,9 @@ impl PinnedView {
   }
 }
 
-/// How `set` and `with` turn their parameter into the value they store.
+/// How `setter` and `with` turn their parameter into the value they store.
 ///
-/// Under the `option` word every conversion produces the inner value, and the emitter wraps it
+/// Under the `optional` word every conversion produces the inner value, and the emitter wraps it
 /// in `Some`; the wrapping is a flag of the spec, beside the conversion. An entry that sets the
 /// conversion replaces the inherited one as a whole.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -137,19 +251,19 @@ impl Default for TryIntoConversion {
 
 /// `fn = f`: the parameter is converted by a function.
 ///
-/// On `set` and `with`, `try` needs `error = E`. In a constructor entry `try` stays bare, and the
+/// On `setter` and `with`, `try` needs `error = E`. In a constructor entry `try` stays bare, and the
 /// constructor's error applies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FnConversion {
   ty: Option<Type>,
-  func: ExprPath,
+  func: Callable,
   fallible: bool,
   error: Option<Type>,
 }
 
 impl FnConversion {
   /// Creates the conversion by `func`, whose parameter is the field's type.
-  pub const fn new(func: ExprPath) -> Self {
+  pub const fn new(func: Callable) -> Self {
     Self {
       ty: None,
       func,
@@ -159,21 +273,21 @@ impl FnConversion {
   }
 
   accessors! {
-    /// `type = A`. Without it the parameter is the field's type, or under the `option` word the
+    /// `type = A`. Without it the parameter is the field's type, or under the `optional` word the
     /// inner type.
     option ty: Type, "the type of the parameter" =>
       ty_mut, set_ty, with_ty,
       maybe_set_ty, maybe_with_ty, clear_ty, without_ty, take_ty;
 
     /// It takes the parameter and returns the value to store, or with `try` a `Result` of it.
-    ref func: ExprPath, "the conversion function" => func_mut, set_func, with_func;
+    ref func: Callable, "the conversion function" => func_mut, set_func, with_func;
 
     /// `try`: the function returns a `Result`, and so does the method.
     copy fallible: bool, "whether the function can fail" =>
       fallible_mut, set_fallible, with_fallible;
 
-    /// `error = E`: the error type that `set` and `with` return, into which the function's error
-    /// converts through `From`.
+    /// `error = E`: the error type that `setter` and `with` return, into which the function's
+    /// error converts through `From`.
     option error: Type, "the error type the method returns" =>
       error_mut, set_error, with_error,
       maybe_set_error, maybe_with_error, clear_error, without_error, take_error;
@@ -364,7 +478,7 @@ role_spec! {
 role_spec! {
   /// An entry of `ref`: the storage, read, `fn x_ref(&self)`.
   ///
-  /// Under the `option` word it is on, and is `Option<&Inner<F>>` through `Option::as_ref`,
+  /// Under the `optional` word it is on, and is `Option<&Inner<F>>` through `Option::as_ref`,
   /// `const` for every inner type.
   RefSpec, Family::Ref.word()
 }
@@ -372,8 +486,8 @@ role_spec! {
 role_spec! {
   /// An entry of `ref_mut`: the storage, written, `fn x_ref_mut(&mut self)`.
   ///
-  /// Under the `option` word it is on, and is `Option<&mut Inner<F>>` through `Option::as_mut`,
-  /// `const` for every inner type.
+  /// Under the `optional` word it stays opt-in; when requested, it is `Option<&mut Inner<F>>`
+  /// through `Option::as_mut`, `const` for every inner type.
   RefMutSpec, Family::RefMut.word()
 }
 
@@ -382,7 +496,7 @@ common_spec! {
   IntoSpec, Family::Into.word()
 }
 
-/// An entry of `set`: `fn set_x(&mut self, v) -> &mut Self`.
+/// An entry of `setter`: `fn set_x(&mut self, v) -> &mut Self`.
 ///
 /// With a fallible conversion it returns `Result<&mut Self, E>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -412,7 +526,7 @@ impl SetterSpec {
       maybe_set_conversion, maybe_with_conversion, clear_conversion, without_conversion,
       take_conversion;
 
-    /// `None` follows the field's shape: the value is wrapped under the `option` word and not
+    /// `None` follows the field's shape: the value is wrapped under the `optional` word and not
     /// otherwise. Wrapping needs the word.
     option_copy wrap_some: bool, "whether the converted value is wrapped in `Some`" =>
       wrap_some_mut, set_wrap_some, with_wrap_some,
@@ -428,7 +542,7 @@ impl Default for SetterSpec {
 }
 
 impl FamilySpec for SetterSpec {
-  const WORD: &'static str = Family::Set.word();
+  const WORD: &'static str = Family::Setter.word();
 
   fn fresh() -> Self {
     Self::new()
@@ -495,7 +609,7 @@ impl WithSpec {
       maybe_set_conversion, maybe_with_conversion, clear_conversion, without_conversion,
       take_conversion;
 
-    /// `None` follows the field's shape: the value is wrapped under the `option` word and not
+    /// `None` follows the field's shape: the value is wrapped under the `optional` word and not
     /// otherwise. Wrapping needs the word.
     option_copy wrap_some: bool, "whether the converted value is wrapped in `Some`" =>
       wrap_some_mut, set_wrap_some, with_wrap_some,
@@ -558,7 +672,7 @@ fn conversion_type_level_refusal(conversion: Option<&Conversion>) -> Option<&'st
   }
 }
 
-/// Folds the family-specific options of a later unnamed `set` or `with` entry into an earlier one.
+/// Folds the family-specific options of a later unnamed `setter` or `with` entry into an earlier one.
 fn merge_setter_unnamed(
   conversion: &mut Option<Conversion>,
   wrap_some: &mut Option<bool>,
@@ -578,7 +692,7 @@ fn merge_setter_unnamed(
   }
   if later_wrap_some.is_some() {
     if wrap_some.is_some() {
-      return Err("option");
+      return Err("optional");
     }
     *wrap_some = later_wrap_some;
   }
@@ -588,8 +702,8 @@ fn merge_setter_unnamed(
 common_spec! {
   /// An entry of `clear`: `fn clear_x(&mut self) -> &mut Self`.
   ///
-  /// Under the `option` word it assigns `None`, `const` where the old value has no drop glue;
-  /// under `vec` it truncates the list to length 0; otherwise it assigns `Default::default()`,
+  /// Under the `optional` word it assigns `None`, `const` where the old value has no drop glue;
+  /// under `seq` it truncates the list to length 0; otherwise it assigns `Default::default()`,
   /// never `const`.
   ClearSpec, Family::Clear.word()
 }
@@ -601,13 +715,13 @@ common_spec! {
 
 common_spec! {
   /// An entry of `maybe_set`: `fn maybe_set_x(&mut self, v: Option<Inner<F>>) -> &mut Self`, which
-  /// assigns exactly, `None` included. It needs the `option` word.
+  /// assigns exactly, `None` included. It needs the `optional` word.
   MaybeSetSpec, Family::MaybeSet.word()
 }
 
 common_spec! {
   /// An entry of `maybe_with`: `fn maybe_with_x(self, v: Option<Inner<F>>) -> Self`. It needs the
-  /// `option` word.
+  /// `optional` word.
   MaybeWithSpec, Family::MaybeWith.word()
 }
 
@@ -619,7 +733,7 @@ common_spec! {
 
 common_spec! {
   /// An entry of `take`: `fn take_x(&mut self) -> F`, through `core::mem::take`, for any field
-  /// whose type is `Default`. Never `const`; the `vec`, `map` and `members` words switch it on.
+  /// whose type is `Default`. Never `const`; the `seq`, `map` and `set` words switch it on.
   /// Borrows the field by mutable reference, so rustc refuses it on a `#[repr(packed)]` struct
   /// (E0793).
   TakeSpec, Family::Take.word()

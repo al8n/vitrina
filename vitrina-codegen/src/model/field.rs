@@ -1,13 +1,13 @@
 //! The field model, its shape, and the families of methods a field or a type asks for.
 
 use proc_macro2::Ident;
-use syn::{Attribute, Generics, Type, WherePredicate};
+use syn::{Attribute, Generics, Type, Visibility, WherePredicate};
 
 use super::{
   ClearSpec, CtorRole, Family, FieldDefault, GetterSpec, IntoSpec, MapTable, MaybeSetSpec,
-  MaybeWithSpec, MutSpec, OptionCollection, OptionMapTable, OptionSetTable, OptionVecTable,
-  RefMutSpec, RefSpec, ReplaceSpec, SetIfSpec, SetTable, SetterSpec, ShapeWord, TakeSpec,
-  ToggleSpec, UpdateSpec, VecTable, WithIfSpec, WithSpec, WithoutSpec, generics,
+  MaybeWithSpec, MutSpec, OptionalCollection, OptionalMapTable, OptionalSeqTable, OptionalSetTable,
+  RefMutSpec, RefSpec, ReplaceSpec, SeqTable, SetIfSpec, SetTable, SetterSpec, ShapeWord, TakeSpec,
+  ToggleSpec, UpdateSpec, WithIfSpec, WithSpec, WithoutSpec, generics,
 };
 
 /// A field: what identifies it, its type and shape, what the generated item keeps on it, and the
@@ -20,13 +20,16 @@ use super::{
 pub struct FieldModel {
   ident: FieldIdent,
   rename: Option<Ident>,
+  method_vis: Option<Visibility>,
   ty: Type,
   cfgs: Vec<Attribute>,
   docs: Vec<String>,
   attrs: Vec<Attribute>,
   bounds: Vec<WherePredicate>,
   shape: FieldShape,
-  option_collection: Option<OptionCollection>,
+  optional_collection: Option<OptionalCollection>,
+  shape_conflict: Option<(ShapeWord, ShapeWord)>,
+  optional_collection_conflict: Option<(ShapeWord, ShapeWord)>,
   families: Families,
   ctor_roles: Vec<CtorRole>,
   default: Option<FieldDefault>,
@@ -38,13 +41,16 @@ impl FieldModel {
     Self {
       ident,
       rename: None,
+      method_vis: None,
       ty,
       cfgs: Vec::new(),
       docs: Vec::new(),
       attrs: Vec::new(),
       bounds: Vec::new(),
       shape: FieldShape::Plain,
-      option_collection: None,
+      optional_collection: None,
+      shape_conflict: None,
+      optional_collection_conflict: None,
       families: Families::new(),
       ctor_roles: Vec::new(),
       default: None,
@@ -59,6 +65,13 @@ impl FieldModel {
     option rename: Ident, "the stem of the field's method names" =>
       rename_mut, set_rename, with_rename,
       maybe_set_rename, maybe_with_rename, clear_rename, without_rename, take_rename;
+
+    /// The field's bare `vis = …`: the default visibility for every method generated for this
+    /// field, unless the entry sets its own `vis`.
+    option method_vis: Visibility, "the default visibility of the field's generated methods" =>
+      method_vis_mut, set_method_vis, with_method_vis,
+      maybe_set_method_vis, maybe_with_method_vis, clear_method_vis, without_method_vis,
+      take_method_vis;
 
     ref ty: Type, "the field's type" => ty_mut, set_ty, with_ty;
 
@@ -92,14 +105,6 @@ impl FieldModel {
       push_bound, with_bound, bounds_extend, insert_bound, remove_bound, pop_bound,
       bounds_retain, bounds_truncate, take_bounds;
 
-    ref shape: FieldShape, "the field's shape" => shape_mut, set_shape, with_shape;
-
-    /// The field's optional-collection table (`option_vec`, `option_map` or `option_members`).
-    option_copy option_collection: OptionCollection, "the field's optional-collection table" =>
-      option_collection_mut, set_option_collection, with_option_collection,
-      maybe_set_option_collection, maybe_with_option_collection, clear_option_collection,
-      without_option_collection, take_option_collection;
-
     ref families: Families, "the methods the field asks for" =>
       families_mut, set_families, with_families;
 
@@ -115,6 +120,122 @@ impl FieldModel {
       default_mut, set_default, with_default,
       maybe_set_default, maybe_with_default, clear_default, without_default, take_default;
 
+  }
+
+  /// Returns the field's shape.
+  pub const fn shape(&self) -> &FieldShape {
+    &self.shape
+  }
+
+  /// Returns the field's shape, mutably.
+  pub const fn shape_mut(&mut self) -> &mut FieldShape {
+    &mut self.shape
+  }
+
+  /// Sets the field's shape.
+  ///
+  /// Setting a second distinct non-plain shape records a shape conflict that model validation
+  /// refuses; setting [`FieldShape::Plain`] clears any recorded conflict.
+  pub fn set_shape(&mut self, value: FieldShape) -> &mut Self {
+    if let (Some(first), Some(second)) = (self.shape.word(), value.word()) {
+      if first != second && self.shape_conflict.is_none() {
+        self.shape_conflict = Some((first, second));
+      }
+    } else if matches!(value, FieldShape::Plain) {
+      self.shape_conflict = None;
+    }
+    self.shape = value;
+    self
+  }
+
+  /// Sets the field's shape, and returns `self`.
+  ///
+  /// Setting a second distinct non-plain shape records a shape conflict that model validation
+  /// refuses; setting [`FieldShape::Plain`] clears any recorded conflict.
+  #[must_use]
+  pub fn with_shape(mut self, value: FieldShape) -> Self {
+    self.set_shape(value);
+    self
+  }
+
+  /// Returns the field's optional-collection table, if it is set.
+  ///
+  /// The field's optional-collection table (`optional(seq)`, `optional(map)` or `optional(set)`).
+  pub const fn optional_collection(&self) -> Option<OptionalCollection> {
+    self.optional_collection
+  }
+
+  /// Returns the field's optional-collection table, mutably, if it is set.
+  pub const fn optional_collection_mut(&mut self) -> Option<&mut OptionalCollection> {
+    self.optional_collection.as_mut()
+  }
+
+  /// Sets the field's optional-collection table to `Some(value)`.
+  ///
+  /// Setting a second distinct optional-collection table records a shape conflict that model
+  /// validation refuses.
+  pub fn set_optional_collection(&mut self, value: OptionalCollection) -> &mut Self {
+    if let Some(first) = self.optional_collection {
+      if first != value && self.optional_collection_conflict.is_none() {
+        self.optional_collection_conflict = Some((first.word(), value.word()));
+      }
+    }
+    self.optional_collection = Some(value);
+    self
+  }
+
+  /// Sets the field's optional-collection table to `Some(value)`, and returns `self`.
+  ///
+  /// Setting a second distinct optional-collection table records a shape conflict that model
+  /// validation refuses.
+  #[must_use]
+  pub fn with_optional_collection(mut self, value: OptionalCollection) -> Self {
+    self.set_optional_collection(value);
+    self
+  }
+
+  /// Sets the field's optional-collection table to `value`, which may be `None`.
+  pub fn maybe_set_optional_collection(&mut self, value: Option<OptionalCollection>) -> &mut Self {
+    match value {
+      Some(value) => self.set_optional_collection(value),
+      None => self.clear_optional_collection(),
+    }
+  }
+
+  /// Sets the field's optional-collection table to `value`, which may be `None`, and returns
+  /// `self`.
+  #[must_use]
+  pub fn maybe_with_optional_collection(mut self, value: Option<OptionalCollection>) -> Self {
+    self.maybe_set_optional_collection(value);
+    self
+  }
+
+  /// Sets the field's optional-collection table to `None`.
+  pub fn clear_optional_collection(&mut self) -> &mut Self {
+    self.optional_collection = None;
+    self.optional_collection_conflict = None;
+    self
+  }
+
+  /// Sets the field's optional-collection table to `None`, and returns `self`.
+  #[must_use]
+  pub fn without_optional_collection(mut self) -> Self {
+    self.clear_optional_collection();
+    self
+  }
+
+  /// Takes the field's optional-collection table out, and leaves `None`.
+  pub fn take_optional_collection(&mut self) -> Option<OptionalCollection> {
+    self.optional_collection_conflict = None;
+    self.optional_collection.take()
+  }
+
+  /// Returns any conflicting pair of shape words recorded on this field.
+  pub(crate) const fn shape_conflict(&self) -> Option<(ShapeWord, ShapeWord)> {
+    match self.shape_conflict {
+      Some(pair) => Some(pair),
+      None => self.optional_collection_conflict,
+    }
   }
 
   /// Returns whether the field's type *is* a type parameter of `generics`, the item's generics,
@@ -145,7 +266,7 @@ impl FieldModel {
   }
 
   /// Returns whether the field's type names a type, const or lifetime parameter of `generics` as
-  /// the `map` and `members` tables read it, precisely where the tokens show the answer: the rows,
+  /// the `map` and `set` tables read it, precisely where the tokens show the answer: the rows,
   /// `clear`, `without` and `take` of such a field carry their storage predicate.
   pub(crate) fn names_item_param(&self, generics: &Generics) -> bool {
     generics::names_item_param(&self.ty, generics)
@@ -165,9 +286,9 @@ pub enum FieldIdent {
 /// What a field states about its type, through a shape word.
 ///
 /// The macro cannot tell an `Option`, a list, a map or a set from a type's spelling, so a field
-/// says it. An `option` or `vec` signature writes its stated inner or element type. A `map` or
-/// `members` signature uses associated projections and checks any stated types against them.
-/// Method bodies call the shape trait by path.
+/// says it. An `optional` or `seq` signature writes its stated inner or element type. A `map` or
+/// `set` signature uses associated projections and checks any stated types against them. Method
+/// bodies call the shape trait by path.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 #[allow(
@@ -177,15 +298,14 @@ pub enum FieldIdent {
 pub enum FieldShape {
   /// No shape word.
   Plain,
-  /// `option`: the field is an `Option`.
-  Option(OptionShape),
-  /// `vec`, or `vec(item = …)`: the field is a `vitrina::Sequence`.
-  Vec(VecShape),
+  /// `optional`: the field is an `Option`.
+  Optional(OptionalShape),
+  /// `seq`, or `seq(item = …)`: the field is a `vitrina::Sequence`.
+  Seq(SeqShape),
   /// `map`, or `map(item = …)`: the field is a `vitrina::Mapping`.
   Map(MapShape),
-  /// `members`, or `members(item = …)`: the field is a `vitrina::Set`. The variant is named after
-  /// its word, as the others are.
-  Members(SetShape),
+  /// `set`, or `set(item = …)`: the field is a `vitrina::Set`.
+  Set(SetShape),
 }
 
 impl FieldShape {
@@ -193,21 +313,21 @@ impl FieldShape {
   pub const fn word(&self) -> Option<ShapeWord> {
     match self {
       Self::Plain => None,
-      Self::Option(_) => Some(ShapeWord::Option),
-      Self::Vec(_) => Some(ShapeWord::Vec),
+      Self::Optional(_) => Some(ShapeWord::Optional),
+      Self::Seq(_) => Some(ShapeWord::Seq),
       Self::Map(_) => Some(ShapeWord::Map),
-      Self::Members(_) => Some(ShapeWord::Members),
+      Self::Set(_) => Some(ShapeWord::Set),
     }
   }
 }
 
-/// The `option` shape.
+/// The `optional` shape.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OptionShape {
+pub struct OptionalShape {
   inner: Option<Type>,
 }
 
-impl OptionShape {
+impl OptionalShape {
   /// Creates the shape, with the inner type left to `vitrina::Inner<F>`.
   pub const fn new() -> Self {
     Self { inner: None }
@@ -221,20 +341,20 @@ impl OptionShape {
   }
 }
 
-impl Default for OptionShape {
+impl Default for OptionalShape {
   fn default() -> Self {
     Self::new()
   }
 }
 
-/// The `vec` shape.
+/// The `seq` shape.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct VecShape {
+pub struct SeqShape {
   singular: Option<Ident>,
   element: Option<Type>,
 }
 
-impl VecShape {
+impl SeqShape {
   /// Creates the shape, with no singular and the element type left to `vitrina::Item<F>`.
   pub const fn new() -> Self {
     Self {
@@ -257,7 +377,7 @@ impl VecShape {
   }
 }
 
-impl Default for VecShape {
+impl Default for SeqShape {
   fn default() -> Self {
     Self::new()
   }
@@ -362,7 +482,7 @@ impl Default for MapShape {
   }
 }
 
-/// The `members` shape: the set shape.
+/// The `set` shape.
 ///
 /// A stated member must equal the field's associated member for each row that names it. An unstated
 /// member uses the associated type directly. The lifetime, explicit binder and `Sized` rules are
@@ -414,10 +534,10 @@ impl Default for SetShape {
 ///
 /// A family is on for a field when the field has an unnamed entry of it. Otherwise it is on when
 /// the type has an entry of it and does not skip it, or, failing both, when it is on by default:
-/// `get` always, the storage roles under `option`, and `take` under `vec`, `map` and `members`.
+/// `get` always, the storage roles under `optional`, and `take` under `seq`, `map` and `set`.
 /// `skip` on the field switches a family off, and an entry of a family the field skips is refused.
-/// A family that needs a shape word (`maybe_set`, `maybe_with` and the rows of the `vec`, `map`
-/// and `members` tables) is refused on a field without the word when the field asks for it, and a
+/// A family that needs a shape word (`maybe_set`, `maybe_with` and the rows of the `seq`, `map`
+/// and `set` tables) is refused on a field without the word when the field asks for it, and a
 /// type-level entry of it reaches only the fields with the word.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Families {
@@ -440,12 +560,12 @@ pub struct Families {
   toggles: Vec<ToggleSpec>,
   set_ifs: Vec<SetIfSpec>,
   with_ifs: Vec<WithIfSpec>,
-  vec: VecTable,
+  seq: SeqTable,
   map: MapTable,
-  members: SetTable,
-  option_vec: OptionVecTable,
-  option_map: OptionMapTable,
-  option_members: OptionSetTable,
+  set: SetTable,
+  optional_seq: OptionalSeqTable,
+  optional_map: OptionalMapTable,
+  optional_set: OptionalSetTable,
 }
 
 impl Families {
@@ -471,12 +591,12 @@ impl Families {
       toggles: Vec::new(),
       set_ifs: Vec::new(),
       with_ifs: Vec::new(),
-      vec: VecTable::new(),
+      seq: SeqTable::new(),
       map: MapTable::new(),
-      members: SetTable::new(),
-      option_vec: OptionVecTable::new(),
-      option_map: OptionMapTable::new(),
-      option_members: OptionSetTable::new(),
+      set: SetTable::new(),
+      optional_seq: OptionalSeqTable::new(),
+      optional_map: OptionalMapTable::new(),
+      optional_set: OptionalSetTable::new(),
     }
   }
 
@@ -490,7 +610,7 @@ impl Families {
     copy skip_all: bool, "whether `skip` switches every family off" =>
       skip_all_mut, set_skip_all, with_skip_all;
 
-    /// `skip(set, with)`: those families are off.
+    /// `skip(setter, with)`: those families are off.
     list skips: Family, "the families that `skip(...)` switches off" =>
       skips_mut, set_skips, with_skips,
       push_skip, with_skip, skips_extend, insert_skip, remove_skip, pop_skip,
@@ -521,7 +641,7 @@ impl Families {
       push_into, with_into, intos_extend, insert_into, remove_into, pop_into,
       intos_retain, intos_truncate, take_intos;
 
-    list setters: SetterSpec, "the `set` entries" =>
+    list setters: SetterSpec, "the `setter` entries" =>
       setters_mut, set_setters, with_setters,
       push_setter, with_setter, setters_extend, insert_setter, remove_setter, pop_setter,
       setters_retain, setters_truncate, take_setters;
@@ -582,30 +702,29 @@ impl Families {
       push_with_if, with_with_if, with_ifs_extend, insert_with_if, remove_with_if, pop_with_if,
       with_ifs_retain, with_ifs_truncate, take_with_ifs;
 
-    /// It applies to a field with the `vec` word; at type level it holds switch defaults only.
-    ref vec: VecTable, "the `vec` table" => vec_mut, set_vec, with_vec;
+    /// It applies to a field with the `seq` word; at type level it holds switch defaults only.
+    ref seq: SeqTable, "the `seq` table" => seq_mut, set_seq, with_seq;
 
     /// It applies to a field with the `map` word; at type level it holds switch defaults only.
     ref map: MapTable, "the `map` table" => map_mut, set_map, with_map;
 
-    /// It applies to a field with the `members` word; at type level it holds switch defaults only.
-    /// The part is not named `set`, whose setter would read `set_set`.
-    ref members: SetTable, "the `members` table" => members_mut, set_members, with_members;
+    /// It applies to a field with the `set` word; at type level it holds switch defaults only.
+    ref set: SetTable, "the `set` table" => set_mut, set_set, with_set;
 
-    /// It applies to a field with the `option_vec` word; at type level it holds switch defaults
+    /// It applies to a field with the `optional(seq)` word; at type level it holds switch defaults
     /// only.
-    ref option_vec: OptionVecTable, "the `option_vec` table" =>
-      option_vec_mut, set_option_vec, with_option_vec;
+    ref optional_seq: OptionalSeqTable, "the `optional(seq)` table" =>
+      optional_seq_mut, set_optional_seq, with_optional_seq;
 
-    /// It applies to a field with the `option_map` word; at type level it holds switch defaults
+    /// It applies to a field with the `optional(map)` word; at type level it holds switch defaults
     /// only.
-    ref option_map: OptionMapTable, "the `option_map` table" =>
-      option_map_mut, set_option_map, with_option_map;
+    ref optional_map: OptionalMapTable, "the `optional(map)` table" =>
+      optional_map_mut, set_optional_map, with_optional_map;
 
-    /// It applies to a field with the `option_members` word; at type level it holds switch
-    /// defaults only.
-    ref option_members: OptionSetTable, "the `option_members` table" =>
-      option_members_mut, set_option_members, with_option_members;
+    /// It applies to a field with the `optional(set)` word; at type level it holds switch defaults
+    /// only.
+    ref optional_set: OptionalSetTable, "the `optional(set)` table" =>
+      optional_set_mut, set_optional_set, with_optional_set;
   }
 }
 

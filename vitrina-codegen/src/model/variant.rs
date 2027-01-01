@@ -1,7 +1,7 @@
 //! The variant model and the families of methods a variant or an enum asks for.
 
 use proc_macro2::Ident;
-use syn::{Attribute, Type};
+use syn::{Attribute, Type, Visibility};
 
 use super::{CommonOptions, VariantFamily, spec::FamilySpec, spec::common_spec};
 
@@ -28,6 +28,7 @@ pub enum VariantShape {
 pub struct VariantModel {
   ident: Ident,
   rename: Option<Ident>,
+  method_vis: Option<Visibility>,
   shape: VariantShape,
   docs: Vec<String>,
   attrs: Vec<Attribute>,
@@ -44,6 +45,7 @@ impl VariantModel {
     Self {
       ident,
       rename: None,
+      method_vis: None,
       shape: VariantShape::Unit,
       docs: Vec::new(),
       attrs: Vec::new(),
@@ -102,6 +104,13 @@ impl VariantModel {
     option rename: Ident, "the stem of the variant's method names" =>
       rename_mut, set_rename, with_rename,
       maybe_set_rename, maybe_with_rename, clear_rename, without_rename, take_rename;
+
+    /// The variant's bare `vis = …`: the default visibility for every method generated for this
+    /// variant, unless the entry sets its own `vis`.
+    option method_vis: Visibility, "the default visibility of the variant's generated methods" =>
+      method_vis_mut, set_method_vis, with_method_vis,
+      maybe_set_method_vis, maybe_with_method_vis, clear_method_vis, without_method_vis,
+      take_method_vis;
 
     /// The variant's shape: unit, a tuple, or named fields.
     ref shape: VariantShape, "the variant's shape" => shape_mut, set_shape, with_shape;

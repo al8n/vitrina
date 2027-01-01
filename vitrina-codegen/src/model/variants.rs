@@ -3,8 +3,8 @@
 use proc_macro2::{Ident, TokenStream};
 use syn::{Fields, GenericParam, ItemEnum, Path, Visibility, ext::IdentExt};
 
-use super::merge::cfg_text;
-use crate::{ModelError, Rule, Site};
+use super::merge::{PathRef, cfg_text, check_path};
+use crate::{EntrySite, ModelError, Rule, Site};
 
 /// An enum, and how each of its variants with named fields becomes a newtype variant around a
 /// struct with those fields, private.
@@ -101,7 +101,7 @@ impl VariantStructs {
   /// If `index` is out of bounds.
   pub fn struct_ident(&self, index: usize) -> Ident {
     if let Some(rename) = self.specs[index].rename() {
-      return rename.clone();
+      return crate::emit::names::explicit_method_ident(rename);
     }
     let ident = &self.item.variants[index].ident;
     if self.prefix.is_none() && self.suffix.is_none() {
@@ -119,7 +119,7 @@ impl VariantStructs {
       ident.unraw(),
       part(&self.suffix)
     );
-    Ident::new(&name, ident.span())
+    crate::emit::names::method_ident(&name, ident.span())
   }
 
   /// Checks that each variant's struct can be written and named.
@@ -128,6 +128,14 @@ impl VariantStructs {
   ///
   /// The first rule a variant breaks.
   pub fn check(&self) -> Result<(), ModelError> {
+    if let Some(crate_path) = &self.crate_path {
+      check_path(PathRef::Module(crate_path)).map_err(|rule| {
+        ModelError::new(Site::item().with_entry(EntrySite::new("crate", 0)), rule)
+      })?;
+    }
+    for derive in &self.derives {
+      check_path(PathRef::Module(derive)).map_err(|rule| ModelError::new(Site::item(), rule))?;
+    }
     let mut taken: Vec<(Ident, Vec<String>)> = Vec::new();
     for (index, variant) in self.item.variants.iter().enumerate() {
       let refuse = |rule| {
@@ -136,6 +144,10 @@ impl VariantStructs {
           rule,
         ))
       };
+      for derive in self.specs[index].derives() {
+        check_path(PathRef::Module(derive))
+          .map_err(|rule| ModelError::new(Site::variant(index, variant.ident.clone()), rule))?;
+      }
       let Fields::Named(fields) = &variant.fields else {
         if !self.specs[index].is_empty() {
           return refuse(Rule::VariantStructWithoutFields);

@@ -134,7 +134,8 @@ impl CtorRole {
     /// `arg`: the field is a parameter even though it has a default.
     copy arg: bool, "whether the field is always a parameter" => arg_mut, set_arg, with_arg;
 
-    /// `init = path` or `init(value = …)`: the field is initialised so, and is no parameter.
+    /// `init = "path"`, `init = expr`, or `init(value = …)`: the field is initialised so, and is
+    /// no parameter.
     option init: Init, "the field's initialiser" =>
       init_mut, set_init, with_init,
       maybe_set_init, maybe_with_init, clear_init, without_init, take_init;
@@ -156,8 +157,9 @@ impl Default for CtorRole {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Init {
-  /// `init = path`: the function `path()`.
+  /// `init = "path"` or `init(value = "path")`: calls `path()`.
   Path(ExprPath),
-  /// `init(value = expr)`: the expression, which may use the constructor's extra arguments.
+  /// `init = expr` or `init(value = expr)`: the expression, which may use the constructor's extra
+  /// arguments.
   Value(Expr),
 }

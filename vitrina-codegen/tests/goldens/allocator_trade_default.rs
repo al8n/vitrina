@@ -2,6 +2,7 @@ pub struct Trade<A: ::core::alloc::Allocator = ::std::alloc::Global> {
     id: u64,
     fills: Vec<u32, A>,
 }
+#[allow(rustdoc::all)]
 impl<A: ::core::alloc::Allocator> Trade<A> {
     #[inline(always)]
     fn __vitrina_ctor_0_0() -> u64
@@ -31,7 +32,7 @@ impl<A: ::core::alloc::Allocator> Trade<A> {
     {
         <Vec<u32, A> as ::vitrina::Viewable>::view(&self.fills)
     }
-    /// Takes `fills` out, leaving its default value.
+    /// Takes `fills` out, leaving the default of its type.
     pub fn take_fills(&mut self) -> Vec<u32, A>
     where
         Vec<u32, A>: ::vitrina::__private::TakeDefault,
@@ -42,7 +43,10 @@ impl<A: ::core::alloc::Allocator> Trade<A> {
     pub fn push_fill(
         &mut self,
         __vitrina_value: ::vitrina::Item<Vec<u32, A>>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<u32, A> as ::vitrina::Sequence>::push(&mut self.fills, __vitrina_value);
         self
     }
@@ -50,6 +54,7 @@ impl<A: ::core::alloc::Allocator> Trade<A> {
     #[must_use]
     pub fn with_fill(mut self, __vitrina_value: ::vitrina::Item<Vec<u32, A>>) -> Self
     where
+        Vec<u32, A>: ::vitrina::Sequence,
         Self: ::core::marker::Sized,
     {
         <Vec<u32, A> as ::vitrina::Sequence>::push(&mut self.fills, __vitrina_value);
@@ -61,7 +66,10 @@ impl<A: ::core::alloc::Allocator> Trade<A> {
         __vitrina_iter: impl ::core::iter::IntoIterator<
             Item = ::vitrina::Item<Vec<u32, A>>,
         >,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<
             u32,
             A,
@@ -73,7 +81,10 @@ impl<A: ::core::alloc::Allocator> Trade<A> {
         &mut self,
         __vitrina_index: ::core::primitive::usize,
         __vitrina_value: ::vitrina::Item<Vec<u32, A>>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<
             u32,
             A,
@@ -88,11 +99,17 @@ impl<A: ::core::alloc::Allocator> Trade<A> {
     pub fn remove_fill(
         &mut self,
         __vitrina_index: ::core::primitive::usize,
-    ) -> ::vitrina::Item<Vec<u32, A>> {
+    ) -> ::vitrina::Item<Vec<u32, A>>
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<u32, A> as ::vitrina::Sequence>::remove(&mut self.fills, __vitrina_index)
     }
     /// Removes and returns the last item of `fills`, if any.
-    pub fn pop_fill(&mut self) -> ::core::option::Option<::vitrina::Item<Vec<u32, A>>> {
+    pub fn pop_fill(&mut self) -> ::core::option::Option<::vitrina::Item<Vec<u32, A>>>
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<u32, A> as ::vitrina::Sequence>::pop(&mut self.fills)
     }
     /// Keeps only the items of `fills` for which `f` returns `true`.
@@ -101,7 +118,10 @@ impl<A: ::core::alloc::Allocator> Trade<A> {
         __vitrina_f: impl ::core::ops::FnMut(
             &::vitrina::Item<Vec<u32, A>>,
         ) -> ::core::primitive::bool,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<u32, A> as ::vitrina::Sequence>::retain(&mut self.fills, __vitrina_f);
         self
     }
@@ -109,12 +129,16 @@ impl<A: ::core::alloc::Allocator> Trade<A> {
     pub fn fills_truncate(
         &mut self,
         __vitrina_len: ::core::primitive::usize,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<u32, A> as ::vitrina::Sequence>::truncate(&mut self.fills, __vitrina_len);
         self
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl<A: ::core::alloc::Allocator> ::core::default::Default for Trade<A>
 where
     Vec<u32, A>: ::core::default::Default,

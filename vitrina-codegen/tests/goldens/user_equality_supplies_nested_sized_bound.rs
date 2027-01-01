@@ -2,8 +2,9 @@ pub struct S<T: ?Sized> {
     entries: BTreeSet<[u8; 2]>,
     marker: ::core::marker::PhantomData<*const T>,
 }
+#[allow(rustdoc::all)]
 impl<T: ?Sized> S<T> {
-    /// Takes `entries` out, leaving its default value.
+    /// Takes `entries` out, leaving the default of its type.
     pub fn take_entries(&mut self) -> BTreeSet<[u8; 2]> {
         <BTreeSet<
             [u8; 2],

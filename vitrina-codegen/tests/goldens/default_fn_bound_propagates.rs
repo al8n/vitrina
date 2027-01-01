@@ -1,6 +1,7 @@
 pub struct S<T> {
     x: T,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
     /// Returns the default value of `x`.
     fn default_x() -> T
@@ -20,6 +21,7 @@ impl<T> S<T> {
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl<T> ::core::default::Default for S<T>
 where
     T: ::core::marker::Sized,

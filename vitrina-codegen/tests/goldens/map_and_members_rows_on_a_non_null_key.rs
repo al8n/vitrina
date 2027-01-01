@@ -3,8 +3,9 @@ pub struct S<K: ::vitrina::Nullness<Scope>, V> {
     s: BTreeSet<K::NonNull>,
     __phantom: ::core::marker::PhantomData<fn() -> (K, V, K::NonNull)>,
 }
+#[allow(rustdoc::all)]
 impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
-    /// Takes `m` out, leaving its default value.
+    /// Takes `m` out, leaving the default of its type.
     pub fn take_m(&mut self) -> HashMap<K::NonNull, V>
     where
         HashMap<K::NonNull, V>: ::vitrina::__private::TakeDefault,
@@ -128,7 +129,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         >,
         Self: ::core::marker::Sized,
     {
-        <HashMap<
+        let _ = <HashMap<
             K::NonNull,
             V,
         > as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value);
@@ -210,7 +211,7 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         <HashMap<K::NonNull, V> as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
         self
     }
-    /// Takes `s` out, leaving its default value.
+    /// Takes `s` out, leaving the default of its type.
     pub fn take_s(&mut self) -> BTreeSet<K::NonNull>
     where
         BTreeSet<K::NonNull>: ::vitrina::__private::TakeDefault,
@@ -273,7 +274,9 @@ impl<K: ::vitrina::Nullness<Scope>, V> S<K, V> {
         >,
         Self: ::core::marker::Sized,
     {
-        <BTreeSet<K::NonNull> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
+        let _ = <BTreeSet<
+            K::NonNull,
+        > as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `s`.

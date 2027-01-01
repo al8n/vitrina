@@ -1,4 +1,5 @@
 pub struct S(Vec<u8>);
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `inner`.
     pub fn inner(&self) -> ::vitrina::View<'_, Vec<u8>> {

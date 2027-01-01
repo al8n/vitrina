@@ -1,4 +1,5 @@
 pub struct Tail<T: ?Sized>(T);
+#[allow(rustdoc::all)]
 impl<T: ?Sized> Tail<T> {
     /// Returns a reference to `inner`.
     pub const fn inner(&self) -> &T {

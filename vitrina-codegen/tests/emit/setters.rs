@@ -4,10 +4,10 @@
 use quote::quote;
 use syn::{ExprPath, Generics, parse_quote};
 use vitrina_codegen::{
-  ClearSpec, CommonOptions, Conversion, Family, FieldShape, FnConversion, IntoSpec, MaybeSetSpec,
-  MaybeWithSpec, OptionShape, SetIfSpec, SetterSpec, StructModel, StructShape, TakeSpec,
-  ToggleSpec, TryIntoConversion, UpdateSpec, VecKey, VecMethodSpec, VecShape, ViewImpl, WithIfSpec,
-  WithSpec, WithoutSpec,
+  Callable, ClearSpec, CommonOptions, Conversion, Family, FieldShape, FnConversion, IntoSpec,
+  MaybeSetSpec, MaybeWithSpec, OptionalShape, SeqKey, SeqMethodSpec, SeqShape, SetIfSpec,
+  SetterSpec, StructModel, StructShape, TakeSpec, ToggleSpec, TryIntoConversion, UpdateSpec,
+  ViewImpl, WithIfSpec, WithSpec, WithoutSpec,
 };
 
 use super::common::{
@@ -58,7 +58,7 @@ fn set_with_plain() {
 fn option_set_takes_inner() {
   // Under `option`, `set` and `with` take the inner type and wrap in `Some`, with no where-clause
   // on `Option<T>: Optional`. Every conversion produces the inner value, which is wrapped.
-  let opt = || FieldShape::Option(OptionShape::new());
+  let opt = || FieldShape::Optional(OptionalShape::new());
   let generic = with_families(named("item", "Option<T>").with_shape(opt()), |f| {
     f.with_setters(vec![SetterSpec::new()])
       .with_withs(vec![WithSpec::new()])
@@ -68,7 +68,7 @@ fn option_set_takes_inner() {
     f.with_setters(vec![SetterSpec::new().with_conversion(Conversion::Into)])
       .with_withs(vec![
         WithSpec::new().with_conversion(Conversion::from(
-          FnConversion::new(path("parse_nick"))
+          FnConversion::new(Callable::Path(path("parse_nick")))
             .with_ty(ty("&str"))
             .with_fallible(true)
             .with_error(ty("NickError")),
@@ -77,8 +77,9 @@ fn option_set_takes_inner() {
       .with_skips(vec![Family::Get, Family::Ref, Family::RefMut])
   });
   let stated = with_families(
-    named("port", "Option<u16>")
-      .with_shape(FieldShape::Option(OptionShape::new().with_inner(ty("u16")))),
+    named("port", "Option<u16>").with_shape(FieldShape::Optional(
+      OptionalShape::new().with_inner(ty("u16")),
+    )),
     |f| {
       f.with_setters(vec![SetterSpec::new().with_common(constant())])
         .with_skips(vec![Family::Get, Family::Ref, Family::RefMut])
@@ -109,7 +110,7 @@ fn maybe_set_with_take_without() {
   // Option families (`maybe_set`, `maybe_with`, `without`, `clear` const) alongside plain `clear`,
   // `without`, `take`, `update` on a generic field.
   let opt_num = with_families(
-    named("timeout", "Option<u64>").with_shape(FieldShape::Option(OptionShape::new())),
+    named("timeout", "Option<u64>").with_shape(FieldShape::Optional(OptionalShape::new())),
     |f| {
       f.with_maybe_sets(vec![MaybeSetSpec::new().with_common(constant())])
         .with_maybe_withs(vec![MaybeWithSpec::new().with_common(constant())])
@@ -139,6 +140,7 @@ fn maybe_set_with_take_without() {
     "-> &mut Self",
     "#[must_use]\n    pub const fn maybe_with_timeout(",
     "#[must_use]\n    pub const fn without_timeout(mut self) -> Self",
+    "/// Takes `timeout` out, leaving the default of its type.",
     "pub fn take_timeout(&mut self) -> Option<u64>",
     "::core::mem::take(&mut self.timeout)",
     "pub fn update_timeout(",
@@ -187,7 +189,7 @@ fn into_try_into_fn_try() {
       SetterSpec::new()
         .with_common(CommonOptions::new().with_name(ident("set_port_str")))
         .with_conversion(Conversion::from(
-          FnConversion::new(path("parse_port"))
+          FnConversion::new(Callable::Path(path("parse_port")))
             .with_ty(ty("&str"))
             .with_fallible(true)
             .with_error(ty("PortError")),
@@ -195,7 +197,7 @@ fn into_try_into_fn_try() {
       SetterSpec::new()
         .with_common(constant().with_name(ident("set_port_const")))
         .with_conversion(Conversion::from(
-          FnConversion::new(path("check_port"))
+          FnConversion::new(Callable::Path(path("check_port")))
             .with_fallible(true)
             .with_error(ty("PortError")),
         )),
@@ -205,14 +207,16 @@ fn into_try_into_fn_try() {
       WithSpec::new()
         .with_common(CommonOptions::new().with_name(ident("with_port_str")))
         .with_conversion(Conversion::from(
-          FnConversion::new(path("parse_port"))
+          FnConversion::new(Callable::Path(path("parse_port")))
             .with_ty(ty("&str"))
             .with_fallible(true)
             .with_error(ty("PortError")),
         )),
       WithSpec::new()
         .with_common(constant().with_name(ident("with_port_doubled")))
-        .with_conversion(Conversion::from(FnConversion::new(path("double_port")))),
+        .with_conversion(Conversion::from(FnConversion::new(Callable::Path(path(
+          "double_port",
+        ))))),
     ])
     .with_skips(vec![Family::Get])
   });
@@ -320,7 +324,7 @@ fn vec_table_and_singular() {
   // 1. Bare `vec` beside `with` and `clear`: `<field>_<verb>` names, no `with_items` clash,
   //    `clear_items` truncates to 0, `take_items` is on.
   let items = with_families(
-    named("items", "Vec<u32>").with_shape(FieldShape::Vec(VecShape::new())),
+    named("items", "Vec<u32>").with_shape(FieldShape::Seq(SeqShape::new())),
     |f| {
       f.with_withs(vec![WithSpec::new()])
         .with_clears(vec![ClearSpec::new()])
@@ -329,38 +333,38 @@ fn vec_table_and_singular() {
   );
   // 2. `vec(item = tag)` with all seven opt-in reads switched on and `push` renamed.
   let mut tags = named("tags", "Vec<String>")
-    .with_shape(FieldShape::Vec(VecShape::new().with_singular(ident("tag"))));
+    .with_shape(FieldShape::Seq(SeqShape::new().with_singular(ident("tag"))));
   {
     let f = tags.families_mut();
     f.push_skip(Family::Get);
-    let vec = f.vec_mut();
+    let vec = f.seq_mut();
     for key in [
-      VecKey::Len,
-      VecKey::IsEmpty,
-      VecKey::At,
-      VecKey::AtMut,
-      VecKey::Contains,
-      VecKey::Iter,
-      VecKey::IterMut,
+      SeqKey::Len,
+      SeqKey::IsEmpty,
+      SeqKey::At,
+      SeqKey::AtMut,
+      SeqKey::Contains,
+      SeqKey::Iter,
+      SeqKey::IterMut,
     ] {
       vec.row_mut(key).set_enabled(true);
     }
     vec.set_row(
-      VecKey::Push,
-      VecMethodSpec::new().with_common(CommonOptions::new().with_rename(ident("add_tag"))),
+      SeqKey::Push,
+      SeqMethodSpec::new().with_common(CommonOptions::new().with_rename(ident("add_tag"))),
     );
   }
   // 3. Concrete element type on a non-`PartialEq` element, with `contains` on.
-  let mut nodes = named("nodes", "Vec<Opaque>").with_shape(FieldShape::Vec(
-    VecShape::new()
+  let mut nodes = named("nodes", "Vec<Opaque>").with_shape(FieldShape::Seq(
+    SeqShape::new()
       .with_singular(ident("node"))
       .with_element(ty("Opaque")),
   ));
   nodes.families_mut().push_skip(Family::Get);
   nodes
     .families_mut()
-    .vec_mut()
-    .row_mut(VecKey::Contains)
+    .seq_mut()
+    .row_mut(SeqKey::Contains)
     .set_enabled(true);
 
   let text = golden("vec_table_and_singular", &model(vec![items, tags, nodes]));
@@ -406,7 +410,7 @@ fn mutators_hostile_scope() {
   });
   let nick = with_families(
     named("nick", "::core::option::Option<::std::string::String>")
-      .with_shape(FieldShape::Option(OptionShape::new())),
+      .with_shape(FieldShape::Optional(OptionalShape::new())),
     |f| {
       f.with_setters(vec![SetterSpec::new()])
         .with_maybe_sets(vec![MaybeSetSpec::new()])
@@ -419,14 +423,14 @@ fn mutators_hostile_scope() {
       .with_set_ifs(vec![SetIfSpec::new()])
       .with_skips(vec![Family::Get])
   });
-  let mut items = named("items", "::std::vec::Vec<u32>").with_shape(FieldShape::Vec(
-    VecShape::new().with_singular(ident("item")),
+  let mut items = named("items", "::std::vec::Vec<u32>").with_shape(FieldShape::Seq(
+    SeqShape::new().with_singular(ident("item")),
   ));
   items.families_mut().push_skip(Family::Get);
-  for key in [VecKey::Len, VecKey::At, VecKey::Contains, VecKey::Iter] {
+  for key in [SeqKey::Len, SeqKey::At, SeqKey::Contains, SeqKey::Iter] {
     items
       .families_mut()
-      .vec_mut()
+      .seq_mut()
       .row_mut(key)
       .set_enabled(true);
   }
@@ -447,19 +451,19 @@ fn setter_fn_named_value() {
   let name = with_families(named("name", "String"), |f| {
     f.with_setters(vec![
       SetterSpec::new().with_conversion(Conversion::from(
-        FnConversion::new(path("value")).with_ty(ty("&str")),
+        FnConversion::new(Callable::Path(path("value"))).with_ty(ty("&str")),
       )),
       SetterSpec::new()
         .with_common(CommonOptions::new().with_name(ident("try_set_name")))
         .with_conversion(Conversion::from(
-          FnConversion::new(path("value"))
+          FnConversion::new(Callable::Path(path("value")))
             .with_ty(ty("&str"))
             .with_fallible(true)
             .with_error(ty("NameError")),
         )),
     ])
     .with_withs(vec![WithSpec::new().with_conversion(Conversion::from(
-      FnConversion::new(path("value")).with_ty(ty("&str")),
+      FnConversion::new(Callable::Path(path("value"))).with_ty(ty("&str")),
     ))])
     .with_skips(vec![Family::Get])
   });
@@ -468,7 +472,7 @@ fn setter_fn_named_value() {
       SetterSpec::new()
         .with_common(constant())
         .with_conversion(Conversion::from(
-          FnConversion::new(path("value"))
+          FnConversion::new(Callable::Path(path("value")))
             .with_fallible(true)
             .with_error(ty("NameError")),
         )),
@@ -509,11 +513,11 @@ fn generated_method_type_params_take_the_reserved_prefix() {
     .with_skips(vec![Family::Get])
   });
   let items = with_families(
-    named("items", "__I").with_shape(FieldShape::Vec(VecShape::new())),
+    named("items", "__I").with_shape(FieldShape::Seq(SeqShape::new())),
     |f| {
-      let mut table = f.vec().clone();
-      table.row_mut(VecKey::Contains).set_enabled(true);
-      f.with_vec(table).with_skips(vec![Family::Get])
+      let mut table = f.seq().clone();
+      table.row_mut(SeqKey::Contains).set_enabled(true);
+      f.with_seq(table).with_skips(vec![Family::Get])
     },
   );
   let s = model(vec![value, byte, items]).with_generics(parse_quote!(<__V_>));
@@ -704,7 +708,7 @@ fn a_try_into_setter_preserves_a_hidden_error_lifetime() {
             .with_attrs(vec![attr(quote!(#[forbid(unused_mut)]))]),
         )
         .with_conversion(Conversion::from(
-          FnConversion::new(path("check_port"))
+          FnConversion::new(Callable::Path(path("check_port")))
             .with_fallible(true)
             .with_error(ty("PortErr")),
         )),
@@ -858,8 +862,11 @@ fn deprecated_fn_setters_keep_storage_type_as_the_call_context() {
       } else {
         "&'static [u8]"
       };
-      let conversion =
-        || Conversion::from(FnConversion::new(path("convert")).with_ty(ty("&'static [u8; 1]")));
+      let conversion = || {
+        Conversion::from(
+          FnConversion::new(Callable::Path(path("convert"))).with_ty(ty("&'static [u8; 1]")),
+        )
+      };
       let deprecation = if conditional {
         attr(quote!(#[cfg_attr(any(), deprecated)]))
       } else {
@@ -874,7 +881,7 @@ fn deprecated_fn_setters_keep_storage_type_as_the_call_context() {
         },
       );
       let field = if option {
-        field.with_shape(FieldShape::Option(OptionShape::new()))
+        field.with_shape(FieldShape::Optional(OptionalShape::new()))
       } else {
         field
       };
@@ -931,7 +938,7 @@ fn fallible_fn_conversion_stays_in_the_assignment() {
       };
       let conversion = || {
         Conversion::from(
-          FnConversion::new(path("convert"))
+          FnConversion::new(Callable::Path(path("convert")))
             .with_ty(ty("&'static [u8; 1]"))
             .with_fallible(true)
             .with_error(ty("&'static str")),
@@ -948,7 +955,7 @@ fn fallible_fn_conversion_stays_in_the_assignment() {
           .with_withs(vec![WithSpec::new().with_conversion(conversion())])
       });
       let field = if option {
-        field.with_shape(FieldShape::Option(OptionShape::new()))
+        field.with_shape(FieldShape::Optional(OptionalShape::new()))
       } else {
         field
       };
@@ -1005,4 +1012,173 @@ fn replace_emits_mem_replace_without_default_bound() {
     assert!(text.contains(part), "missing {part}\n{text}");
   }
   assert!(!text.contains("Default"), "no Default bound: {text}");
+}
+
+#[test]
+fn explicit_edition_2024_keywords_take_trailing_underscore() {
+  use vitrina_codegen::{
+    AsStrSpec, CtorArg, CtorModel, DefaultConstSpec, DefaultFnSpec, DefaultSource, EnumModel,
+    FieldDefault, FromStrSpec, GetterSpec, VariantModel, VariantStructs,
+  };
+
+  const EDITION_2024_KEYWORDS: &[&str] = &[
+    "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate",
+    "do", "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl",
+    "in", "let", "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref",
+    "return", "self", "Self", "static", "struct", "super", "trait", "true", "try", "type",
+    "typeof", "unsafe", "unsized", "use", "virtual", "where", "while", "yield",
+  ];
+
+  for &kw in EDITION_2024_KEYWORDS {
+    let expected = format!("{kw}_");
+
+    let field = with_families(named("value", "u8"), |f| {
+      f.with_setters(vec![
+        SetterSpec::new().with_common(CommonOptions::new().with_rename(ident(kw))),
+      ])
+      .with_skips(vec![Family::Get])
+    });
+    let tokens = model(vec![field]).emit_impls().unwrap();
+    let parsed: syn::File = syn::parse2(tokens.clone())
+      .unwrap_or_else(|e| panic!("invalid Rust for keyword `{kw}`: {e}\n{tokens}"));
+    let text = pretty(tokens);
+    assert!(
+      text.contains(&format!("pub fn {expected}(")),
+      "expected `pub fn {expected}(` for keyword `{kw}`:\n{text}"
+    );
+    assert!(!parsed.items.is_empty());
+  }
+
+  // Constructors, extra args, default helpers, getters, and enum helpers normalize keywords too,
+  // while raw identifiers (`r#type`, `r#gen`) remain as written.
+  let f = with_families(named("value", "u8"), |f| {
+    f.with_getters(vec![
+      GetterSpec::new().with_common(CommonOptions::new().with_rename(ident("gen"))),
+      GetterSpec::new().with_common(
+        CommonOptions::new().with_name(syn::parse_str::<syn::Ident>("r#gen").unwrap()),
+      ),
+    ])
+  })
+  .with_default(
+    FieldDefault::new(DefaultSource::Default)
+      .with_func(DefaultFnSpec::new().with_common(CommonOptions::new().with_name(ident("match"))))
+      .with_constant(
+        DefaultConstSpec::new().with_common(CommonOptions::new().with_name(ident("type"))),
+      ),
+  );
+  let ctor = CtorModel::new(ident("async")).with_arg(CtorArg::new(ident("gen"), ty("u8")));
+  let s_tokens = model(vec![f])
+    .with_ctor(ctor)
+    .with_default(
+      vitrina_codegen::DefaultModel::new().with_mode(vitrina_codegen::DefaultMode::Fields),
+    )
+    .emit_impls()
+    .unwrap();
+  let s_text = pretty(s_tokens.clone());
+  assert!(syn::parse2::<syn::File>(s_tokens).is_ok(), "{s_text}");
+  for part in [
+    "pub fn gen_(&self)",
+    "pub fn r#gen(&self)",
+    "pub fn async_(gen_: u8)",
+    "fn match_() -> u8",
+    "pub const type_: u8",
+  ] {
+    assert!(s_text.contains(part), "missing `{part}`:\n{s_text}");
+  }
+
+  let e_tokens = EnumModel::new(ident("Kind"))
+    .with_vis(pub_vis())
+    .with_variant(VariantModel::new(ident("One")))
+    .with_as_str(AsStrSpec::new().with_common(CommonOptions::new().with_rename(ident("gen"))))
+    .with_parse(
+      FromStrSpec::new()
+        .with_common(CommonOptions::new().with_rename(ident("match")))
+        .with_error(ident("type")),
+    )
+    .emit_impls()
+    .unwrap();
+  let e_text = pretty(e_tokens.clone());
+  assert!(syn::parse2::<syn::File>(e_tokens).is_ok(), "{e_text}");
+  for part in [
+    "pub const fn gen_(&self)",
+    "pub const fn match_<",
+    "pub struct type_<",
+  ] {
+    assert!(e_text.contains(part), "missing `{part}`:\n{e_text}");
+  }
+
+  let mut vs = VariantStructs::new(parse_quote! {
+    enum Event {
+      Ping { x: u8 },
+    }
+  });
+  vs.spec_mut(0).set_rename(ident("gen"));
+  let vs_tokens = vs.emit_item().unwrap();
+  let vs_text = pretty(vs_tokens.clone());
+  assert!(syn::parse2::<syn::File>(vs_tokens).is_ok(), "{vs_text}");
+  assert!(vs_text.contains("struct gen_"), "{vs_text}");
+}
+
+#[test]
+fn generic_sequence_with_stated_element_equates_item_in_bounds() {
+  let mut items = named("items", "C").with_shape(FieldShape::Seq(
+    SeqShape::new()
+      .with_singular(ident("item"))
+      .with_element(ty("u8")),
+  ));
+  items.families_mut().push_skip(Family::Get);
+  items.families_mut().push_clear(ClearSpec::new());
+  items.families_mut().push_without(WithoutSpec::new());
+  for key in [
+    SeqKey::Len,
+    SeqKey::IsEmpty,
+    SeqKey::At,
+    SeqKey::AtMut,
+    SeqKey::Contains,
+    SeqKey::Iter,
+    SeqKey::IterMut,
+  ] {
+    items
+      .families_mut()
+      .seq_mut()
+      .row_mut(key)
+      .set_enabled(true);
+  }
+
+  let bag = StructModel::new(ident("Bag"), StructShape::Named)
+    .with_vis(pub_vis())
+    .with_generics(parse_quote!(<C>))
+    .with_view_impl(ViewImpl::None)
+    .with_fields(vec![items]);
+  let text = golden("generic_sequence_with_stated_element", &bag);
+  assert!(text.contains("C: ::vitrina::Sequence<Item = u8>"), "{text}");
+  assert!(text.contains("pub fn push_item("), "{text}");
+  assert!(text.contains("pub fn clear_items("), "{text}");
+  assert!(text.contains("pub fn without_items("), "{text}");
+}
+
+#[test]
+fn map_and_set_builders_drop_insert_result_with_let_underscore() {
+  use vitrina_codegen::{MapShape, SetShape};
+
+  let scores = named("scores", "BTreeMap<u8, u8>").with_shape(FieldShape::Map(
+    MapShape::new().with_singular(ident("score")),
+  ));
+  let tags = named("tags", "BTreeSet<u8>")
+    .with_shape(FieldShape::Set(SetShape::new().with_singular(ident("tag"))));
+  let text = golden(
+    "map_and_set_builders_unused_results",
+    &model(vec![scores, tags]),
+  );
+  let compact: String = text.split_whitespace().collect();
+  assert!(
+    compact.contains("let_=<BTreeMap<u8,u8,>as::vitrina::Mapping>::insert(")
+      || compact.contains("let_=<BTreeMap<u8,u8>as::vitrina::Mapping>::insert("),
+    "{text}"
+  );
+  assert!(
+    compact.contains("let_=<BTreeSet<u8,>as::vitrina::Set>::insert(")
+      || compact.contains("let_=<BTreeSet<u8>as::vitrina::Set>::insert("),
+    "{text}"
+  );
 }

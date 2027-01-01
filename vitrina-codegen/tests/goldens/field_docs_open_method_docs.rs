@@ -7,6 +7,7 @@ pub struct S {
     /// Field doc.
     custom: u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// The name.
     ///

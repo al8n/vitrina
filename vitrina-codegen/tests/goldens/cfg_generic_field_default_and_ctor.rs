@@ -4,6 +4,7 @@ pub struct S<T> {
     #[cfg(any())]
     extra: Missing<T>,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
     #[cfg(not(any()))]
     /// Creates a new instance.
@@ -31,6 +32,7 @@ impl<T> S<T> {
 }
 #[cfg(not(any()))]
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl<T> ::core::default::Default for S<T>
 where
     ::core::marker::PhantomData<T>: ::core::default::Default,
@@ -46,6 +48,7 @@ where
 }
 #[cfg(any())]
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl<T> ::core::default::Default for S<T>
 where
     ::core::marker::PhantomData<T>: ::core::default::Default,

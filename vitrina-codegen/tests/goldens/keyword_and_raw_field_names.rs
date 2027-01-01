@@ -1,6 +1,7 @@
 pub struct S {
     r#type: u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `type`.
     pub fn type_(&self) -> ::vitrina::View<'_, u8> {

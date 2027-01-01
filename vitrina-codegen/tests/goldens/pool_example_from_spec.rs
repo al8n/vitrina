@@ -4,6 +4,7 @@ pub struct Pool {
     items: Vec<Item>,
     retries: u32,
 }
+#[allow(rustdoc::all)]
 impl Pool {
     #[inline(always)]
     const fn __vitrina_ctor_0_1() -> usize {
@@ -72,18 +73,21 @@ impl Pool {
         })
     }
 }
+#[allow(rustdoc::all)]
 impl Pool {
     #[inline(always)]
     fn __vitrina_default_1() -> usize {
         8
     }
 }
+#[allow(rustdoc::all)]
 impl Pool {
     #[inline(always)]
     fn __vitrina_default_2() -> Vec<Item> {
         Vec::new()
     }
 }
+#[allow(rustdoc::all)]
 impl Pool {
     #[inline(always)]
     fn __vitrina_default_3() -> u32 {
@@ -91,6 +95,7 @@ impl Pool {
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for Pool {
     fn default() -> Self {
         Self {

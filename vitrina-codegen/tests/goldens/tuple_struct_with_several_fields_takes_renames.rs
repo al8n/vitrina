@@ -1,4 +1,5 @@
 pub struct S(u32, String);
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `left`.
     pub fn left(&self) -> ::vitrina::View<'_, u32> {

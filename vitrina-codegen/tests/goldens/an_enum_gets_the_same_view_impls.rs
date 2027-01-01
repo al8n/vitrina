@@ -5,6 +5,7 @@ pub enum Shape {
     Dot,
     Line(u32),
 }
+#[allow(rustdoc::all)]
 impl Shape {
     /// No payload.
     ///

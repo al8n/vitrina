@@ -1,6 +1,7 @@
 pub struct S {
     port: u16,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Sets `port`.
     pub fn set_port<'__vitrina, __VitrinaV: ::core::convert::TryInto<u16>>(

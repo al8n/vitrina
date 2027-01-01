@@ -3,6 +3,7 @@ pub struct S<'a, 'b, T: ?Sized, B, M> {
     arrays: M,
     marker: ::core::marker::PhantomData<(&'a (), &'b (), *const T)>,
 }
+#[allow(rustdoc::all)]
 impl<'a, 'b, T: ?Sized, B, M> S<'a, 'b, T, B, M> {
     /// Adds `member` to `pairs`, and returns whether it was not there.
     pub fn insert_pair(

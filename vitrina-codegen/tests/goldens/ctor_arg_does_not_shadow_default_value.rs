@@ -3,6 +3,7 @@ pub struct S {
     y: u8,
     seed: fn() -> u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     fn __vitrina_ctor_0_0() -> u8 {
@@ -42,18 +43,21 @@ impl S {
         Self::__vitrina_ctor_1(seed)
     }
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     fn __vitrina_default_0() -> u8 {
         seed()
     }
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     fn __vitrina_default_1() -> u8 {
         0
     }
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     fn __vitrina_default_2() -> fn() -> u8 {
@@ -61,6 +65,7 @@ impl S {
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for S {
     fn default() -> Self {
         Self {

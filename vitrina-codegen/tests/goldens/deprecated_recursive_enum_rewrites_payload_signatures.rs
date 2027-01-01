@@ -6,6 +6,7 @@ pub enum List {
 const _: () = {
     #[allow(deprecated)]
     type __VitrinaItem = List;
+    #[allow(rustdoc::all)]
     impl __VitrinaItem {
         /// Returns whether `self` is `End`.
         pub const fn is_end(&self) -> ::core::primitive::bool {

@@ -8,6 +8,7 @@ pub struct Node<T = u32> {
 const _: () = {
     #[allow(deprecated)]
     type __VitrinaItem<T> = Node<T>;
+    #[allow(rustdoc::all)]
     impl<T> __VitrinaItem<T> {
         /// Creates a new instance.
         #[allow(deprecated)]

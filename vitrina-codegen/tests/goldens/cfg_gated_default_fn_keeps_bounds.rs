@@ -2,6 +2,7 @@ pub struct S<T> {
     x: T,
     y: u8,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
     /// Returns the default value of `x`.
     #[cfg(all())]
@@ -191,6 +192,7 @@ impl<T> S<T> {
 }
 #[cfg(all(not(all()), not(any())))]
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl<T> ::core::default::Default for S<T>
 where
     T: ::core::marker::Sized,
@@ -201,6 +203,7 @@ where
 }
 #[cfg(all(all(), not(any())))]
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl<T> ::core::default::Default for S<T>
 where
     T: ::core::marker::Sized,
@@ -212,6 +215,7 @@ where
 }
 #[cfg(all(not(all()), any()))]
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl<T> ::core::default::Default for S<T>
 where
     T: ::core::marker::Sized,
@@ -223,6 +227,7 @@ where
 }
 #[cfg(all(all(), any()))]
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl<T> ::core::default::Default for S<T>
 where
     T: ::core::marker::Sized,

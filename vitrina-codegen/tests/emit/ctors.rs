@@ -4,10 +4,10 @@
 use quote::{ToTokens, quote};
 use syn::{ExprPath, Generics, parse_quote};
 use vitrina_codegen::{
-  CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultConstSpec, DefaultFnSpec,
-  DefaultMode, DefaultModel, DefaultSource, Families, FieldDefault, FieldIdent, FieldModel,
-  FieldShape, FnConversion, GetterSpec, Init, IntoSpec, OptionShape, PinnedView, Rule, SetterSpec,
-  Site, StructModel, StructShape, ViewImpl, ViewSpec, WithSpec,
+  Callable, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DefaultConstSpec,
+  DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, Families, FieldDefault, FieldIdent,
+  FieldModel, FieldShape, FnConversion, GetterSpec, Init, IntoSpec, OptionalShape, PinnedView,
+  Rule, SetterSpec, Site, StructModel, StructShape, ViewImpl, ViewSpec, WithSpec,
 };
 
 use super::common::{attr, constant, golden, ident, model, named, pub_vis, ty};
@@ -67,8 +67,8 @@ fn delegated_default_keeps_only_lint_relief_for_copied_constructor_bounds() {
       .with_default(DefaultModel::new())
   };
   let direct = build(vec![field("value")]);
-  let attrs = "#[automatically_derived]#[allow(non_camel_case_types)]#[allow(deprecated)]\
-    #[cfg_attr(all(),allow(unused_variables))]#[allow(unused_mut)]";
+  let attrs = "#[automatically_derived]#[allow(non_camel_case_types)]#[allow(rustdoc::all)]\
+    #[allow(deprecated)]#[cfg_attr(all(),allow(unused_variables))]#[allow(unused_mut)]";
   for tokens in [direct.emit_item().unwrap(), direct.emit_impls().unwrap()] {
     let text: String = super::common::pretty(tokens).split_whitespace().collect();
     assert!(text.contains(attrs), "{text}");
@@ -105,7 +105,8 @@ fn delegated_default_keeps_only_lint_relief_for_copied_constructor_bounds() {
     .split_whitespace()
     .collect();
   assert!(
-    text.contains("#[automatically_derived]#[allow(non_camel_case_types)]impl"),
+    text
+      .contains("#[automatically_derived]#[allow(non_camel_case_types)]#[allow(rustdoc::all)]impl"),
     "{text}"
   );
 
@@ -118,7 +119,8 @@ fn delegated_default_keeps_only_lint_relief_for_copied_constructor_bounds() {
     .split_whitespace()
     .collect();
   assert!(
-    text.contains("#[automatically_derived]#[allow(non_camel_case_types)]impl"),
+    text
+      .contains("#[automatically_derived]#[allow(non_camel_case_types)]#[allow(rustdoc::all)]impl"),
     "{text}"
   );
   let file: syn::File = syn::parse2(tokens).unwrap();
@@ -190,7 +192,19 @@ fn distinct_default_bounds_do_not_inherit_constructor_allowances() {
       .collect();
     assert!(bounds.contains("T:Source"), "{bounds}");
     assert!(bounds.contains("T::Assoc:Legacy"), "{bounds}");
-    assert!(!item.attrs.iter().any(|attr| attr.path().is_ident("allow")));
+    let allow_attrs: Vec<String> = item
+      .attrs
+      .iter()
+      .filter(|attr| attr.path().is_ident("allow"))
+      .map(|attr| {
+        attr
+          .to_token_stream()
+          .to_string()
+          .split_whitespace()
+          .collect()
+      })
+      .collect();
+    assert_eq!(allow_attrs, vec!["#[allow(rustdoc::all)]"]);
   }
 
   let parent_allow = model
@@ -201,14 +215,27 @@ fn distinct_default_bounds_do_not_inherit_constructor_allowances() {
   for model in [parent_allow, duplicate] {
     for tokens in [model.emit_item().unwrap(), model.emit_impls().unwrap()] {
       let item = default_impl(tokens);
+      let allow_attrs: Vec<String> = item
+        .attrs
+        .iter()
+        .filter(|attr| attr.path().is_ident("allow"))
+        .map(|attr| {
+          attr
+            .to_token_stream()
+            .to_string()
+            .split_whitespace()
+            .collect()
+        })
+        .collect();
       assert_eq!(
-        item
-          .attrs
+        allow_attrs
           .iter()
-          .filter(|attr| attr.path().is_ident("allow"))
+          .filter(|attr| attr.as_str() == "#[allow(deprecated)]")
           .count(),
-        1
+        1,
+        "{allow_attrs:?}"
       );
+      assert_eq!(allow_attrs.len(), 2, "{allow_attrs:?}");
     }
   }
 }
@@ -554,7 +581,7 @@ fn field_default_bound_sources_survive_dedup_and_default_bound_checks() {
     duplicate.emit_impls().unwrap(),
   ] {
     let text: String = super::common::pretty(tokens).split_whitespace().collect();
-    assert!(text.contains("#[automatically_derived]#[cfg_attr(all(),allow(deprecated))]#[cfg_attr(all(any(),all()),allow(unused_mut))]impl"), "{text}");
+    assert!(text.contains("#[automatically_derived]#[allow(rustdoc::all)]#[cfg_attr(all(),allow(deprecated))]#[cfg_attr(all(any(),all()),allow(unused_mut))]impl"), "{text}");
   }
 
   let gated_duplicate = disabled.clone().with_default(
@@ -566,7 +593,9 @@ fn field_default_bound_sources_survive_dedup_and_default_bound_checks() {
     .split_whitespace()
     .collect();
   assert!(
-    !text.contains("#[automatically_derived]#[cfg_attr(any(),allow(deprecated))]"),
+    !text.contains(
+      "#[automatically_derived]#[allow(rustdoc::all)]#[cfg_attr(any(),allow(deprecated))]"
+    ),
     "{text}"
   );
   let gated_field = model(vec![
@@ -586,7 +615,9 @@ fn field_default_bound_sources_survive_dedup_and_default_bound_checks() {
     .split_whitespace()
     .collect();
   assert!(
-    !text.contains("#[automatically_derived]#[cfg_attr(any(),allow(deprecated))]"),
+    !text.contains(
+      "#[automatically_derived]#[allow(rustdoc::all)]#[cfg_attr(any(),allow(deprecated))]"
+    ),
     "{text}"
   );
   let shared = gated_duplicate.with_item_attrs(vec![attr(quote!(#[allow(deprecated)]))]);
@@ -594,7 +625,7 @@ fn field_default_bound_sources_survive_dedup_and_default_bound_checks() {
     .split_whitespace()
     .collect();
   assert!(
-    text.contains("#[automatically_derived]#[allow(deprecated)]"),
+    text.contains("#[automatically_derived]#[allow(deprecated)]#[allow(rustdoc::all)]"),
     "{text}"
   );
 
@@ -613,7 +644,7 @@ fn field_default_bound_sources_survive_dedup_and_default_bound_checks() {
     .split_whitespace()
     .collect();
   assert!(
-    text.contains("#[automatically_derived]#[allow(deprecated)]"),
+    text.contains("#[automatically_derived]#[allow(rustdoc::all)]#[allow(deprecated)]"),
     "{text}"
   );
 }
@@ -694,7 +725,7 @@ fn pool_example_from_spec() {
     CtorRole::new()
       .with_ctor(ident("try_new"))
       .with_conversion(Conversion::from(
-        FnConversion::new(path("parse_name"))
+        FnConversion::new(Callable::Path(path("parse_name")))
           .with_ty(ty("&str"))
           .with_fallible(true),
       )),
@@ -753,7 +784,8 @@ fn ctor_selector_overrides_general_role() {
         .with_ctor(ident("from_parts"))
         .with_conversion(Conversion::Into),
     );
-  let timeout = named("timeout", "Option<u64>").with_shape(FieldShape::Option(OptionShape::new()));
+  let timeout =
+    named("timeout", "Option<u64>").with_shape(FieldShape::Optional(OptionalShape::new()));
 
   let s = model(vec![label, timeout])
     .with_defaults(no_getters())
@@ -779,14 +811,14 @@ fn ctor_selector_overrides_general_role() {
 fn try_new_uses_question_mark_and_from() {
   let port = named("port", "u16").with_ctor_role(
     CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("parse_port"))
+      FnConversion::new(Callable::Path(path("parse_port")))
         .with_ty(ty("&str"))
         .with_fallible(true),
     )),
   );
   let host = named("host", "String").with_ctor_role(
     CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("check_host"))
+      FnConversion::new(Callable::Path(path("check_host")))
         .with_ty(ty("&str"))
         .with_fallible(true),
     )),
@@ -806,7 +838,7 @@ fn try_new_uses_question_mark_and_from() {
 #[test]
 fn const_try_new_uses_match() {
   let port = named("port", "u16").with_ctor_role(CtorRole::new().with_conversion(
-    Conversion::from(FnConversion::new(path("validate_port")).with_fallible(true)),
+    Conversion::from(FnConversion::new(Callable::Path(path("validate_port"))).with_fallible(true)),
   ));
   let limit =
     named("limit", "u32").with_default(FieldDefault::new(DefaultSource::Value(parse_quote!(16))));
@@ -874,7 +906,8 @@ fn auto_default_refuses_a_target_feature_new() {
 fn a_conversions_input_is_bound_sized() {
   // `type = T, fn = box_value` takes `T` by value on `S<T: ?Sized>`: the constructor, its helper
   // and the setter carry `T: Sized`, as an extra argument of type `T` does.
-  let convert = || Conversion::from(FnConversion::new(path("box_value")).with_ty(ty("T")));
+  let convert =
+    || Conversion::from(FnConversion::new(Callable::Path(path("box_value"))).with_ty(ty("T")));
   let payload = named("payload", "Box<T>")
     .with_ctor_role(CtorRole::new().with_conversion(convert()))
     .with_families(
@@ -927,7 +960,7 @@ fn opaque_projection_inputs_skip_only_their_inferred_sized_bounds() {
   let common = || CommonOptions::new().with_bounds(vec![explicit.clone()]);
   let conversion = || {
     Conversion::from(
-      FnConversion::new(path("convert"))
+      FnConversion::new(Callable::Path(path("convert")))
         .with_ty(ty("(T::Arg<input!()>, [<T as Family>::Tail; 2], T)")),
     )
   };
@@ -998,8 +1031,8 @@ fn opaque_projection_inputs_skip_only_their_inferred_sized_bounds() {
       .with_withs(vec![WithSpec::new()]),
   );
   let optional = named("optional", "Option<T::Arg<input!()>>")
-    .with_shape(FieldShape::Option(
-      OptionShape::new().with_inner(ty("T::Arg<input!()>")),
+    .with_shape(FieldShape::Optional(
+      OptionalShape::new().with_inner(ty("T::Arg<input!()>")),
     ))
     .with_families(
       Families::new()
@@ -1280,7 +1313,6 @@ fn deprecated_item_allows_deny_deprecated() {
     .with_item_attrs(vec![attr(quote!(#[deprecated = "use NewUnit"]))])
     .with_view_impl(ViewImpl::ByCopy)
     .with_derives(vec![parse_quote!(Clone), parse_quote!(Copy)])
-    .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("new")).with_common(constant()))
     .with_default(DefaultModel::new());
 
@@ -1295,9 +1327,9 @@ fn deprecated_item_allows_deny_deprecated() {
 #[test]
 fn ctor_arg_does_not_shadow_fn() {
   // An extra constructor arg named `convert` must not shadow a field's `fn = convert` conversion.
-  let x = named("x", "u8").with_ctor_role(
-    CtorRole::new().with_conversion(Conversion::from(FnConversion::new(path("convert")))),
-  );
+  let x = named("x", "u8").with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
+    FnConversion::new(Callable::Path(path("convert"))),
+  )));
   let y = named("y", "u8")
     .with_ctor_role(CtorRole::new().with_init(Init::Value(parse_quote!(convert(1)))));
   let s = model(vec![x, y]).with_defaults(no_getters()).with_ctor(
@@ -1362,7 +1394,9 @@ fn auto_default_guards_field_fallbacks_and_missing_fields() {
     let text: String = super::common::pretty(tokens).split_whitespace().collect();
     assert!(text.contains("#[cfg(not(not(test)))]"), "{text}");
     assert!(
-      text.contains("#[cfg(not(not(test)))]implS{#[inline(always)]fn__vitrina_default_0()"),
+      text.contains(
+        "#[cfg(not(not(test)))]#[allow(rustdoc::all)]implS{#[inline(always)]fn__vitrina_default_0()"
+      ),
       "{text}"
     );
     assert!(text.contains("value:Self::__vitrina_default_0()"), "{text}");
@@ -1740,7 +1774,7 @@ fn ctor_conversions_are_checked_whatever_the_cfgs() {
   let port = named("port", "u16")
     .with_cfgs(vec![attr(quote!(#[cfg(all())]))])
     .with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("parse_port")).with_fallible(true),
+      FnConversion::new(Callable::Path(path("parse_port"))).with_fallible(true),
     )));
   let s = model(vec![port]).with_defaults(no_getters()).with_ctor(
     CtorModel::new(ident("empty"))
@@ -1820,7 +1854,8 @@ fn ctor_into_infers_target_without_repeating_type() {
 
 #[test]
 fn ctor_role_init_with_conversion_or_arg_rejected_in_both_emit_modes() {
-  let validate = Conversion::from(FnConversion::new(path("validate")).with_fallible(true));
+  let validate =
+    Conversion::from(FnConversion::new(Callable::Path(path("validate"))).with_fallible(true));
   let byte = named("byte", "u8").with_ctor_role(
     CtorRole::new()
       .with_init(Init::Value(parse_quote!(raw)))
@@ -2053,7 +2088,7 @@ fn a_conversion_helper_spells_the_constructors_error_lifetime() {
   let label = named("label", "&'a str");
   let flag = named("flag", "bool").with_ctor_role(
     CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("parse_flag"))
+      FnConversion::new(Callable::Path(path("parse_flag")))
         .with_ty(ty("u8"))
         .with_fallible(true),
     )),
@@ -2080,7 +2115,7 @@ fn a_conversion_helper_carries_an_extra_arguments_elided_lifetime() {
   // The extra argument's borrowed witness supplies the error's elided lifetime to the helper.
   let flag = named("flag", "bool").with_ctor_role(
     CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("parse_flag"))
+      FnConversion::new(Callable::Path(path("parse_flag")))
         .with_ty(ty("u8"))
         .with_fallible(true),
     )),
@@ -2105,7 +2140,7 @@ fn a_conversion_witness_helper_allows_many_arguments_only_above_the_limit() {
   for (extra, needs_allow) in [(5, false), (6, true)] {
     let flag = named("flag", "bool").with_ctor_role(
       CtorRole::new().with_conversion(Conversion::from(
-        FnConversion::new(path("parse_flag"))
+        FnConversion::new(Callable::Path(path("parse_flag")))
           .with_ty(ty("u8"))
           .with_fallible(true),
       )),
@@ -2142,7 +2177,7 @@ fn a_conversion_helper_follows_the_gated_parameters() {
   let fallible_flag = || {
     named("flag", "bool").with_ctor_role(
       CtorRole::new().with_conversion(Conversion::from(
-        FnConversion::new(path("parse_flag"))
+        FnConversion::new(Callable::Path(path("parse_flag")))
           .with_ty(ty("u8"))
           .with_fallible(true),
       )),
@@ -2218,7 +2253,7 @@ fn ctor_helpers_carry_the_constructors_evaluation_attributes() {
   // A conversion's helper and a default's helper carry them too, an `expect` as an `allow`, and
   // nothing that is not about how an expression runs.
   let parsed = named("parsed", "u8").with_ctor_role(CtorRole::new().with_conversion(
-    Conversion::from(FnConversion::new(path("parse")).with_ty(ty("&str"))),
+    Conversion::from(FnConversion::new(Callable::Path(path("parse"))).with_ty(ty("&str"))),
   ));
   let seeded = named("seeded", "u8").with_default(FieldDefault::new(DefaultSource::Value(
     parse_quote!(seed()),
@@ -2247,7 +2282,7 @@ fn a_fallible_conversion_keeps_the_fields_coercion() {
   // `const` constructor.
   let tag = named("tag", "&'static [u8]").with_ctor_role(
     CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("magic"))
+      FnConversion::new(Callable::Path(path("magic")))
         .with_ty(ty("u8"))
         .with_fallible(true),
     )),
@@ -2279,7 +2314,7 @@ fn a_conversion_helper_reads_a_free_lifetime_inside_a_for_bound() {
   let rule = named("rule", "Box<dyn for<'b> Pair<'a, 'b>>");
   let n = named("n", "u8").with_ctor_role(
     CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("check"))
+      FnConversion::new(Callable::Path(path("check")))
         .with_ty(ty("u8"))
         .with_fallible(true),
     )),
@@ -2310,7 +2345,7 @@ fn a_raw_lifetime_is_the_lifetime_it_names() {
     let rule = named("rule", rule_ty);
     let n = named("n", "u8").with_ctor_role(
       CtorRole::new().with_conversion(Conversion::from(
-        FnConversion::new(path("check"))
+        FnConversion::new(Callable::Path(path("check")))
           .with_ty(ty("u8"))
           .with_fallible(true),
       )),
@@ -2379,13 +2414,13 @@ fn a_conversion_helper_preserves_a_hidden_input_lifetime() {
   // elided error lifetime on the helper as on the constructor, including `&'_ str`.
   let n = named("n", "u8").with_ctor_role(
     CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("parse_n"))
+      FnConversion::new(Callable::Path(path("parse_n")))
         .with_ty(ty("u8"))
         .with_fallible(true),
     )),
   );
   let len = named("len", "usize").with_ctor_role(CtorRole::new().with_conversion(
-    Conversion::from(FnConversion::new(path("input_len")).with_ty(ty("Input"))),
+    Conversion::from(FnConversion::new(Callable::Path(path("input_len"))).with_ty(ty("Input"))),
   ));
   let s = model(vec![n, len])
     .with_defaults(no_getters())
@@ -2398,7 +2433,7 @@ fn a_conversion_helper_preserves_a_hidden_input_lifetime() {
   let label = named("label", "&'a str");
   let flag = named("flag", "bool").with_ctor_role(
     CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("parse_flag"))
+      FnConversion::new(Callable::Path(path("parse_flag")))
         .with_ty(ty("u8"))
         .with_fallible(true),
     )),
@@ -2418,7 +2453,7 @@ fn a_conversion_helper_preserves_a_borrowed_impl_trait_witness() {
   // their outer borrows through the existing witness path.
   let n = named("n", "u8").with_ctor_role(
     CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("parse_str"))
+      FnConversion::new(Callable::Path(path("parse_str")))
         .with_ty(ty("String"))
         .with_fallible(true),
     )),
@@ -2466,7 +2501,7 @@ fn a_conversion_helper_preserves_a_borrowed_impl_trait_witness() {
   for impl_ty in ["&impl ::core::fmt::Debug", "(&str, impl Copy)"] {
     let n = named("n", "u8").with_ctor_role(
       CtorRole::new().with_conversion(Conversion::from(
-        FnConversion::new(path("parse_str"))
+        FnConversion::new(Callable::Path(path("parse_str")))
           .with_ty(ty("String"))
           .with_fallible(true),
       )),
@@ -2496,7 +2531,7 @@ fn a_conversion_helper_preserves_a_shadowed_primitive_witness() {
   // An unqualified primitive name (`bool`) may be shadowed by `type bool<'a> = &'a str`, so a
   // sibling parameter typed `bool` still supplies a `PhantomData<*const bool>` witness.
   let value = named("value", "u8").with_ctor_role(CtorRole::new().with_conversion(
-    Conversion::from(FnConversion::new(path("parse_u8")).with_fallible(true)),
+    Conversion::from(FnConversion::new(Callable::Path(path("parse_u8"))).with_fallible(true)),
   ));
   let s = model(vec![value]).with_defaults(no_getters()).with_ctor(
     CtorModel::new(ident("try_new"))
@@ -2516,7 +2551,7 @@ fn const_try_new_allows_forbid_unused_mut() {
   // Neither the isolated conversion helper nor the outer const constructor emits `#[allow(unused_mut)]`
   // or `mut` bindings, so `attrs(forbid(unused_mut))` on a const fallible constructor compiles.
   let value = named("value", "u8").with_ctor_role(CtorRole::new().with_conversion(
-    Conversion::from(FnConversion::new(path("check_u8")).with_fallible(true)),
+    Conversion::from(FnConversion::new(Callable::Path(path("check_u8"))).with_fallible(true)),
   ));
   let s = model(vec![value]).with_defaults(no_getters()).with_ctor(
     CtorModel::new(ident("try_new"))
@@ -2541,7 +2576,7 @@ fn ctor_witness_avoids_builder_collision_and_handles_macro_and_projection() {
     CtorRole::new()
       .with_ctor(ident("try_new"))
       .with_conversion(Conversion::from(
-        FnConversion::new(path("size_of_copy"))
+        FnConversion::new(Callable::Path(path("size_of_copy")))
           .with_ty(ty("impl ::core::marker::Copy"))
           .with_fallible(true),
       )),
@@ -2550,14 +2585,14 @@ fn ctor_witness_avoids_builder_collision_and_handles_macro_and_projection() {
     CtorRole::new()
       .with_ctor(ident("try_macro"))
       .with_conversion(Conversion::from(
-        FnConversion::new(path("check_usize")).with_fallible(true),
+        FnConversion::new(Callable::Path(path("check_usize"))).with_fallible(true),
       )),
   );
   let witness_1 = witness_1.with_ctor_role(
     CtorRole::new()
       .with_ctor(ident("from_proj"))
       .with_conversion(Conversion::from(
-        FnConversion::new(path("T::arg_len")).with_ty(ty("T::Arg<Input<'_>>")),
+        FnConversion::new(Callable::Path(path("T::arg_len"))).with_ty(ty("T::Arg<Input<'_>>")),
       )),
   );
   let fixed = named("fixed", "::core::marker::PhantomData<T>").with_ctor_role(
@@ -2602,11 +2637,14 @@ fn qualified_projection_inputs_keep_sized_bounds() {
   //    (`T::Chunk<N>`), and nominal argument types not mentioned elsewhere on the item
   //    (`T::Prim<Input>`) all preserve plain `#form: ::core::marker::Sized`.
   // 2. Nested `impl Trait` inputs (`T::SizedArg<impl Copy>`) omit illegal `where` bounds (E0562).
-  let conv =
-    || Conversion::from(FnConversion::new(path("T::into_len")).with_ty(ty("<T as Source>::Arg")));
+  let conv = || {
+    Conversion::from(
+      FnConversion::new(Callable::Path(path("T::into_len"))).with_ty(ty("<T as Source>::Arg")),
+    )
+  };
   let try_super_conv = || {
     Conversion::from(
-      FnConversion::new(path("T::try_super_len"))
+      FnConversion::new(Callable::Path(path("T::try_super_len")))
         .with_ty(ty("<T as Super>::SuperArg"))
         .with_fallible(true),
     )
@@ -2744,9 +2782,10 @@ fn qualified_projection_inputs_keep_sized_bounds() {
 
 #[test]
 fn constructor_projection_inputs_keep_equalities_and_evaluation_scope() {
-  let basic_len = named("len", "usize").with_ctor_role(CtorRole::new().with_conversion(
-    Conversion::from(FnConversion::new(path("len")).with_ty(ty("T::Arg<input!()>"))),
-  ));
+  let basic_len =
+    named("len", "usize").with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
+      FnConversion::new(Callable::Path(path("len"))).with_ty(ty("T::Arg<input!()>")),
+    )));
   let basic = model(vec![named("family", "T"), basic_len])
     .with_generics(parse_quote!(<T: Family<Arg<u8> = u8>>))
     .with_defaults(no_getters())
@@ -2763,14 +2802,14 @@ fn constructor_projection_inputs_keep_equalities_and_evaluation_scope() {
       CtorRole::new()
         .with_ctor(ident("new"))
         .with_conversion(Conversion::from(
-          FnConversion::new(path("len")).with_ty(ty("T::Arg<input!()>")),
+          FnConversion::new(Callable::Path(path("len"))).with_ty(ty("T::Arg<input!()>")),
         )),
     )
     .with_ctor_role(
       CtorRole::new()
         .with_ctor(ident("try_new"))
         .with_conversion(Conversion::from(
-          FnConversion::new(path("try_len"))
+          FnConversion::new(Callable::Path(path("try_len")))
             .with_ty(ty("T::Arg<impl Copy>"))
             .with_fallible(true),
         )),
@@ -2859,13 +2898,13 @@ fn inline_constructors_capture_each_callee_with_its_field_type() {
   let data = named("data", "[u8; width()]")
     .with_cfgs(vec![attr(quote!(#[cfg(test)]))])
     .with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("bytes")).with_ty(ty("input!()")),
+      FnConversion::new(Callable::Path(path("bytes"))).with_ty(ty("input!()")),
     )))
     .with_ctor_role(
       CtorRole::new()
         .with_ctor(ident("try_new"))
         .with_conversion(Conversion::from(
-          FnConversion::new(path("checked"))
+          FnConversion::new(Callable::Path(path("checked")))
             .with_ty(ty("input!()"))
             .with_fallible(true),
         )),
@@ -2874,7 +2913,7 @@ fn inline_constructors_capture_each_callee_with_its_field_type() {
       CtorRole::new()
         .with_ctor(ident("try_const"))
         .with_conversion(Conversion::from(
-          FnConversion::new(path("checked"))
+          FnConversion::new(Callable::Path(path("checked")))
             .with_ty(ty("input!()"))
             .with_fallible(true),
         )),
@@ -2942,7 +2981,7 @@ fn inline_constructors_capture_each_callee_with_its_field_type() {
   }
 
   let ordinary = named("data", "[u8; width()]").with_ctor_role(CtorRole::new().with_conversion(
-    Conversion::from(FnConversion::new(path("bytes")).with_ty(ty("u8"))),
+    Conversion::from(FnConversion::new(Callable::Path(path("bytes"))).with_ty(ty("u8"))),
   ));
   let ordinary = model(vec![ordinary])
     .with_defaults(no_getters())
@@ -2961,10 +3000,12 @@ fn inline_constructors_capture_each_callee_with_its_field_type() {
 fn opaque_projection_helpers_preserve_named_error_constraints() {
   for (error, carries_error) in [("&'a T", true), ("&T", false), ("err!('a, T)", false)] {
     let error = ty(error);
-    let len =
-      named("len", "usize").with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
-        FnConversion::new(path("width")).with_ty(ty("T::Arg<borrowed_input!('a, T)>")),
-      )));
+    let len = named("len", "usize").with_ctor_role(
+      CtorRole::new().with_conversion(Conversion::from(
+        FnConversion::new(Callable::Path(path("width")))
+          .with_ty(ty("T::Arg<borrowed_input!('a, T)>")),
+      )),
+    );
     let side = named("side", "u8").with_default(FieldDefault::new(DefaultSource::Value(
       parse_quote!(side()),
     )));
@@ -3029,7 +3070,7 @@ fn opaque_inputs_keep_the_original_signature_and_mixed_error_witness() {
       .split_whitespace()
       .collect();
     let len = named("len", "usize").with_ctor_role(CtorRole::new().with_conversion(
-      Conversion::from(FnConversion::new(path("width")).with_ty(input.clone())),
+      Conversion::from(FnConversion::new(Callable::Path(path("width"))).with_ty(input.clone())),
     ));
     let pair = named("pair", "(Option<T>, &'a ())").with_default(FieldDefault::new(
       DefaultSource::Value(parse_quote!(make())),
@@ -3120,7 +3161,7 @@ fn non_generic_constructor_keeps_opaque_inputs_in_its_public_signature() {
       .split_whitespace()
       .collect();
     let len = named("len", "usize").with_ctor_role(CtorRole::new().with_conversion(
-      Conversion::from(FnConversion::new(path("width")).with_ty(input.clone())),
+      Conversion::from(FnConversion::new(Callable::Path(path("width"))).with_ty(input.clone())),
     ));
     let seen = named("seen", "usize").with_ctor_role(
       CtorRole::new().with_init(Init::Value(parse_quote!(::core::mem::size_of_val(&extra)))),
@@ -3279,12 +3320,12 @@ fn complementary_opaque_and_plain_borrows_share_one_error_helper() {
   let opaque = named("opaque", "usize")
     .with_cfgs(vec![attr(quote!(#[cfg(test)]))])
     .with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("width")).with_ty(ty("&'a Option<impl Copy>")),
+      FnConversion::new(Callable::Path(path("width"))).with_ty(ty("&'a Option<impl Copy>")),
     )));
   let plain = named("plain", "usize")
     .with_cfgs(vec![attr(quote!(#[cfg(not(test))]))])
     .with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("width")).with_ty(ty("&'a str")),
+      FnConversion::new(Callable::Path(path("width"))).with_ty(ty("&'a str")),
     )));
   let pair = named("pair", "(Option<T>, &'a ())").with_default(FieldDefault::new(
     DefaultSource::Value(parse_quote!(make())),
@@ -3536,7 +3577,7 @@ fn mixed_tuple_inputs_preserve_visible_borrows_without_repeating_opaque_types() 
   let source = named("source", "usize")
     .with_cfgs(vec![attr(quote!(#[cfg(test)]))])
     .with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("width")).with_ty(input),
+      FnConversion::new(Callable::Path(path("width"))).with_ty(input),
     )));
   let pair = named("pair", "(Option<T>, &'a ())").with_default(FieldDefault::new(
     DefaultSource::Value(parse_quote!(make())),
@@ -3715,7 +3756,7 @@ fn borrowed_opaque_inputs_keep_visible_type_skeletons() {
   let source = named("source", "usize")
     .with_cfgs(vec![attr(quote!(#[cfg(test)]))])
     .with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("width")).with_ty(input),
+      FnConversion::new(Callable::Path(path("width"))).with_ty(input),
     )));
   let pair = named("pair", "(Option<T>, &'a ())").with_default(FieldDefault::new(
     DefaultSource::Value(parse_quote!(make())),
@@ -3811,7 +3852,7 @@ fn ctor_helper_preserves_macro_error_and_hrtb_hidden_lifetime() {
   // 3. A function pointer containing a type macro (`fn(hook_arg!()) -> u8`) stays in the
   //    constructor signature instead of being repeated in a helper.
   let n = named("n", "u8").with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
-    FnConversion::new(path("parse_u8")).with_fallible(true),
+    FnConversion::new(Callable::Path(path("parse_u8"))).with_fallible(true),
   )));
   let s = model(vec![n.clone()])
     .with_defaults(no_getters())
@@ -4000,8 +4041,11 @@ fn multi_lifetime_projection_alias_and_cfg_gated_dep_initializers() {
   // 2. Cfg-gated compound initializers (`1 + 2`, `3 + 4`) routed through `__vitrina_ctor_<c>_build`
   //    are parenthesised (`#[cfg(...)] (1 + 2)`) so `#[cfg]` attaches to the whole call argument
   //    without introducing a block temporary scope.
-  let pair_conv =
-    || Conversion::from(FnConversion::new(path("to_count")).with_ty(ty("T::Arg<Pair<'_, '_>>")));
+  let pair_conv = || {
+    Conversion::from(
+      FnConversion::new(Callable::Path(path("to_count"))).with_ty(ty("T::Arg<Pair<'_, '_>>")),
+    )
+  };
   let count = named("count", "u8")
     .with_ctor_role(
       CtorRole::new()
@@ -4107,10 +4151,11 @@ fn cfg_gated_dep_initializer_preserves_temporary_drop_order() {
 #[test]
 fn deprecated_option_setter_preserves_coercion() {
   // Conversion runs outside `allow(deprecated)` and retains the option field's coercion context.
-  let conv_ok = || Conversion::from(FnConversion::new(path("to_arr")).with_ty(ty("()")));
+  let conv_ok =
+    || Conversion::from(FnConversion::new(Callable::Path(path("to_arr"))).with_ty(ty("()")));
   let conv_try = || {
     Conversion::from(
-      FnConversion::new(path("try_to_arr"))
+      FnConversion::new(Callable::Path(path("try_to_arr")))
         .with_ty(ty("bool"))
         .with_fallible(true)
         .with_error(ty("&'static str")),
@@ -4118,7 +4163,7 @@ fn deprecated_option_setter_preserves_coercion() {
   };
   let buf = named("buf", "Option<&'static [u8]>")
     .with_attrs(vec![attr(quote!(#[cfg_attr(any(), deprecated)]))])
-    .with_shape(FieldShape::Option(OptionShape::new()))
+    .with_shape(FieldShape::Optional(OptionalShape::new()))
     .with_families(
       Families::new()
         .with_setters(vec![
@@ -4391,12 +4436,15 @@ fn deprecated_unqualified_dyn_and_macro_chain_ctor_cfgs() {
       named("code", "usize")
         .with_families(
           Families::new()
-            .with_setters(vec![SetterSpec::new().with_conversion(Conversion::from(
-              FnConversion::new(path("extract")).with_ty(ty("Node<'_, '_, dyn Debug>")),
-            ))])
+            .with_setters(vec![
+              SetterSpec::new().with_conversion(Conversion::from(
+                FnConversion::new(Callable::Path(path("extract")))
+                  .with_ty(ty("Node<'_, '_, dyn Debug>")),
+              )),
+            ])
             .with_withs(vec![
               WithSpec::new().with_conversion(Conversion::from(
-                FnConversion::new(path("try_extract"))
+                FnConversion::new(Callable::Path(path("try_extract")))
                   .with_ty(ty("Node<'_, '_, dyn Debug>"))
                   .with_fallible(true)
                   .with_error(ty("&'static str")),
@@ -4407,7 +4455,7 @@ fn deprecated_unqualified_dyn_and_macro_chain_ctor_cfgs() {
           CtorRole::new()
             .with_ctor(ident("try_new"))
             .with_conversion(Conversion::from(
-              FnConversion::new(path("parse_u8"))
+              FnConversion::new(Callable::Path(path("parse_u8")))
                 .with_ty(ty("u8"))
                 .with_fallible(true),
             )),
@@ -4451,7 +4499,7 @@ fn deprecated_unqualified_dyn_and_macro_chain_ctor_cfgs() {
         CtorRole::new()
           .with_ctor(ident("try_new"))
           .with_conversion(Conversion::from(
-            FnConversion::new(path("parse_u8"))
+            FnConversion::new(Callable::Path(path("parse_u8")))
               .with_ty(ty("u8"))
               .with_fallible(true),
           )),
@@ -4532,7 +4580,7 @@ fn empty_generic_arg_list_keeps_sized_bounds() {
     Families::new()
       .with_intos(vec![IntoSpec::new()])
       .with_setters(vec![SetterSpec::new().with_conversion(Conversion::from(
-        FnConversion::new(path("id_param")).with_ty(ty("T<>")),
+        FnConversion::new(Callable::Path(path("id_param"))).with_ty(ty("T<>")),
       ))]),
   );
   let foo = StructModel::new(ident("Foo"), StructShape::Named)
@@ -4583,12 +4631,12 @@ fn inline_tuple_and_array_elements_keep_sized_bounds() {
             SetterSpec::new()
               .with_common(CommonOptions::new().with_name(ident("set_from_pair")))
               .with_conversion(Conversion::from(
-                FnConversion::new(path("from_pair")).with_ty(ty("(T, U)")),
+                FnConversion::new(Callable::Path(path("from_pair"))).with_ty(ty("(T, U)")),
               )),
             SetterSpec::new()
               .with_common(CommonOptions::new().with_name(ident("set_from_arr")))
               .with_conversion(Conversion::from(
-                FnConversion::new(path("from_arr")).with_ty(ty("[T; 1]")),
+                FnConversion::new(Callable::Path(path("from_arr"))).with_ty(ty("[T; 1]")),
               )),
           ])
           .with_intos(vec![IntoSpec::new()]),
@@ -4697,12 +4745,14 @@ fn deprecated_hrtb_predicate_and_array_len_keep_authored_syntax() {
     .with_defaults(no_getters())
     .with_fields(vec![
       named("grouped_self", "usize").with_ctor_roles(vec![CtorRole::new().with_conversion(
-        Conversion::from(FnConversion::new(parse_quote!(len)).with_ty(parse_quote!(
-          [u8; {
-            use other::Node::{self};
-            Node::N
-          }]
-        ))),
+        Conversion::from(
+          FnConversion::new(Callable::Path(parse_quote!(len))).with_ty(parse_quote!(
+            [u8; {
+              use other::Node::{self};
+              Node::N
+            }]
+          )),
+        ),
       )]),
       named("non_self_group", "usize").with_default(
         FieldDefault::new(DefaultSource::Value(parse_quote!({
@@ -4725,17 +4775,20 @@ fn deprecated_hrtb_predicate_and_array_len_keep_authored_syntax() {
             .with_init(Init::Path(parse_quote!(Node::make_limit))),
           CtorRole::new()
             .with_ctor(ident("converted"))
-            .with_conversion(Conversion::from(FnConversion::new(parse_quote!(
-              Node::convert
+            .with_conversion(Conversion::from(FnConversion::new(Callable::Path(
+              parse_quote!(Node::convert),
             )))),
         ])
         .with_families(
           Families::new()
             .with_getters(vec![GetterSpec::new().with_view(ViewSpec::Pinned(
-              PinnedView::new(parse_quote!(usize), parse_quote!(Node::pin_view)),
+              PinnedView::new(
+                parse_quote!(usize),
+                Callable::Path(parse_quote!(Node::pin_view)),
+              ),
             ))])
             .with_setters(vec![SetterSpec::new().with_conversion(Conversion::from(
-              FnConversion::new(parse_quote!(Node::convert)),
+              FnConversion::new(Callable::Path(parse_quote!(Node::convert))),
             ))]),
         ),
     ])
@@ -4882,7 +4935,7 @@ fn deprecated_object_defaults_preserve_grouped_bounds_and_opaque_type_macros() {
 #[test]
 fn isolated_helpers_keep_the_constructor_error_well_formed() {
   let pair = named("pair", "(T, &'a ())").with_ctor_role(CtorRole::new().with_conversion(
-    Conversion::from(FnConversion::new(path("pair")).with_ty(ty("T"))),
+    Conversion::from(FnConversion::new(Callable::Path(path("pair"))).with_ty(ty("T"))),
   ));
   let from_path = named("from_path", "(Option<T>, &'a ())")
     .with_cfgs(vec![attr(quote!(#[cfg(all())]))])
@@ -4892,7 +4945,7 @@ fn isolated_helpers_keep_the_constructor_error_well_formed() {
   ));
   let checked = named("checked", "u8").with_ctor_role(
     CtorRole::new().with_conversion(Conversion::from(
-      FnConversion::new(path("try_check"))
+      FnConversion::new(Callable::Path(path("try_check")))
         .with_ty(ty("u8"))
         .with_fallible(true),
     )),
@@ -4924,11 +4977,31 @@ fn isolated_helpers_keep_the_constructor_error_well_formed() {
   }
 
   let n = named("n", "u8").with_ctor_role(CtorRole::new().with_conversion(Conversion::from(
-    FnConversion::new(path("convert")).with_ty(ty("u8")),
+    FnConversion::new(Callable::Path(path("convert"))).with_ty(ty("u8")),
   )));
   let plain = model(vec![n])
     .with_defaults(no_getters())
     .with_ctor(CtorModel::new(ident("try_new")).with_error(ty("&'static str")));
   let text = super::common::pretty(plain.emit_impls().unwrap());
   assert!(!text.contains("ValueWithError"), "{text}");
+}
+
+#[test]
+fn constructor_allows_many_arguments_only_above_seven_parameters() {
+  for (field_count, extra_args, needs_allow) in [(7, 0, false), (8, 0, true), (6, 2, true)] {
+    let fields: Vec<_> = (0..field_count)
+      .map(|idx| named(&format!("f{idx}"), "u8"))
+      .collect();
+    let mut ctor = CtorModel::new(ident("new"));
+    for idx in 0..extra_args {
+      ctor = ctor.with_arg(CtorArg::new(ident(&format!("a{idx}")), ty("u8")));
+    }
+    let s = model(fields).with_defaults(no_getters()).with_ctor(ctor);
+    let text = super::common::pretty(s.emit_impls().unwrap());
+    let has_allow = text.contains("#[allow(clippy::too_many_arguments)]");
+    assert_eq!(
+      has_allow, needs_allow,
+      "fields={field_count} extra={extra_args}:\n{text}"
+    );
+  }
 }

@@ -3,6 +3,7 @@ pub struct S {
     y: u8,
     z: u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Sets `x` and returns `self`.
     #[cfg_attr(not(all()), must_use)]

@@ -2,6 +2,7 @@ pub struct S {
     head: u8,
     tail: dyn Tag + Send,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns a copy of `head`.
     pub const fn head(&self) -> u8 {

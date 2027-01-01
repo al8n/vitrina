@@ -14,7 +14,7 @@ use syn::{
 };
 use vitrina_codegen::{
   ClearSpec, Families, Family, FieldIdent, FieldModel, FieldShape, GetterSpec, MaybeSetSpec,
-  MaybeWithSpec, MutSpec, OptionShape, SetterSpec, StructModel, StructShape, TakeSpec, VecShape,
+  MaybeWithSpec, MutSpec, OptionalShape, SeqShape, SetterSpec, StructModel, StructShape, TakeSpec,
   ViewImpl, ViewSpec, WithSpec, WithoutSpec,
 };
 
@@ -29,15 +29,15 @@ const SOURCES: &[(&str, &str)] = &[
   ("item.rs", include_str!("../../src/model/item.rs")),
   ("map.rs", include_str!("../../src/model/map.rs")),
   (
-    "option_collection.rs",
-    include_str!("../../src/model/option_collection.rs"),
+    "optional_collection.rs",
+    include_str!("../../src/model/optional_collection.rs"),
   ),
+  ("seq.rs", include_str!("../../src/model/seq.rs")),
   ("set.rs", include_str!("../../src/model/set.rs")),
   ("spec.rs", include_str!("../../src/model/spec.rs")),
   ("strings.rs", include_str!("../../src/model/strings.rs")),
   ("variant.rs", include_str!("../../src/model/variant.rs")),
   ("variants.rs", include_str!("../../src/model/variants.rs")),
-  ("vec.rs", include_str!("../../src/model/vec.rs")),
 ];
 
 /// The kind of a part, as `accessors!` spells it.
@@ -247,7 +247,7 @@ fn described(entry: &Entry) -> FieldModel {
         ViewSpec::ByCopy
       };
       FieldModel::new(name, ty(&format!("Option<{}>", quote::quote!(#inner))))
-        .with_shape(FieldShape::Option(OptionShape::new().with_inner(inner)))
+        .with_shape(FieldShape::Optional(OptionalShape::new().with_inner(inner)))
         .with_families(option_families(
           base
             .with_getters(vec![get(Some(getter))])
@@ -255,8 +255,8 @@ fn described(entry: &Entry) -> FieldModel {
         ))
     }
     Kind::OptionStr => FieldModel::new(name, ty("Option<String>"))
-      .with_shape(FieldShape::Option(
-        OptionShape::new().with_inner(ty("String")),
+      .with_shape(FieldShape::Optional(
+        OptionalShape::new().with_inner(ty("String")),
       ))
       .with_families(option_families(
         base
@@ -271,8 +271,8 @@ fn described(entry: &Entry) -> FieldModel {
         .strip_prefix("push_")
         .unwrap_or_else(|| panic!("`{}`: `{push}` is no `push_` row", entry.field));
       FieldModel::new(name, ty(&format!("Vec<{}>", quote::quote!(#element))))
-        .with_shape(FieldShape::Vec(
-          VecShape::new()
+        .with_shape(FieldShape::Seq(
+          SeqShape::new()
             .with_singular(ident(singular))
             .with_element(element),
         ))

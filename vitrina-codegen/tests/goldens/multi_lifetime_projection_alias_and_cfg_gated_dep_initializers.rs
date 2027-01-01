@@ -8,6 +8,7 @@ pub struct S<T: Map> {
     off: u8,
     marker: ::core::marker::PhantomData<T>,
 }
+#[allow(rustdoc::all)]
 impl<T: Map> S<T> {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]

@@ -1,6 +1,7 @@
 pub struct Foo<T: ?Sized> {
     x: T,
 }
+#[allow(rustdoc::all)]
 impl<T: ?Sized> Foo<T> {
     /// Creates a new instance.
     pub fn new(x: T) -> Self

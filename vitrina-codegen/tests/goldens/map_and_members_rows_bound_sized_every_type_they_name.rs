@@ -9,6 +9,7 @@ pub struct S<
     index: M,
     __phantom: ::core::marker::PhantomData<(Box<T>, Box<K>, Box<V>)>,
 }
+#[allow(rustdoc::all)]
 impl<
     T: ?Sized,
     K: ?Sized,
@@ -34,7 +35,7 @@ impl<
         <B as ::vitrina::Set>::clear(&mut self.tags);
         self
     }
-    /// Takes `tags` out, leaving its default value.
+    /// Takes `tags` out, leaving the default of its type.
     pub fn take_tags(&mut self) -> B
     where
         B: ::vitrina::__private::TakeDefault,
@@ -84,7 +85,7 @@ impl<
         ::vitrina::__private::Via<::vitrina::Member<B>, (Self,)>: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
-        <B as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member);
+        let _ = <B as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `tags`.
@@ -140,7 +141,7 @@ impl<
         <M as ::vitrina::Mapping>::clear(&mut self.index);
         self
     }
-    /// Takes `index` out, leaving its default value.
+    /// Takes `index` out, leaving the default of its type.
     pub fn take_index(&mut self) -> M
     where
         M: ::vitrina::__private::TakeDefault,
@@ -233,7 +234,7 @@ impl<
         >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
-        <M as ::vitrina::Mapping>::insert(
+        let _ = <M as ::vitrina::Mapping>::insert(
             &mut self.index,
             __vitrina_key,
             __vitrina_value,

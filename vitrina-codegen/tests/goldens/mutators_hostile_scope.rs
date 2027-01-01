@@ -5,6 +5,7 @@ pub struct S {
     flag: bool,
     items: ::std::vec::Vec<u32>,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Sets `name`.
     pub fn set_name(
@@ -40,7 +41,7 @@ impl S {
         __vitrina_f(&mut self.name);
         self
     }
-    /// Takes `name` out, leaving its default value.
+    /// Takes `name` out, leaving the default of its type.
     pub fn take_name(&mut self) -> ::std::string::String {
         ::core::mem::take(&mut self.name)
     }
@@ -97,7 +98,7 @@ impl S {
         }
         self
     }
-    /// Takes `items` out, leaving its default value.
+    /// Takes `items` out, leaving the default of its type.
     pub fn take_items(&mut self) -> ::std::vec::Vec<u32> {
         ::core::mem::take(&mut self.items)
     }

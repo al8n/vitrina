@@ -1,6 +1,7 @@
 pub struct S {
     value: u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     #[forbid(unused_mut)]

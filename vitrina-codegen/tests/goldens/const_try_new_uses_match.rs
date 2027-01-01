@@ -2,6 +2,7 @@ pub struct S {
     port: u16,
     limit: u32,
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     const fn __vitrina_ctor_0_0(

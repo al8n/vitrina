@@ -3,6 +3,7 @@ pub struct S<T: ?Sized> {
     m: BTreeMap<u8, [u8; limits::T]>,
     marker: ::core::marker::PhantomData<fn(&T)>,
 }
+#[allow(rustdoc::all)]
 impl<T: ?Sized> S<T> {
     /// Clears `s`.
     pub fn clear_s(&mut self) -> &mut Self {
@@ -18,7 +19,7 @@ impl<T: ?Sized> S<T> {
         <BTreeSet<[u8; !(usize::MAX)]> as ::vitrina::Set>::clear(&mut self.s);
         self
     }
-    /// Takes `s` out, leaving its default value.
+    /// Takes `s` out, leaving the default of its type.
     pub fn take_s(&mut self) -> BTreeSet<[u8; !(usize::MAX)]> {
         <BTreeSet<
             [u8; !(usize::MAX)],
@@ -73,7 +74,7 @@ impl<T: ?Sized> S<T> {
         >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
-        <BTreeSet<
+        let _ = <BTreeSet<
             [u8; !(usize::MAX)],
         > as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
         self
@@ -134,7 +135,7 @@ impl<T: ?Sized> S<T> {
         <BTreeMap<u8, [u8; limits::T]> as ::vitrina::Mapping>::clear(&mut self.m);
         self
     }
-    /// Takes `m` out, leaving its default value.
+    /// Takes `m` out, leaving the default of its type.
     pub fn take_m(&mut self) -> BTreeMap<u8, [u8; limits::T]> {
         <BTreeMap<
             u8,
@@ -228,7 +229,7 @@ impl<T: ?Sized> S<T> {
         >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             u8,
             [u8; limits::T],
         > as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value);

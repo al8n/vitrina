@@ -5,6 +5,7 @@ pub struct S<A: ::core::alloc::Allocator = ::std::alloc::Global> {
     boxed_slice: Box<[u32], A>,
     maybe_box: Option<Box<u64, A>>,
 }
+#[allow(rustdoc::all)]
 impl<A: ::core::alloc::Allocator> S<A> {
     /// Creates a new instance.
     pub fn new(
@@ -62,7 +63,7 @@ impl<A: ::core::alloc::Allocator> S<A> {
             &mut self.fills,
         )
     }
-    /// Takes `fills` out, leaving its default value.
+    /// Takes `fills` out, leaving the default of its type.
     pub fn take_fills(&mut self) -> Vec<u32, A>
     where
         Vec<u32, A>: ::vitrina::__private::TakeDefault,
@@ -74,7 +75,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
         ::core::mem::replace(&mut self.fills, __vitrina_value)
     }
     /// Returns the number of items in `fills`.
-    pub fn fills_len(&self) -> ::core::primitive::usize {
+    pub fn fills_len(&self) -> ::core::primitive::usize
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <[::vitrina::Item<
             Vec<u32, A>,
         >]>::len(<Vec<u32, A> as ::vitrina::Sequence>::as_slice(&self.fills))
@@ -83,7 +87,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
     pub fn push_fill(
         &mut self,
         __vitrina_value: ::vitrina::Item<Vec<u32, A>>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<u32, A> as ::vitrina::Sequence>::push(&mut self.fills, __vitrina_value);
         self
     }
@@ -91,6 +98,7 @@ impl<A: ::core::alloc::Allocator> S<A> {
     #[must_use]
     pub fn with_fill(mut self, __vitrina_value: ::vitrina::Item<Vec<u32, A>>) -> Self
     where
+        Vec<u32, A>: ::vitrina::Sequence,
         Self: ::core::marker::Sized,
     {
         <Vec<u32, A> as ::vitrina::Sequence>::push(&mut self.fills, __vitrina_value);
@@ -102,7 +110,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
         __vitrina_iter: impl ::core::iter::IntoIterator<
             Item = ::vitrina::Item<Vec<u32, A>>,
         >,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<
             u32,
             A,
@@ -114,7 +125,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
         &mut self,
         __vitrina_index: ::core::primitive::usize,
         __vitrina_value: ::vitrina::Item<Vec<u32, A>>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<
             u32,
             A,
@@ -129,11 +143,17 @@ impl<A: ::core::alloc::Allocator> S<A> {
     pub fn remove_fill(
         &mut self,
         __vitrina_index: ::core::primitive::usize,
-    ) -> ::vitrina::Item<Vec<u32, A>> {
+    ) -> ::vitrina::Item<Vec<u32, A>>
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<u32, A> as ::vitrina::Sequence>::remove(&mut self.fills, __vitrina_index)
     }
     /// Removes and returns the last item of `fills`, if any.
-    pub fn pop_fill(&mut self) -> ::core::option::Option<::vitrina::Item<Vec<u32, A>>> {
+    pub fn pop_fill(&mut self) -> ::core::option::Option<::vitrina::Item<Vec<u32, A>>>
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<u32, A> as ::vitrina::Sequence>::pop(&mut self.fills)
     }
     /// Keeps only the items of `fills` for which `f` returns `true`.
@@ -142,7 +162,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
         __vitrina_f: impl ::core::ops::FnMut(
             &::vitrina::Item<Vec<u32, A>>,
         ) -> ::core::primitive::bool,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<u32, A> as ::vitrina::Sequence>::retain(&mut self.fills, __vitrina_f);
         self
     }
@@ -150,7 +173,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
     pub fn fills_truncate(
         &mut self,
         __vitrina_len: ::core::primitive::usize,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        Vec<u32, A>: ::vitrina::Sequence,
+    {
         <Vec<u32, A> as ::vitrina::Sequence>::truncate(&mut self.fills, __vitrina_len);
         self
     }
@@ -176,7 +202,7 @@ impl<A: ::core::alloc::Allocator> S<A> {
             &mut self.qualified,
         )
     }
-    /// Takes `qualified` out, leaving its default value.
+    /// Takes `qualified` out, leaving the default of its type.
     pub fn take_qualified(&mut self) -> std::vec::Vec<u16, A>
     where
         std::vec::Vec<u16, A>: ::vitrina::__private::TakeDefault,
@@ -190,7 +216,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
     pub fn qualified_push(
         &mut self,
         __vitrina_value: ::vitrina::Item<std::vec::Vec<u16, A>>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        std::vec::Vec<u16, A>: ::vitrina::Sequence,
+    {
         <std::vec::Vec<
             u16,
             A,
@@ -203,7 +232,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
         __vitrina_iter: impl ::core::iter::IntoIterator<
             Item = ::vitrina::Item<std::vec::Vec<u16, A>>,
         >,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        std::vec::Vec<u16, A>: ::vitrina::Sequence,
+    {
         <std::vec::Vec<
             u16,
             A,
@@ -215,7 +247,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
         &mut self,
         __vitrina_index: ::core::primitive::usize,
         __vitrina_value: ::vitrina::Item<std::vec::Vec<u16, A>>,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        std::vec::Vec<u16, A>: ::vitrina::Sequence,
+    {
         <std::vec::Vec<
             u16,
             A,
@@ -230,7 +265,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
     pub fn qualified_remove(
         &mut self,
         __vitrina_index: ::core::primitive::usize,
-    ) -> ::vitrina::Item<std::vec::Vec<u16, A>> {
+    ) -> ::vitrina::Item<std::vec::Vec<u16, A>>
+    where
+        std::vec::Vec<u16, A>: ::vitrina::Sequence,
+    {
         <std::vec::Vec<
             u16,
             A,
@@ -239,7 +277,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
     /// Removes and returns the last item of `qualified`, if any.
     pub fn qualified_pop(
         &mut self,
-    ) -> ::core::option::Option<::vitrina::Item<std::vec::Vec<u16, A>>> {
+    ) -> ::core::option::Option<::vitrina::Item<std::vec::Vec<u16, A>>>
+    where
+        std::vec::Vec<u16, A>: ::vitrina::Sequence,
+    {
         <std::vec::Vec<u16, A> as ::vitrina::Sequence>::pop(&mut self.qualified)
     }
     /// Keeps only the items of `qualified` for which `f` returns `true`.
@@ -248,7 +289,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
         __vitrina_f: impl ::core::ops::FnMut(
             &::vitrina::Item<std::vec::Vec<u16, A>>,
         ) -> ::core::primitive::bool,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        std::vec::Vec<u16, A>: ::vitrina::Sequence,
+    {
         <std::vec::Vec<
             u16,
             A,
@@ -259,7 +303,10 @@ impl<A: ::core::alloc::Allocator> S<A> {
     pub fn qualified_truncate(
         &mut self,
         __vitrina_len: ::core::primitive::usize,
-    ) -> &mut Self {
+    ) -> &mut Self
+    where
+        std::vec::Vec<u16, A>: ::vitrina::Sequence,
+    {
         <std::vec::Vec<
             u16,
             A,
@@ -291,12 +338,6 @@ impl<A: ::core::alloc::Allocator> S<A> {
         &self,
     ) -> ::core::option::Option<&::vitrina::Inner<Option<Vec<u8, A>>>> {
         ::core::option::Option::as_ref(&self.maybe_list)
-    }
-    /// Returns `maybe_list` as an `Option` of a mutable reference.
-    pub const fn maybe_list_ref_mut(
-        &mut self,
-    ) -> ::core::option::Option<&mut ::vitrina::Inner<Option<Vec<u8, A>>>> {
-        ::core::option::Option::as_mut(&mut self.maybe_list)
     }
     /// Applies `f` to `maybe_list` when present, returning `None` when absent.
     pub fn maybe_list_map<'__vitrina, __VitrinaR, __VitrinaF>(
@@ -540,11 +581,5 @@ impl<A: ::core::alloc::Allocator> S<A> {
         &self,
     ) -> ::core::option::Option<&::vitrina::Inner<Option<Box<u64, A>>>> {
         ::core::option::Option::as_ref(&self.maybe_box)
-    }
-    /// Returns `maybe_box` as an `Option` of a mutable reference.
-    pub const fn maybe_box_ref_mut(
-        &mut self,
-    ) -> ::core::option::Option<&mut ::vitrina::Inner<Option<Box<u64, A>>>> {
-        ::core::option::Option::as_mut(&mut self.maybe_box)
     }
 }

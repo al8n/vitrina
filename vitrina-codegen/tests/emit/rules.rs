@@ -6,8 +6,8 @@ use syn::{Generics, parse_quote};
 use vitrina_codegen::{
   CommonOptions, Conversion, CtorModel, CtorRole, DefaultMode, DefaultModel, DefaultSource,
   EntrySite, EnumModel, FieldDefault, FieldIdent, FieldShape, FromStrSpec, Init, MutSpec,
-  OptionShape, PinnedView, RefSpec, Rule, SetterSpec, Site, StructShape, Target, TryIntoConversion,
-  VariantModel, VariantShape, ViewSpec,
+  OptionalShape, PinnedView, RefSpec, Rule, SetterSpec, Site, StructShape, Target,
+  TryIntoConversion, VariantModel, VariantShape, ViewSpec,
 };
 
 use super::common::{attr, constant, getter, ident, model, named, ty, with_families};
@@ -72,15 +72,18 @@ fn a_bare_generic_takes_the_runtime_path_with_a_clause() {
 
 #[test]
 fn a_pinned_view_inside_the_option_needs_the_option_word() {
-  let pinned =
-    PinnedView::new(ty("&str"), syn::parse_quote!(String::as_str)).with_inside_option(true);
+  let pinned = PinnedView::new(
+    ty("&str"),
+    vitrina_codegen::Callable::Path(syn::parse_quote!(String::as_str)),
+  )
+  .with_inside_option(true);
   let field = with_families(named("label", "Option<String>"), |f| {
     f.with_getters(vec![
       getter(CommonOptions::new()).with_view(ViewSpec::Pinned(pinned)),
     ])
   });
   let (_, rule) = rule_of(&model(vec![field]));
-  assert_eq!(rule, Rule::InsideOptionWithoutOption);
+  assert_eq!(rule, Rule::InsideOptionalWithoutOptional);
 }
 
 #[test]
@@ -150,8 +153,8 @@ fn vec_append_builder_colliding_with_sibling_with_is_refused() {
   let tag = with_families(named("tag", "String"), |f| {
     f.with_withs(vec![vitrina_codegen::WithSpec::new()])
   });
-  let tags = named("tags", "Vec<String>").with_shape(FieldShape::Vec(
-    vitrina_codegen::VecShape::new().with_singular(ident("tag")),
+  let tags = named("tags", "Vec<String>").with_shape(FieldShape::Seq(
+    vitrina_codegen::SeqShape::new().with_singular(ident("tag")),
   ));
   let (site, rule) = rule_of(&model(vec![tag, tags]));
   let Rule::NameCollision(collision) = rule else {
@@ -166,7 +169,7 @@ fn vec_append_builder_colliding_with_sibling_with_is_refused() {
 fn a_mut_entry_on_an_option_field_is_the_trait_path() {
   // Without the word's storage default, an explicit `mut` is just the mutable view.
   let field = with_families(
-    named("nick", "Option<String>").with_shape(FieldShape::Option(OptionShape::new())),
+    named("nick", "Option<String>").with_shape(FieldShape::Optional(OptionalShape::new())),
     |f| {
       f.with_muts(vec![MutSpec::new()]).with_skips(vec![
         vitrina_codegen::Family::Ref,
@@ -211,9 +214,13 @@ fn negation_after_a_label_is_not_mistaken_for_a_macro() {
   );
 
   // An actual macro call's arguments stay outside vitrina's scanner.
-  let mac = named("ok", "bool").with_default(FieldDefault::new(DefaultSource::Value(
-    parse_quote!(user_macro!(__vitrina_read, "abc"oops)),
-  )));
+  let mac = named("ok", "bool").with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(user_macro!(
+      __vitrina_read,
+      "abc"oops
+    ))))
+    .with_func(vitrina_codegen::DefaultFnSpec::new()),
+  );
   assert!(model(vec![mac]).check().is_ok());
 }
 
@@ -226,7 +233,10 @@ fn edition_keyword_macro_arguments_remain_opaque() {
     "r#gen!(__vitrina_x)",
   ] {
     let expr = syn::parse_str(source).unwrap();
-    let field = named("value", "u8").with_default(FieldDefault::new(DefaultSource::Value(expr)));
+    let field = named("value", "u8").with_default(
+      FieldDefault::new(DefaultSource::Value(expr))
+        .with_func(vitrina_codegen::DefaultFnSpec::new()),
+    );
     let model = model(vec![field]);
     assert!(model.check().is_ok(), "{source}");
     assert!(model.emit_impls().is_ok(), "{source}");
@@ -562,4 +572,57 @@ fn from_str_error_type_cannot_reuse_enum_name() {
     .with_variant(VariantModel::new(ident("A")))
     .with_parse(FromStrSpec::new().with_error(ident("RoleError")));
   assert!(valid.check().is_ok());
+}
+
+#[test]
+fn method_vis_applies_across_struct_and_enum_methods_while_entry_vis_wins() {
+  use vitrina_codegen::{
+    AsStrSpec, DefaultConstSpec, DefaultFnSpec, DefaultSource, FieldDefault, GetterSpec,
+  };
+
+  let mut a = named("a", "u8").with_default(
+    FieldDefault::new(DefaultSource::Value(parse_quote!(1)))
+      .with_constant(DefaultConstSpec::new())
+      .with_func(DefaultFnSpec::new()),
+  );
+  a.families_mut().push_setter(SetterSpec::new());
+
+  let mut b = named("b", "u8").with_method_vis(parse_quote!(pub(super)));
+  b.families_mut().push_setter(SetterSpec::new());
+  b.families_mut()
+    .push_getter(GetterSpec::new().with_common(CommonOptions::new().with_vis(parse_quote!(pub))));
+
+  let s = model(vec![a, b])
+    .with_vis(parse_quote!(pub))
+    .with_method_vis(parse_quote!(pub(crate)))
+    .with_ctor(CtorModel::new(ident("new")));
+  let text = super::common::pretty(s.emit_impls().unwrap());
+  assert!(text.contains("pub(crate) fn new("), "{text}");
+  assert!(text.contains("pub(crate) const DEFAULT_A: u8"), "{text}");
+  assert!(text.contains("pub(crate) fn default_a() -> u8"), "{text}");
+  assert!(text.contains("pub(crate) fn a(&self)"), "{text}");
+  assert!(text.contains("pub(crate) fn set_a(&mut self"), "{text}");
+  assert!(text.contains("pub fn b(&self)"), "{text}");
+  assert!(text.contains("pub(super) fn set_b(&mut self"), "{text}");
+
+  let e = EnumModel::new(ident("Role"))
+    .with_vis(parse_quote!(pub))
+    .with_method_vis(parse_quote!(pub(crate)))
+    .with_variant(VariantModel::new(ident("Admin")))
+    .with_variant(VariantModel::new(ident("Guest")).with_method_vis(parse_quote!(pub(super))))
+    .with_as_str(AsStrSpec::new())
+    .with_parse(FromStrSpec::new());
+  let text = super::common::pretty(e.emit_impls().unwrap());
+  assert!(
+    text.contains("pub(crate) const fn is_admin(&self)"),
+    "{text}"
+  );
+  assert!(
+    text.contains("pub(super) const fn is_guest(&self)"),
+    "{text}"
+  );
+  assert!(text.contains("pub(crate) const fn as_str(&self)"), "{text}");
+  assert!(text.contains("pub(crate) const fn try_from_str<"), "{text}");
+  // The error type of `FromStr` keeps the enum's own visibility, not `method_vis`.
+  assert!(text.contains("pub struct ParseRoleError"), "{text}");
 }

@@ -9,6 +9,7 @@ pub struct S {
     id: u64,
 }
 #[allow(dead_code)]
+#[allow(rustdoc::all)]
 impl S {
     /// The name.
     ///

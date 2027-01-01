@@ -3,6 +3,7 @@ pub struct S {
     by_copy: u32,
     by_as_ref: Option<String>,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns a reference to `by_ref`.
     pub const fn by_ref(&self) -> &Vec<u8> {

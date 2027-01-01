@@ -2,6 +2,7 @@ pub struct S<T: Source, const N: usize = 2> {
     len: usize,
     marker: ::core::marker::PhantomData<T>,
 }
+#[allow(rustdoc::all)]
 impl<T: Source, const N: usize> S<T, { N }> {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]
@@ -194,6 +195,7 @@ const _: () = {
         $, { Self { len : T::sized_len(& extra), marker : ::core::marker::PhantomData, }
         }, extra,
     );
+    #[allow(rustdoc::all)]
     impl<T: Source, const N: usize> S<T, { N }> {
         /// Creates a new instance.
         pub fn from_opaque(extra: T::SizedArg<impl Copy>) -> Self {

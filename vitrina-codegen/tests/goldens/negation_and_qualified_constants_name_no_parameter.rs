@@ -7,6 +7,7 @@ where
     qualified: BTreeMap<[u8; self::T], fn(&str)>,
     marker: ::core::marker::PhantomData<T>,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T>
 where
     BTreeMap<[u8; !(usize::MAX)], fn(&str)>: ::vitrina::Mapping,
@@ -32,7 +33,7 @@ where
         > as ::vitrina::Mapping>::clear(&mut self.negated);
         self
     }
-    /// Takes `negated` out, leaving its default value.
+    /// Takes `negated` out, leaving the default of its type.
     pub fn take_negated(&mut self) -> BTreeMap<[u8; !(usize::MAX)], fn(&str)> {
         <BTreeMap<
             [u8; !(usize::MAX)],
@@ -80,7 +81,7 @@ where
     where
         Self: ::core::marker::Sized,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             [u8; !(usize::MAX)],
             fn(&str),
         > as ::vitrina::Mapping>::insert(
@@ -140,7 +141,7 @@ where
         > as ::vitrina::Mapping>::clear(&mut self.qualified);
         self
     }
-    /// Takes `qualified` out, leaving its default value.
+    /// Takes `qualified` out, leaving the default of its type.
     pub fn take_qualified(&mut self) -> BTreeMap<[u8; self::T], fn(&str)> {
         <BTreeMap<
             [u8; self::T],
@@ -183,7 +184,7 @@ where
     where
         Self: ::core::marker::Sized,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             [u8; self::T],
             fn(&str),
         > as ::vitrina::Mapping>::insert(

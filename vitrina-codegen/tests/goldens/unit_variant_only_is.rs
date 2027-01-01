@@ -3,6 +3,7 @@ pub enum State {
     HTTPReady,
     Done,
 }
+#[allow(rustdoc::all)]
 impl State {
     /// Returns whether `self` is `Idle`.
     pub const fn is_idle(&self) -> ::core::primitive::bool {

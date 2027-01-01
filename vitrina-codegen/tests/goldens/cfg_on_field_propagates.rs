@@ -6,6 +6,7 @@ pub struct S {
     #[cfg(all())]
     off: u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `plain`.
     pub fn plain(&self) -> ::vitrina::View<'_, u8> {

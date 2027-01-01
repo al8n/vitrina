@@ -1,6 +1,7 @@
 pub struct S {
     tls: bool,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Clears `tls`.
     pub fn clear_tls(&mut self) -> &mut Self {

@@ -57,6 +57,7 @@ impl ::core::fmt::Display for BadKind<'_> {
     }
 }
 impl ::core::error::Error for BadKind<'_> {}
+#[allow(rustdoc::all)]
 impl Kind {
     /// Returns whether `self` is `Member`.
     pub const fn is_member(&self) -> ::core::primitive::bool {
@@ -105,6 +106,7 @@ impl Kind {
         )
     }
 }
+#[allow(rustdoc::all)]
 impl ::core::str::FromStr for Kind {
     type Err = BadKind<'static>;
     fn from_str(

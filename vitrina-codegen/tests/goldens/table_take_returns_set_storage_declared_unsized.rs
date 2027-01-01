@@ -1,6 +1,7 @@
 pub struct S<M: ?Sized> {
     m: M,
 }
+#[allow(rustdoc::all)]
 impl<M: ?Sized> S<M> {
     /// Clears `m`.
     pub fn clear_m(&mut self) -> &mut Self
@@ -20,7 +21,7 @@ impl<M: ?Sized> S<M> {
         <M as ::vitrina::Set>::clear(&mut self.m);
         self
     }
-    /// Takes `m` out, leaving its default value.
+    /// Takes `m` out, leaving the default of its type.
     pub fn take_m(&mut self) -> M
     where
         M: ::vitrina::__private::TakeDefault,
@@ -70,7 +71,7 @@ impl<M: ?Sized> S<M> {
         ::vitrina::__private::Via<::vitrina::Member<M>, (Self,)>: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
-        <M as ::vitrina::Set>::insert(&mut self.m, __vitrina_member);
+        let _ = <M as ::vitrina::Set>::insert(&mut self.m, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `m`.

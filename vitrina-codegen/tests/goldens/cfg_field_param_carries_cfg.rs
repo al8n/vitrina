@@ -5,6 +5,7 @@ pub struct S {
     #[cfg(any())]
     off: u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Creates a new instance.
     pub fn new(plain: u8, #[cfg(test)] on: u8, #[cfg(any())] off: u8) -> Self {
@@ -18,6 +19,7 @@ impl S {
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for S {
     fn default() -> Self {
         Self {

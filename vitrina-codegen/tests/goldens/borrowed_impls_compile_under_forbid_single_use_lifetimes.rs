@@ -2,6 +2,7 @@ pub struct Borrowed<'a> {
     src: &'a str,
     port: u16,
 }
+#[allow(rustdoc::all)]
 impl<'a> Borrowed<'a> {
     /// Returns the view of `src`.
     pub fn src(&self) -> ::vitrina::View<'_, &'a str>
@@ -15,12 +16,14 @@ impl<'a> Borrowed<'a> {
         <u16 as ::vitrina::Viewable>::view(&self.port)
     }
 }
+#[allow(rustdoc::all)]
 impl<'a> Borrowed<'a> {
     #[inline(always)]
     fn __vitrina_default_0() -> &'a str {
         ""
     }
 }
+#[allow(rustdoc::all)]
 impl Borrowed<'_> {
     #[inline(always)]
     fn __vitrina_default_1() -> u16 {
@@ -28,6 +31,7 @@ impl Borrowed<'_> {
     }
 }
 #[automatically_derived]
+#[allow(rustdoc::all)]
 impl ::core::default::Default for Borrowed<'_> {
     fn default() -> Self {
         Self {

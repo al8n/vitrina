@@ -1,6 +1,7 @@
 pub struct Concrete {
     fills: Vec<u32, Lane>,
 }
+#[allow(rustdoc::all)]
 impl Concrete {
     /// Creates a new instance.
     pub fn new(fills: Vec<u32, Lane>) -> Self {

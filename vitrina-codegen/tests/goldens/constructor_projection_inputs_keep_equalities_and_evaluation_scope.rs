@@ -19,6 +19,7 @@ const _: () = {
         __vitrina_call_0!(ty) = __vitrina_call_0!() (__vitrina_len); __vitrina_value }, }
         }, __vitrina_family, __vitrina_len, len, usize,
     );
+    #[allow(rustdoc::all)]
     impl<T: Family<Arg<u8> = u8>> S<T> {
         /// Creates a new instance.
         pub fn new(family: T, len: T::Arg<input!()>) -> Self

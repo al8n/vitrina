@@ -2,10 +2,10 @@ use syn::{Attribute, Visibility, WherePredicate, parse_quote};
 
 use super::{field, ident, model, refusal, rule_of};
 use crate::{
-  CommonOptions, Conversion, EntrySite, EnumModel, Families, Family, FieldShape, FnConversion,
-  GetterSpec, IsSpec, MapMethodSpec, MapRow, MapShape, MaybeSetSpec, OptionShape, RefSpec, Rule,
-  SetMethodSpec, SetRow, SetShape, SetterSpec, ShapeWord, Site, TakeSpec, UnwrapSpec,
-  VariantFamilies, VariantModel, VecKey, VecMethodSpec, VecShape, ViewSpec, WithSpec,
+  Callable, CommonOptions, Conversion, EntrySite, EnumModel, Families, Family, FieldShape,
+  FnConversion, GetterSpec, IsSpec, MapMethodSpec, MapRow, MapShape, MaybeSetSpec, OptionalShape,
+  RefSpec, Rule, SeqKey, SeqMethodSpec, SeqShape, SetMethodSpec, SetRow, SetShape, SetterSpec,
+  ShapeWord, Site, TakeSpec, UnwrapSpec, VariantFamilies, VariantModel, ViewSpec, WithSpec,
 };
 
 fn constness(value: bool) -> CommonOptions {
@@ -33,7 +33,7 @@ fn field_families_refuse_name_and_rename_on_the_same_entry() {
     .with_setter(SetterSpec::new().with_common(first))
     .with_setter(SetterSpec::new().with_common(conflict));
 
-  for (families, word) in [(getters, "get"), (setters, "set")] {
+  for (families, word) in [(getters, "get"), (setters, "setter")] {
     let value = field("value", parse_quote!(u8)).with_families(families);
     let model = model(vec![value]);
     let expected = Site::field(0, Some(ident("value")))
@@ -257,7 +257,7 @@ fn merge_single_values_replace() {
 #[test]
 fn merge_conversion_replaces_as_a_whole() {
   let parse = Conversion::from(
-    FnConversion::new(parse_quote!(parse_port))
+    FnConversion::new(Callable::Path(parse_quote!(parse_port)))
       .with_ty(parse_quote!(&str))
       .with_fallible(true)
       .with_error(parse_quote!(PortError)),
@@ -289,7 +289,7 @@ fn merge_extra_method_inherits_only_vis() {
   let extra = SetterSpec::new()
     .with_common(CommonOptions::new().with_name(ident("set_port_str")))
     .with_conversion(Conversion::from(
-      FnConversion::new(parse_quote!(parse_port)).with_ty(parse_quote!(&str)),
+      FnConversion::new(Callable::Path(parse_quote!(parse_port))).with_ty(parse_quote!(&str)),
     ));
   model.fields_mut()[0].families_mut().push_setter(extra);
 
@@ -382,7 +382,9 @@ fn merge_a_field_entry_switches_on_a_family_the_type_skips() {
 fn merge_spends_skip() {
   let mut model = model(vec![field("name", parse_quote!(String))]);
   model.defaults_mut().push_setter(SetterSpec::new());
-  model.fields_mut()[0].families_mut().push_skip(Family::Set);
+  model.fields_mut()[0]
+    .families_mut()
+    .push_skip(Family::Setter);
   let merged = model.merge_field(0).unwrap();
   assert!(merged.families().setters().is_empty());
   assert!(merged.families().skips().is_empty());
@@ -402,7 +404,7 @@ fn merge_skip_alone_switches_every_family_off() {
 #[test]
 fn merge_set_and_with_state_the_wrapping_from_the_shape() {
   let mut option = field("timeout", parse_quote!(Option<u64>));
-  option.set_shape(FieldShape::Option(OptionShape::new()));
+  option.set_shape(FieldShape::Optional(OptionalShape::new()));
   let mut model = model(vec![option, field("port", parse_quote!(u16))]);
   model.defaults_mut().push_setter(SetterSpec::new());
   model.defaults_mut().push_with(WithSpec::new());
@@ -417,19 +419,27 @@ fn merge_set_and_with_state_the_wrapping_from_the_shape() {
 #[test]
 fn merge_the_word_switches_on_the_option_storage_roles() {
   let mut option = field("timeout", parse_quote!(Option<u64>));
-  option.set_shape(FieldShape::Option(OptionShape::new()));
-  let model = model(vec![option, field("port", parse_quote!(u16))]);
+  option.set_shape(FieldShape::Optional(OptionalShape::new()));
+  let mut with_ref_mut = field("limit", parse_quote!(Option<u32>));
+  with_ref_mut.set_shape(FieldShape::Optional(OptionalShape::new()));
+  with_ref_mut
+    .families_mut()
+    .push_ref_mut(crate::RefMutSpec::new());
+  let model = model(vec![option, with_ref_mut, field("port", parse_quote!(u16))]);
 
   let merged = model.merge_fields().unwrap();
   assert_eq!(merged[0].families().refs().len(), 1);
-  assert_eq!(merged[0].families().ref_muts().len(), 1);
-  assert!(merged[1].families().refs().is_empty());
+  assert!(merged[0].families().ref_muts().is_empty());
+  assert_eq!(merged[1].families().refs().len(), 1);
+  assert_eq!(merged[1].families().ref_muts().len(), 1);
+  assert!(merged[2].families().refs().is_empty());
+  assert!(merged[2].families().ref_muts().is_empty());
 }
 
 #[test]
 fn merge_a_type_level_entry_of_a_family_that_needs_option_reaches_option_fields_only() {
   let mut option = field("timeout", parse_quote!(Option<u64>));
-  option.set_shape(FieldShape::Option(OptionShape::new()));
+  option.set_shape(FieldShape::Optional(OptionalShape::new()));
   let mut model = model(vec![option, field("port", parse_quote!(u16))]);
   model.defaults_mut().push_maybe_set(MaybeSetSpec::new());
 
@@ -441,20 +451,20 @@ fn merge_a_type_level_entry_of_a_family_that_needs_option_reaches_option_fields_
 #[test]
 fn merge_vec_switches_its_default_rows_on() {
   let mut items = field("items", parse_quote!(Vec<u32>));
-  items.set_shape(FieldShape::Vec(VecShape::new()));
+  items.set_shape(FieldShape::Seq(SeqShape::new()));
   let mut tags = field("tags", parse_quote!(Vec<String>));
-  tags.set_shape(FieldShape::Vec(VecShape::new().with_singular(ident("tag"))));
+  tags.set_shape(FieldShape::Seq(SeqShape::new().with_singular(ident("tag"))));
   let model = model(vec![items, tags]);
 
   let merged = model.merge_fields().unwrap();
-  for key in VecKey::ALL {
-    let without_item = merged[0].families().vec().row(key).enabled();
-    let with_item = merged[1].families().vec().row(key).enabled();
+  for key in SeqKey::ALL {
+    let without_item = merged[0].families().seq().row(key).enabled();
+    let with_item = merged[1].families().seq().row(key).enabled();
     let expected = key.on_by_default();
     assert_eq!(with_item, Some(expected), "{key:?} with `item`");
     assert_eq!(
       without_item,
-      Some(expected && key != VecKey::With),
+      Some(expected && key != SeqKey::With),
       "{key:?} without `item`"
     );
   }
@@ -469,9 +479,9 @@ fn merge_vec_switches_its_default_rows_on() {
 fn vec_take_conflict_is_refused_by_every_struct_entry_point() {
   for named_take in [false, true] {
     let mut option = field("optional", parse_quote!(Option<u8>));
-    option.set_shape(FieldShape::Option(OptionShape::new()));
+    option.set_shape(FieldShape::Optional(OptionalShape::new()));
     let mut items = field("items", parse_quote!(Vec<u8>));
-    items.set_shape(FieldShape::Vec(VecShape::new()));
+    items.set_shape(FieldShape::Seq(SeqShape::new()));
     if named_take {
       items.families_mut().push_take(
         TakeSpec::new().with_common(CommonOptions::new().with_name(ident("drain_items"))),
@@ -479,11 +489,11 @@ fn vec_take_conflict_is_refused_by_every_struct_entry_point() {
     }
     let mut model = model(vec![field("value", parse_quote!(u8)), option, items]);
     model.defaults_mut().push_take(TakeSpec::new());
-    model.defaults_mut().vec_mut().set_take(false);
+    model.defaults_mut().seq_mut().set_take(false);
 
     assert_eq!(model.merge_field(0).unwrap().families().takes().len(), 1);
     assert_eq!(model.merge_field(1).unwrap().families().takes().len(), 1);
-    let expected_site = Site::item().with_entry(EntrySite::new("vec", 0).with_option("take"));
+    let expected_site = Site::item().with_entry(EntrySite::new("seq", 0).with_option("take"));
     for result in [
       model.merge_field(2).map(|_| ()),
       model.merge_fields().map(|_| ()),
@@ -506,7 +516,7 @@ fn vec_take_conflict_is_refused_by_every_struct_entry_point() {
 fn vec_field_take_or_skip_resolves_a_type_level_take_conflict() {
   for choice in ["take", "renamed", "skip", "skip_all"] {
     let mut items = field("items", parse_quote!(Vec<u8>));
-    items.set_shape(FieldShape::Vec(VecShape::new()));
+    items.set_shape(FieldShape::Seq(SeqShape::new()));
     match choice {
       "take" => {
         items.families_mut().push_take(TakeSpec::new());
@@ -526,7 +536,7 @@ fn vec_field_take_or_skip_resolves_a_type_level_take_conflict() {
     }
     let mut model = model(vec![items]);
     model.defaults_mut().push_take(TakeSpec::new());
-    model.defaults_mut().vec_mut().set_take(false);
+    model.defaults_mut().seq_mut().set_take(false);
 
     let merged = model.merge_field(0).unwrap();
     let takes = merged.families().takes();
@@ -549,14 +559,14 @@ fn vec_field_take_or_skip_resolves_a_type_level_take_conflict() {
 #[test]
 fn vec_take_false_without_a_type_level_take_only_disables_the_default() {
   let mut items = field("items", parse_quote!(Vec<u8>));
-  items.set_shape(FieldShape::Vec(VecShape::new()));
+  items.set_shape(FieldShape::Seq(SeqShape::new()));
   let mut extra = field("extra", parse_quote!(Vec<u8>));
-  extra.set_shape(FieldShape::Vec(VecShape::new()));
+  extra.set_shape(FieldShape::Seq(SeqShape::new()));
   extra
     .families_mut()
     .push_take(TakeSpec::new().with_common(CommonOptions::new().with_name(ident("drain_extra"))));
   let mut model = model(vec![items, extra]);
-  model.defaults_mut().vec_mut().set_take(false);
+  model.defaults_mut().seq_mut().set_take(false);
 
   let merged = model.merge_fields().unwrap();
   assert!(merged[0].families().takes().is_empty());
@@ -572,8 +582,8 @@ fn vec_take_false_without_a_type_level_take_only_disables_the_default() {
 fn merge_a_plain_field_has_every_vec_row_off() {
   let model = model(vec![field("port", parse_quote!(u16))]);
   let merged = model.merge_field(0).unwrap();
-  for key in VecKey::ALL {
-    assert_eq!(merged.families().vec().row(key).enabled(), Some(false));
+  for key in SeqKey::ALL {
+    assert_eq!(merged.families().seq().row(key).enabled(), Some(false));
   }
   assert!(merged.families().takes().is_empty());
 }
@@ -581,34 +591,34 @@ fn merge_a_plain_field_has_every_vec_row_off() {
 #[test]
 fn merge_type_level_vec_gives_switch_defaults_only() {
   let mut items = field("items", parse_quote!(Vec<u32>));
-  items.set_shape(FieldShape::Vec(VecShape::new()));
+  items.set_shape(FieldShape::Seq(SeqShape::new()));
   let mut model = model(vec![items, field("port", parse_quote!(u16))]);
   model
     .defaults_mut()
-    .vec_mut()
-    .row_mut(VecKey::Len)
+    .seq_mut()
+    .row_mut(SeqKey::Len)
     .set_enabled(true);
   model
     .defaults_mut()
-    .vec_mut()
-    .row_mut(VecKey::Remove)
+    .seq_mut()
+    .row_mut(SeqKey::Remove)
     .set_enabled(false);
 
   let merged = model.merge_fields().unwrap();
   assert_eq!(
-    merged[0].families().vec().row(VecKey::Len).enabled(),
+    merged[0].families().seq().row(SeqKey::Len).enabled(),
     Some(true)
   );
   assert_eq!(
-    merged[0].families().vec().row(VecKey::Remove).enabled(),
+    merged[0].families().seq().row(SeqKey::Remove).enabled(),
     Some(false)
   );
   assert_eq!(
-    merged[0].families().vec().row(VecKey::Push).enabled(),
+    merged[0].families().seq().row(SeqKey::Push).enabled(),
     Some(true)
   );
   assert_eq!(
-    merged[1].families().vec().row(VecKey::Len).enabled(),
+    merged[1].families().seq().row(SeqKey::Len).enabled(),
     Some(false),
     "the defaults reach `vec` fields only"
   );
@@ -616,11 +626,11 @@ fn merge_type_level_vec_gives_switch_defaults_only() {
   // An option of a row is not a switch.
   model
     .defaults_mut()
-    .vec_mut()
-    .row_mut(VecKey::Push)
+    .seq_mut()
+    .row_mut(SeqKey::Push)
     .set_common(CommonOptions::new().with_vis(parse_quote!(pub(crate))));
   let (site, rule) = refusal(model.merge_fields());
-  assert_eq!(rule, Rule::VecOptionAtTypeLevel("vis"));
+  assert_eq!(rule, Rule::SeqOptionAtTypeLevel("vis"));
   assert_eq!(
     site,
     Site::item().with_entry(EntrySite::new("push", 0).with_option("vis"))
@@ -630,21 +640,21 @@ fn merge_type_level_vec_gives_switch_defaults_only() {
 #[test]
 fn merge_a_field_row_overrides_the_type_level_switch() {
   let mut items = field("items", parse_quote!(Vec<u32>));
-  items.set_shape(FieldShape::Vec(VecShape::new()));
+  items.set_shape(FieldShape::Seq(SeqShape::new()));
   items
     .families_mut()
-    .vec_mut()
-    .set_row(VecKey::Remove, VecMethodSpec::new().with_enabled(true));
+    .seq_mut()
+    .set_row(SeqKey::Remove, SeqMethodSpec::new().with_enabled(true));
   let mut model = model(vec![items]);
   model
     .defaults_mut()
-    .vec_mut()
-    .row_mut(VecKey::Remove)
+    .seq_mut()
+    .row_mut(SeqKey::Remove)
     .set_enabled(false);
 
   let merged = model.merge_field(0).unwrap();
   assert_eq!(
-    merged.families().vec().row(VecKey::Remove).enabled(),
+    merged.families().seq().row(SeqKey::Remove).enabled(),
     Some(true)
   );
 }
@@ -652,32 +662,32 @@ fn merge_a_field_row_overrides_the_type_level_switch() {
 #[test]
 fn merge_a_type_level_skip_reaches_a_family_the_word_switched_on() {
   let mut items = field("items", parse_quote!(Vec<u32>));
-  items.set_shape(FieldShape::Vec(VecShape::new()));
+  items.set_shape(FieldShape::Seq(SeqShape::new()));
   let mut timeout = field("timeout", parse_quote!(Option<u64>));
-  timeout.set_shape(FieldShape::Option(OptionShape::new()));
+  timeout.set_shape(FieldShape::Optional(OptionalShape::new()));
   let mut model = model(vec![items, timeout]);
   model.defaults_mut().push_skip(Family::Take);
   model.defaults_mut().push_skip(Family::Ref);
-  model.defaults_mut().push_skip(Family::Vec(VecKey::Pop));
+  model.defaults_mut().push_skip(Family::Seq(SeqKey::Pop));
 
   let merged = model.merge_fields().unwrap();
   assert!(merged[0].families().takes().is_empty());
   assert_eq!(
-    merged[0].families().vec().row(VecKey::Pop).enabled(),
+    merged[0].families().seq().row(SeqKey::Pop).enabled(),
     Some(false)
   );
   assert_eq!(
-    merged[0].families().vec().row(VecKey::Push).enabled(),
+    merged[0].families().seq().row(SeqKey::Push).enabled(),
     Some(true)
   );
   assert!(merged[1].families().refs().is_empty());
-  assert_eq!(merged[1].families().ref_muts().len(), 1);
+  assert!(merged[1].families().ref_muts().is_empty());
 }
 
 #[test]
 fn merge_a_family_the_word_switched_on_inherits_like_any_other() {
   let mut items = field("items", parse_quote!(Vec<u32>));
-  items.set_shape(FieldShape::Vec(VecShape::new()));
+  items.set_shape(FieldShape::Seq(SeqShape::new()));
   items
     .families_mut()
     .push_take(TakeSpec::new().with_common(CommonOptions::new().with_rename(ident("drain"))));
@@ -771,15 +781,15 @@ fn members_field(name: &str, singular: Option<&str>) -> crate::FieldModel {
   if let Some(singular) = singular {
     shape.set_singular(ident(singular));
   }
-  field(name, parse_quote!(BTreeSet<String>)).with_shape(FieldShape::Members(shape))
+  field(name, parse_quote!(BTreeSet<String>)).with_shape(FieldShape::Set(shape))
 }
 
 #[test]
 fn inapplicable_new_tables_remain_unset_on_merge() {
   let original = model(vec![
     field("plain", parse_quote!(u8)),
-    field("maybe", parse_quote!(Option<u8>)).with_shape(FieldShape::Option(OptionShape::new())),
-    field("items", parse_quote!(Vec<u8>)).with_shape(FieldShape::Vec(VecShape::new())),
+    field("maybe", parse_quote!(Option<u8>)).with_shape(FieldShape::Optional(OptionalShape::new())),
+    field("items", parse_quote!(Vec<u8>)).with_shape(FieldShape::Seq(SeqShape::new())),
   ]);
   let merged = original.merge_fields().unwrap();
   for field in &merged {
@@ -787,12 +797,12 @@ fn inapplicable_new_tables_remain_unset_on_merge() {
       assert_eq!(field.families().map().row(row).enabled(), None);
     }
     for &row in SetRow::ALL {
-      assert_eq!(field.families().members().row(row).enabled(), None);
+      assert_eq!(field.families().set().row(row).enabled(), None);
     }
   }
 
   let vec_only = model(vec![
-    field("items", parse_quote!(Vec<u8>)).with_shape(FieldShape::Vec(VecShape::new())),
+    field("items", parse_quote!(Vec<u8>)).with_shape(FieldShape::Seq(SeqShape::new())),
   ]);
   let first = vec_only.emit_item().unwrap().to_string();
   let fields = vec_only.merge_fields().unwrap();
@@ -820,13 +830,13 @@ fn authored_false_and_options_of_an_inapplicable_table_are_refused() {
   let mut plain = field("plain", parse_quote!(u8));
   plain
     .families_mut()
-    .members_mut()
+    .set_mut()
     .row_mut(SetRow::Len)
     .common_mut()
     .set_doc("authored".into());
   assert_eq!(
     rule_of(model(vec![plain]).merge_fields()),
-    Rule::NeedsShape(ShapeWord::Members, "len")
+    Rule::NeedsShape(ShapeWord::Set, "len")
   );
 }
 
@@ -856,12 +866,12 @@ fn merge_map_and_members_switch_their_default_rows_on() {
   for &row in SetRow::ALL {
     let expected = row.on_by_default();
     assert_eq!(
-      merged[3].families().members().row(row).enabled(),
+      merged[3].families().set().row(row).enabled(),
       Some(expected),
       "{row:?} with `item`"
     );
     assert_eq!(
-      merged[2].families().members().row(row).enabled(),
+      merged[2].families().set().row(row).enabled(),
       Some(expected && row != SetRow::With),
       "{row:?} without `item`"
     );
@@ -872,13 +882,13 @@ fn merge_map_and_members_switch_their_default_rows_on() {
       1,
       "the word switches `take` on"
     );
-    for key in VecKey::ALL {
-      assert_eq!(field.families().vec().row(key).enabled(), Some(false));
+    for key in SeqKey::ALL {
+      assert_eq!(field.families().seq().row(key).enabled(), Some(false));
     }
   }
   // A field has one table: the other new table's rows stay unset.
   assert_eq!(
-    merged[0].families().members().row(SetRow::Insert).enabled(),
+    merged[0].families().set().row(SetRow::Insert).enabled(),
     None
   );
   assert_eq!(
@@ -895,7 +905,7 @@ fn merge_a_plain_field_has_every_map_and_members_row_off() {
     assert_eq!(merged.families().map().row(row).enabled(), None);
   }
   for &row in SetRow::ALL {
-    assert_eq!(merged.families().members().row(row).enabled(), None);
+    assert_eq!(merged.families().set().row(row).enabled(), None);
   }
   assert!(merged.families().takes().is_empty());
 }
@@ -919,7 +929,7 @@ fn merge_type_level_map_and_members_give_switch_defaults_only() {
     .set_enabled(false);
   model
     .defaults_mut()
-    .members_mut()
+    .set_mut()
     .row_mut(SetRow::Contains)
     .set_enabled(true);
 
@@ -937,11 +947,7 @@ fn merge_type_level_map_and_members_give_switch_defaults_only() {
     Some(true)
   );
   assert_eq!(
-    merged[1]
-      .families()
-      .members()
-      .row(SetRow::Contains)
-      .enabled(),
+    merged[1].families().set().row(SetRow::Contains).enabled(),
     Some(true)
   );
   assert_eq!(
@@ -953,13 +959,13 @@ fn merge_type_level_map_and_members_give_switch_defaults_only() {
   // An option of a row is not a switch.
   model
     .defaults_mut()
-    .members_mut()
+    .set_mut()
     .row_mut(SetRow::Insert)
     .set_common(CommonOptions::new().with_vis(parse_quote!(pub(crate))));
   let (site, rule) = refusal(model.merge_fields());
   assert_eq!(
     rule,
-    Rule::TableOptionAtTypeLevel(crate::ShapeWord::Members, "vis")
+    Rule::TableOptionAtTypeLevel(crate::ShapeWord::Set, "vis")
   );
   assert_eq!(
     site,
@@ -977,7 +983,7 @@ fn merge_a_field_row_overrides_the_type_level_map_switch() {
   let mut tags = members_field("tags", None);
   tags
     .families_mut()
-    .members_mut()
+    .set_mut()
     .set_row(SetRow::Len, SetMethodSpec::new().with_enabled(true));
   let mut model = model(vec![scores, tags]);
   model
@@ -992,7 +998,7 @@ fn merge_a_field_row_overrides_the_type_level_map_switch() {
     Some(true)
   );
   assert_eq!(
-    merged[1].families().members().row(SetRow::Len).enabled(),
+    merged[1].families().set().row(SetRow::Len).enabled(),
     Some(true)
   );
 }
@@ -1003,12 +1009,12 @@ fn a_skip_of_a_shared_key_reaches_the_row_of_each_table() {
   let mut model = model(vec![
     map_field("scores", None),
     members_field("tags", None),
-    field("items", parse_quote!(Vec<u32>)).with_shape(FieldShape::Vec(VecShape::new())),
+    field("items", parse_quote!(Vec<u32>)).with_shape(FieldShape::Seq(SeqShape::new())),
   ]);
   model.defaults_mut().skips_extend([
-    Family::Vec(VecKey::Insert),
+    Family::Seq(SeqKey::Insert),
     Family::Map(MapRow::Insert),
-    Family::Members(SetRow::Insert),
+    Family::Set(SetRow::Insert),
   ]);
 
   let merged = model.merge_fields().unwrap();
@@ -1017,11 +1023,11 @@ fn a_skip_of_a_shared_key_reaches_the_row_of_each_table() {
     Some(false)
   );
   assert_eq!(
-    merged[1].families().members().row(SetRow::Insert).enabled(),
+    merged[1].families().set().row(SetRow::Insert).enabled(),
     Some(false)
   );
   assert_eq!(
-    merged[2].families().vec().row(VecKey::Insert).enabled(),
+    merged[2].families().seq().row(SeqKey::Insert).enabled(),
     Some(false)
   );
   assert_eq!(
@@ -1060,7 +1066,7 @@ fn a_type_level_take_false_switches_off_each_tables_take() {
 
   // Beside a type-level `take` entry the switch is a conflict, which the field settles.
   model.defaults_mut().push_take(TakeSpec::new());
-  model.defaults_mut().members_mut().set_take(false);
+  model.defaults_mut().set_mut().set_take(false);
   let (site, rule) = refusal(model.merge_fields());
   assert_eq!(rule, Rule::SkipWithEntry("take"));
   assert_eq!(
@@ -1071,7 +1077,7 @@ fn a_type_level_take_false_switches_off_each_tables_take() {
   let (site, _) = refusal(model.merge_fields());
   assert_eq!(
     site,
-    Site::item().with_entry(EntrySite::new("members", 0).with_option("take"))
+    Site::item().with_entry(EntrySite::new("set", 0).with_option("take"))
   );
   model.fields_mut()[1]
     .families_mut()
@@ -1079,4 +1085,160 @@ fn a_type_level_take_false_switches_off_each_tables_take() {
   let merged = model.merge_fields().unwrap();
   assert!(merged[0].families().takes().is_empty());
   assert_eq!(merged[1].families().takes().len(), 1);
+}
+
+#[test]
+fn method_vis_precedence_for_fields_and_variants() {
+  let pub_crate: Visibility = parse_quote!(pub(crate));
+  let pub_super: Visibility = parse_quote!(pub(super));
+  let pub_all: Visibility = parse_quote!(pub);
+  let priv_vis: Visibility = Visibility::Inherited;
+
+  // Struct: entry.vis > field.method_vis > type_family_entry.vis > model.method_vis > model.vis
+  let f0 = field("a", parse_quote!(u8));
+  let f1 = field("b", parse_quote!(u8)).with_method_vis(pub_super.clone());
+  let mut f2 = field("c", parse_quote!(u8)).with_method_vis(pub_super.clone());
+  f2.families_mut()
+    .push_getter(GetterSpec::new().with_common(CommonOptions::new().with_vis(pub_all.clone())));
+  let mut s = model(vec![f0, f1, f2]).with_method_vis(pub_crate.clone());
+  s.defaults_mut()
+    .push_setter(SetterSpec::new().with_common(CommonOptions::new().with_vis(priv_vis.clone())));
+
+  let merged = s.merge_fields().unwrap();
+  // `a`: getter has no field/type vis -> inherits `model.method_vis` (`pub(crate)`).
+  assert_eq!(
+    merged[0].families().getters()[0].common().vis(),
+    Some(&pub_crate)
+  );
+  // `a`: setter gets type-level vis (`priv_vis`).
+  assert_eq!(
+    merged[0].families().setters()[0].common().vis(),
+    Some(&priv_vis)
+  );
+  // `b`: field.method_vis (`pub(super)`) beats both model.method_vis (getter) and type_family_entry.vis (setter).
+  assert_eq!(
+    merged[1].families().getters()[0].common().vis(),
+    Some(&pub_super)
+  );
+  assert_eq!(
+    merged[1].families().setters()[0].common().vis(),
+    Some(&pub_super)
+  );
+  // `c`: entry.vis (`pub`) beats field.method_vis (`pub(super)`).
+  assert_eq!(
+    merged[2].families().getters()[0].common().vis(),
+    Some(&pub_all)
+  );
+  assert_eq!(
+    merged[2].families().setters()[0].common().vis(),
+    Some(&pub_super)
+  );
+
+  // Enum: entry.vis > variant.method_vis > type_family_entry.vis > model.method_vis > model.vis
+  let v0 = VariantModel::new(ident("A")).with_payload(parse_quote!(u8));
+  let v1 = VariantModel::new(ident("B"))
+    .with_payload(parse_quote!(u8))
+    .with_method_vis(pub_super.clone());
+  let mut v2 = VariantModel::new(ident("C"))
+    .with_payload(parse_quote!(u8))
+    .with_method_vis(pub_super.clone());
+  v2.families_mut()
+    .push_predicate(IsSpec::new().with_common(CommonOptions::new().with_vis(pub_all.clone())));
+  let mut e = EnumModel::new(ident("E"))
+    .with_method_vis(pub_crate.clone())
+    .with_variants(vec![v0, v1, v2]);
+  e.defaults_mut()
+    .push_unwrap(UnwrapSpec::new().with_common(CommonOptions::new().with_vis(priv_vis.clone())));
+
+  let merged = e.merge_variants().unwrap();
+  assert_eq!(
+    merged[0].families().predicates()[0].common().vis(),
+    Some(&pub_crate)
+  );
+  assert_eq!(
+    merged[0].families().unwraps()[0].common().vis(),
+    Some(&priv_vis)
+  );
+  assert_eq!(
+    merged[1].families().predicates()[0].common().vis(),
+    Some(&pub_super)
+  );
+  assert_eq!(
+    merged[1].families().unwraps()[0].common().vis(),
+    Some(&pub_super)
+  );
+  assert_eq!(
+    merged[2].families().predicates()[0].common().vis(),
+    Some(&pub_all)
+  );
+  assert_eq!(
+    merged[2].families().unwraps()[0].common().vis(),
+    Some(&pub_super)
+  );
+}
+
+#[test]
+fn shape_scoped_take_and_replace_skips_stay_on_their_shape() {
+  let seq_field =
+    field("values", parse_quote!(Vec<u8>)).with_shape(FieldShape::Seq(SeqShape::new()));
+  let map_field = map_field("counts", None);
+  let set_field = members_field("tags", None);
+  let plain_field = field("plain", parse_quote!(u8));
+
+  // `skip(seq(take))` suppresses `take` on `seq` fields only.
+  let mut m = model(vec![
+    seq_field.clone(),
+    map_field.clone(),
+    set_field.clone(),
+  ]);
+  m.defaults_mut().push_skip(Family::SeqTake);
+  let merged = m.merge_fields().unwrap();
+  assert!(merged[0].families().takes().is_empty());
+  assert_eq!(merged[1].families().takes().len(), 1);
+  assert_eq!(merged[2].families().takes().len(), 1);
+
+  // `skip(map(take))` and `skip(set(take))` stay on their own shapes.
+  let mut m = model(vec![
+    seq_field.clone(),
+    map_field.clone(),
+    set_field.clone(),
+  ]);
+  m.defaults_mut().push_skip(Family::MapTake);
+  let merged = m.merge_fields().unwrap();
+  assert_eq!(merged[0].families().takes().len(), 1);
+  assert!(merged[1].families().takes().is_empty());
+  assert_eq!(merged[2].families().takes().len(), 1);
+
+  let mut m = model(vec![
+    seq_field.clone(),
+    map_field.clone(),
+    set_field.clone(),
+  ]);
+  m.defaults_mut().push_skip(Family::SetTake);
+  let merged = m.merge_fields().unwrap();
+  assert_eq!(merged[0].families().takes().len(), 1);
+  assert_eq!(merged[1].families().takes().len(), 1);
+  assert!(merged[2].families().takes().is_empty());
+
+  // Bare `skip(take)` still suppresses `take` on every shape.
+  let mut m = model(vec![
+    seq_field.clone(),
+    map_field.clone(),
+    set_field.clone(),
+  ]);
+  m.defaults_mut().push_skip(Family::Take);
+  let merged = m.merge_fields().unwrap();
+  assert!(merged[0].families().takes().is_empty());
+  assert!(merged[1].families().takes().is_empty());
+  assert!(merged[2].families().takes().is_empty());
+
+  // Shape-scoped `replace` skips suppress inherited `replace` on their own shape only.
+  let mut m = model(vec![seq_field, map_field, set_field, plain_field]);
+  m.defaults_mut().push_replace(crate::ReplaceSpec::new());
+  m.defaults_mut().push_skip(Family::SeqReplace);
+  let merged = m.merge_fields().unwrap();
+  assert!(merged[0].families().replaces().is_empty());
+  assert_eq!(merged[1].families().replaces().len(), 1);
+  assert_eq!(merged[2].families().replaces().len(), 1);
+  assert_eq!(merged[3].families().replaces().len(), 1);
 }

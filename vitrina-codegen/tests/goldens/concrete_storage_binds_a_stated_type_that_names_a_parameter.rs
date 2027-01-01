@@ -3,8 +3,9 @@ pub struct S<T> {
     tags: BTreeSet<usize>,
     other: T,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
-    /// Takes `data` out, leaving its default value.
+    /// Takes `data` out, leaving the default of its type.
     pub fn take_data(&mut self) -> HashMap<String, usize> {
         <HashMap<
             String,
@@ -117,7 +118,7 @@ impl<T> S<T> {
         >,
         Self: ::core::marker::Sized,
     {
-        <HashMap<
+        let _ = <HashMap<
             String,
             usize,
         > as ::vitrina::Mapping>::insert(&mut self.data, __vitrina_key, __vitrina_value);
@@ -200,7 +201,7 @@ impl<T> S<T> {
         > as ::vitrina::Mapping>::retain(&mut self.data, __vitrina_f);
         self
     }
-    /// Takes `tags` out, leaving its default value.
+    /// Takes `tags` out, leaving the default of its type.
     pub fn take_tags(&mut self) -> BTreeSet<usize> {
         <BTreeSet<
             usize,
@@ -246,7 +247,9 @@ impl<T> S<T> {
         Self: ::vitrina::__private::Witness<T, Out = ::vitrina::Member<BTreeSet<usize>>>,
         Self: ::core::marker::Sized,
     {
-        <BTreeSet<usize> as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member);
+        let _ = <BTreeSet<
+            usize,
+        > as ::vitrina::Set>::insert(&mut self.tags, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `tags`.

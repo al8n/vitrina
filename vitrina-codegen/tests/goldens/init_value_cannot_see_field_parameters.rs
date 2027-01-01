@@ -2,6 +2,7 @@ pub struct S {
     seed: fn() -> u8,
     y: u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]

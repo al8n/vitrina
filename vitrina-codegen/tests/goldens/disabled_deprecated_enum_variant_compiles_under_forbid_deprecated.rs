@@ -63,6 +63,7 @@ impl ::core::fmt::Display for ParseActiveModeError<'_> {
     }
 }
 impl ::core::error::Error for ParseActiveModeError<'_> {}
+#[allow(rustdoc::all)]
 impl ActiveMode {
     /// Returns whether `self` is `Live`.
     pub const fn is_live(&self) -> ::core::primitive::bool {
@@ -119,11 +120,13 @@ impl ActiveMode {
         }
     }
 }
+#[allow(rustdoc::all)]
 impl ::core::fmt::Display for ActiveMode {
     fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
     }
 }
+#[allow(rustdoc::all)]
 impl ::core::str::FromStr for ActiveMode {
     type Err = ParseActiveModeError<'static>;
     fn from_str(
@@ -135,6 +138,7 @@ impl ::core::str::FromStr for ActiveMode {
         )
     }
 }
+#[allow(rustdoc::all)]
 impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
 for ActiveMode {
     type Error = ParseActiveModeError<'__vitrina>;

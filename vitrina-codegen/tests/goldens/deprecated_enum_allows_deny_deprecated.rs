@@ -65,6 +65,7 @@ impl ::core::error::Error for ParseLegacyModeError<'_> {}
 const _: () = {
     #[cfg_attr(all(), allow(deprecated))]
     type __VitrinaItem = LegacyMode;
+    #[allow(rustdoc::all)]
     impl __VitrinaItem {
         /// Returns whether `self` is `Fast`.
         pub const fn is_fast(&self) -> ::core::primitive::bool {
@@ -117,6 +118,7 @@ const _: () = {
             }
         }
     }
+    #[allow(rustdoc::all)]
     impl ::core::fmt::Display for __VitrinaItem {
         fn fmt(
             &self,
@@ -125,6 +127,7 @@ const _: () = {
             ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
         }
     }
+    #[allow(rustdoc::all)]
     impl ::core::str::FromStr for __VitrinaItem {
         type Err = ParseLegacyModeError<'static>;
         fn from_str(
@@ -136,6 +139,7 @@ const _: () = {
             )
         }
     }
+    #[allow(rustdoc::all)]
     impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
     for __VitrinaItem {
         type Error = ParseLegacyModeError<'__vitrina>;

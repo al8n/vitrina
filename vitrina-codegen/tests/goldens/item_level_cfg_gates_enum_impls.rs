@@ -71,6 +71,7 @@ impl ::core::fmt::Display for ParseGatedEnumError<'_> {
 #[cfg(any())]
 impl ::core::error::Error for ParseGatedEnumError<'_> {}
 #[cfg(any())]
+#[allow(rustdoc::all)]
 impl GatedEnum {
     /// Returns whether `self` is `Alpha`.
     pub const fn is_alpha(&self) -> ::core::primitive::bool {
@@ -115,12 +116,14 @@ impl GatedEnum {
     }
 }
 #[cfg(any())]
+#[allow(rustdoc::all)]
 impl ::core::fmt::Display for GatedEnum {
     fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
     }
 }
 #[cfg(any())]
+#[allow(rustdoc::all)]
 impl ::core::str::FromStr for GatedEnum {
     type Err = ParseGatedEnumError<'static>;
     fn from_str(
@@ -133,6 +136,7 @@ impl ::core::str::FromStr for GatedEnum {
     }
 }
 #[cfg(any())]
+#[allow(rustdoc::all)]
 impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
 for GatedEnum {
     type Error = ParseGatedEnumError<'__vitrina>;

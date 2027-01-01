@@ -1,8 +1,9 @@
 pub struct S<'a> {
     words: HashMap<&'a str, u32>,
 }
+#[allow(rustdoc::all)]
 impl<'a> S<'a> {
-    /// Takes `words` out, leaving its default value.
+    /// Takes `words` out, leaving the default of its type.
     pub fn take_words(&mut self) -> HashMap<&'a str, u32>
     where
         HashMap<&'a str, u32>: ::vitrina::__private::TakeDefault,
@@ -128,7 +129,7 @@ impl<'a> S<'a> {
         >,
         Self: ::core::marker::Sized,
     {
-        <HashMap<
+        let _ = <HashMap<
             &'a str,
             u32,
         > as ::vitrina::Mapping>::insert(

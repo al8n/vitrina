@@ -4,6 +4,7 @@ pub struct S {
     code: u8,
     label: String,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns a copy of `count`.
     pub const fn count(&self) -> u32 {

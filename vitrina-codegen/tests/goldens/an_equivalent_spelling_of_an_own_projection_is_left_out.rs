@@ -2,8 +2,9 @@ pub struct S<T> {
     s: BTreeSet<fn(T)>,
     m: BTreeMap<u32, T>,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
-    /// Takes `s` out, leaving its default value.
+    /// Takes `s` out, leaving the default of its type.
     pub fn take_s(&mut self) -> BTreeSet<fn(T)>
     where
         BTreeSet<fn(T)>: ::vitrina::__private::TakeDefault,
@@ -64,7 +65,9 @@ impl<T> S<T> {
         >,
         Self: ::core::marker::Sized,
     {
-        <BTreeSet<fn(T)> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
+        let _ = <BTreeSet<
+            fn(T),
+        > as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `s`.
@@ -113,7 +116,7 @@ impl<T> S<T> {
         <BTreeSet<fn(T)> as ::vitrina::Set>::retain(&mut self.s, __vitrina_f);
         self
     }
-    /// Takes `m` out, leaving its default value.
+    /// Takes `m` out, leaving the default of its type.
     pub fn take_m(&mut self) -> BTreeMap<u32, T>
     where
         BTreeMap<u32, T>: ::vitrina::__private::TakeDefault,
@@ -225,7 +228,7 @@ impl<T> S<T> {
         >,
         Self: ::core::marker::Sized,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             u32,
             T,
         > as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value);

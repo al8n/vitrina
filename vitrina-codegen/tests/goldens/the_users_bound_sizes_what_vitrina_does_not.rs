@@ -14,6 +14,7 @@ pub struct S<
     keyed: M,
     marker: ::core::marker::PhantomData<(&'a (), *const T, P, Q)>,
 }
+#[allow(rustdoc::all)]
 impl<
     'a,
     T: ?Sized,
@@ -24,7 +25,7 @@ impl<
     D,
     M: ::vitrina::Mapping<Key = (u8, P::Target)>,
 > S<'a, T, P, Q, B, C, D, M> {
-    /// Takes `wrapped` out, leaving its default value.
+    /// Takes `wrapped` out, leaving the default of its type.
     pub fn take_wrapped(&mut self) -> B
     where
         B: ::vitrina::__private::TakeDefault,
@@ -55,7 +56,7 @@ impl<
         Self: ::core::marker::Sized,
         W<'a, T>: ::core::marker::Sized,
     {
-        <B as ::vitrina::Set>::insert(&mut self.wrapped, __vitrina_member);
+        let _ = <B as ::vitrina::Set>::insert(&mut self.wrapped, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `wrapped`.
@@ -100,7 +101,7 @@ impl<
         <B as ::vitrina::Set>::retain(&mut self.wrapped, __vitrina_f);
         self
     }
-    /// Takes `aliased` out, leaving its default value.
+    /// Takes `aliased` out, leaving the default of its type.
     pub fn take_aliased(&mut self) -> C
     where
         C: ::vitrina::__private::TakeDefault,
@@ -137,7 +138,7 @@ impl<
         Self: ::core::marker::Sized,
         <P as ::core::ops::Deref>::Target: ::core::marker::Sized,
     {
-        <C as ::vitrina::Set>::insert(&mut self.aliased, __vitrina_member);
+        let _ = <C as ::vitrina::Set>::insert(&mut self.aliased, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `aliased`.
@@ -188,7 +189,7 @@ impl<
         <C as ::vitrina::Set>::retain(&mut self.aliased, __vitrina_f);
         self
     }
-    /// Takes `outs` out, leaving its default value.
+    /// Takes `outs` out, leaving the default of its type.
     pub fn take_outs(&mut self) -> D
     where
         D: ::vitrina::__private::TakeDefault,
@@ -222,7 +223,7 @@ impl<
         >,
         Self: ::core::marker::Sized,
     {
-        <D as ::vitrina::Set>::insert(&mut self.outs, __vitrina_member);
+        let _ = <D as ::vitrina::Set>::insert(&mut self.outs, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `outs`.
@@ -268,7 +269,7 @@ impl<
         <D as ::vitrina::Set>::retain(&mut self.outs, __vitrina_f);
         self
     }
-    /// Takes `keyed` out, leaving its default value.
+    /// Takes `keyed` out, leaving the default of its type.
     pub fn take_keyed(&mut self) -> M
     where
         M: ::vitrina::__private::TakeDefault,
@@ -320,7 +321,7 @@ impl<
         Self: ::core::marker::Sized,
         <P as ::core::ops::Deref>::Target: ::core::marker::Sized,
     {
-        <M as ::vitrina::Mapping>::insert(
+        let _ = <M as ::vitrina::Mapping>::insert(
             &mut self.keyed,
             __vitrina_key,
             __vitrina_value,

@@ -2,6 +2,7 @@ pub struct S<T> {
     a: T,
     b: T,
 }
+#[allow(rustdoc::all)]
 impl<T> S<T> {
     #[inline(always)]
     fn __vitrina_ctor_0_1(_: ::core::marker::PhantomData<*const fn() -> T>) -> T

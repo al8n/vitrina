@@ -67,6 +67,7 @@ impl ::core::fmt::Display for ParseCfgTextError<'_> {
 }
 #[cfg(any())]
 impl ::core::error::Error for ParseCfgTextError<'_> {}
+#[allow(rustdoc::all)]
 impl CfgText {
     /// Returns whether `self` is `On`.
     pub const fn is_on(&self) -> ::core::primitive::bool {
@@ -114,12 +115,14 @@ impl CfgText {
     }
 }
 #[cfg(any())]
+#[allow(rustdoc::all)]
 impl ::core::fmt::Display for CfgText {
     fn fmt(&self, __vitrina_f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
         ::core::fmt::Formatter::write_str(__vitrina_f, Self::__vitrina_as_str(self))
     }
 }
 #[cfg(any())]
+#[allow(rustdoc::all)]
 impl ::core::str::FromStr for CfgText {
     type Err = ParseCfgTextError<'static>;
     fn from_str(
@@ -132,6 +135,7 @@ impl ::core::str::FromStr for CfgText {
     }
 }
 #[cfg(any())]
+#[allow(rustdoc::all)]
 impl<'__vitrina> ::core::convert::TryFrom<&'__vitrina ::core::primitive::str>
 for CfgText {
     type Error = ParseCfgTextError<'__vitrina>;

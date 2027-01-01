@@ -2,6 +2,7 @@ pub struct S<T: Codec> {
     witness_1: usize,
     fixed: ::core::marker::PhantomData<T>,
 }
+#[allow(rustdoc::all)]
 impl<T: Codec> S<T> {
     #[inline(always)]
     const fn __vitrina_ctor_0_0(
@@ -83,6 +84,7 @@ const _: () = {
         __vitrina_value }, fixed : ::core::marker::PhantomData, }) },
         __vitrina_witness_1, _src, check_usize, usize,
     );
+    #[allow(rustdoc::all)]
     impl<T: Codec> S<T> {
         /// Creates a new instance, returning an error if a conversion fails.
         pub fn try_macro(

@@ -1,6 +1,7 @@
 pub struct S {
     n: u8,
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     fn __vitrina_ctor_1_0(
@@ -58,6 +59,7 @@ const _: () = {
         __vitrina_call_0!(ty) = __vitrina_call_0!() (__vitrina_n) ?; __vitrina_value },
         }) }, __vitrina_n, _ctx, parse_str, u8,
     );
+    #[allow(rustdoc::all)]
     impl S {
         /// Creates a new instance, returning an error if a conversion fails.
         pub fn try_new(

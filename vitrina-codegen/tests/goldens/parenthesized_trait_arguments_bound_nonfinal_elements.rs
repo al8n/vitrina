@@ -8,8 +8,9 @@ pub struct S<T: ?Sized, A, B, C, D, E, F, G> {
     bare: G,
     marker: ::core::marker::PhantomData<fn(&T)>,
 }
+#[allow(rustdoc::all)]
 impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
-    /// Takes `first` out, leaving its default value.
+    /// Takes `first` out, leaving the default of its type.
     pub fn take_first(&mut self) -> A
     where
         A: ::vitrina::__private::TakeDefault,
@@ -43,7 +44,7 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
             __vitrina_value,
         )
     }
-    /// Takes `middle` out, leaving its default value.
+    /// Takes `middle` out, leaving the default of its type.
     pub fn take_middle(&mut self) -> B
     where
         B: ::vitrina::__private::TakeDefault,
@@ -80,7 +81,7 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
             __vitrina_value,
         )
     }
-    /// Takes `once` out, leaving its default value.
+    /// Takes `once` out, leaving the default of its type.
     pub fn take_once(&mut self) -> C
     where
         C: ::vitrina::__private::TakeDefault,
@@ -113,7 +114,7 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     {
         <C as ::vitrina::Mapping>::insert(&mut self.once, __vitrina_key, __vitrina_value)
     }
-    /// Takes `alias` out, leaving its default value.
+    /// Takes `alias` out, leaving the default of its type.
     pub fn take_alias(&mut self) -> D
     where
         D: ::vitrina::__private::TakeDefault,
@@ -150,7 +151,7 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
             __vitrina_value,
         )
     }
-    /// Takes `last` out, leaving its default value.
+    /// Takes `last` out, leaving the default of its type.
     pub fn take_last(&mut self) -> E
     where
         E: ::vitrina::__private::TakeDefault,
@@ -179,7 +180,7 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
     {
         <E as ::vitrina::Mapping>::insert(&mut self.last, __vitrina_key, __vitrina_value)
     }
-    /// Takes `nested` out, leaving its default value.
+    /// Takes `nested` out, leaving the default of its type.
     pub fn take_nested(&mut self) -> F
     where
         F: ::vitrina::__private::TakeDefault,
@@ -216,7 +217,7 @@ impl<T: ?Sized, A, B, C, D, E, F, G> S<T, A, B, C, D, E, F, G> {
             __vitrina_value,
         )
     }
-    /// Takes `bare` out, leaving its default value.
+    /// Takes `bare` out, leaving the default of its type.
     pub fn take_bare(&mut self) -> G
     where
         G: ::vitrina::__private::TakeDefault,

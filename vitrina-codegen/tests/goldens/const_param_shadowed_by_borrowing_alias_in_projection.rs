@@ -2,6 +2,7 @@ pub struct S<T: Family, const N: usize = 2> {
     len: usize,
     marker: ::core::marker::PhantomData<T>,
 }
+#[allow(rustdoc::all)]
 impl<T: Family, const N: usize> S<T, { N }> {
     #[inline(always)]
     #[allow(clippy::too_many_arguments)]

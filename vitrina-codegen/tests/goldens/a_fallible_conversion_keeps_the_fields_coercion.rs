@@ -1,6 +1,7 @@
 pub struct S {
     tag: &'static [u8],
 }
+#[allow(rustdoc::all)]
 impl S {
     #[inline(always)]
     fn __vitrina_ctor_0_0(

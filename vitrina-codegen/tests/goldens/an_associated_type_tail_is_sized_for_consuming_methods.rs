@@ -2,6 +2,7 @@ pub struct S<A: Store> {
     head: u8,
     tail: A::Tail,
 }
+#[allow(rustdoc::all)]
 impl<A: Store> S<A> {
     /// Returns `head` by value, consuming `self`.
     pub fn into_head(self) -> u8

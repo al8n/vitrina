@@ -3,6 +3,7 @@ pub enum Shape {
     Pair(u8, u16),
     Rect { w: u8, h: u8 },
 }
+#[allow(rustdoc::all)]
 impl Shape {
     /// Returns whether `self` is `Dot`.
     pub const fn is_dot(&self) -> ::core::primitive::bool {

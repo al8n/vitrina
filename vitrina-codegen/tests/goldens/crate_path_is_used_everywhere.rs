@@ -2,6 +2,7 @@ pub struct S {
     tags: Vec<u8>,
     nick: Option<String>,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `tags`.
     pub const fn tags(&self) -> crate::goldens::runtime::View<'_, Vec<u8>> {

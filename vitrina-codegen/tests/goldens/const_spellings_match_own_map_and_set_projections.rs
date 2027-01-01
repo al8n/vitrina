@@ -3,6 +3,7 @@ pub struct S<T: ?Sized> {
     m: BTreeMap<u8, Tag<{ (2) }>>,
     marker: ::core::marker::PhantomData<fn(&T)>,
 }
+#[allow(rustdoc::all)]
 impl<T: ?Sized> S<T> {
     /// Adds `member` to `s`, and returns whether it was not there.
     pub fn insert_member(

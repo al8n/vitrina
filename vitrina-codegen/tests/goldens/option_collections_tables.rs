@@ -3,6 +3,7 @@ pub struct S {
     scores: Option<BTreeMap<String, u32>>,
     flags: Option<BTreeSet<String>>,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Clears `tags`.
     pub fn clear_tags(&mut self) -> &mut Self {
@@ -15,7 +16,7 @@ impl S {
         <Option<Vec<String>> as ::vitrina::Sequence>::truncate(&mut self.tags, 0);
         self
     }
-    /// Takes `tags` out, leaving its default value.
+    /// Takes `tags` out, leaving the default of its type.
     pub fn take_tags(&mut self) -> Option<Vec<String>> {
         ::core::mem::take(&mut self.tags)
     }
@@ -376,7 +377,7 @@ impl S {
         <Option<BTreeMap<String, u32>> as ::vitrina::Mapping>::clear(&mut self.scores);
         self
     }
-    /// Takes `scores` out, leaving its default value.
+    /// Takes `scores` out, leaving the default of its type.
     pub fn take_scores(&mut self) -> Option<BTreeMap<String, u32>> {
         <Option<
             BTreeMap<String, u32>,
@@ -447,7 +448,7 @@ impl S {
         __vitrina_key: ::vitrina::Key<Option<BTreeMap<String, u32>>>,
         __vitrina_value: ::vitrina::Value<Option<BTreeMap<String, u32>>>,
     ) -> Self {
-        <Option<
+        let _ = <Option<
             BTreeMap<String, u32>,
         > as ::vitrina::Mapping>::insert(
             &mut self.scores,
@@ -741,7 +742,7 @@ impl S {
         <Option<BTreeSet<String>> as ::vitrina::Set>::clear(&mut self.flags);
         self
     }
-    /// Takes `flags` out, leaving its default value.
+    /// Takes `flags` out, leaving the default of its type.
     pub fn take_flags(&mut self) -> Option<BTreeSet<String>> {
         <Option<
             BTreeSet<String>,
@@ -782,7 +783,7 @@ impl S {
         mut self,
         __vitrina_member: ::vitrina::Member<Option<BTreeSet<String>>>,
     ) -> Self {
-        <Option<
+        let _ = <Option<
             BTreeSet<String>,
         > as ::vitrina::Set>::insert(&mut self.flags, __vitrina_member);
         self

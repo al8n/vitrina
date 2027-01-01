@@ -7,12 +7,13 @@ where
     s: BTreeSet<&'a str>,
     __phantom: ::core::marker::PhantomData<(Box<T>, Box<V>)>,
 }
+#[allow(rustdoc::all)]
 impl<'a, T: ?Sized, V: ?Sized> S<'a, T, V>
 where
     BTreeMap<&'a str, u32>: ::vitrina::Mapping<Value = V>,
     BTreeSet<&'a str>: ::vitrina::Set<Member = T>,
 {
-    /// Takes `m` out, leaving its default value.
+    /// Takes `m` out, leaving the default of its type.
     pub fn take_m(&mut self) -> BTreeMap<&'a str, u32>
     where
         BTreeMap<&'a str, u32>: ::vitrina::__private::TakeDefault,
@@ -116,7 +117,7 @@ where
         >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             &'a str,
             u32,
         > as ::vitrina::Mapping>::insert(&mut self.m, __vitrina_key, __vitrina_value);
@@ -180,7 +181,7 @@ where
         <BTreeMap<&'a str, u32> as ::vitrina::Mapping>::retain(&mut self.m, __vitrina_f);
         self
     }
-    /// Takes `s` out, leaving its default value.
+    /// Takes `s` out, leaving the default of its type.
     pub fn take_s(&mut self) -> BTreeSet<&'a str>
     where
         BTreeSet<&'a str>: ::vitrina::__private::TakeDefault,
@@ -243,7 +244,9 @@ where
         >: ::core::marker::Sized,
         Self: ::core::marker::Sized,
     {
-        <BTreeSet<&'a str> as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
+        let _ = <BTreeSet<
+            &'a str,
+        > as ::vitrina::Set>::insert(&mut self.s, __vitrina_member);
         self
     }
     /// Adds every member of `iter` to `s`.

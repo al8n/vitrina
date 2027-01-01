@@ -1,6 +1,7 @@
 pub struct S {
     size: u32,
 }
+#[allow(rustdoc::all)]
 impl S {
     /// Returns the view of `size`.
     #[inline]

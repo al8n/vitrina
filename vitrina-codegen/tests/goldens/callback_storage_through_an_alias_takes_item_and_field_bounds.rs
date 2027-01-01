@@ -7,6 +7,7 @@ where
     slots: BTreeMap<K, Callback>,
     members: BTreeSet<(K, Callback)>,
 }
+#[allow(rustdoc::all)]
 impl<K: Ord> S<K>
 where
     BTreeMap<K, Callback>: ::vitrina::Mapping,
@@ -30,7 +31,7 @@ where
         <BTreeMap<K, Callback> as ::vitrina::Mapping>::clear(&mut self.entries);
         self
     }
-    /// Takes `entries` out, leaving its default value.
+    /// Takes `entries` out, leaving the default of its type.
     pub fn take_entries(&mut self) -> BTreeMap<K, Callback>
     where
         BTreeMap<K, Callback>: ::vitrina::__private::TakeDefault,
@@ -124,7 +125,7 @@ where
         BTreeMap<K, Callback>: ::vitrina::Mapping,
         Self: ::core::marker::Sized,
     {
-        <BTreeMap<
+        let _ = <BTreeMap<
             K,
             Callback,
         > as ::vitrina::Mapping>::insert(
@@ -245,7 +246,7 @@ where
         <BTreeSet<(K, Callback)> as ::vitrina::Set>::clear(&mut self.members);
         self
     }
-    /// Takes `members` out, leaving its default value.
+    /// Takes `members` out, leaving the default of its type.
     pub fn take_members(&mut self) -> BTreeSet<(K, Callback)>
     where
         BTreeSet<(K, Callback)>: ::vitrina::__private::TakeDefault,
@@ -302,7 +303,7 @@ where
         BTreeSet<(K, Callback)>: ::vitrina::Set,
         Self: ::core::marker::Sized,
     {
-        <BTreeSet<
+        let _ = <BTreeSet<
             (K, Callback),
         > as ::vitrina::Set>::insert(&mut self.members, __vitrina_member);
         self

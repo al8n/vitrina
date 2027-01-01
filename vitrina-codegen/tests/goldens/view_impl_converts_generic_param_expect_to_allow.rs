@@ -1,6 +1,7 @@
 pub struct C<#[cfg_attr(all(), expect(unused_parens))] T = (u8)> {
     value: T,
 }
+#[allow(rustdoc::all)]
 impl<#[cfg_attr(all(), allow(unused_parens))] T> C<T> {
     /// Creates a new instance.
     pub fn new(value: T) -> Self

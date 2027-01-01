@@ -4,10 +4,10 @@
 use quote::quote;
 use syn::{ExprPath, Generics, parse_quote};
 use vitrina_codegen::{
-  ClearSpec, CommonOptions, CtorModel, DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource,
-  Families, Family, FieldDefault, FieldIdent, FieldModel, FieldShape, GetterSpec, IntoSpec,
-  MutSpec, OptionShape, PinnedView, RefMutSpec, RefSpec, Rule, SetterSpec, Site, StructShape,
-  TakeSpec, ToggleSpec, VecKey, VecShape, ViewImpl, ViewSpec,
+  Callable, ClearSpec, CommonOptions, CtorModel, DefaultFnSpec, DefaultMode, DefaultModel,
+  DefaultSource, Families, Family, FieldDefault, FieldIdent, FieldModel, FieldShape, GetterSpec,
+  IntoSpec, MutSpec, OptionalShape, PinnedView, RefMutSpec, RefSpec, Rule, SeqKey, SeqShape,
+  SetterSpec, Site, StructShape, TakeSpec, ToggleSpec, ViewImpl, ViewSpec,
 };
 
 use super::common::{
@@ -96,12 +96,12 @@ fn higher_ranked_callback_field_bounds_keep_their_binder() {
     .with_ctor(CtorModel::new(ident("new")))
     .with_default(DefaultModel::new().with_mode(DefaultMode::Fields));
   let mut field = FieldModel::new(FieldIdent::Named(ident("callback")), callback).with_shape(
-    FieldShape::Vec(VecShape::new().with_singular(ident("entry"))),
+    FieldShape::Seq(SeqShape::new().with_singular(ident("entry"))),
   );
   field
     .families_mut()
-    .vec_mut()
-    .row_mut(VecKey::Contains)
+    .seq_mut()
+    .row_mut(SeqKey::Contains)
     .set_enabled(true);
   let sequence = model(vec![field]).with_generics(parse_quote!(<T>));
   for (s, bound) in [
@@ -171,7 +171,10 @@ fn getter_by_ref_by_copy_pinned() {
     families.with_getters(vec![
       view_getter(ViewSpec::ByRef, constant()),
       view_getter(
-        ViewSpec::Pinned(PinnedView::new(ty("&[u8]"), path("Vec::as_slice"))),
+        ViewSpec::Pinned(PinnedView::new(
+          ty("&[u8]"),
+          Callable::Path(path("Vec::as_slice")),
+        )),
         constant().with_name(ident("data_slice")),
       ),
     ])
@@ -181,8 +184,9 @@ fn getter_by_ref_by_copy_pinned() {
   });
   // A pinned default getter that is `const`, and a pinned extra one that is not.
   let label = with_families(named("label", "String"), |families| {
-    let pinned =
-      |ty_text: &str, func: &str| ViewSpec::Pinned(PinnedView::new(ty(ty_text), path(func)));
+    let pinned = |ty_text: &str, func: &str| {
+      ViewSpec::Pinned(PinnedView::new(ty(ty_text), Callable::Path(path(func))))
+    };
     families.with_getters(vec![
       view_getter(pinned("&str", "String::as_str"), constant()),
       view_getter(
@@ -342,7 +346,8 @@ fn crate_path_is_used_everywhere() {
     .with_muts(vec![MutSpec::new()])
     .with_refs(vec![RefSpec::new()])
     .with_ref_muts(vec![RefMutSpec::new().with_common(constant())]);
-  let shaped = named("nick", "Option<String>").with_shape(FieldShape::Option(OptionShape::new()));
+  let shaped =
+    named("nick", "Option<String>").with_shape(FieldShape::Optional(OptionalShape::new()));
   let text = golden(
     "crate_path_is_used_everywhere",
     &model(vec![named("tags", "Vec<u8>"), shaped])
@@ -493,27 +498,33 @@ fn trait_as_states_the_return_type() {
 
 #[test]
 fn option_const_refs() {
-  // The `option` word switches on `x_ref()` and `x_ref_mut()`: `const` for every inner type, a
-  // foreign one with no vitrina impl included. `x()` and `x_mut()` keep the trait path.
-  let option = || FieldShape::Option(OptionShape::new());
+  // The `optional` word switches on `x_ref()` by default, while `x_ref_mut()` is opt in: both
+  // are `const` for every inner type, a foreign one with no vitrina impl included. `x()` and
+  // `x_mut()` keep the trait path.
+  let option = || FieldShape::Optional(OptionalShape::new());
   let nick = with_families(named("nick", "Option<String>").with_shape(option()), |f| {
     f.with_getters(vec![getter(constant())])
       .with_muts(vec![MutSpec::new().with_common(constant())])
   });
   // A stated inner type is written in the signature.
-  let stated = named("stated", "Option<String>").with_shape(FieldShape::Option(
-    OptionShape::new().with_inner(ty("String")),
+  let stated = named("stated", "Option<String>").with_shape(FieldShape::Optional(
+    OptionalShape::new().with_inner(ty("String")),
   ));
-  // `Foreign` has no vitrina impl, so it has no `get`: only the two storage roles.
+  // `Foreign` has no vitrina impl, so it has no `get`: `x_ref()` by default and `x_ref_mut()`
+  // when `ref_mut` is asked for.
   let foreign = with_families(
     named("foreign", "Option<Foreign>").with_shape(option()),
-    |f| f.with_skips(vec![Family::Get]),
+    |f| {
+      f.with_skips(vec![Family::Get])
+        .with_ref_muts(vec![RefMutSpec::new()])
+    },
   );
   // An explicit entry beats the default: not `const` here.
   let plain = with_families(named("plain", "Option<String>").with_shape(option()), |f| {
     f.with_refs(vec![
       RefSpec::new().with_common(CommonOptions::new().with_constness(false)),
     ])
+    .with_ref_muts(vec![RefMutSpec::new()])
   });
   let text = golden(
     "option_const_refs",
@@ -530,14 +541,24 @@ fn option_const_refs() {
     assert!(text.contains(method), "{method}");
   }
   assert!(!text.contains("fn foreign("), "`skip(get)`");
+  assert!(
+    !text.contains("fn nick_ref_mut("),
+    "`optional` must not emit `x_ref_mut` unless `ref_mut` is asked for"
+  );
+  assert!(
+    !text.contains("fn stated_ref_mut("),
+    "`optional` must not emit `x_ref_mut` unless `ref_mut` is asked for"
+  );
 }
 
 #[test]
 fn pinned_inside_option() {
   // The function is lifted over the `Option` with a `match`, because `as_deref` is not `const`.
-  let option = || FieldShape::Option(OptionShape::new());
+  let option = || FieldShape::Optional(OptionalShape::new());
   let pinned = |ty_text: &str, func: &str| {
-    ViewSpec::Pinned(PinnedView::new(ty(ty_text), path(func)).with_inside_option(true))
+    ViewSpec::Pinned(
+      PinnedView::new(ty(ty_text), Callable::Path(path(func))).with_inside_option(true),
+    )
   };
   let label = with_families(named("label", "Option<String>").with_shape(option()), |f| {
     f.with_getters(vec![view_getter(
@@ -561,9 +582,11 @@ fn pinned_inside_option_shadow_fn() {
   // The zero-binding `Option` projection introduces no local binding that could capture or shadow
   // the pinned function. A function named like what an emitter binds, `__vitrina_inner`, is
   // refused by the reserved prefix (`Rule::ReservedName`).
-  let option = || FieldShape::Option(OptionShape::new());
+  let option = || FieldShape::Optional(OptionalShape::new());
   let pinned = |ty_text: &str, func: &str| {
-    ViewSpec::Pinned(PinnedView::new(ty(ty_text), path(func)).with_inside_option(true))
+    ViewSpec::Pinned(
+      PinnedView::new(ty(ty_text), Callable::Path(path(func))).with_inside_option(true),
+    )
   };
   let label = with_families(named("label", "Option<String>").with_shape(option()), |f| {
     f.with_getters(vec![view_getter(
@@ -936,4 +959,40 @@ fn a_methods_own_deprecation_replaces_its_fields() {
     text.contains("#[cfg_attr(not(unix), deprecated = \"the field\")]"),
     "{text}"
   );
+}
+
+#[test]
+fn pinned_inside_option_closure_routes_through_apply() {
+  let field = with_families(
+    named("note", "Option<String>").with_shape(FieldShape::Optional(OptionalShape::new())),
+    |f| {
+      f.with_getters(vec![view_getter(
+        ViewSpec::Pinned(
+          PinnedView::new(
+            ty("&str"),
+            Callable::Expr(parse_quote!(|s: &String| s.as_str())),
+          )
+          .with_inside_option(true),
+        ),
+        CommonOptions::new(),
+      )])
+      .with_muts(vec![
+        MutSpec::new().with_view(ViewSpec::Pinned(
+          PinnedView::new(
+            ty("&mut str"),
+            Callable::Expr(parse_quote!(|s: &mut String| s.as_mut_str())),
+          )
+          .with_inside_option(true),
+        )),
+      ])
+    },
+  );
+  let text = pretty(model(vec![field]).emit_impls().unwrap());
+  assert_eq!(
+    text.matches("::vitrina::__private::apply(").count(),
+    2,
+    "{text}"
+  );
+  assert!(text.contains("|s: &String| s.as_str()"), "{text}");
+  assert!(text.contains("|s: &mut String| s.as_mut_str()"), "{text}");
 }

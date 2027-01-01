@@ -1,5 +1,6 @@
 #[repr(C, packed)]
 pub struct S(u8, u8, u8, u8, u8, u32, bool);
+#[allow(rustdoc::all)]
 impl S {
     /// Creates a new instance.
     pub const fn new(

@@ -4,6 +4,7 @@ pub enum Value {
     #[cfg(all())]
     Pair((u32, u32)),
 }
+#[allow(rustdoc::all)]
 impl Value {
     /// Returns whether `self` is `Empty`.
     pub const fn is_empty(&self) -> ::core::primitive::bool {

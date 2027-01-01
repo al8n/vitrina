@@ -2,6 +2,7 @@ pub struct OptCoerce {
     #[cfg_attr(any(), deprecated)]
     buf: Option<&'static [u8]>,
 }
+#[allow(rustdoc::all)]
 impl OptCoerce {
     /// Creates a new instance.
     pub fn new(buf: Option<&'static [u8]>) -> Self {
@@ -29,17 +30,6 @@ impl OptCoerce {
         ::core::option::Option::as_ref({
             #[cfg_attr(any(), allow(deprecated))]
             let __vitrina_dep = &self.buf;
-            __vitrina_dep
-        })
-    }
-    /// Returns `buf` as an `Option` of a mutable reference.
-    #[cfg_attr(any(), deprecated)]
-    pub const fn buf_ref_mut(
-        &mut self,
-    ) -> ::core::option::Option<&mut ::vitrina::Inner<Option<&'static [u8]>>> {
-        ::core::option::Option::as_mut({
-            #[cfg_attr(any(), allow(deprecated))]
-            let __vitrina_dep = &mut self.buf;
             __vitrina_dep
         })
     }

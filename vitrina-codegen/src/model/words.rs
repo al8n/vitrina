@@ -1,8 +1,8 @@
 //! The method families, the rows of the collection and optional-collection tables, and the shape
 //! words, with what each word does as data.
 
-/// A method family of a field: a word of the attribute, such as `set`, or a row of a table: the
-/// `vec`, `map`, `members`, `option_vec`, `option_map` or `option_members` table.
+/// A method family of a field: a word of the attribute, such as `setter`, or a row of a table: the
+/// `seq`, `map`, `set`, `optional(seq)`, `optional(map)` or `optional(set)` table.
 ///
 /// `skip(...)` names families, and a type-level `skip(...)` reaches a family that a shape word
 /// switched on, as it reaches any other.
@@ -19,8 +19,8 @@ pub enum Family {
   RefMut,
   /// `into`: the field by value, `into_x(self)`.
   Into,
-  /// `set`: `set_x(&mut self, v)`.
-  Set,
+  /// `setter`: `set_x(&mut self, v)`.
+  Setter,
   /// `with`: the builder, `with_x(self, v)`.
   With,
   /// `clear`: `clear_x(&mut self)`.
@@ -45,49 +45,41 @@ pub enum Family {
   SetIf,
   /// `with_if`: `with_x_if(self, cond)`, for a `bool`.
   WithIf,
-  /// A row of the `vec` table.
-  Vec(VecKey),
+  /// `ref` on an `optional` field (`skip(optional)`).
+  OptionalRef,
+  /// `ref_mut` on an `optional` field (`skip(optional)`).
+  OptionalRefMut,
+  /// `take` on an `optional` field (`skip(optional)`).
+  OptionalTake,
+  /// `replace` on an `optional` field (`skip(optional)`).
+  OptionalReplace,
+  /// A row of the `seq` table.
+  Seq(SeqKey),
+  /// `take` on a `seq` field (`skip(seq(take))`).
+  SeqTake,
+  /// `replace` on a `seq` field (`skip(seq(replace))`).
+  SeqReplace,
   /// A row of the `map` table.
   Map(MapRow),
-  /// A row of the `members` table. The variant is named after its word, as every other is: `Set`
-  /// is the setter family.
-  Members(SetRow),
-  /// A row of the `option_vec` table.
-  OptionVec(OptionVecRow),
-  /// A row of the `option_map` table.
-  OptionMap(OptionMapRow),
-  /// A row of the `option_members` table.
-  OptionMembers(OptionSetRow),
+  /// `take` on a `map` field (`skip(map(take))`).
+  MapTake,
+  /// `replace` on a `map` field (`skip(map(replace))`).
+  MapReplace,
+  /// A row of the `set` table.
+  Set(SetRow),
+  /// `take` on a `set` field (`skip(set(take))`).
+  SetTake,
+  /// `replace` on a `set` field (`skip(set(replace))`).
+  SetReplace,
+  /// A row of the `optional(seq)` table.
+  OptionalSeq(OptionalSeqRow),
+  /// A row of the `optional(map)` table.
+  OptionalMap(OptionalMapRow),
+  /// A row of the `optional(set)` table.
+  OptionalSet(OptionalSetRow),
 }
 
 impl Family {
-  /// The sixteen non-table families of 0.1.0.
-  ///
-  /// Its type cannot grow, so it no longer lists every non-table family: [`ALL_WORDS`](Self::ALL_WORDS)
-  /// does.
-  #[deprecated(
-    since = "0.1.5",
-    note = "`Family::ALL_WORDS` lists every non-table family"
-  )]
-  pub const WORDS: [Self; 16] = [
-    Self::Get,
-    Self::Mut,
-    Self::Ref,
-    Self::RefMut,
-    Self::Into,
-    Self::Set,
-    Self::With,
-    Self::Clear,
-    Self::Update,
-    Self::MaybeSet,
-    Self::MaybeWith,
-    Self::Without,
-    Self::Take,
-    Self::Toggle,
-    Self::SetIf,
-    Self::WithIf,
-  ];
-
   /// The families that are not rows of a table, in the order of the attribute's words.
   ///
   /// It is a slice, so that a family added later changes no type.
@@ -97,7 +89,7 @@ impl Family {
     Self::Ref,
     Self::RefMut,
     Self::Into,
-    Self::Set,
+    Self::Setter,
     Self::With,
     Self::Clear,
     Self::Update,
@@ -120,7 +112,7 @@ impl Family {
       Self::Ref => "ref",
       Self::RefMut => "ref_mut",
       Self::Into => "into",
-      Self::Set => "set",
+      Self::Setter => "setter",
       Self::With => "with",
       Self::Clear => "clear",
       Self::Update => "update",
@@ -132,26 +124,49 @@ impl Family {
       Self::Toggle => "toggle",
       Self::SetIf => "set_if",
       Self::WithIf => "with_if",
-      Self::Vec(key) => key.key(),
+      Self::Seq(key) => key.key(),
+      Self::OptionalRef => "ref",
+      Self::OptionalRefMut => "ref_mut",
+      Self::OptionalTake | Self::SeqTake | Self::MapTake | Self::SetTake => "take",
+      Self::OptionalReplace | Self::SeqReplace | Self::MapReplace | Self::SetReplace => "replace",
       Self::Map(row) => row.key(),
-      Self::Members(row) => row.key(),
-      Self::OptionVec(row) => row.key(),
-      Self::OptionMap(row) => row.key(),
-      Self::OptionMembers(row) => row.key(),
+      Self::Set(row) => row.key(),
+      Self::OptionalSeq(row) => row.key(),
+      Self::OptionalMap(row) => row.key(),
+      Self::OptionalSet(row) => row.key(),
     }
   }
 
   /// Returns the shape word that the family needs, or `None` if it applies to every field.
   pub const fn needs(self) -> Option<ShapeWord> {
     match self {
-      Self::MaybeSet | Self::MaybeWith => Some(ShapeWord::Option),
-      Self::Vec(_) => Some(ShapeWord::Vec),
-      Self::Map(_) => Some(ShapeWord::Map),
-      Self::Members(_) => Some(ShapeWord::Members),
-      Self::OptionVec(_) => Some(ShapeWord::OptionVec),
-      Self::OptionMap(_) => Some(ShapeWord::OptionMap),
-      Self::OptionMembers(_) => Some(ShapeWord::OptionMembers),
-      _ => None,
+      Self::Get
+      | Self::Mut
+      | Self::Ref
+      | Self::RefMut
+      | Self::Into
+      | Self::Setter
+      | Self::With
+      | Self::Clear
+      | Self::Update
+      | Self::Without
+      | Self::Take
+      | Self::Replace
+      | Self::Toggle
+      | Self::SetIf
+      | Self::WithIf => None,
+      Self::MaybeSet
+      | Self::MaybeWith
+      | Self::OptionalRef
+      | Self::OptionalRefMut
+      | Self::OptionalTake
+      | Self::OptionalReplace => Some(ShapeWord::Optional),
+      Self::Seq(_) | Self::SeqTake | Self::SeqReplace => Some(ShapeWord::Seq),
+      Self::Map(_) | Self::MapTake | Self::MapReplace => Some(ShapeWord::Map),
+      Self::Set(_) | Self::SetTake | Self::SetReplace => Some(ShapeWord::Set),
+      Self::OptionalSeq(_) => Some(ShapeWord::OptionalSeq),
+      Self::OptionalMap(_) => Some(ShapeWord::OptionalMap),
+      Self::OptionalSet(_) => Some(ShapeWord::OptionalSet),
     }
   }
 }
@@ -183,16 +198,16 @@ impl VariantFamily {
   }
 }
 
-/// A row of the `vec` table: the methods that a `vec` field gets beside its ordinary families.
+/// A row of the `seq` table: the methods that a `seq` field gets beside its ordinary families.
 ///
 /// Fifteen keys are here; `take` ([`Family::Take`], on by default) and `replace`
-/// ([`Family::Replace`], opt-in) are type-blind families also accepted as keys of `vec(...)`. On a
-/// field `vec(take = false)` is `skip(take)` and `vec(replace)` adds `replace_<stem>`; at type
-/// level `take` and `replace` set those defaults for the `vec` fields
-/// ([`VecTable::take`](crate::VecTable::take), [`VecTable::replace`](crate::VecTable::replace)).
+/// ([`Family::Replace`], opt-in) are type-blind families also accepted as keys of `seq(...)`. On a
+/// field `seq(take = false)` is `skip(take)` and `seq(replace)` adds `replace_<stem>`; at type
+/// level `take` and `replace` set those defaults for the `seq` fields
+/// ([`SeqTable::take`](crate::SeqTable::take), [`SeqTable::replace`](crate::SeqTable::replace)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum VecKey {
+pub enum SeqKey {
   /// `len`: `items_len(&self) -> usize`.
   Len,
   /// `is_empty`: `items_is_empty(&self) -> bool`.
@@ -225,7 +240,7 @@ pub enum VecKey {
   Truncate,
 }
 
-impl VecKey {
+impl SeqKey {
   /// The number of rows.
   pub const COUNT: usize = 15;
 
@@ -248,7 +263,7 @@ impl VecKey {
     Self::Truncate,
   ];
 
-  /// Returns the key, as `vec(...)` spells it.
+  /// Returns the key, as `seq(...)` spells it.
   pub const fn key(self) -> &'static str {
     match self {
       Self::Len => "len",
@@ -269,12 +284,12 @@ impl VecKey {
     }
   }
 
-  /// Returns the position of the row in [`VecKey::ALL`].
+  /// Returns the position of the row in [`SeqKey::ALL`].
   pub const fn index(self) -> usize {
     self as usize
   }
 
-  /// Returns whether the `vec` word switches the row on.
+  /// Returns whether the `seq` word switches the row on.
   ///
   /// The mutators are on: `push`, `with`, `extend`, `insert`, `remove`, `pop`, `retain` and
   /// `truncate`. The seven reads (`len`, `is_empty`, `at`, `at_mut`, `contains`, `iter` and
@@ -292,7 +307,7 @@ impl VecKey {
     )
   }
 
-  /// Returns whether the row exists only with a singular, `vec(item = …)`: the append builder.
+  /// Returns whether the row exists only with a singular, `seq(item = …)`: the append builder.
   pub const fn needs_singular(self) -> bool {
     matches!(self, Self::With)
   }
@@ -322,7 +337,7 @@ impl VecKey {
   }
 
   /// Returns the name of the row's method for a field whose stem is `stem`, with the singular
-  /// `singular` if `vec(item = …)` gives one.
+  /// `singular` if `seq(item = …)` gives one.
   ///
   /// Without a singular every row is `<stem>_<key>`, as in `items_push`. With one, the singular
   /// slots take it: `push_tag`, `pop_tag`, `insert_tag`, `remove_tag`, `contains_tag`,
@@ -464,15 +479,13 @@ impl MapRow {
   }
 }
 
-/// A row of the `members` table: the methods that a `members` field gets beside its ordinary
-/// families.
+/// A row of the `set` table: the methods that a `set` field gets beside its ordinary families.
 ///
 /// Eight keys are here; `take` ([`Family::Take`], on by default) and `replace`
-/// ([`Family::Replace`], opt-in) are type-blind families also accepted as keys of `members(...)`.
-/// On a field `members(take = false)` is `skip(take)` and `members(replace)` adds
-/// `replace_<stem>`; at type level `take` and `replace` set those defaults for the `members`
-/// fields ([`SetTable::take`](crate::SetTable::take),
-/// [`SetTable::replace`](crate::SetTable::replace)).
+/// ([`Family::Replace`], opt-in) are type-blind families also accepted as keys of `set(...)`.
+/// On a field `set(take = false)` is `skip(take)` and `set(replace)` adds `replace_<stem>`; at
+/// type level `take` and `replace` set those defaults for the `set` fields
+/// ([`SetTable::take`](crate::SetTable::take), [`SetTable::replace`](crate::SetTable::replace)).
 ///
 /// The names below are those of a field `tags`, with the singular `tag` where given.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -511,7 +524,7 @@ impl SetRow {
     Self::Retain,
   ];
 
-  /// Returns the key, as `members(...)` spells it.
+  /// Returns the key, as `set(...)` spells it.
   pub const fn key(self) -> &'static str {
     match self {
       Self::Len => "len",
@@ -530,7 +543,7 @@ impl SetRow {
     self as usize
   }
 
-  /// Returns whether the `members` word switches the row on.
+  /// Returns whether the `set` word switches the row on.
   ///
   /// The mutators are on: `insert`, `with`, `extend`, `remove` and `retain`. The three reads
   /// (`len`, `is_empty` and `contains`) are opt-in, since they repeat what `x()` gives.
@@ -541,8 +554,7 @@ impl SetRow {
     )
   }
 
-  /// Returns whether the row exists only with a singular, `members(item = …)`: the append
-  /// builder.
+  /// Returns whether the row exists only with a singular, `set(item = …)`: the append builder.
   pub const fn needs_singular(self) -> bool {
     matches!(self, Self::With)
   }
@@ -562,7 +574,7 @@ impl SetRow {
   }
 
   /// Returns the name of the row's method for a field whose stem is `stem`, with the singular
-  /// `singular` if `members(item = …)` gives one.
+  /// `singular` if `set(item = …)` gives one.
   ///
   /// Without a singular every row is `<stem>_<key>`, as in `tags_insert`. With one, the singular
   /// slots take it: `contains_tag`, `insert_tag`, `remove_tag` and the append builder `with_tag`;
@@ -577,7 +589,7 @@ impl SetRow {
   }
 }
 
-/// A row of the `option_vec` table: the accessors exclusive to an optional sequence
+/// A row of the `optional(seq)` table: the accessors exclusive to an optional sequence
 /// (`vitrina::OptionalSequence`).
 ///
 /// The nine read rows (`map`, `map_or`, `map_or_else`, `is_some_and`, `is_none_or`, `map_into`,
@@ -588,7 +600,7 @@ impl SetRow {
 /// The names below are those of a field `tags`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum OptionVecRow {
+pub enum OptionalSeqRow {
   /// `map`: `tags_map(&self, f) -> Option<R>`.
   Map,
   /// `map_or`: `tags_map_or(&self, default, f) -> R`.
@@ -624,7 +636,7 @@ pub enum OptionVecRow {
   SetNone,
 }
 
-impl OptionVecRow {
+impl OptionalSeqRow {
   /// Every row, in the order of the table.
   ///
   /// It is a slice, so that a row added later changes no type.
@@ -647,7 +659,7 @@ impl OptionVecRow {
     Self::SetNone,
   ];
 
-  /// Returns the key, as `option_vec(...)` spells it.
+  /// Returns the key, as `optional(seq(...))` spells it.
   pub const fn key(self) -> &'static str {
     match self {
       Self::Map => "map",
@@ -669,12 +681,12 @@ impl OptionVecRow {
     }
   }
 
-  /// Returns the position of the row in [`OptionVecRow::ALL`].
+  /// Returns the position of the row in [`OptionalSeqRow::ALL`].
   pub const fn index(self) -> usize {
     self as usize
   }
 
-  /// Returns whether the `option_vec` word switches the row on.
+  /// Returns whether the `optional(seq)` word switches the row on.
   ///
   /// The nine read rows are on by default; the seven mutating rows are opt-in.
   pub const fn on_by_default(self) -> bool {
@@ -703,7 +715,7 @@ impl OptionVecRow {
   }
 }
 
-/// A row of the `option_map` table: the accessors exclusive to an optional map
+/// A row of the `optional(map)` table: the accessors exclusive to an optional map
 /// (`vitrina::OptionalMapping`).
 ///
 /// The eight read rows (`map`, `map_or`, `map_or_else`, `is_some_and`, `is_none_or`, `map_into`,
@@ -714,7 +726,7 @@ impl OptionVecRow {
 /// The names below are those of a field `scores`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum OptionMapRow {
+pub enum OptionalMapRow {
   /// `map`: `scores_map(&self, f) -> Option<R>`.
   Map,
   /// `map_or`: `scores_map_or(&self, default, f) -> R`.
@@ -748,7 +760,7 @@ pub enum OptionMapRow {
   SetNone,
 }
 
-impl OptionMapRow {
+impl OptionalMapRow {
   /// Every row, in the order of the table.
   ///
   /// It is a slice, so that a row added later changes no type.
@@ -770,7 +782,7 @@ impl OptionMapRow {
     Self::SetNone,
   ];
 
-  /// Returns the key, as `option_map(...)` spells it.
+  /// Returns the key, as `optional(map(...))` spells it.
   pub const fn key(self) -> &'static str {
     match self {
       Self::Map => "map",
@@ -791,12 +803,12 @@ impl OptionMapRow {
     }
   }
 
-  /// Returns the position of the row in [`OptionMapRow::ALL`].
+  /// Returns the position of the row in [`OptionalMapRow::ALL`].
   pub const fn index(self) -> usize {
     self as usize
   }
 
-  /// Returns whether the `option_map` word switches the row on.
+  /// Returns whether the `optional(map)` word switches the row on.
   ///
   /// The eight read rows are on by default; the seven mutating rows are opt-in.
   pub const fn on_by_default(self) -> bool {
@@ -824,7 +836,7 @@ impl OptionMapRow {
   }
 }
 
-/// A row of the `option_members` table: the accessors exclusive to an optional set
+/// A row of the `optional(set)` table: the accessors exclusive to an optional set
 /// (`vitrina::OptionalSet`).
 ///
 /// The eight read rows (`map`, `map_or`, `map_or_else`, `is_some_and`, `is_none_or`, `map_into`,
@@ -834,7 +846,7 @@ impl OptionMapRow {
 /// The names below are those of a field `tags`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
-pub enum OptionSetRow {
+pub enum OptionalSetRow {
   /// `map`: `tags_map(&self, f) -> Option<R>`.
   Map,
   /// `map_or`: `tags_map_or(&self, default, f) -> R`.
@@ -866,7 +878,7 @@ pub enum OptionSetRow {
   SetNone,
 }
 
-impl OptionSetRow {
+impl OptionalSetRow {
   /// Every row, in the order of the table.
   ///
   /// It is a slice, so that a row added later changes no type.
@@ -887,7 +899,7 @@ impl OptionSetRow {
     Self::SetNone,
   ];
 
-  /// Returns the key, as `option_members(...)` spells it.
+  /// Returns the key, as `optional(set(...))` spells it.
   pub const fn key(self) -> &'static str {
     match self {
       Self::Map => "map",
@@ -907,12 +919,12 @@ impl OptionSetRow {
     }
   }
 
-  /// Returns the position of the row in [`OptionSetRow::ALL`].
+  /// Returns the position of the row in [`OptionalSetRow::ALL`].
   pub const fn index(self) -> usize {
     self as usize
   }
 
-  /// Returns whether the `option_members` word switches the row on.
+  /// Returns whether the `optional(set)` word switches the row on.
   ///
   /// The eight read rows are on by default; the six mutating rows are opt-in.
   pub const fn on_by_default(self) -> bool {
@@ -945,26 +957,25 @@ impl OptionSetRow {
 /// The three columns of what a word does are [`needed_by`](ShapeWord::needed_by),
 /// [`changes`](ShapeWord::changes) and [`switches_on`](ShapeWord::switches_on). A family that a
 /// word switches on merges like any other, so a type-level `skip(...)` reaches it. A field has one
-/// primary shape (`option`, `vec`, `map` or `members`), and may pair it with its matching optional-
-/// collection table (`option_vec`, `option_map` or `option_members`).
+/// primary shape (`optional`, `seq`, `map` or `set`), and may pair it with its matching optional-
+/// collection table (`optional(seq)`, `optional(map)` or `optional(set)`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ShapeWord {
-  /// `option`: the field is an `Option`, whose inner type comes from `vitrina::Optional`.
-  Option,
-  /// `vec`: the field is a `vitrina::Sequence`, whose element type comes from that trait.
-  Vec,
+  /// `optional`: the field is an `Option`, whose inner type comes from `vitrina::Optional`.
+  Optional,
+  /// `seq`: the field is a `vitrina::Sequence`, whose element type comes from that trait.
+  Seq,
   /// `map`: the field is a `vitrina::Mapping`, whose key and value types come from that trait.
   Map,
-  /// `members`: the field is a `vitrina::Set`, whose member type comes from that trait. The set
-  /// shape takes this word because `set` is the setter family's.
-  Members,
-  /// `option_vec`: the field is a `vitrina::OptionalSequence`.
-  OptionVec,
-  /// `option_map`: the field is a `vitrina::OptionalMapping`.
-  OptionMap,
-  /// `option_members`: the field is a `vitrina::OptionalSet`.
-  OptionMembers,
+  /// `set`: the field is a `vitrina::Set`, whose member type comes from that trait.
+  Set,
+  /// `optional(seq)`: the field is a `vitrina::OptionalSequence`.
+  OptionalSeq,
+  /// `optional(map)`: the field is a `vitrina::OptionalMapping`.
+  OptionalMap,
+  /// `optional(set)`: the field is a `vitrina::OptionalSet`.
+  OptionalSet,
 }
 
 impl ShapeWord {
@@ -972,169 +983,98 @@ impl ShapeWord {
   ///
   /// It is a slice, so that a word added later changes no type.
   pub const WORDS: &'static [Self] = &[
-    Self::Option,
-    Self::Vec,
+    Self::Optional,
+    Self::Seq,
     Self::Map,
-    Self::Members,
-    Self::OptionVec,
-    Self::OptionMap,
-    Self::OptionMembers,
+    Self::Set,
+    Self::OptionalSeq,
+    Self::OptionalMap,
+    Self::OptionalSet,
   ];
-
-  /// The two shape words of 0.1.0.
-  ///
-  /// Its type cannot grow, so it no longer lists every word: [`WORDS`](ShapeWord::WORDS) does.
-  #[deprecated(since = "0.1.1", note = "`ShapeWord::WORDS` lists every shape word")]
-  pub const ALL: [Self; 2] = [Self::Option, Self::Vec];
 
   /// Returns the word, as the attribute spells it.
   pub const fn word(self) -> &'static str {
     match self {
-      Self::Option => "option",
-      Self::Vec => "vec",
+      Self::Optional => "optional",
+      Self::Seq => "seq",
       Self::Map => "map",
-      Self::Members => "members",
-      Self::OptionVec => "option_vec",
-      Self::OptionMap => "option_map",
-      Self::OptionMembers => "option_members",
+      Self::Set => "set",
+      Self::OptionalSeq => "optional(seq)",
+      Self::OptionalMap => "optional(map)",
+      Self::OptionalSet => "optional(set)",
     }
   }
 
-  /// Returns the families that need the word: on a field without it, an entry of one of them is
-  /// refused.
-  ///
-  /// `option`: `maybe_set` and `maybe_with`. `vec`: the fifteen rows of the `vec` table; `take`,
-  /// its sixteenth key, is type-blind and needs no word. `map`, `members`, `option_vec`,
-  /// `option_map` and `option_members`: the rows of their tables.
-  pub const fn needed_by(self) -> &'static [Family] {
+  /// Returns the parameterized table spelling for diagnostics (e.g. `seq(...)`,
+  /// `optional(seq(...))`).
+  pub const fn table_spelling(self) -> &'static str {
     match self {
-      Self::Option => &[Family::MaybeSet, Family::MaybeWith],
-      Self::Vec => &[
-        Family::Vec(VecKey::Len),
-        Family::Vec(VecKey::IsEmpty),
-        Family::Vec(VecKey::At),
-        Family::Vec(VecKey::AtMut),
-        Family::Vec(VecKey::Contains),
-        Family::Vec(VecKey::Iter),
-        Family::Vec(VecKey::IterMut),
-        Family::Vec(VecKey::Push),
-        Family::Vec(VecKey::With),
-        Family::Vec(VecKey::Extend),
-        Family::Vec(VecKey::Insert),
-        Family::Vec(VecKey::Remove),
-        Family::Vec(VecKey::Pop),
-        Family::Vec(VecKey::Retain),
-        Family::Vec(VecKey::Truncate),
-      ],
-      Self::Map => &[
-        Family::Map(MapRow::Len),
-        Family::Map(MapRow::IsEmpty),
-        Family::Map(MapRow::Get),
-        Family::Map(MapRow::GetMut),
-        Family::Map(MapRow::ContainsKey),
-        Family::Map(MapRow::Insert),
-        Family::Map(MapRow::With),
-        Family::Map(MapRow::Extend),
-        Family::Map(MapRow::Remove),
-        Family::Map(MapRow::Retain),
-      ],
-      Self::Members => &[
-        Family::Members(SetRow::Len),
-        Family::Members(SetRow::IsEmpty),
-        Family::Members(SetRow::Contains),
-        Family::Members(SetRow::Insert),
-        Family::Members(SetRow::With),
-        Family::Members(SetRow::Extend),
-        Family::Members(SetRow::Remove),
-        Family::Members(SetRow::Retain),
-      ],
-      Self::OptionVec => &[
-        Family::OptionVec(OptionVecRow::Map),
-        Family::OptionVec(OptionVecRow::MapOr),
-        Family::OptionVec(OptionVecRow::MapOrElse),
-        Family::OptionVec(OptionVecRow::IsSomeAnd),
-        Family::OptionVec(OptionVecRow::IsNoneOr),
-        Family::OptionVec(OptionVecRow::MapMut),
-        Family::OptionVec(OptionVecRow::MapEach),
-        Family::OptionVec(OptionVecRow::MapInto),
-        Family::OptionVec(OptionVecRow::OrEmpty),
-        Family::OptionVec(OptionVecRow::AsDeref),
-        Family::OptionVec(OptionVecRow::AsDerefMut),
-        Family::OptionVec(OptionVecRow::OrInsertDefault),
-        Family::OptionVec(OptionVecRow::OrInsertWith),
-        Family::OptionVec(OptionVecRow::IsNoneOrEmpty),
-        Family::OptionVec(OptionVecRow::Replace),
-        Family::OptionVec(OptionVecRow::SetNone),
-      ],
-      Self::OptionMap => &[
-        Family::OptionMap(OptionMapRow::Map),
-        Family::OptionMap(OptionMapRow::MapOr),
-        Family::OptionMap(OptionMapRow::MapOrElse),
-        Family::OptionMap(OptionMapRow::IsSomeAnd),
-        Family::OptionMap(OptionMapRow::IsNoneOr),
-        Family::OptionMap(OptionMapRow::MapMut),
-        Family::OptionMap(OptionMapRow::MapEach),
-        Family::OptionMap(OptionMapRow::MapInto),
-        Family::OptionMap(OptionMapRow::AsDeref),
-        Family::OptionMap(OptionMapRow::AsDerefMut),
-        Family::OptionMap(OptionMapRow::OrInsertDefault),
-        Family::OptionMap(OptionMapRow::OrInsertWith),
-        Family::OptionMap(OptionMapRow::IsNoneOrEmpty),
-        Family::OptionMap(OptionMapRow::Replace),
-        Family::OptionMap(OptionMapRow::SetNone),
-      ],
-      Self::OptionMembers => &[
-        Family::OptionMembers(OptionSetRow::Map),
-        Family::OptionMembers(OptionSetRow::MapOr),
-        Family::OptionMembers(OptionSetRow::MapOrElse),
-        Family::OptionMembers(OptionSetRow::IsSomeAnd),
-        Family::OptionMembers(OptionSetRow::IsNoneOr),
-        Family::OptionMembers(OptionSetRow::MapMut),
-        Family::OptionMembers(OptionSetRow::MapInto),
-        Family::OptionMembers(OptionSetRow::AsDeref),
-        Family::OptionMembers(OptionSetRow::AsDerefMut),
-        Family::OptionMembers(OptionSetRow::OrInsertDefault),
-        Family::OptionMembers(OptionSetRow::OrInsertWith),
-        Family::OptionMembers(OptionSetRow::IsNoneOrEmpty),
-        Family::OptionMembers(OptionSetRow::Replace),
-        Family::OptionMembers(OptionSetRow::SetNone),
-      ],
+      Self::Optional => "optional",
+      Self::Seq => "seq(...)",
+      Self::Map => "map(...)",
+      Self::Set => "set(...)",
+      Self::OptionalSeq => "optional(seq(...))",
+      Self::OptionalMap => "optional(map(...))",
+      Self::OptionalSet => "optional(set(...))",
+    }
+  }
+
+  /// Returns the families that need the word: on a field without it, an entry or skip of one of
+  /// them is refused.
+  ///
+  /// Computed from [`Family::needs`] so the forward and reverse tables cannot disagree.
+  pub const fn needed_by(self) -> &'static [Family] {
+    macro_rules! needed_slice {
+      ($word:expr) => {{
+        const N: usize = count_needed_by($word);
+        const SLICE: [Family; N] = families_needed_by::<N>($word);
+        &SLICE
+      }};
+    }
+    match self {
+      Self::Optional => needed_slice!(ShapeWord::Optional),
+      Self::Seq => needed_slice!(ShapeWord::Seq),
+      Self::Map => needed_slice!(ShapeWord::Map),
+      Self::Set => needed_slice!(ShapeWord::Set),
+      Self::OptionalSeq => needed_slice!(ShapeWord::OptionalSeq),
+      Self::OptionalMap => needed_slice!(ShapeWord::OptionalMap),
+      Self::OptionalSet => needed_slice!(ShapeWord::OptionalSet),
     }
   }
 
   /// Returns the families whose method changes under the word.
   ///
-  /// `option`: `set` and `with` take the inner type and wrap it in `Some`, and `clear` and
-  /// `without` assign `None`, const where the old value has no drop glue. `vec`: `clear` and
-  /// `without` truncate the list to length 0. `map` and `members`: `clear` and `without` call
-  /// `Mapping::clear` and `Set::clear`. `option_vec`, `option_map` and `option_members` change no
-  /// ordinary family.
+  /// `optional`: `setter` and `with` take the inner type and wrap it in `Some`, and `clear` and
+  /// `without` assign `None`, const where the old value has no drop glue. `seq`: `clear` and
+  /// `without` truncate the list to length 0. `map` and `set`: `clear` and `without` call
+  /// `Mapping::clear` and `Set::clear`. `optional(seq)`, `optional(map)` and `optional(set)`
+  /// change no ordinary family.
   pub const fn changes(self) -> &'static [Family] {
     match self {
-      Self::Option => &[Family::Set, Family::With, Family::Clear, Family::Without],
-      Self::Vec | Self::Map | Self::Members => &[Family::Clear, Family::Without],
-      Self::OptionVec | Self::OptionMap | Self::OptionMembers => &[],
+      Self::Optional => &[Family::Setter, Family::With, Family::Clear, Family::Without],
+      Self::Seq | Self::Map | Self::Set => &[Family::Clear, Family::Without],
+      Self::OptionalSeq | Self::OptionalMap | Self::OptionalSet => &[],
     }
   }
 
   /// Returns the families that the word switches on, each of which can be switched off.
   ///
-  /// `option`: the const storage roles `x_ref()` and `x_ref_mut()`, through `Option::as_ref`
-  /// and `Option::as_mut`, and nothing else. `vec`, `map` and `members`: the rows of the word's
-  /// table that are on by default (the append builder only with a singular) and `take`.
-  /// `option_vec`, `option_map` and `option_members`: the read rows of the word's table.
+  /// `optional`: the const storage role `x_ref()`, through `Option::as_ref`, and nothing else
+  /// (`ref_mut` stays opt-in). `seq`, `map` and `set`: the rows of the word's table that are on
+  /// by default (the append builder only with a singular) and `take`. `optional(seq)`,
+  /// `optional(map)` and `optional(set)`: the read rows of the word's table.
   pub const fn switches_on(self) -> &'static [Family] {
     match self {
-      Self::Option => &[Family::Ref, Family::RefMut],
-      Self::Vec => &[
-        Family::Vec(VecKey::Push),
-        Family::Vec(VecKey::With),
-        Family::Vec(VecKey::Extend),
-        Family::Vec(VecKey::Insert),
-        Family::Vec(VecKey::Remove),
-        Family::Vec(VecKey::Pop),
-        Family::Vec(VecKey::Retain),
-        Family::Vec(VecKey::Truncate),
+      Self::Optional => &[Family::Ref],
+      Self::Seq => &[
+        Family::Seq(SeqKey::Push),
+        Family::Seq(SeqKey::With),
+        Family::Seq(SeqKey::Extend),
+        Family::Seq(SeqKey::Insert),
+        Family::Seq(SeqKey::Remove),
+        Family::Seq(SeqKey::Pop),
+        Family::Seq(SeqKey::Retain),
+        Family::Seq(SeqKey::Truncate),
         Family::Take,
       ],
       Self::Map => &[
@@ -1145,45 +1085,170 @@ impl ShapeWord {
         Family::Map(MapRow::Retain),
         Family::Take,
       ],
-      Self::Members => &[
-        Family::Members(SetRow::Insert),
-        Family::Members(SetRow::With),
-        Family::Members(SetRow::Extend),
-        Family::Members(SetRow::Remove),
-        Family::Members(SetRow::Retain),
+      Self::Set => &[
+        Family::Set(SetRow::Insert),
+        Family::Set(SetRow::With),
+        Family::Set(SetRow::Extend),
+        Family::Set(SetRow::Remove),
+        Family::Set(SetRow::Retain),
         Family::Take,
       ],
-      Self::OptionVec => &[
-        Family::OptionVec(OptionVecRow::Map),
-        Family::OptionVec(OptionVecRow::MapOr),
-        Family::OptionVec(OptionVecRow::MapOrElse),
-        Family::OptionVec(OptionVecRow::IsSomeAnd),
-        Family::OptionVec(OptionVecRow::IsNoneOr),
-        Family::OptionVec(OptionVecRow::MapInto),
-        Family::OptionVec(OptionVecRow::OrEmpty),
-        Family::OptionVec(OptionVecRow::AsDeref),
-        Family::OptionVec(OptionVecRow::IsNoneOrEmpty),
+      Self::OptionalSeq => &[
+        Family::OptionalSeq(OptionalSeqRow::Map),
+        Family::OptionalSeq(OptionalSeqRow::MapOr),
+        Family::OptionalSeq(OptionalSeqRow::MapOrElse),
+        Family::OptionalSeq(OptionalSeqRow::IsSomeAnd),
+        Family::OptionalSeq(OptionalSeqRow::IsNoneOr),
+        Family::OptionalSeq(OptionalSeqRow::MapInto),
+        Family::OptionalSeq(OptionalSeqRow::OrEmpty),
+        Family::OptionalSeq(OptionalSeqRow::AsDeref),
+        Family::OptionalSeq(OptionalSeqRow::IsNoneOrEmpty),
       ],
-      Self::OptionMap => &[
-        Family::OptionMap(OptionMapRow::Map),
-        Family::OptionMap(OptionMapRow::MapOr),
-        Family::OptionMap(OptionMapRow::MapOrElse),
-        Family::OptionMap(OptionMapRow::IsSomeAnd),
-        Family::OptionMap(OptionMapRow::IsNoneOr),
-        Family::OptionMap(OptionMapRow::MapInto),
-        Family::OptionMap(OptionMapRow::AsDeref),
-        Family::OptionMap(OptionMapRow::IsNoneOrEmpty),
+      Self::OptionalMap => &[
+        Family::OptionalMap(OptionalMapRow::Map),
+        Family::OptionalMap(OptionalMapRow::MapOr),
+        Family::OptionalMap(OptionalMapRow::MapOrElse),
+        Family::OptionalMap(OptionalMapRow::IsSomeAnd),
+        Family::OptionalMap(OptionalMapRow::IsNoneOr),
+        Family::OptionalMap(OptionalMapRow::MapInto),
+        Family::OptionalMap(OptionalMapRow::AsDeref),
+        Family::OptionalMap(OptionalMapRow::IsNoneOrEmpty),
       ],
-      Self::OptionMembers => &[
-        Family::OptionMembers(OptionSetRow::Map),
-        Family::OptionMembers(OptionSetRow::MapOr),
-        Family::OptionMembers(OptionSetRow::MapOrElse),
-        Family::OptionMembers(OptionSetRow::IsSomeAnd),
-        Family::OptionMembers(OptionSetRow::IsNoneOr),
-        Family::OptionMembers(OptionSetRow::MapInto),
-        Family::OptionMembers(OptionSetRow::AsDeref),
-        Family::OptionMembers(OptionSetRow::IsNoneOrEmpty),
+      Self::OptionalSet => &[
+        Family::OptionalSet(OptionalSetRow::Map),
+        Family::OptionalSet(OptionalSetRow::MapOr),
+        Family::OptionalSet(OptionalSetRow::MapOrElse),
+        Family::OptionalSet(OptionalSetRow::IsSomeAnd),
+        Family::OptionalSet(OptionalSetRow::IsNoneOr),
+        Family::OptionalSet(OptionalSetRow::MapInto),
+        Family::OptionalSet(OptionalSetRow::AsDeref),
+        Family::OptionalSet(OptionalSetRow::IsNoneOrEmpty),
       ],
     }
   }
+}
+
+const ALL_FAMILIES_LEN: usize = Family::ALL_WORDS.len()
+  + 4
+  + SeqKey::ALL.len()
+  + 2
+  + MapRow::ALL.len()
+  + 2
+  + SetRow::ALL.len()
+  + 2
+  + OptionalSeqRow::ALL.len()
+  + OptionalMapRow::ALL.len()
+  + OptionalSetRow::ALL.len();
+
+const ALL_FAMILIES: [Family; ALL_FAMILIES_LEN] = {
+  let mut out = [Family::Get; ALL_FAMILIES_LEN];
+  let mut dst = 0;
+  let mut i = 0;
+  while i < Family::ALL_WORDS.len() {
+    out[dst] = Family::ALL_WORDS[i];
+    dst += 1;
+    i += 1;
+  }
+  out[dst] = Family::OptionalRef;
+  dst += 1;
+  out[dst] = Family::OptionalRefMut;
+  dst += 1;
+  out[dst] = Family::OptionalTake;
+  dst += 1;
+  out[dst] = Family::OptionalReplace;
+  dst += 1;
+  i = 0;
+  while i < SeqKey::ALL.len() {
+    out[dst] = Family::Seq(SeqKey::ALL[i]);
+    dst += 1;
+    i += 1;
+  }
+  out[dst] = Family::SeqTake;
+  dst += 1;
+  out[dst] = Family::SeqReplace;
+  dst += 1;
+  i = 0;
+  while i < MapRow::ALL.len() {
+    out[dst] = Family::Map(MapRow::ALL[i]);
+    dst += 1;
+    i += 1;
+  }
+  out[dst] = Family::MapTake;
+  dst += 1;
+  out[dst] = Family::MapReplace;
+  dst += 1;
+  i = 0;
+  while i < SetRow::ALL.len() {
+    out[dst] = Family::Set(SetRow::ALL[i]);
+    dst += 1;
+    i += 1;
+  }
+  out[dst] = Family::SetTake;
+  dst += 1;
+  out[dst] = Family::SetReplace;
+  dst += 1;
+  i = 0;
+  while i < OptionalSeqRow::ALL.len() {
+    out[dst] = Family::OptionalSeq(OptionalSeqRow::ALL[i]);
+    dst += 1;
+    i += 1;
+  }
+  i = 0;
+  while i < OptionalMapRow::ALL.len() {
+    out[dst] = Family::OptionalMap(OptionalMapRow::ALL[i]);
+    dst += 1;
+    i += 1;
+  }
+  i = 0;
+  while i < OptionalSetRow::ALL.len() {
+    out[dst] = Family::OptionalSet(OptionalSetRow::ALL[i]);
+    dst += 1;
+    i += 1;
+  }
+  assert!(dst == ALL_FAMILIES_LEN);
+  out
+};
+
+const fn same_shape_word(a: ShapeWord, b: ShapeWord) -> bool {
+  matches!(
+    (a, b),
+    (ShapeWord::Optional, ShapeWord::Optional)
+      | (ShapeWord::Seq, ShapeWord::Seq)
+      | (ShapeWord::Map, ShapeWord::Map)
+      | (ShapeWord::Set, ShapeWord::Set)
+      | (ShapeWord::OptionalSeq, ShapeWord::OptionalSeq)
+      | (ShapeWord::OptionalMap, ShapeWord::OptionalMap)
+      | (ShapeWord::OptionalSet, ShapeWord::OptionalSet)
+  )
+}
+
+const fn count_needed_by(word: ShapeWord) -> usize {
+  let mut count = 0;
+  let mut i = 0;
+  while i < ALL_FAMILIES.len() {
+    if let Some(needed) = ALL_FAMILIES[i].needs() {
+      if same_shape_word(needed, word) {
+        count += 1;
+      }
+    }
+    i += 1;
+  }
+  count
+}
+
+const fn families_needed_by<const N: usize>(word: ShapeWord) -> [Family; N] {
+  let mut out = [Family::Get; N];
+  let mut dst = 0;
+  let mut i = 0;
+  while i < ALL_FAMILIES.len() {
+    if let Some(needed) = ALL_FAMILIES[i].needs() {
+      if same_shape_word(needed, word) {
+        out[dst] = ALL_FAMILIES[i];
+        dst += 1;
+      }
+    }
+    i += 1;
+  }
+  assert!(dst == N);
+  out
 }

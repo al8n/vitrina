@@ -50,7 +50,10 @@ pub mod __private {
     punctuated::Punctuated,
   };
 
-  pub use crate::model::merge::{first_reserved, first_string_suffix};
+  pub use crate::{
+    emit::names::{explicit_method_ident, ident_key, method_ident},
+    model::merge::{PathRef, check_path, first_reserved, first_string_suffix},
+  };
 
   /// The predicate and parsed entries of a `cfg_attr(...)`.
   #[doc(hidden)]
@@ -126,16 +129,17 @@ pub use error::{
   EntrySite, FieldSite, ModelError, NameCollision, Rule, Site, StringCollision, Target, VariantSite,
 };
 pub use model::{
-  AsStrSpec, ClearSpec, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole, DebugOut,
-  DefaultConstSpec, DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource, DefaultSources,
-  EnumModel, Families, Family, FieldDefault, FieldIdent, FieldModel, FieldShape, FnConversion,
-  FromStrMode, FromStrSpec, GeneratedParam, GetterSpec, Init, IntoSpec, IsSpec, ItemModel,
-  MapMethodSpec, MapRow, MapShape, MapTable, MaybeSetSpec, MaybeWithSpec, MutSpec,
-  OptionCollection, OptionMapMethodSpec, OptionMapRow, OptionMapTable, OptionSetMethodSpec,
-  OptionSetRow, OptionSetTable, OptionShape, OptionVecMethodSpec, OptionVecRow, OptionVecTable,
-  PinnedView, RefMutSpec, RefSpec, RenameRule, ReplaceSpec, SetIfSpec, SetMethodSpec, SetRow,
-  SetShape, SetTable, SetterSpec, ShapeWord, StructModel, StructShape, TakeSpec, ToggleSpec,
-  TryIntoConversion, TryUnwrapSpec, UnwrapSpec, UpdateSpec, VariantFamilies, VariantFamily,
-  VariantModel, VariantShape, VariantStructSpec, VariantStructs, VecKey, VecMethodSpec, VecShape,
-  VecTable, ViewImpl, ViewSpec, WithIfSpec, WithSpec, WithoutSpec,
+  AsStrSpec, Callable, ClearSpec, CommonOptions, Conversion, CtorArg, CtorModel, CtorRole,
+  DebugOut, DefaultConstSpec, DefaultFnSpec, DefaultMode, DefaultModel, DefaultSource,
+  DefaultSources, EnumModel, Families, Family, FieldDefault, FieldIdent, FieldModel, FieldShape,
+  FnConversion, FromStrMode, FromStrSpec, GeneratedParam, GetterSpec, Init, IntoSpec, IsSpec,
+  ItemModel, MapMethodSpec, MapRow, MapShape, MapTable, MaybeSetSpec, MaybeWithSpec, MutSpec,
+  OptionalCollection, OptionalMapMethodSpec, OptionalMapRow, OptionalMapTable,
+  OptionalSeqMethodSpec, OptionalSeqRow, OptionalSeqTable, OptionalSetMethodSpec, OptionalSetRow,
+  OptionalSetTable, OptionalShape, PinnedView, RefMutSpec, RefSpec, RenameRule, ReplaceSpec,
+  SeqKey, SeqMethodSpec, SeqShape, SeqTable, SetIfSpec, SetMethodSpec, SetRow, SetShape, SetTable,
+  SetterSpec, ShapeWord, StructModel, StructShape, TakeSpec, ToggleSpec, TryIntoConversion,
+  TryUnwrapSpec, UnwrapSpec, UpdateSpec, VariantFamilies, VariantFamily, VariantModel,
+  VariantShape, VariantStructSpec, VariantStructs, ViewImpl, ViewSpec, WithIfSpec, WithSpec,
+  WithoutSpec,
 };

@@ -1089,9 +1089,9 @@ mod setter_inference {
   #[derive(View)]
   #[view(view = none)]
   struct Ordinary {
-    #[view(set(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
+    #[view(setter(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
     plain: &'static [u8],
-    #[view(option, set(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
+    #[view(optional, setter(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
     optional: Option<&'static [u8]>,
   }
 
@@ -1099,10 +1099,10 @@ mod setter_inference {
   #[view(view = none)]
   struct FieldDeprecated {
     #[cfg_attr(test, deprecated)]
-    #[view(set(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
+    #[view(setter(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
     plain: &'static [u8],
     #[deprecated]
-    #[view(option, set(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
+    #[view(optional, setter(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
     optional: Option<&'static [u8]>,
   }
 
@@ -1110,9 +1110,9 @@ mod setter_inference {
   #[derive(View)]
   #[view(view = none)]
   struct ItemDeprecated {
-    #[view(set(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
+    #[view(setter(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
     plain: &'static [u8],
-    #[view(option, set(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
+    #[view(optional, setter(type = &'static [u8; 1], fn = convert), with(type = &'static [u8; 1], fn = convert))]
     optional: Option<&'static [u8]>,
   }
 
@@ -1120,10 +1120,10 @@ mod setter_inference {
   #[view(view = none)]
   struct FalliblePick {
     #[deprecated]
-    #[view(set(type = &'static [u8; 1], fn = try_convert, try, error = ()), with(type = &'static [u8; 1], fn = try_convert, try, error = ()))]
+    #[view(setter(type = &'static [u8; 1], fn = try_convert, try, error = ()), with(type = &'static [u8; 1], fn = try_convert, try, error = ()))]
     plain: &'static [u8],
     #[cfg_attr(not(test), deprecated)]
-    #[view(option, set(type = &'static [u8; 1], fn = try_convert, try, error = ()), with(type = &'static [u8; 1], fn = try_convert, try, error = ()))]
+    #[view(optional, setter(type = &'static [u8; 1], fn = try_convert, try, error = ()), with(type = &'static [u8; 1], fn = try_convert, try, error = ()))]
     optional: Option<&'static [u8]>,
   }
 
@@ -1208,7 +1208,7 @@ mod setter_inference {
   struct LegacyField {
     #[deprecated]
     #[allow(deprecated)]
-    #[view(set(type = u8, fn = from_num))]
+    #[view(setter(type = u8, fn = from_num))]
     value: Legacy,
   }
 
@@ -1229,7 +1229,7 @@ mod setter_inference {
   #[view(skip(get), view = none)]
   struct Packed {
     #[deprecated]
-    #[view(set(type = u32, fn = increment, const), with(type = u32, fn = increment, const))]
+    #[view(setter(type = u32, fn = increment, const), with(type = u32, fn = increment, const))]
     value: u32,
   }
 
@@ -1346,7 +1346,7 @@ mod setter_inference {
   #[view(skip(get), view = none)]
   struct Ordered {
     #[deprecated]
-    #[view(set(type = u8, fn = tracked), with(type = u8, fn = tracked))]
+    #[view(setter(type = u8, fn = tracked), with(type = u8, fn = tracked))]
     value: Tracked,
   }
 
@@ -1355,29 +1355,29 @@ mod setter_inference {
   struct CallableOrder {
     #[deprecated]
     #[view(
-      set(type = u8, fn = DROP_CALL), with(type = u8, fn = DROP_CALL),
-      set(name = try_set_plain, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
+      setter(type = u8, fn = DROP_CALL), with(type = u8, fn = DROP_CALL),
+      setter(name = try_set_plain, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
       with(name = try_with_plain, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
     )]
     plain: Tracked,
     #[deprecated]
     #[view(
-      option, set(type = u8, fn = DROP_CALL), with(type = u8, fn = DROP_CALL),
-      set(name = try_set_option, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
+      optional, setter(type = u8, fn = DROP_CALL), with(type = u8, fn = DROP_CALL),
+      setter(name = try_set_option, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
       with(name = try_with_option, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
     )]
     option: Option<Tracked>,
     #[cfg_attr(not(test), deprecated)]
     #[view(
-      set(type = u8, fn = DROP_CALL), with(type = u8, fn = DROP_CALL),
-      set(name = try_set_inactive_plain, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
+      setter(type = u8, fn = DROP_CALL), with(type = u8, fn = DROP_CALL),
+      setter(name = try_set_inactive_plain, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
       with(name = try_with_inactive_plain, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
     )]
     inactive_plain: Tracked,
     #[cfg_attr(not(test), deprecated)]
     #[view(
-      option, set(type = u8, fn = DROP_CALL), with(type = u8, fn = DROP_CALL),
-      set(name = try_set_inactive_option, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
+      optional, setter(type = u8, fn = DROP_CALL), with(type = u8, fn = DROP_CALL),
+      setter(name = try_set_inactive_option, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
       with(name = try_with_inactive_option, type = u8, fn = FALLIBLE_CALL, try, error = MappedError),
     )]
     inactive_option: Option<Tracked>,
@@ -1540,7 +1540,7 @@ mod setter_inference {
     #[view(skip(get), view = none)]
     struct Value {
       #[deprecated]
-      #[view(set(type = u8, fn = CALL))]
+      #[view(setter(type = u8, fn = CALL))]
       value: u8,
     }
 

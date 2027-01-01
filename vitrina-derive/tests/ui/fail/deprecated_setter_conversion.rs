@@ -13,7 +13,7 @@ fn legacy(value: u8) -> u8 {
 #[view(skip(get), view = none)]
 struct Item {
   #[deprecated]
-  #[view(set(type = u8, fn = legacy))]
+  #[view(setter(type = u8, fn = legacy))]
   value: u8,
 }
 

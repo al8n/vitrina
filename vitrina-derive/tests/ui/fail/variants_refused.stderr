@@ -10,7 +10,7 @@ error: `#[variants]` takes an enum, and gives each variant with named fields a s
 11 | union Union {
    | ^^^^^
 
-error: `names` is not a vitrina word
+error: `names` is not a known word
   --> tests/ui/fail/variants_refused.rs:15:12
    |
 15 | #[variants(names = X)]

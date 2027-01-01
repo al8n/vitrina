@@ -1,0 +1,5 @@
+error: `skip(seq)` applies only to a `seq` field
+ --> tests/ui/fail/skip_bare_word_at_type_without_matching_field.rs:8:13
+  |
+8 | #[view(skip(push))]
+  |             ^^^^

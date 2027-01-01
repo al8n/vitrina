@@ -1,0 +1,5 @@
+error: `skip` switches `replace` off, and an entry of `replace` asks for it: remove one of the two
+ --> tests/ui/fail/seq_replace_false_with_replace.rs:8:21
+  |
+8 | #[view(replace, seq(replace = false))]
+  |                     ^^^^^^^

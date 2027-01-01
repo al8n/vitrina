@@ -21,7 +21,7 @@ unsafe impl Allocator for Lane {
 
 #[derive(View)]
 pub struct OptionalLane<A: Allocator> {
-  #[view(option, option_vec(or_insert_default))]
+  #[view(optional, optional(seq(or_insert_default)))]
   fills: Option<Vec<u32, A>>,
 }
 

@@ -1,0 +1,5 @@
+error: `skip` switches `take` off, and an entry of `take` asks for it: remove one of the two
+ --> tests/ui/fail/skip_take_with_seq_take.rs:8:24
+  |
+8 | #[view(skip(take), seq(take))]
+  |                        ^^^^

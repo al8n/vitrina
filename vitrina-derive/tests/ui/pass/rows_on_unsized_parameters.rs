@@ -1,4 +1,4 @@
-//! `members` and `map` fields whose member, key or value is a `?Sized` parameter of the item, an
+//! `set` and `map` fields whose member, key or value is a `?Sized` parameter of the item, an
 //! equality in the item's bounds or where-clause giving it: each row that names one bounds it
 //! `Sized`, so each struct is a type for an unsized parameter and every row exists for a sized one.
 #![allow(dead_code)]
@@ -17,7 +17,7 @@ use vitrina::{Mapping, Set, View};
 #[view(skip(get))]
 pub struct Bag<T: ?Sized, K: ?Sized, V: ?Sized, B: Set<Member = T>, M: Mapping<Key = K, Value = V>>
 {
-  #[view(members(item = tag, len, is_empty, contains), clear, without)]
+  #[view(set(item = tag, len, is_empty, contains), clear, without)]
   tags: B,
   #[view(map(item = entry, len, is_empty, get, get_mut, contains_key), clear, without)]
   index: M,
@@ -31,7 +31,7 @@ pub struct Words<'a, T: ?Sized>
 where
   BTreeSet<&'a str>: Set<Member = T>,
 {
-  #[view(members(item = word, contains))]
+  #[view(set(item = word, contains))]
   words: BTreeSet<&'a str>,
   marker: PhantomData<Box<T>>,
 }
@@ -44,7 +44,7 @@ where
   BTreeSet<u8>: ::vitrina::Set<Member = T>,
   BTreeMap<u8, u8>: ::vitrina::Mapping<Value = V>,
 {
-  #[view(members(item = byte, contains))]
+  #[view(set(item = byte, contains))]
   bytes: BTreeSet<u8>,
   #[view(map(item = pair, get))]
   pairs: BTreeMap<u8, u8>,

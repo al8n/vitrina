@@ -24,10 +24,10 @@ struct Limits<T> {
     default(value = T::VALUE, fn, const),
     get(by = copy),
     get(name = read_size, by = copy),
-    set
+    setter
   )]
   size: u8,
-  #[view(default(value = 9, fn(const)), get(by = copy), set)]
+  #[view(default(value = 9, fn(const)), get(by = copy), setter)]
   independent: u8,
   #[view(skip, default(value = PhantomData))]
   marker: PhantomData<T>,
@@ -86,9 +86,9 @@ fn skipped_methods_still_bound_fieldwise_default() {
 #[derive(View)]
 #[view(get(by = ref))]
 struct Shapes<T> {
-  #[view(option, maybe_set, bound = "T: Policy")]
+  #[view(optional, maybe_set, bound = "T: Policy")]
   value: Option<u8>,
-  #[view(vec(item = tag), bound = "T: Policy")]
+  #[view(seq(item = tag), bound = "T: Policy")]
   tags: Vec<u8>,
   #[view(skip)]
   marker: PhantomData<T>,

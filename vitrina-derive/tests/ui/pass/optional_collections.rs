@@ -1,5 +1,5 @@
-//! Optional collections combining `vec`/`map`/`members` and `option` with `option_vec`,
-//! `option_map` and `option_members`.
+//! Optional collections combining `seq`/`map`/`set` and `optional` with `optional(seq)`,
+//! `optional(map)` and `optional(set)`.
 #![allow(dead_code)]
 
 extern crate vitrina_runtime as vitrina;
@@ -9,20 +9,20 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vitrina::View;
 
 #[derive(View, Default)]
-#[view(option_vec(map_mut, map_each, set_none))]
+#[view(optional(seq(map_mut, map_each, set_none)))]
 pub struct Payload {
   #[view(
-    vec(item = tag, len, is_empty, at, at_mut, contains, iter, iter_mut),
+    seq(item = tag, len, is_empty, at, at_mut, contains, iter, iter_mut),
     clear,
     without,
-    option_vec(as_deref_mut, or_insert_default, or_insert_with, replace)
+    optional(seq(as_deref_mut, or_insert_default, or_insert_with, replace))
   )]
   tags: Option<Vec<String>>,
   #[view(
     map(item = score, len, is_empty, get, get_mut, contains_key),
     clear,
     without,
-    option_map(
+    optional(map(
       map_mut,
       map_each,
       as_deref_mut,
@@ -30,24 +30,24 @@ pub struct Payload {
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   scores: Option<HashMap<String, u32>>,
   #[view(
-    members(item = flag, len, is_empty, contains),
+    set(item = flag, len, is_empty, contains),
     clear,
     without,
-    option_members(
+    optional(set(
       map_mut,
       as_deref_mut,
       or_insert_default,
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   flags: Option<BTreeSet<String>>,
-  #[view(option, set, with, clear, option_map(set_none))]
+  #[view(optional, setter, with, clear, optional(map(set_none)))]
   meta: Option<BTreeMap<String, u32>>,
 }
 
@@ -104,7 +104,7 @@ fn main() {
   payload.flags_set_none();
   assert!(payload.flags_as_deref().is_none());
 
-  // `option` + `option_map` composition.
+  // `optional` + `optional(map)` composition.
   let mut m = BTreeMap::new();
   m.insert(String::from("a"), 1);
   payload.set_meta(m);

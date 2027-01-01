@@ -14,17 +14,17 @@ use vitrina::{
 // ---------------------------------------------------------------------------
 
 #[derive(View, Default, Debug, PartialEq, Eq)]
-#[view(set, with)]
+#[view(setter, with)]
 pub struct Compat012 {
-  #[view(option, maybe_set, maybe_with, clear, without, take)]
+  #[view(optional, ref_mut, maybe_set, maybe_with, clear, without, take)]
   tags: Option<Vec<String>>,
-  #[view(option, maybe_set, maybe_with, clear, without, take)]
+  #[view(optional, maybe_set, maybe_with, clear, without, take)]
   scores: Option<HashMap<String, u32>>,
-  #[view(option, maybe_set, maybe_with, clear, without, take)]
+  #[view(optional, maybe_set, maybe_with, clear, without, take)]
   flags: Option<BTreeSet<String>>,
-  #[view(option, maybe_set, maybe_with, clear, without, take)]
+  #[view(optional, maybe_set, maybe_with, clear, without, take)]
   note: Option<String>,
-  #[view(option, maybe_set, maybe_with, clear, without, take)]
+  #[view(optional, maybe_set, maybe_with, clear, without, take)]
   limit: Option<u64>,
 }
 
@@ -137,10 +137,10 @@ fn release_gate_0_1_2_option_family_and_generic_callers_compile_unchanged() {
 #[view(skip(get))]
 pub struct FullOptionalCollections {
   #[view(
-    vec(item = tag, len, is_empty, at, at_mut, contains, iter, iter_mut),
+    seq(item = tag, len, is_empty, at, at_mut, contains, iter, iter_mut),
     clear,
     without,
-    option_vec(
+    optional(seq(
       map_mut,
       map_each,
       as_deref_mut,
@@ -148,14 +148,14 @@ pub struct FullOptionalCollections {
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   tags: Option<Vec<String>>,
   #[view(
     map(item = score, len, is_empty, get, get_mut, contains_key),
     clear,
     without,
-    option_map(
+    optional(map(
       map_mut,
       map_each,
       as_deref_mut,
@@ -163,21 +163,21 @@ pub struct FullOptionalCollections {
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   scores: Option<BTreeMap<String, u32>>,
   #[view(
-    members(item = flag, len, is_empty, contains),
+    set(item = flag, len, is_empty, contains),
     clear,
     without,
-    option_members(
+    optional(set(
       map_mut,
       as_deref_mut,
       or_insert_default,
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   flags: Option<BTreeSet<String>>,
 }
@@ -417,7 +417,7 @@ where
   G: OptionalSet,
   for<'a> &'a G::Collection: IntoIterator<Item = &'a OptionalMember<G>>,
 {
-  #[view(skip(get), option_members)]
+  #[view(skip(get), optional(set))]
   data: G,
 }
 
@@ -427,7 +427,7 @@ where
   G: OptionalMapping,
   for<'a> &'a G::Collection: IntoIterator<Item = (&'a OptionalKey<G>, &'a OptionalValue<G>)>,
 {
-  #[view(skip(get), option_map)]
+  #[view(skip(get), optional(map))]
   data: G,
 }
 
@@ -455,7 +455,7 @@ where
 pub struct EquatedSeqBatch<T, G: OptionalSequence<Collection = T>> {
   #[view(
     skip(get),
-    option_vec(
+    optional(seq(
       map_mut,
       map_each,
       as_deref_mut,
@@ -463,7 +463,7 @@ pub struct EquatedSeqBatch<T, G: OptionalSequence<Collection = T>> {
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   data: G,
   #[view(skip)]
@@ -474,7 +474,7 @@ pub struct EquatedSeqBatch<T, G: OptionalSequence<Collection = T>> {
 pub struct EquatedMapBatch<T, G: OptionalMapping<Collection = T>> {
   #[view(
     skip(get),
-    option_map(
+    optional(map(
       map_mut,
       map_each,
       as_deref_mut,
@@ -482,7 +482,7 @@ pub struct EquatedMapBatch<T, G: OptionalMapping<Collection = T>> {
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   data: G,
   #[view(skip)]
@@ -493,14 +493,14 @@ pub struct EquatedMapBatch<T, G: OptionalMapping<Collection = T>> {
 pub struct EquatedSetBatch<T, G: OptionalSet<Collection = T>> {
   #[view(
     skip(get),
-    option_members(
+    optional(set(
       map_mut,
       as_deref_mut,
       or_insert_default,
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   data: G,
   #[view(skip)]
@@ -509,7 +509,7 @@ pub struct EquatedSetBatch<T, G: OptionalSet<Collection = T>> {
 
 #[derive(View)]
 pub struct EquatedDefaultSeqBatch<T: Default, G: OptionalSequence<Collection = T>> {
-  #[view(skip(get), option_vec(or_insert_default))]
+  #[view(skip(get), optional(seq(or_insert_default)))]
   data: G,
   #[view(skip)]
   _marker: core::marker::PhantomData<*const T>,
@@ -525,7 +525,7 @@ fn insert_default_equated<T: Default, G: OptionalSequence<Collection = T>>(
 pub struct UnsizedSeqItemHolder<T: ?Sized, G: OptionalSequence<Item = T>> {
   #[view(
     skip(get),
-    option_vec(
+    optional(seq(
       map_mut,
       map_each,
       as_deref_mut,
@@ -533,7 +533,7 @@ pub struct UnsizedSeqItemHolder<T: ?Sized, G: OptionalSequence<Item = T>> {
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   data: G,
   #[view(skip)]
@@ -544,7 +544,7 @@ pub struct UnsizedSeqItemHolder<T: ?Sized, G: OptionalSequence<Item = T>> {
 pub struct UnsizedSeqColHolder<C: ?Sized, G: OptionalSequence<Collection = C>> {
   #[view(
     skip(get),
-    option_vec(
+    optional(seq(
       map_mut,
       map_each,
       as_deref_mut,
@@ -552,7 +552,7 @@ pub struct UnsizedSeqColHolder<C: ?Sized, G: OptionalSequence<Collection = C>> {
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   data: G,
   #[view(skip)]
@@ -568,7 +568,7 @@ pub struct UnsizedMapHolder<
 > {
   #[view(
     skip(get),
-    option_map(
+    optional(map(
       map_mut,
       map_each,
       as_deref_mut,
@@ -576,7 +576,7 @@ pub struct UnsizedMapHolder<
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   data: G,
   #[view(skip)]
@@ -587,14 +587,14 @@ pub struct UnsizedMapHolder<
 pub struct UnsizedSetHolder<C: ?Sized, M: ?Sized, G: OptionalSet<Collection = C, Member = M>> {
   #[view(
     skip(get),
-    option_members(
+    optional(set(
       map_mut,
       as_deref_mut,
       or_insert_default,
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   data: G,
   #[view(skip)]
@@ -797,7 +797,7 @@ where
 {
   #[view(
     skip(get),
-    option_vec(
+    optional(seq(
       map_mut,
       map_each,
       as_deref_mut,
@@ -805,12 +805,12 @@ where
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   tags: P::SeqField<'s>,
   #[view(
     skip(get),
-    option_map(
+    optional(map(
       map_mut,
       map_each,
       as_deref_mut,
@@ -818,19 +818,19 @@ where
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   scores: P::MapField<'s>,
   #[view(
     skip(get),
-    option_members(
+    optional(set(
       map_mut,
       as_deref_mut,
       or_insert_default,
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   flags: P::SetField<'s>,
 }
@@ -865,7 +865,7 @@ where
 {
   #[view(
     skip(get),
-    option_vec(
+    optional(seq(
       map_mut,
       map_each,
       as_deref_mut,
@@ -873,7 +873,7 @@ where
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   tags: AliasTags,
   #[view(skip)]
@@ -887,7 +887,7 @@ where
 {
   #[view(
     skip(get),
-    option_vec(
+    optional(seq(
       map_mut,
       map_each,
       as_deref_mut,
@@ -895,7 +895,7 @@ where
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   tags: AliasTags,
   #[view(skip)]
@@ -917,7 +917,7 @@ where
 {
   #[view(
     skip(get),
-    option_map(
+    optional(map(
       map_mut,
       map_each,
       as_deref_mut,
@@ -925,19 +925,19 @@ where
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   scores: AliasScores,
   #[view(
     skip(get),
-    option_members(
+    optional(set(
       map_mut,
       as_deref_mut,
       or_insert_default,
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   flags: AliasFlags,
   #[view(skip)]
@@ -952,7 +952,7 @@ where
 {
   #[view(
     skip(get),
-    option_map(
+    optional(map(
       map_mut,
       map_each,
       as_deref_mut,
@@ -960,19 +960,19 @@ where
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   scores: AliasScores,
   #[view(
     skip(get),
-    option_members(
+    optional(set(
       map_mut,
       as_deref_mut,
       or_insert_default,
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   flags: AliasFlags,
   #[view(skip)]
@@ -986,7 +986,7 @@ where
 {
   #[view(
     skip(get),
-    option_vec(
+    optional(seq(
       map_mut,
       map_each,
       as_deref_mut,
@@ -994,7 +994,7 @@ where
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   tags: AliasTags,
   #[view(skip)]
@@ -1010,7 +1010,7 @@ where
 {
   #[view(
     skip(get),
-    option_vec(
+    optional(seq(
       map_mut,
       map_each,
       as_deref_mut,
@@ -1018,12 +1018,12 @@ where
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   tags: AliasTags,
   #[view(
     skip(get),
-    option_map(
+    optional(map(
       map_mut,
       map_each,
       as_deref_mut,
@@ -1031,19 +1031,19 @@ where
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   scores: AliasScores,
   #[view(
     skip(get),
-    option_members(
+    optional(set(
       map_mut,
       as_deref_mut,
       or_insert_default,
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   flags: AliasFlags,
   #[view(skip)]
@@ -1056,7 +1056,7 @@ pub type StrLenFn = fn(&str) -> usize;
 pub struct GenericConcreteCallbackPanel<T> {
   #[view(
     skip(get),
-    option_vec(
+    optional(seq(
       map_mut,
       map_each,
       as_deref_mut,
@@ -1064,7 +1064,7 @@ pub struct GenericConcreteCallbackPanel<T> {
       or_insert_with,
       replace,
       set_none
-    )
+    ))
   )]
   handlers: Option<Vec<StrLenFn>>,
   #[view(skip)]

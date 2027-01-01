@@ -6,7 +6,7 @@ use vitrina::View;
 
 #[derive(View)]
 pub struct S {
-  #[view(set(const, into))]
+  #[view(setter(const, into))]
   name: String,
 }
 

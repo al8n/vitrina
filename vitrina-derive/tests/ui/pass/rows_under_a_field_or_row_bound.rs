@@ -1,4 +1,4 @@
-//! `members` and `map` fields on concrete storage whose member or value a bound of the field, or of
+//! `set` and `map` fields on concrete storage whose member or value a bound of the field, or of
 //! one row, equates with a `?Sized` parameter of the item, in any spelling of the storage's type:
 //! each row that names it, where that equality is in scope, bounds the parameter `Sized`, so each
 //! struct is a type for an unsized parameter and every row exists for a sized one.
@@ -18,7 +18,7 @@ use vitrina::View;
 #[derive(View)]
 #[view(skip(get))]
 pub struct Tags<T: ?Sized> {
-  #[view(members(
+  #[view(set(
     item = tag,
     contains,
     insert(bound = "BTreeSet<u8>: ::vitrina::Set<Member = T>")
@@ -46,9 +46,9 @@ pub struct Bytes<T: ?Sized, U: ?Sized>
 where
   BTreeSet::<u8,>: ::vitrina::Set<Member = T>,
 {
-  #[view(members(item = byte, contains))]
+  #[view(set(item = byte, contains))]
   bytes: BTreeSet<u8>,
-  #[view(members(item = bit, insert(bound = "BTreeSet<(bool)>: ::vitrina::Set<Member = U>")))]
+  #[view(set(item = bit, insert(bound = "BTreeSet<(bool)>: ::vitrina::Set<Member = U>")))]
   bits: BTreeSet<bool>,
   marker: PhantomData<(Box<T>, Box<U>)>,
 }

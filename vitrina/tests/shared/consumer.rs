@@ -141,7 +141,7 @@ mod higher_ranked_try_into_error {
   #[view(view = none)]
   struct Packet {
     #[view(
-      set(try_into, error = for<'a> fn(&'a str) -> &'a str),
+      setter(try_into, error = for<'a> fn(&'a str) -> &'a str),
       with(try_into, error = for<'a> fn(&'a str) -> &'a str),
     )]
     value: u8,
@@ -181,9 +181,9 @@ mod mutable_setter_error_lifetimes {
     #[derive(View)]
     #[view(skip(get), view = none)]
     struct Packet {
-      #[view(set(try_into, error = ErrAlias))]
+      #[view(setter(try_into, error = ErrAlias))]
       alias: u8,
-      #[view(set(try_into, error = owned_error!()))]
+      #[view(setter(try_into, error = owned_error!()))]
       opaque: u8,
     }
 
@@ -244,9 +244,9 @@ mod mutable_setter_error_lifetimes {
   #[derive(View)]
   #[view(skip(get), view = none)]
   struct BorrowedState {
-    #[view(set(try_into, error = ErrAlias, attrs(allow(elided_lifetimes_in_paths))))]
+    #[view(setter(try_into, error = ErrAlias, attrs(allow(elided_lifetimes_in_paths))))]
     inferred: u8,
-    #[view(set(try_into, error = ErrAlias<'_>))]
+    #[view(setter(try_into, error = ErrAlias<'_>))]
     explicit: u8,
   }
 
@@ -290,7 +290,7 @@ mod borrowed_projection_error {
   #[view(skip(get), view = none)]
   struct State<'s> {
     tag: &'s str,
-    #[view(set(try_into, error = &<Self as Errors<'_>>::Message))]
+    #[view(setter(try_into, error = &<Self as Errors<'_>>::Message))]
     port: u8,
   }
 
@@ -897,13 +897,13 @@ mod replace_family {
     const_val: u32,
     #[view(get(by = ref), replace)]
     counted: DropCounter,
-    #[view(vec(take = false, replace))]
+    #[view(seq(take = false, replace))]
     items: Vec<u8>,
     #[view(map(take = false, replace))]
     scores: BTreeMap<u8, u8>,
-    #[view(members(take = false, replace))]
+    #[view(set(take = false, replace))]
     flags: BTreeSet<u8>,
-    #[view(replace, option_vec(replace))]
+    #[view(replace, optional(seq(replace)))]
     tags: Option<Vec<u8>>,
   }
 
@@ -915,15 +915,15 @@ mod replace_family {
   }
 
   #[derive(View)]
-  #[view(view = none, vec(take = false, replace), map(take = false, replace), members(take = false, replace))]
+  #[view(view = none, seq(take = false, replace), map(take = false, replace), set(take = false, replace))]
   struct TypeLevelTables {
-    #[view(vec)]
+    #[view(seq)]
     items: Vec<u8>,
     #[view(map)]
     scores: BTreeMap<u8, u8>,
-    #[view(members)]
+    #[view(set)]
     flags: BTreeSet<u8>,
-    #[view(vec(replace = false))]
+    #[view(seq(replace = false))]
     no_replace: Vec<u8>,
   }
 

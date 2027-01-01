@@ -1,0 +1,56 @@
+error[E0277]: `u32` is not a `vitrina::Set`
+  --> tests/ui/fail/set_on_non_set_field.rs:10:6
+   |
+ 7 | #[derive(View)]
+   |          ---- in this derive macro expansion
+...
+10 |   x: u32,
+   |      ^^^ this type is not a set that can hold a member
+   |
+   = help: the trait `vitrina::Set` is not implemented for `u32`
+   = note: `set` is written on a field whose type has no `Set` impl: remove the word, or implement `vitrina::Set` for the type; to generate `set_x`, write `setter`
+   = note: vitrina implements it for `HashSet<T, S>` when `T: Eq + Hash` and `S: BuildHasher`, for `BTreeSet<T>` when `T: Ord`, for `IndexSet<T, S>` (feature `indexmap_2`) as for `HashSet`, and for `Option<C>` when `C: Set + Default`
+help: the following other types implement trait `vitrina::Set`
+  --> $WORKSPACE/vitrina/src/set/mod.rs
+   |
+   | / impl<T, S> Set for HashSet<T, S>
+   | | where
+   | |   T: Eq + Hash,
+   | |   S: BuildHasher,
+   | |_________________^ `HashSet<T, S>`
+...
+   | / impl<T> Set for BTreeSet<T>
+   | | where
+   | |   T: Ord,
+   | |_________^ `BTreeSet<T>`
+...
+   |   impl<C: Set + Default> Set for Option<C> {
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<C>`
+   = note: this error originates in the derive macro `View` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `u32` is not a `vitrina::Set`
+ --> tests/ui/fail/set_on_non_set_field.rs:7:10
+  |
+7 | #[derive(View)]
+  |          ^^^^ this type is not a set that can hold a member
+  |
+  = help: the trait `vitrina::Set` is not implemented for `u32`
+  = note: `set` is written on a field whose type has no `Set` impl: remove the word, or implement `vitrina::Set` for the type; to generate `set_x`, write `setter`
+  = note: vitrina implements it for `HashSet<T, S>` when `T: Eq + Hash` and `S: BuildHasher`, for `BTreeSet<T>` when `T: Ord`, for `IndexSet<T, S>` (feature `indexmap_2`) as for `HashSet`, and for `Option<C>` when `C: Set + Default`
+help: the following other types implement trait `vitrina::Set`
+ --> $WORKSPACE/vitrina/src/set/mod.rs
+  |
+  | / impl<T, S> Set for HashSet<T, S>
+  | | where
+  | |   T: Eq + Hash,
+  | |   S: BuildHasher,
+  | |_________________^ `HashSet<T, S>`
+...
+  | / impl<T> Set for BTreeSet<T>
+  | | where
+  | |   T: Ord,
+  | |_________^ `BTreeSet<T>`
+...
+  |   impl<C: Set + Default> Set for Option<C> {
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Option<C>`
+  = note: this error originates in the derive macro `View` (in Nightly builds, run with -Z macro-backtrace for more info)

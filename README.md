@@ -35,7 +35,7 @@ documents every family and option, and what it supports; the codegen model docum
 surface for code generators.
 
 A field states its shape with a word, since a type's spelling does not tell it for sure:
-`option`, `vec`, `map` for a map and `members` for a set. A map field gets the methods of its
+`optional`, `seq`, `map` for a map and `set` for a set. A map field gets the methods of its
 table, and a lookup takes any form the key borrows as.
 
 ```rust,ignore
@@ -88,6 +88,20 @@ struct Cache<T> {
 
 The field's default function and constant receive the same bounds. A field's `cfg` gates its bounds
 on constructors and `Default`.
+
+Attribute values follow one set of rules across every `#[view(...)]` option:
+
+- **Short and long forms:** `word = value` sets the main option of `word(...)` (`default = 8` is
+  `default(value = 8)`, `init = 8` is `init(value = 8)`).
+- **Functions and values (`default`, `init`, `fn`):** a quoted string is a path
+  (`default = "make_id"` and `init = "make_id"` call `make_id()`; `fn = "String::len"` names the
+  function), and an unquoted value is an expression (`default = 8`, `init = Id::new(7)`,
+  `fn = String::len`, `fn = |s: &String| s.len()`). Text values in `default` or `init` take an
+  expression such as `String::from("hello")`; `doc`, `str`, `alias`, and file-path `debug` take a
+  string literal as text.
+- **Types, modules, visibilities, names, bounds, and fixed words:** bare and quoted forms mean the
+  same (`type = &str` or `type = "&str"`, `crate = my::vitrina` or `crate = "my::vitrina"`,
+  `rename_all = snake_case` or `rename_all = "snake_case"`).
 
 `#[vitrina::variants]` gives each variant with named fields a struct of its own. The fields become
 private, and the struct has the getters and the constructor of `#[derive(View)]`. Write it above the

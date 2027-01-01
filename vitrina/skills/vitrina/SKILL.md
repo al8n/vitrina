@@ -18,7 +18,23 @@ generated method, switch the generated one off.
 ## You want to write this: write this attribute
 
 The field is `x: T`, and the attribute stands on the field unless the table says otherwise. Entries
-go together in one attribute: `#[view(set, with(into), clear)]`.
+go together in one attribute: `#[view(setter, with(into), clear)]`.
+
+**Value syntax.** Every attribute value follows three rules:
+
+- **Short and long:** `word = value` is `word(...)` with its main option alone (`default = 8` is
+  `default(value = 8)`, `init = 8` is `init(value = 8)`).
+- **Functions and values (`default`, `init`, `fn`):** in quotes it is a path
+  (`default = "Vec::new"`, `default(value = "Vec::new")`, and `init = "make_id"` call the
+  function; `fn = "String::len"` names the function); without quotes it is an expression
+  (`default = 8`, `init = Id::new(7)`, `fn = String::len`, `fn = |s: &String| s.len()`). Text
+  values in `default` or `init` need an expression (`default = String::from("hello")`); an
+  unquoted function name in `default` or `init` is the function value rather than a call (write
+  `"make_id"` or `make_id()`); closures should name their argument types (`|s: &String| ...`).
+- **Types, modules, visibilities, names, bounds, and fixed words:** bare or quoted means the same
+  (`type = &str` / `"&str"`, `crate = ::my::vitrina` / `"::my::vitrina"`, `rename_all = snake_case`
+  / `"snake_case"`). Words whose value is text by nature (`doc = "..."`, `str = "..."`,
+  `alias = "..."`, and file-path `debug = "path/to/file"`) take a string literal as text.
 
 ### Read a field
 
@@ -30,10 +46,10 @@ go together in one attribute: `#[view(set, with(into), clear)]`.
 | `const fn x(&self)` | `get(const)` |
 | all of them `const` and by copy, for a small value type | `get(by = copy, const)` on the type; for a field `value: T`, `get(by = copy, const, bound = "T: Copy")` |
 | `fn x(&self) -> Option<&str>` on an `Option<String>`: an `Option` of the inner view | none: on by default |
-| `const fn x(&self) -> Option<&U>` on an `Option<U>`, whatever `U` is | `get(by = as_ref)`, `const` unless `const = false`; beside the default getter, `option` adds it as `x_ref` |
-| `fn x(&self) -> R { f(&self.x) }`, in place of the default getter | `get(type = R, fn = f)` |
+| `const fn x(&self) -> Option<&U>` on an `Option<U>`, whatever `U` is | `get(by = as_ref)`, `const` unless `const = false`; beside the default getter, `optional` adds it as `x_ref` |
+| `fn x(&self) -> R { f(&self.x) }`, in place of the default getter | `get(type = R, fn = f)` or `get(type = R, fn = \|v: &T\| ...)` |
 | `fn is_exact(&self) -> bool` on the field `exact` | `get(rename = is_exact)` |
-| a second getter, `fn n(&self) -> R { f(&self.x) }` | `get(name = n, type = R, fn = f)` |
+| a second getter, `fn n(&self) -> R { f(&self.x) }` | `get(name = n, type = R, fn = f)` or a closure |
 | `fn x_mut(&mut self)`: `&mut str` for a `String` | `mut` |
 | `fn x_ref(&self) -> &T`, `fn x_ref_mut(&mut self) -> &mut T`: the storage itself | `ref`, `ref_mut` |
 | `fn into_x(self) -> T` | `into` |
@@ -53,16 +69,16 @@ on a documented field: write that one by hand.
 
 | Method | Attribute |
 | --- | --- |
-| `set_x(v: T)`, `with_x(v: T)` | `set`, `with` |
-| the same, taking `impl Into<T>` | `set(into)`, `with(into)` |
-| the same on an `Option<U>`, taking a `U` and storing `Some` | `option, set, with` |
-| the same on an `Option<U>`, taking the whole `Option<U>` | `option, maybe_set, maybe_with` |
-| `set_x(v: A) -> Result<&mut Self, E>` through `f: fn(A) -> Result<T, E>` | `set(type = A, fn = f, try, error = E)` |
+| `set_x(v: T)`, `with_x(v: T)` | `setter`, `with` |
+| the same, taking `impl Into<T>` | `setter(into)`, `with(into)` |
+| the same on an `Option<U>`, taking a `U` and storing `Some` | `optional, setter, with` |
+| the same on an `Option<U>`, taking the whole `Option<U>` | `optional, maybe_set, maybe_with` |
+| `set_x(v: A) -> Result<&mut Self, E>` through `f: fn(A) -> Result<T, E>` | `setter(type = A, fn = f, try, error = E)` (`fn` also accepts closures) |
 | `clear_x(&mut self)`: `None`, an empty collection, or `Default::default()` | `clear` |
-| `without_x(self) -> Self` for an `Option` | `option, without` |
+| `without_x(self) -> Self` for an `Option` | `optional, without` |
 | `update_x(&mut self, f: impl FnOnce(&mut T))` | `update` |
-| `take_x(&mut self) -> T`, leaving the default | `take` |
-| `replace_x(&mut self, v: T) -> T`, with no `Default` bound (`const` when asked) | `replace` |
+| `take_x(&mut self) -> T`, leaving the default of its type (`Default::default()`) | `take` |
+| `replace_x(&mut self, v: T) -> T`, with no `Default` bound (`const` when asked); takes the whole `Option` on an `optional` field | `replace` |
 | `toggle_x`, `set_x_if(cond)`, `with_x_if(cond)` for a `bool` | `toggle`, `set_if`, `with_if` |
 
 ### Add to a list, a map or a set, and look up
@@ -73,20 +89,20 @@ one element.** Without `item` there is no such builder, and the other rows are `
 
 | Method | Attribute |
 | --- | --- |
-| `with_header(self, v) -> Self` on `headers: Vec<_>` | `vec(item = header)` |
+| `with_header(self, v) -> Self` on `headers: Vec<_>` | `seq(item = header)` |
 | `with_score(self, k, v) -> Self` on `scores: HashMap<_, _>` or a `BTreeMap` | `map(item = score)` |
-| `with_tag(self, v) -> Self` on `tags: BTreeSet<_>` or a `HashSet` | `members(item = tag)`; not `set`, which is the setter |
+| `with_tag(self, v) -> Self` on `tags: BTreeSet<_>` or a `HashSet` | `set(item = tag)` (`setter` writes `set_x`) |
 | `get_score(&k)`, `get_score_mut(&k)`, `contains_score(&k)` | `map(item = score, get, get_mut, contains_key)` |
-| `contains_tag(&v)`, `contains_header(&v)` | `members(item = tag, contains)`, `vec(item = header, contains)` |
+| `contains_tag(&v)`, `contains_header(&v)` | `set(item = tag, contains)`, `seq(item = header, contains)` |
 | `scores_len()`, `scores_is_empty()` | `len`, `is_empty` in the same parentheses |
 
 A map or set lookup takes any form the key borrows as: `get_score("ada")` for a `String` key. The
-words work on an `Option` of a collection too, and `option_vec`, `option_map` and `option_members`
-add rows for one (note that their `replace` row generates `<stem>_replace(&mut self, new: C) ->
-Option<C>`, wrapping `new` in `Some`, whereas the type-blind `replace` family generates
-`replace_<stem>(&mut self, v: T) -> T`). On a field whose collection has no `Default` (such as a
-fixed allocator or a non-`Default` hasher), write `vec(take = false, replace)`,
-`map(take = false, replace)` or `members(take = false, replace)`.
+words work on an `Option` of a collection too, and `optional(seq)`, `optional(map)` and
+`optional(set)` add rows for one (note that their `replace` row generates
+`<stem>_replace(&mut self, new: C) -> Option<C>`, wrapping `new` in `Some`, whereas the type-blind
+`replace` family generates `replace_<stem>(&mut self, v: T) -> T`). On a field whose collection has
+no `Default` (such as a fixed allocator or a non-`Default` hasher), write `seq(take = false,
+replace)`, `map(take = false, replace)` or `set(take = false, replace)`.
 
 ### Construct
 
@@ -94,8 +110,9 @@ fixed allocator or a non-`Default` hasher), write `vec(take = false, replace)`,
 | --- | --- |
 | `new(...)`, with each field as a parameter in declaration order | `new` on the type |
 | `pub(crate) fn new`, `const fn new` | `new(vis = pub(crate))`, `new(const)` on the type |
-| a field that is no parameter, and starts at a value | `default(value = 8)`, `default = Vec::new` or `default` on the field |
+| a field that is no parameter, and starts at a value | `default = 8`, `default = "Vec::new"`, `default(value = 8)` or `default` on the field |
 | a field that has a default, and is a parameter all the same | `new(arg)` beside its `default` |
+| a field initialised for one constructor only | `new(ctor = c, init = "make_id")` or `new(ctor = c, init = expr)` |
 | a parameter that takes `impl Into<T>` | `new(into)` on the field |
 | another constructor, with parameters that are no fields | `new(name = with_capacity, args(cap: usize))` on the type |
 | `try_new(...) -> Result<Self, E>` | `try_new(error = E)` on the type; `new(ctor = try_new, type = A, fn = f, try)` on the field that can fail |
@@ -109,7 +126,7 @@ fixed allocator or a non-`Default` hasher), write `vec(take = false, replace)`,
 | `is_v(&self) -> bool` | none: on by default |
 | `unwrap_v(self) -> T`, `unwrap_v_ref`, `unwrap_v_mut` for a variant with one unnamed field | `unwrap` on the enum or the variant |
 | `try_unwrap_v(self) -> Result<T, Self>` | `try_unwrap` |
-| `as_str`, `Display`, `FromStr` for an enum of unit variants | `as_str, display, from_str, rename_all = "snake_case"` on the enum |
+| `as_str`, `Display`, `FromStr` for an enum of unit variants | `as_str, display, from_str, rename_all = snake_case` (or `"snake_case"`) on the enum |
 | a struct with private fields, a getter each and a `new`, for each variant with named fields | `#[vitrina::variants]` above the derives |
 
 ## Examples
@@ -136,16 +153,16 @@ assert_eq!(Id(7).get(), 7);
 
 ```rust
 #[derive(vitrina::View)]
-#[view(new, set, with)]
+#[view(new, setter, with)]
 pub struct Column {
-  #[view(set(into), with(into), new(into))]
+  #[view(setter(into), with(into), new(into))]
   name: String,
   #[view(get(rename = is_exact, const))]
   exact: bool,
-  #[view(option, maybe_set, clear, default)]
+  #[view(optional, maybe_set, clear, default)]
   width: Option<u32>,
-  // Read only: the type's `set` and `with` stop here.
-  #[view(get(by = ref), skip(set, with))]
+  // Read only: the type's `setter` and `with` stop here.
+  #[view(get(by = ref), skip(setter, with))]
   origin: [u8; 2],
 }
 
@@ -162,11 +179,11 @@ use std::collections::{BTreeSet, HashMap};
 #[derive(vitrina::View, Default)]
 #[view(skip(push, extend, insert, remove, pop, retain, truncate, take))]
 pub struct Request {
-  #[view(vec(item = header, len))]
+  #[view(seq(item = header, len))]
   headers: Vec<String>,
   #[view(map(item = score, get, contains_key))]
   scores: HashMap<String, u32>,
-  #[view(members(item = tag, contains))]
+  #[view(set(item = tag, contains))]
   tags: BTreeSet<String>,
 }
 
@@ -219,10 +236,10 @@ assert_eq!(error.unwrap_key_size().definition(), "user");
 
 ## Keep the surface small
 
-**On by default:** `get` on every field, `is` on every variant, the rows of `option_vec`,
-`option_map` and `option_members` that read, and the rows that write of the other three: `insert`,
-`extend`, `remove`, `retain`, `take` and, with an `item`, `with`; on `vec` also `push`, `pop` and
-`truncate`.
+**On by default:** `get` on every field, `x_ref` on `optional` fields, `is` on every variant, the
+rows of `optional(seq)`, `optional(map)` and `optional(set)` that read, and the rows that write of
+the other three: `insert`, `extend`, `remove`, `retain`, `take` and, with an `item`, `with`; on
+`seq` also `push`, `pop` and `truncate`.
 
 **The derive also implements vitrina's view traits for the type itself**, `Viewable` and its
 relatives, so that a field of this type has a default getter in another type. Those impls are part of
@@ -235,12 +252,12 @@ Everything else is off until you ask. To switch off what nobody calls:
 | Where | Write |
 | --- | --- |
 | all getters of the type | `skip(get)` on the type; a field's own `get` switches its getter on again |
-| a family on one field | `skip(set, with)` on the field |
+| a family on one field | `skip(setter, with)` on the field |
 | everything on one field | `skip` on the field |
-| rows of one collection | `vec(item = header, pop = false, truncate = false)` on the field |
-| rows of every collection | `skip(insert, remove, retain)` on the type |
-| the builder that adds one element | `vec(item = header, with = false)`; `skip(with)` is the setter's `with_x` alone |
-| not off, but not public | `vis = pub(crate)` in the entry: `set(vis = pub(crate))` |
+| rows of one collection | `seq(item = header, pop = false, truncate = false)` on the field |
+| rows of every collection | `skip(insert, remove, retain)` on the type (`skip(map)` targets the `map` shape; write `optional(seq(map = false))` for the `map` combinator row) |
+| the builder that adds one element | `seq(item = header, with = false)`; `skip(with)` is the setter's `with_x` alone |
+| not off, but not public | bare `vis = pub(crate)` on a type or field, or `vis = pub(crate)` in one entry (which wins) |
 
 An entry on the type is the default for every field, and a field's own entry merges into it. A flag
 goes off with `= false`, as in `get(const = false)`.
@@ -251,8 +268,8 @@ goes off with `= false`, as in `get(const = false)`.
 | --- | --- |
 | `` `Opaque` has no `vitrina::Viewable` impl `` | the default getter of a field whose type has no view: `get(by = ref)` or `get(by = copy)` |
 | `` a field whose type is a type parameter of the item has no const view: write `const = false` on this field `` | `get(const)` on the type reaches a field `value: T` |
-| `` `into` and `try_into` call a trait method, which a `const fn` cannot: write `const = false` `` | `set(const, into)`: drop one of the two |
-| `` `maybe_set` needs the `option` word on the field `` | add `option`; the macro does not guess from the type |
+| `` `into` and `try_into` call a trait method, which a `const fn` cannot: write `const = false` `` | `setter(const, into)`: drop one of the two |
+| `` `maybe_set` needs the `optional` word on the field `` | add `optional`; the macro does not guess from the type |
 | ``field `x_ref`: two generated methods are named `x_ref`; the other one comes from field `x` `` | `rename = …` in one entry, or `skip` one |
 | `` a field of a tuple struct with several fields needs `rename = ...` to name its methods `` | `#[view(rename = first)]` on each field, or a struct with named fields |
 | `` `try` in a field's constructor entry needs a fallible constructor, one declared by `try_new` `` | `try_new(error = E)` on the type, and `ctor = try_new` in the field's entry |
@@ -261,17 +278,20 @@ goes off with `= false`, as in `get(const = false)`.
 
 ## Versions, features and the reference
 
-- `map` and `members` need 0.1.1; the words on an `Option` of a collection, and `option_vec`,
-  `option_map` and `option_members`, need 0.1.3. **`#[vitrina::variants]` needs 0.1.4,**
-  and `replace` and the feature `allocator_api` need 0.1.5. Look at the version in `Cargo.lock` first.
+- 0.2 renames `set` to `setter`, `vec` to `seq`, `members` to `set`, `option` to `optional`, and
+  `option_vec`/`option_map`/`option_members` to `optional(seq)`/`optional(map)`/`optional(set)`,
+  adds bare `vis = ...`, unifies attribute values (`init = "make_id"` /
+  `default = "make_id"` for path calls, bare expressions for values, `fn = |...| ...` for closures,
+  bare or quoted `rename_all`, and removes `init(path = ...)` and `default(path = ...)`). Look at
+  the version in `Cargo.lock` first.
 - `std` and `derive` are on by default. `derive` brings `View` and `variants`. Without `std`, `alloc`
   gives the heap types. With neither, the crate is `no_std` and allocates nothing. `allocator_api`
   (Rust 1.100+) generalizes `Vec<T, A>` and `Box<T, A>` views, viewers, `Sequence`, `Layer` and
   `Nested` over any `core::alloc::Allocator` (pass the list to `new` rather than `default` for
-  non-`Global` allocators, and write `vec(take = false, replace)` when `A` has no `Default`).
+  non-`Global` allocators, and write `seq(take = false, replace)` when `A` has no `Default`).
 - A library with tiers of its own passes each one on, since `std` does not imply `alloc`:
   `std = ["vitrina/std"]` and `alloc = ["vitrina/alloc"]`, over the dependency
-  `vitrina = { version = "0.1", default-features = false, features = ["derive"] }`.
+  `vitrina = { version = "0.2", default-features = false, features = ["derive"] }`.
 - The whole reference, with every option and limit, is the documentation of the `View` derive macro
   and of the `variants` attribute macro: <https://docs.rs/vitrina>, or `src/lib.rs` of the
   `vitrina-derive` crate in the registry's sources. If an option is not there, it does not exist.

@@ -12,6 +12,64 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 - `Given<T>`: a member of an input that has a default, its value and whether somebody gave it. It
   has the views of `T`, and under `serde_1` it writes what was given and refuses what was left out.
 
+### 0.2
+
+Breaking attribute-word and codegen-API renames (no 0.1 word is kept):
+
+| Word in 0.1 | In 0.2 | Trait |
+| --- | --- | --- |
+| `set` (writes `set_x`; in 0.2 `#[view(set)] tags: BTreeSet<u8>` writes `Set` mutators and `take_tags`, not `set_tags`) | `setter` | |
+| `vec` | `seq` | `Sequence` |
+| `members` | `set` | `Set` |
+| `map` | `map` | `Mapping` |
+| `option` | `optional` | `Optional` |
+| `option_vec(..)`, `option_map(..)`, `option_members(..)` | `optional(seq(..))`, `optional(map(..))`, `optional(set(..))` | |
+
+- The new words apply at type level, on fields, and inside `skip(...)`. `optional(...)` takes at
+  most one collection (`seq`, `map`, or `set`).
+- Removed 0.1 words (`vec`, `members`, `option`, `option_vec`, `option_map`, `option_members`) are
+  refused with a message naming the 0.2 word. On a non-set field, `set` reports through
+  `vitrina::Set`'s diagnostic note that `setter` writes `set_x`.
+- `optional` no longer switches `x_ref_mut` on by default; `ref_mut` is now opt-in on `optional`
+  fields, matching every other mutable accessor (`at_mut`, `iter_mut`, `get_mut`, `map_mut`,
+  `as_deref_mut`), while `x_ref` stays on by default.
+- Bare `vis = ...` on a type, field, or variant sets the default visibility for all of its
+  generated methods; an entry's own `vis = ...` overrides it.
+- Neutralized diagnostic sentences in `vitrina-codegen` and `vitrina-grammar` so none names the
+  crate or the `#[view(...)]` attribute.
+- `vitrina-codegen`: renamed public types, enum variants, accessors, and `Rule` variants to follow
+  the 0.2 words (`Family::Setter`, `Family::Seq`, `Family::Set`, `Family::OptionalSeq`,
+  `Family::OptionalMap`, `Family::OptionalSet`, `SeqKey`, `SeqMethodSpec`, `SeqTable`, `SeqShape`,
+  `OptionalShape`, `OptionalCollection`, `OptionalSeq*`, `OptionalMap*`, `OptionalSet*`,
+  `ShapeWord::{Optional, Seq, Set, OptionalSeq, OptionalMap, OptionalSet}`,
+  `FieldShape::{Optional, Seq, Set}`, `Families::{seq*, set*, optional_seq*, optional_map*,
+  optional_set*}`, `FieldModel::optional_collection*`), added `method_vis` accessors, added
+  `Rule::RenamedWord`, and removed the deprecated `Family::WORDS` and `ShapeWord::ALL` arrays.
+- Unified attribute value syntax:
+  - `init` and `default` follow the short/long and path/expression rules: `init = "make_id"`,
+    `init(value = "make_id")`, `default = "make_id"`, and `default(value = "make_id")` call
+    `make_id()`, while unquoted `init = 7`, `init = Id::new(7)`, `init(value = ...)`,
+    `default = 7`, `default = Vec::new()`, and `default(value = ...)` evaluate as value
+    expressions.
+  - **Breaking change in unquoted paths:** `init = make_id` and `default = make_id` without quotes
+    no longer call `make_id()`; an unquoted `make_id` is now the expression itself (the function
+    item), so write `init = "make_id"` / `default = "make_id"` (or `make_id()`) to call it. Text
+    values in `init` or `default` take an expression such as `String::from("hello")`, because a
+    bare string literal is read as a path.
+  - Removed `init(path = ...)` and `default(path = ...)`, reporting an error that names the new
+    `init = "..."` / `init(value = "...")` and `default = "..."` / `default(value = "...")` forms.
+  - `fn = ...` on `get`, `mut`, `ref`, `ref_mut`, `setter`, `with`, and field `new(...)` now
+    accepts arbitrary callable expressions, closures included (`fn = |v: &String| v.len()`), as
+    well as quoted and bare paths.
+  - `rename_all` now accepts bare words (`rename_all = snake_case`, `rename_all = kebab-case`)
+    with the same meaning as quoted strings (`rename_all = "snake_case"`).
+  - `vitrina-codegen`: added `Callable` (`Callable::Path(ExprPath)` and `Callable::Expr(Expr)`)
+    for `PinnedView::func` and `FnConversion::func`, keeping whether a quoted path or an
+    expression was written.
+- Emitted `impl` blocks now carry `#[allow(rustdoc::all)]` so field and variant documentation
+  copied onto generated methods is checked once at its source rather than failing `rustdoc` a
+  second time on generated copies.
+
 ## 0.1.6 (2026-12-26)
 
 - `skip(replace)` now skips both `Family::Replace` and the `replace` row of `option_vec`,

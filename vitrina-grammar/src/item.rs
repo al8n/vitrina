@@ -1,15 +1,15 @@
 //! Top-level struct and enum parsing (`DeriveInput` -> `ItemModel`).
 
-use proc_macro2::{Ident, Span};
+use proc_macro2::Ident;
 use syn::{
   Attribute, Data, DataEnum, DataStruct, DeriveInput, Fields, Path, Token, ext::IdentExt,
   parse::ParseStream, punctuated::Punctuated,
 };
-use vitrina_codegen::{EnumModel, Family, ItemModel, Rule, StructModel, StructShape};
+use vitrina_codegen::{EnumModel, ItemModel, Rule, StructModel, StructShape};
 
 use crate::{
   conflict,
-  entry::{self, OptionTable, Table},
+  entry::{self, Table},
   field,
   spans::{SpanMap, TargetKey},
   value, variant, words,
@@ -42,7 +42,7 @@ fn parse_struct(
   for attr in &input.attrs {
     if value::path_is_ident_unraw(attr.path(), "view") {
       value::parse_view_args(attr, |stream: ParseStream<'_>| {
-        parse_struct_view_list(stream, shape, &mut model, &mut state, spans)
+        parse_struct_view_list(stream, &mut model, &mut state, spans)
       })?;
     } else if let Some(lines) = value::extract_doc_attr(attr) {
       model.docs_extend(lines);
@@ -50,12 +50,6 @@ fn parse_struct(
       model.derives_extend(derives);
     } else {
       model.push_item_attr(attr.clone());
-    }
-  }
-
-  if let Some(take_span) = state.take_enabled_span {
-    if model.defaults().skips_family(Family::Take) {
-      return Err(syn::Error::new(take_span, Rule::SkipWithEntry("take")));
     }
   }
 
@@ -74,22 +68,21 @@ fn parse_struct(
 
 #[derive(Default)]
 struct StructTypeState {
+  has_vis: bool,
   has_crate: bool,
   has_view: bool,
   has_debug: bool,
   has_default: bool,
-  seen_vec_keys: Vec<&'static str>,
+  seen_seq_keys: Vec<&'static str>,
   seen_map_keys: Vec<&'static str>,
-  seen_members_keys: Vec<&'static str>,
-  seen_option_vec_keys: Vec<&'static str>,
-  seen_option_map_keys: Vec<&'static str>,
-  seen_option_members_keys: Vec<&'static str>,
-  take_enabled_span: Option<Span>,
+  seen_set_keys: Vec<&'static str>,
+  seen_optional_seq_keys: Vec<&'static str>,
+  seen_optional_map_keys: Vec<&'static str>,
+  seen_optional_set_keys: Vec<&'static str>,
 }
 
 fn parse_struct_view_list(
   input: ParseStream<'_>,
-  shape: StructShape,
   model: &mut StructModel,
   state: &mut StructTypeState,
   spans: &mut SpanMap,
@@ -99,13 +92,11 @@ fn parse_struct_view_list(
     let word = value::grammar_word(&word_ident);
     let word_span = word_ident.span();
 
+    if let Some((old, new)) = words::renamed_word(&word) {
+      return Err(syn::Error::new(word_span, Rule::RenamedWord(old, new)));
+    }
+
     if let Some(family) = words::family_from_word(&word) {
-      if shape == StructShape::Unit {
-        return Err(syn::Error::new(
-          word_span,
-          Rule::FamilyOnUnitStruct(family.word()),
-        ));
-      }
       field::parse_struct_family(
         family,
         word_span,
@@ -117,68 +108,60 @@ fn parse_struct_view_list(
       )?;
     } else {
       match word.as_str() {
-        "vec" => {
-          if shape == StructShape::Unit {
-            return Err(syn::Error::new(word_span, Rule::FamilyOnUnitStruct("vec")));
-          }
-          entry::parse_vec_type_level(
+        "seq" => {
+          entry::parse_seq_type_level(
             word_span,
             input,
             model.defaults_mut(),
-            &mut state.seen_vec_keys,
-            &mut state.take_enabled_span,
+            &mut state.seen_seq_keys,
             spans,
           )?;
         }
-        "map" | "members" => {
+        "map" | "set" => {
           let (table, seen_keys) = if word == "map" {
             (Table::Map, &mut state.seen_map_keys)
           } else {
-            (Table::Members, &mut state.seen_members_keys)
+            (Table::Set, &mut state.seen_set_keys)
           };
-          if shape == StructShape::Unit {
-            return Err(syn::Error::new(
-              word_span,
-              Rule::FamilyOnUnitStruct(table.word().word()),
-            ));
-          }
           entry::parse_table_type_level(
             table,
             word_span,
             input,
             model.defaults_mut(),
             seen_keys,
-            &mut state.take_enabled_span,
             spans,
           )?;
         }
-        "option_vec" | "option_map" | "option_members" => {
-          let (table, seen_keys) = match word.as_str() {
-            "option_vec" => (OptionTable::Vec, &mut state.seen_option_vec_keys),
-            "option_map" => (OptionTable::Map, &mut state.seen_option_map_keys),
-            "option_members" => (OptionTable::Members, &mut state.seen_option_members_keys),
-            _ => unreachable!(),
-          };
-          if shape == StructShape::Unit {
-            return Err(syn::Error::new(
-              word_span,
-              Rule::FamilyOnUnitStruct(table.word().word()),
-            ));
-          }
-          entry::parse_option_table_type_level(
-            table,
+        "optional" => {
+          entry::parse_optional_type_level(
             word_span,
             input,
             model.defaults_mut(),
-            seen_keys,
+            &mut state.seen_optional_seq_keys,
+            &mut state.seen_optional_map_keys,
+            &mut state.seen_optional_set_keys,
             spans,
           )?;
         }
         "skip" => {
-          if shape == StructShape::Unit {
-            return Err(syn::Error::new(word_span, Rule::FamilyOnUnitStruct("skip")));
+          entry::parse_struct_skip(
+            word_span,
+            input,
+            model.defaults_mut(),
+            spans,
+            TargetKey::Item,
+            None,
+          )?;
+        }
+        "vis" => {
+          if state.has_vis {
+            return Err(syn::Error::new(word_span, Rule::DuplicateOption("vis")));
           }
-          entry::parse_struct_skip(input, model.defaults_mut())?;
+          let _eq: Token![=] = input.parse()?;
+          let vis = value::parse_vis(input)?;
+          spans.record_entry(TargetKey::Item, "vis", 0, word_span);
+          model.set_method_vis(vis);
+          state.has_vis = true;
         }
         "new" => {
           let ctor_index = model.ctors().len();
@@ -277,6 +260,7 @@ fn parse_enum(input: &DeriveInput, data: &DataEnum, spans: &mut SpanMap) -> syn:
 
 #[derive(Default)]
 struct EnumTypeState {
+  has_vis: bool,
   has_crate: bool,
   has_view: bool,
   has_debug: bool,
@@ -297,6 +281,10 @@ fn parse_enum_view_list(
     let word = value::grammar_word(&word_ident);
     let word_span = word_ident.span();
 
+    if let Some((old, new)) = words::renamed_word(&word) {
+      return Err(syn::Error::new(word_span, Rule::RenamedWord(old, new)));
+    }
+
     if let Some(family) = words::variant_family_from_word(&word) {
       variant::parse_variant_family(
         family,
@@ -311,6 +299,16 @@ fn parse_enum_view_list(
       match word.as_str() {
         "skip" => {
           entry::parse_enum_skip(input, model.defaults_mut())?;
+        }
+        "vis" => {
+          if state.has_vis {
+            return Err(syn::Error::new(word_span, Rule::DuplicateOption("vis")));
+          }
+          let _eq: Token![=] = input.parse()?;
+          let vis = value::parse_vis(input)?;
+          spans.record_entry(TargetKey::Item, "vis", 0, word_span);
+          model.set_method_vis(vis);
+          state.has_vis = true;
         }
         "as_str" => {
           if state.has_as_str {

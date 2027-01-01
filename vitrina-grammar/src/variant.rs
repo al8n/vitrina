@@ -31,7 +31,7 @@ pub(crate) fn parse_variant(
     if let Some(span) = value::first_view_attr_span(&field.attrs) {
       return Err(syn::Error::new(
         span,
-        "`#[view(...)]` belongs on the enum variant, not on one of its fields",
+        "variant options belong on the enum variant, not on one of its fields",
       ));
     }
     value::check_reserved_vis(&field.vis)?;
@@ -68,6 +68,7 @@ pub(crate) fn parse_variant(
     model.set_payload_deprecation_from_attrs(&field.attrs);
   }
   let mut has_rename = false;
+  let mut has_vis = false;
   let mut has_str = false;
 
   for attr in &variant.attrs {
@@ -78,6 +79,7 @@ pub(crate) fn parse_variant(
           index,
           &mut model,
           &mut has_rename,
+          &mut has_vis,
           &mut has_str,
           spans,
         )
@@ -100,6 +102,7 @@ fn parse_variant_view_list(
   variant_index: usize,
   model: &mut VariantModel,
   has_rename: &mut bool,
+  has_vis: &mut bool,
   has_str: &mut bool,
   spans: &mut SpanMap,
 ) -> syn::Result<()> {
@@ -108,6 +111,10 @@ fn parse_variant_view_list(
     let word_ident = input.call(Ident::parse_any)?;
     let word = value::grammar_word(&word_ident);
     let word_span = word_ident.span();
+
+    if let Some((old, new)) = words::renamed_word(&word) {
+      return Err(syn::Error::new(word_span, Rule::RenamedWord(old, new)));
+    }
 
     if let Some(family) = words::variant_family_from_word(&word) {
       parse_variant_family(
@@ -130,6 +137,16 @@ fn parse_variant_view_list(
           spans.record_entry(target, "rename", 0, word_span);
           model.set_rename(ident);
           *has_rename = true;
+        }
+        "vis" => {
+          if *has_vis {
+            return Err(syn::Error::new(word_span, Rule::DuplicateOption("vis")));
+          }
+          let _eq: Token![=] = input.parse()?;
+          let vis = value::parse_vis(input)?;
+          spans.record_entry(target, "vis", 0, word_span);
+          model.set_method_vis(vis);
+          *has_vis = true;
         }
         "skip" => {
           entry::parse_enum_skip(input, model.families_mut())?;

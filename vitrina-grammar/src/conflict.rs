@@ -14,37 +14,20 @@
 use proc_macro2::{Ident, Span};
 use syn::{Fields, Token, Variant, ext::IdentExt, punctuated::Punctuated};
 use vitrina_codegen::{
+  __private::{explicit_method_ident, ident_key, method_ident},
   CommonOptions, Conversion, CtorRole, EntrySite, EnumModel, Family, FieldIdent, FieldModel,
-  FieldShape, MapRow, ModelError, NameCollision, OptionMapRow, OptionSetRow, OptionVecRow, Rule,
-  SetRow, ShapeWord, Site, StructModel, StructShape, VariantFamily, VariantModel, VecKey,
+  FieldShape, MapRow, ModelError, NameCollision, OptionalMapRow, OptionalSeqRow, OptionalSetRow,
+  Rule, SeqKey, SetRow, ShapeWord, Site, StructModel, StructShape, VariantFamily, VariantModel,
 };
 
 use crate::{
-  spans::{SpanMap, TargetKey, table_span_word, vec_span_word},
+  spans::{SpanMap, TargetKey, seq_span_word, table_span_word},
   value,
 };
-
-/// Rust keywords (strict, reserved, and edition 2024's `gen`). Matches `vitrina-codegen`'s naming.
-const KEYWORDS: &[&str] = &[
-  "abstract", "as", "async", "await", "become", "box", "break", "const", "continue", "crate", "do",
-  "dyn", "else", "enum", "extern", "false", "final", "fn", "for", "gen", "if", "impl", "in", "let",
-  "loop", "macro", "match", "mod", "move", "mut", "override", "priv", "pub", "ref", "return",
-  "self", "Self", "static", "struct", "super", "trait", "true", "try", "type", "typeof", "unsafe",
-  "unsized", "use", "virtual", "where", "while", "yield",
-];
 
 /// Returns `ident` without any leading `r#`.
 pub(crate) fn unraw(ident: &Ident) -> String {
   ident.unraw().to_string()
-}
-
-/// Returns `name` as an `Ident`, appending `_` if `name` is a Rust keyword.
-pub(crate) fn method_ident(name: &str, span: Span) -> Ident {
-  if KEYWORDS.contains(&name) {
-    Ident::new(&format!("{name}_"), span)
-  } else {
-    Ident::new(name, span)
-  }
 }
 
 /// Returns the method-name stem of `field`, or `None` for an unnamed multi-field tuple field.
@@ -154,7 +137,7 @@ fn method_span(
 
 fn resolve_name(common: &CommonOptions, default_name: &str, fallback_span: Span) -> Ident {
   match (common.name(), common.rename()) {
-    (Some(name), _) | (None, Some(name)) => name.clone(),
+    (Some(name), _) | (None, Some(name)) => explicit_method_ident(name),
     (None, None) => method_ident(default_name, fallback_span),
   }
 }
@@ -188,7 +171,7 @@ pub(crate) fn check_struct(
 
     if let Some(const_spec) = default.constant() {
       let name = match const_spec.common().name() {
-        Some(name) => name.clone(),
+        Some(name) => explicit_method_ident(name),
         None => {
           let stem = stem.as_deref().unwrap_or("");
           method_ident(&default_const_name(stem), fallback_span)
@@ -206,7 +189,7 @@ pub(crate) fn check_struct(
     }
     if let Some(fn_spec) = default.func() {
       let name = match fn_spec.common().name() {
-        Some(name) => name.clone(),
+        Some(name) => explicit_method_ident(name),
         None => {
           let stem = stem.as_deref().unwrap_or("");
           method_ident(&default_fn_name(stem), fallback_span)
@@ -240,7 +223,8 @@ pub(crate) fn check_struct(
       .lookup(TargetKey::Item, "new", ctor_index, Some("name"))
       .or_else(|| spans.lookup(TargetKey::Item, "new", ctor_index, None))
       .unwrap_or_else(|| ctor.name().span());
-    registry.take(ctor.name(), ctor_site, ctor_cfgs.clone(), ctor_span)?;
+    let ctor_name = explicit_method_ident(ctor.name());
+    registry.take(&ctor_name, ctor_site, ctor_cfgs.clone(), ctor_span)?;
 
     check_ctor_params(&ctor_ctx, ctor_index, ctor, &ctor_cfgs)?;
   }
@@ -261,7 +245,7 @@ pub(crate) fn check_struct(
                            stem_rename: Option<&Ident>|
      -> syn::Result<()> {
       let name = match (common.name(), common.rename()) {
-        (Some(n), _) | (None, Some(n)) => n.clone(),
+        (Some(n), _) | (None, Some(n)) => explicit_method_ident(n),
         (None, None) => {
           let def = default_name.as_deref().unwrap_or("");
           method_ident(def, fallback_span)
@@ -316,7 +300,7 @@ pub(crate) fn check_struct(
     for spec in families.setters() {
       take_family(
         spec.common(),
-        Family::Set.word(),
+        Family::Setter.word(),
         stem.as_deref().map(|s| format!("set_{s}")),
         field.rename(),
       )?;
@@ -412,14 +396,14 @@ pub(crate) fn check_struct(
 
     // A field has one shape, so its singular is its one table's.
     let singular_ident = match field.shape() {
-      FieldShape::Vec(vec_shape) => vec_shape.singular(),
+      FieldShape::Seq(seq_shape) => seq_shape.singular(),
       FieldShape::Map(map_shape) => map_shape.singular(),
-      FieldShape::Members(set_shape) => set_shape.singular(),
+      FieldShape::Set(set_shape) => set_shape.singular(),
       _ => None,
     };
     let singular = singular_ident.map(unraw);
-    for key in VecKey::ALL {
-      let row = families.vec().row(key);
+    for key in SeqKey::ALL {
+      let row = families.seq().row(key);
       if row.enabled() != Some(true) {
         continue;
       }
@@ -434,7 +418,7 @@ pub(crate) fn check_struct(
       } else {
         field.rename()
       };
-      take_family(row.common(), vec_span_word(key), default_name, row_stem)?;
+      take_family(row.common(), seq_span_word(key), default_name, row_stem)?;
     }
     for &row in MapRow::ALL {
       let spec = families.map().row(row);
@@ -456,7 +440,7 @@ pub(crate) fn check_struct(
       take_family(spec.common(), word, default_name, row_stem)?;
     }
     for &row in SetRow::ALL {
-      let spec = families.members().row(row);
+      let spec = families.set().row(row);
       if spec.enabled() != Some(true) {
         continue;
       }
@@ -471,34 +455,34 @@ pub(crate) fn check_struct(
       } else {
         field.rename()
       };
-      let word = table_span_word(ShapeWord::Members, row.key());
+      let word = table_span_word(ShapeWord::Set, row.key());
       take_family(spec.common(), word, default_name, row_stem)?;
     }
-    for &row in OptionVecRow::ALL {
-      let spec = families.option_vec().row(row);
+    for &row in OptionalSeqRow::ALL {
+      let spec = families.optional_seq().row(row);
       if spec.enabled() != Some(true) {
         continue;
       }
       let default_name = stem.as_deref().map(|s| row.method_name(s));
-      let word = table_span_word(ShapeWord::OptionVec, row.key());
+      let word = table_span_word(ShapeWord::OptionalSeq, row.key());
       take_family(spec.common(), word, default_name, field.rename())?;
     }
-    for &row in OptionMapRow::ALL {
-      let spec = families.option_map().row(row);
+    for &row in OptionalMapRow::ALL {
+      let spec = families.optional_map().row(row);
       if spec.enabled() != Some(true) {
         continue;
       }
       let default_name = stem.as_deref().map(|s| row.method_name(s));
-      let word = table_span_word(ShapeWord::OptionMap, row.key());
+      let word = table_span_word(ShapeWord::OptionalMap, row.key());
       take_family(spec.common(), word, default_name, field.rename())?;
     }
-    for &row in OptionSetRow::ALL {
-      let spec = families.option_members().row(row);
+    for &row in OptionalSetRow::ALL {
+      let spec = families.optional_set().row(row);
       if spec.enabled() != Some(true) {
         continue;
       }
       let default_name = stem.as_deref().map(|s| row.method_name(s));
-      let word = table_span_word(ShapeWord::OptionMembers, row.key());
+      let word = table_span_word(ShapeWord::OptionalSet, row.key());
       take_family(spec.common(), word, default_name, field.rename())?;
     }
   }
@@ -541,12 +525,12 @@ fn check_ctor_params(
       }
       let raw_name = unraw(ident);
       if let Some((_, first_site)) = seen.iter().find(|(prev_name, _)| *prev_name == raw_name) {
+        let ctor_name = explicit_method_ident(ctor.name());
         return Err(syn::Error::new(
           span,
           format!(
-            "{site}: duplicate constructor parameter `{raw_name}` in `{}`; the other one comes \
-           from {first_site}",
-            ctor.name()
+            "{site}: duplicate constructor parameter `{raw_name}` in `{ctor_name}`; the other one \
+             comes from {first_site}"
           ),
         ));
       }
@@ -567,8 +551,11 @@ fn check_ctor_params(
       .rename()
       .map(Ident::span)
       .unwrap_or_else(|| ctx.spans.target_span(target));
-    // The parameter keeps the field's name as written, `r#type` included, and compares unrawed.
-    let param_ident = Ident::new(&stem, span);
+    let param_ident = match (field.rename(), field.ident()) {
+      (Some(rename), _) => explicit_method_ident(rename),
+      (None, FieldIdent::Named(name)) => explicit_method_ident(name),
+      (None, FieldIdent::Index(_)) => Ident::new(&stem, span),
+    };
     let orig_attrs = ctx.syn_field_attrs.get(index).copied().unwrap_or(&[]);
     let cfgs = value::cfg_attr_cfg_keys(orig_attrs);
     record_param(&param_ident, field_site(index, field), &cfgs, span)?;
@@ -576,7 +563,8 @@ fn check_ctor_params(
 
   let args_site = Site::item().with_entry(EntrySite::new("new", ctor_index).with_option("args"));
   for arg in ctor.args() {
-    record_param(arg.name(), args_site.clone(), &[], arg.name().span())?;
+    let arg_ident = explicit_method_ident(arg.name());
+    record_param(&arg_ident, args_site.clone(), &[], arg.name().span())?;
   }
 
   Ok(())
@@ -584,10 +572,10 @@ fn check_ctor_params(
 
 fn role_for<'a>(field: &'a FieldModel, ctor: &Ident) -> Option<&'a CtorRole> {
   let roles = field.ctor_roles();
-  let raw_ctor = ctor.unraw();
+  let ctor_key = ident_key(ctor);
   roles
     .iter()
-    .find(|role| role.ctor().is_some_and(|c| c.unraw() == raw_ctor))
+    .find(|role| role.ctor().is_some_and(|c| ident_key(c) == ctor_key))
     .or_else(|| roles.iter().find(|role| role.ctor().is_none()))
 }
 
@@ -697,7 +685,7 @@ pub(crate) fn check_enum(
       .unwrap_or_else(|| spans.target_span(TargetKey::Item));
     let name = common
       .rename()
-      .cloned()
+      .map(explicit_method_ident)
       .unwrap_or_else(|| Ident::new("as_str", span));
     let site = Site::item().with_entry(EntrySite::new("as_str", 0));
     let cfgs = value::existence_cfg_keys(&[common.attrs()]);
@@ -713,7 +701,7 @@ pub(crate) fn check_enum(
       .unwrap_or_else(|| spans.target_span(TargetKey::Item));
     let name = common
       .rename()
-      .cloned()
+      .map(explicit_method_ident)
       .unwrap_or_else(|| Ident::new("try_from_str", span));
     let site = Site::item().with_entry(EntrySite::new("from_str", 0));
     let cfgs = value::existence_cfg_keys(&[common.attrs()]);

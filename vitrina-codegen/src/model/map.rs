@@ -55,8 +55,8 @@ impl Default for MapMethodSpec {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapTable {
   rows: Box<[MapMethodSpec; ROWS]>,
-  take: bool,
-  replace: bool,
+  take: Option<bool>,
+  replace: Option<bool>,
 }
 
 impl MapTable {
@@ -64,52 +64,29 @@ impl MapTable {
   pub fn new() -> Self {
     Self {
       rows: Box::new([const { MapMethodSpec::new() }; ROWS]),
-      take: true,
-      replace: false,
+      take: None,
+      replace: None,
     }
   }
 
-  /// At type level, whether the `map` word switches the `take` family on for a `map` field:
-  /// `map(take = false)` turns that default off. A field's own unnamed `take` entry turns it back
-  /// on, and its named `take` entries add only themselves.
-  ///
-  /// `take` needs `F: Default`, which a map whose hasher has no `Default` lacks; such a field
-  /// writes `map(take = false)`.
-  pub const fn take(&self) -> bool {
-    self.take
-  }
+  accessors! {
+    /// At type level, whether the `map` word switches the `take` family on for a `map` field:
+    /// `Some(true)` is `map(take)`, `Some(false)` is `map(take = false)`, and `None` leaves the
+    /// default on. A field's own unnamed `take` entry turns it back on, and its named `take`
+    /// entries add only themselves.
+    ///
+    /// `take` needs `F: Default`, which a map whose hasher has no `Default` lacks; such a field
+    /// writes `map(take = false)`.
+    option_copy take: bool, "whether the `map` word switches the `take` family on" =>
+      take_mut, set_take, with_take,
+      maybe_set_take, maybe_with_take, clear_take, without_take, take_take;
 
-  /// Sets whether the `map` word switches the `take` family on.
-  pub fn set_take(&mut self, take: bool) -> &mut Self {
-    self.take = take;
-    self
-  }
-
-  /// Sets whether the `map` word switches the `take` family on, and returns `self`.
-  #[must_use]
-  pub fn with_take(mut self, take: bool) -> Self {
-    self.take = take;
-    self
-  }
-
-  /// At type level, whether the `map` word switches the `replace` family on for a `map` field
-  /// (`false` by default): `map(replace)` turns it on for every `map` field. A field's own
-  /// `skip(replace)` or `map(replace = false)` turns it off.
-  pub const fn replace(&self) -> bool {
-    self.replace
-  }
-
-  /// Sets whether the `map` word switches the `replace` family on.
-  pub fn set_replace(&mut self, replace: bool) -> &mut Self {
-    self.replace = replace;
-    self
-  }
-
-  /// Sets whether the `map` word switches the `replace` family on, and returns `self`.
-  #[must_use]
-  pub fn with_replace(mut self, replace: bool) -> Self {
-    self.replace = replace;
-    self
+    /// At type level, whether the `map` word switches the `replace` family on for a `map` field:
+    /// `Some(true)` is `map(replace)`, `Some(false)` is `map(replace = false)`, and `None` leaves
+    /// the default off. A field's own `skip(replace)` or `map(replace = false)` turns it off.
+    option_copy replace: bool, "whether the `map` word switches the `replace` family on" =>
+      replace_mut, set_replace, with_replace,
+      maybe_set_replace, maybe_with_replace, clear_replace, without_replace, take_replace;
   }
 
   /// Returns the row of `row`.
@@ -135,9 +112,9 @@ impl MapTable {
     self
   }
 
-  /// Returns whether a row is written.
+  /// Returns whether a row or switch is written.
   pub(crate) fn is_written(&self) -> bool {
-    self.rows.iter().any(MapMethodSpec::is_written)
+    self.take.is_some() || self.replace.is_some() || self.rows.iter().any(MapMethodSpec::is_written)
   }
 }
 

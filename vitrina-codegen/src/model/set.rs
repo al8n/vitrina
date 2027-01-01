@@ -1,13 +1,13 @@
-//! The `members` table: the switch and the options of each row.
+//! The `set` table: the switch and the options of each row.
 
 use super::{CommonOptions, SetRow};
 
 /// The number of rows. [`SetRow`] exports no count, so that a row added later changes no type.
 const ROWS: usize = SetRow::ALL.len();
 
-/// One row of the `members` table: its switch, and the options of its method.
+/// One row of the `set` table: its switch, and the options of its method.
 ///
-/// A row takes `vis`, `attrs`, `doc` and `rename`, as `members(contains(rename = has_tag))` writes
+/// A row takes `vis`, `attrs`, `doc` and `rename`, as `set(contains(rename = has_tag))` writes
 /// them, and appends `bound`. `name` and `const` are refused: a row has one method, and no row is
 /// `const`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +27,7 @@ impl SetMethodSpec {
 
   accessors! {
     /// `Some(true)` is the key written alone or with options, `Some(false)` is `key = false`,
-    /// and `None` inherits: from the type-level `members(...)`, then the row's default.
+    /// and `None` inherits: from the type-level `set(...)`, then the row's default.
     option_copy enabled: bool, "whether the row is switched on" =>
       enabled_mut, set_enabled, with_enabled,
       maybe_set_enabled, maybe_with_enabled, clear_enabled, without_enabled, take_enabled;
@@ -48,15 +48,15 @@ impl Default for SetMethodSpec {
   }
 }
 
-/// The `members` table: one row per [`SetRow`].
+/// The `set` table: one row per [`SetRow`].
 ///
-/// It applies to a field with the `members` word. At type level it gives switch defaults for
-/// every `members` field and nothing else: a row there takes no option, and `item` is refused.
+/// It applies to a field with the `set` word. At type level it gives switch defaults for every
+/// `set` field and nothing else: a row there takes no option, and `item` is refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetTable {
   rows: Box<[SetMethodSpec; ROWS]>,
-  take: bool,
-  replace: bool,
+  take: Option<bool>,
+  replace: Option<bool>,
 }
 
 impl SetTable {
@@ -64,52 +64,29 @@ impl SetTable {
   pub fn new() -> Self {
     Self {
       rows: Box::new([const { SetMethodSpec::new() }; ROWS]),
-      take: true,
-      replace: false,
+      take: None,
+      replace: None,
     }
   }
 
-  /// At type level, whether the `members` word switches the `take` family on for a `members`
-  /// field: `members(take = false)` turns that default off. A field's own unnamed `take` entry
-  /// turns it back on, and its named `take` entries add only themselves.
-  ///
-  /// `take` needs `F: Default`, which a set whose hasher has no `Default` lacks; such a field
-  /// writes `members(take = false)`.
-  pub const fn take(&self) -> bool {
-    self.take
-  }
+  accessors! {
+    /// At type level, whether the `set` word switches the `take` family on for a `set` field:
+    /// `Some(true)` is `set(take)`, `Some(false)` is `set(take = false)`, and `None` leaves the
+    /// default on. A field's own unnamed `take` entry turns it back on, and its named `take`
+    /// entries add only themselves.
+    ///
+    /// `take` needs `F: Default`, which a set whose hasher has no `Default` lacks; such a field
+    /// writes `set(take = false)`.
+    option_copy take: bool, "whether the `set` word switches the `take` family on" =>
+      take_mut, set_take, with_take,
+      maybe_set_take, maybe_with_take, clear_take, without_take, take_take;
 
-  /// Sets whether the `members` word switches the `take` family on.
-  pub fn set_take(&mut self, take: bool) -> &mut Self {
-    self.take = take;
-    self
-  }
-
-  /// Sets whether the `members` word switches the `take` family on, and returns `self`.
-  #[must_use]
-  pub fn with_take(mut self, take: bool) -> Self {
-    self.take = take;
-    self
-  }
-
-  /// At type level, whether the `members` word switches the `replace` family on for a `members`
-  /// field (`false` by default): `members(replace)` turns it on for every `members` field. A
-  /// field's own `skip(replace)` or `members(replace = false)` turns it off.
-  pub const fn replace(&self) -> bool {
-    self.replace
-  }
-
-  /// Sets whether the `members` word switches the `replace` family on.
-  pub fn set_replace(&mut self, replace: bool) -> &mut Self {
-    self.replace = replace;
-    self
-  }
-
-  /// Sets whether the `members` word switches the `replace` family on, and returns `self`.
-  #[must_use]
-  pub fn with_replace(mut self, replace: bool) -> Self {
-    self.replace = replace;
-    self
+    /// At type level, whether the `set` word switches the `replace` family on for a `set` field:
+    /// `Some(true)` is `set(replace)`, `Some(false)` is `set(replace = false)`, and `None` leaves
+    /// the default off. A field's own `skip(replace)` or `set(replace = false)` turns it off.
+    option_copy replace: bool, "whether the `set` word switches the `replace` family on" =>
+      replace_mut, set_replace, with_replace,
+      maybe_set_replace, maybe_with_replace, clear_replace, without_replace, take_replace;
   }
 
   /// Returns the row of `row`.
@@ -135,9 +112,9 @@ impl SetTable {
     self
   }
 
-  /// Returns whether a row is written.
+  /// Returns whether a row or switch is written.
   pub(crate) fn is_written(&self) -> bool {
-    self.rows.iter().any(SetMethodSpec::is_written)
+    self.take.is_some() || self.replace.is_some() || self.rows.iter().any(SetMethodSpec::is_written)
   }
 }
 

@@ -9,6 +9,9 @@ request, and `release.yml` publishes the released section as the GitHub Release 
 
 ## Unreleased
 
+- `Given<T>`: a member of an input that has a default, its value and whether somebody gave it. It
+  has the views of `T`, and under `serde_1` it writes what was given and refuses what was left out.
+
 ## 0.1.6 (2026-12-26)
 
 - `skip(replace)` now skips both `Family::Replace` and the `replace` row of `option_vec`,

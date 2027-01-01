@@ -47,6 +47,8 @@ use crate::{View, ViewMut, Viewable, ViewableMut};
 /// The enum is exhaustive, so that a reader decides all three cases. It is for inputs only: a
 /// result says "not selected" by its own, partial type.
 ///
+/// A member that has a default is a [`Given`](crate::Given).
+///
 /// # What it leaves out
 ///
 /// Each of these would hide the two empty cases, or merge them:

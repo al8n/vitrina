@@ -6,7 +6,8 @@
 //! viewers that read one in a `const fn`. It also holds the shape traits that the methods of a
 //! field's shape word call, [`Optional`], [`Sequence`], [`Mapping`], [`Set`],
 //! [`OptionalSequence`], [`OptionalMapping`] and [`OptionalSet`]; [`Nullness`], the non-null
-//! form of a type argument; [`Presence`], what an input says about one field; and [`Layer`],
+//! form of a type argument; [`Presence`], what an input says about one field; [`Given`], a member
+//! of an input that has a default, and whether it was given; and [`Layer`],
 //! [`Nested`] and [`Keyed`], which say what a type is a layer around. With the default `derive`
 //! feature it also re-exports the `View` derive macro. It shares its name with the `View<'a, T>`
 //! type alias. One `use vitrina::View` brings both into scope. The attribute macro `variants` comes
@@ -27,6 +28,7 @@ extern crate alloc as std;
 #[cfg(feature = "std")]
 extern crate std;
 
+mod given;
 mod impls;
 mod layers;
 mod macros;
@@ -44,6 +46,7 @@ mod test_hasher;
 #[doc(hidden)]
 pub mod __private;
 
+pub use given::Given;
 pub use layers::{Keyed, Layer, Nested, layer};
 pub use mapping::{Key, MapLookup, Mapping, OptionalKey, OptionalMapping, OptionalValue, Value};
 pub use nullness::Nullness;

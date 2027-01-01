@@ -32,6 +32,11 @@ impl<T: Serialize> Serialize for Given<T> {
 ///
 /// It never answers a member left out: the function of `#[serde(default = "..")]` does that for a
 /// missing field.
+///
+/// `Given` stands on a member, not on a flattened group. Under `#[serde(flatten)]`,
+/// `Given<Option<T>>` reads what serde's own `Option` reads there, `None`, and calls it given;
+/// where a flattened group may be missing, use [`Presence`](crate::Presence), which refuses
+/// `flatten`, or put `Given` on the members.
 #[cfg_attr(docsrs, doc(cfg(feature = "serde_1")))]
 impl<'de, T: Deserialize<'de>> Deserialize<'de> for Given<T> {
   // serde's derive reads a missing field through a deserializer that answers `deserialize_option`

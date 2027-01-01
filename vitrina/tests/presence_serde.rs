@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_test::{Token, assert_tokens};
-use vitrina::Presence;
+use vitrina::{Given, Presence};
 
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 struct Patch {
@@ -125,6 +125,37 @@ fn a_flattened_presence_is_an_error() {
   for json in [r#"{"first":"ada"}"#, "{}"] {
     let error = serde_json::from_str::<Input>(json).unwrap_err().to_string();
     assert!(error.contains("can only flatten"), "{error}");
+  }
+}
+
+#[test]
+fn a_flattened_given_option_reads_serdes_none_as_given() {
+  #[derive(Debug, PartialEq, Deserialize)]
+  struct Filter {
+    limit: u32,
+  }
+
+  #[derive(Debug, PartialEq, Deserialize)]
+  struct Args {
+    #[serde(flatten)]
+    filter: Given<Option<Filter>>,
+  }
+
+  #[derive(Debug, PartialEq, Deserialize)]
+  struct PlainArgs {
+    #[serde(flatten)]
+    filter: Option<Filter>,
+  }
+
+  // This is serde's own `#[serde(flatten)]` behaviour on `Option<T>`: serde's
+  // `FlatMapDeserializer` turns missing or unparseable inner fields into `None`, and
+  // `Given<Option<T>>` forwards to `Option<T>` unchanged, recording that `None` as given.
+  for json in ["{}", r#"{"limit":"bad"}"#] {
+    let plain: PlainArgs = serde_json::from_str(json).unwrap();
+    assert_eq!(plain.filter, None, "{json}");
+
+    let args: Args = serde_json::from_str(json).unwrap();
+    assert_eq!(args.filter, Given::new(None), "{json}");
   }
 }
 
